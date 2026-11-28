@@ -21,15 +21,15 @@
     pt: { docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
       env: 'Link enviado', vista: 'Vista pelo cliente', venc: 'Link vencido', copiar: 'Copiar link de aprovação', copiado: 'Link copiado',
       termos: 'Termos', t_ped: 'Termos do pedido', t_ia: 'Termo da imagem de IA', imgs: 'Imagens', gal: 'Galeria do projeto', refs: 'Referências',
-      arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA' },
+      arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA', apagar: 'Apagar imagem', apagar_q: 'Apagar esta imagem do projeto? Não dá pra desfazer.', apagar_err: 'Não deu pra apagar:' },
     en: { docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
       env: 'Link sent', vista: 'Viewed by client', venc: 'Link expired', copiar: 'Copy approval link', copiado: 'Link copied',
       termos: 'Terms', t_ped: 'Order terms', t_ia: 'AI image acknowledgment', imgs: 'Images', gal: 'Project gallery', refs: 'References',
-      arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment' },
+      arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment', apagar: 'Delete image', apagar_q: 'Delete this image from the project? This cannot be undone.', apagar_err: 'Could not delete:' },
     es: { docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
       env: 'Enlace enviado', vista: 'Vista por el cliente', venc: 'Enlace vencido', copiar: 'Copiar enlace de aprobación', copiado: 'Enlace copiado',
       termos: 'Términos', t_ped: 'Términos del pedido', t_ia: 'Término de la imagen IA', imgs: 'Imágenes', gal: 'Galería del proyecto', refs: 'Referencias',
-      arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA' }
+      arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA', apagar: 'Borrar imagen', apagar_q: '¿Borrar esta imagen del proyecto? No se puede deshacer.', apagar_err: 'No se pudo borrar:' }
   };
   const lang = () => { try { const l = I18n.getLanguage(); return TX[l] ? l : 'en'; } catch (e) { return 'en'; } };
   const t = (k) => (TX[lang()] || TX.en)[k] || TX.en[k] || k;
@@ -87,6 +87,15 @@
 #lcm-pop .lcm-i.ok .lcm-s{color:#2f6b3a}#lcm-pop .lcm-i.wait .lcm-s{color:#8a5a14}
 #lcm-pop .lcm-i.is-danger{color:#9a2b1e}#lcm-pop .lcm-i.is-danger:hover{background:#fbeeec}
 #lcm-pop .lcm-i.add{color:#6e4527;font-weight:600}
+#lcm-pop .lcm-th{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:4px 12px 8px}
+#lcm-pop .lcm-tb{position:relative;aspect-ratio:4/3;border-radius:7px;overflow:hidden;background:#efe9df;cursor:zoom-in;outline:1px solid #e6dfd3}
+#lcm-pop .lcm-tb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .15s}
+#lcm-pop .lcm-tb:hover img{transform:scale(1.06)}
+#lcm-pop .lcm-ia{position:absolute;left:4px;bottom:4px;font-size:9px;font-weight:800;letter-spacing:.04em;color:#fff;background:rgba(110,69,39,.92);padding:1px 5px;border-radius:5px}
+#lcm-pop .lcm-del{position:absolute;top:3px;right:3px;width:22px;height:22px;border:0;border-radius:6px;background:rgba(154,43,30,.92);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;opacity:0;transition:opacity .12s}
+#lcm-pop .lcm-del svg{width:13px;height:13px}
+#lcm-pop .lcm-tb:hover .lcm-del,#lcm-pop .lcm-del:focus{opacity:1}
+@media (hover:none){#lcm-pop .lcm-del{opacity:.9}}
 #lcm-pop .lcm-vz{padding:10px 12px;font-size:12.5px;color:#9a9083}`;
     document.head.appendChild(s);
   }
@@ -136,7 +145,15 @@
     h += grupo(t('termos'), tm);
     // 3) imagens
     let im = '';
-    if (pid && window.LegnoGaleriaProjeto) im += item('img', t('gal'), '', 'data-lcm-gal="' + esc(pid) + '"');
+    if (pid && window.LegnoGaleriaProjeto) {
+      let fs = [];
+      try { fs = LegnoGaleriaProjeto.fotos ? await LegnoGaleriaProjeto.fotos(pid) : []; } catch (e) { fs = []; }
+      if (fs.length) {
+        im += '<div class="lcm-th">' + fs.map((f) => '<div class="lcm-tb' + (f.tipo === 'ai' ? ' ia' : '') + '" data-lcm-gal="' + esc(pid) + '" data-src="' + esc(f.url) + '" title="' + esc(dia(f.quando)) + '">'
+          + '<img src="' + esc(f.url) + '" alt="" loading="lazy">' + (f.tipo === 'ai' ? '<span class="lcm-ia">IA</span>' : '')
+          + (f.id ? '<button type="button" class="lcm-del" data-lcm-delimg="' + esc(f.id) + '" data-pid="' + esc(pid) + '" title="' + esc(t('apagar')) + '" aria-label="' + esc(t('apagar')) + '">' + ico('trash', '#fff') + '</button>' : '') + '</div>').join('') + '</div>';
+      } else im += item('img', t('gal'), '', 'data-lcm-gal="' + esc(pid) + '"');
+    }
     if (pid && typeof docEnsureRefs === 'function') {
       if (!docState.refs.has(pid)) { try { await docEnsureRefs([pid]); } catch (e) { /* sem refs */ } }
       (docState.refs.get(pid) || []).forEach((r) => {
@@ -214,6 +231,23 @@
     const pop = document.getElementById('lcm-pop');
     if (!pop) return;
     if (!pop.contains(e.target)) { fecha(); return; }
+    const del = e.target.closest('[data-lcm-delimg]');
+    if (del) {
+      e.preventDefault(); e.stopPropagation();
+      if (!confirm(t('apagar_q'))) return;
+      const tb = del.closest('.lcm-tb'); if (tb) tb.style.opacity = '.35';
+      LegnoGaleriaProjeto.apaga(del.dataset.pid, del.dataset.lcmDelimg).then(() => {
+        if (tb) { const g = tb.parentElement; tb.remove(); if (g && !g.children.length) g.remove(); }
+        try { if (typeof mpRender === 'function') mpRender(); } catch (er) { /* ok */ }
+      }, (er) => { if (tb) tb.style.opacity = ''; alert(t('apagar_err') + ' ' + ((er && er.message) || er)); });
+      return;
+    }
+    const tb = e.target.closest('.lcm-tb');
+    if (tb) {
+      e.preventDefault(); e.stopPropagation();
+      fecha(); try { LegnoGaleriaProjeto.abrir(tb.dataset.lcmGal, tb.dataset.src); } catch (er) { /* sem galeria */ }
+      return;
+    }
     const i = e.target.closest('.lcm-i'); if (!i) return;
     // itens próprios deste menu
     if (i.dataset.lcmCopy) {

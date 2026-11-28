@@ -47,7 +47,7 @@
       ids.forEach((pid) => {
         cache[pid] = rows.filter((x) => x.project_id === pid)
           .sort((a, b) => (b.is_cover === true) - (a.is_cover === true))   // ★ capa primeiro
-          .map((x) => ({ url: x.image_url, tipo: tipoDe(x), quando: x.created_at }));
+          .map((x) => ({ id: x.id, url: x.image_url, tipo: tipoDe(x), quando: x.created_at }));
       });
     } catch (e) { ids.forEach((pid) => { cache[pid] = cache[pid] || []; }); }
     decoraTudo();
@@ -210,5 +210,23 @@
 
   // imagem nova gerada no projeto aberto: esquece o cache dele
   window.addEventListener('focus', () => { Object.keys(cache).forEach((k) => delete cache[k]); decoraTudo(); });
-  window.LegnoGaleriaProjeto = { abrir };
+  // Gerenciar as imagens pelo cartão da Central (28/11, Matt: "quero gerenciar as
+  // imagens conforme no projeto — render consigo gerenciar, deletando se precisar").
+  // Usado pelo menu Documentos (portal-56).
+  async function fotos(pid) { return pid ? (await listaDe(pid)).slice() : []; }
+  async function apaga(pid, id) {
+    const { error } = await supabaseClient.from('project_photoreal_photos').delete().eq('id', id);
+    if (error) throw error;
+    if (cache[pid]) cache[pid] = cache[pid].filter((x) => String(x.id) !== String(id));
+    // projeto aberto no editor é o mesmo: atualiza a grade de fotos de lá também
+    try {
+      if (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.id === pid && typeof projectPhotorealPhotos !== 'undefined') {
+        projectPhotorealPhotos = projectPhotorealPhotos.filter((p) => String(p.id) !== String(id));
+        if (typeof renderProjectPhotorealGallery === 'function') renderProjectPhotorealGallery();
+      }
+    } catch (e) { /* editor fechado */ }
+    document.querySelectorAll('.po-gp-host').forEach((h) => { if (h.dataset.gpPid === pid) delete h.dataset.gpPid; });
+    decoraTudo();
+  }
+  window.LegnoGaleriaProjeto = { abrir, fotos, apaga };
 })();
