@@ -18,15 +18,15 @@
 //   · Arquivos: gerados e anexados (portal-41, project_documents) + anexar
 (function () {
   const TX = {
-    pt: { pv: 'Proposta', aceita: 'Aceita', recusada: 'Recusada', apagar_p: 'Apagar esta proposta', apagar_pq: 'Apagar a proposta v{v}? O link do cliente para de funcionar.', apagar_pqa: 'Esta proposta foi ACEITA pelo cliente (registro da assinatura). Apagar mesmo a v{v}?', trava: 'Aceita pelo cliente: fica guardada como registro da assinatura', docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
+    pt: { invoice: 'Invoice', comprov: 'Comprovante de pagamento', pedido: 'Pedido de fábrica', pv: 'Proposta', aceita: 'Aceita', recusada: 'Recusada', apagar_p: 'Apagar esta proposta', apagar_pq: 'Apagar a proposta v{v}? O link do cliente para de funcionar.', apagar_pqa: 'Esta proposta foi ACEITA pelo cliente (registro da assinatura). Apagar mesmo a v{v}?', trava: 'Aceita pelo cliente: fica guardada como registro da assinatura', docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
       env: 'Link enviado', vista: 'Vista pelo cliente', venc: 'Link vencido', copiar: 'Copiar link de aprovação', copiado: 'Link copiado',
       termos: 'Termos', t_ped: 'Termos do pedido', t_ia: 'Termo da imagem de IA', imgs: 'Imagens', gal: 'Galeria do projeto', refs: 'Referências',
       arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA', apagar: 'Apagar imagem', apagar_q: 'Apagar esta imagem do projeto? Não dá pra desfazer.', apagar_err: 'Não deu pra apagar:' },
-    en: { pv: 'Proposal', aceita: 'Accepted', recusada: 'Declined', apagar_p: 'Delete this proposal', apagar_pq: 'Delete proposal v{v}? The client link will stop working.', apagar_pqa: 'This proposal was ACCEPTED by the client (signature record). Delete v{v} anyway?', trava: 'Accepted by the client: kept as the signature record', docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
+    en: { invoice: 'Invoice', comprov: 'Payment receipt', pedido: 'Factory order', pv: 'Proposal', aceita: 'Accepted', recusada: 'Declined', apagar_p: 'Delete this proposal', apagar_pq: 'Delete proposal v{v}? The client link will stop working.', apagar_pqa: 'This proposal was ACCEPTED by the client (signature record). Delete v{v} anyway?', trava: 'Accepted by the client: kept as the signature record', docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
       env: 'Link sent', vista: 'Viewed by client', venc: 'Link expired', copiar: 'Copy approval link', copiado: 'Link copied',
       termos: 'Terms', t_ped: 'Order terms', t_ia: 'AI image acknowledgment', imgs: 'Images', gal: 'Project gallery', refs: 'References',
       arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment', apagar: 'Delete image', apagar_q: 'Delete this image from the project? This cannot be undone.', apagar_err: 'Could not delete:' },
-    es: { pv: 'Propuesta', aceita: 'Aceptada', recusada: 'Rechazada', apagar_p: 'Borrar esta propuesta', apagar_pq: '¿Borrar la propuesta v{v}? El enlace del cliente dejará de funcionar.', apagar_pqa: 'Esta propuesta fue ACEPTADA por el cliente (registro de la firma). ¿Borrar la v{v} igual?', trava: 'Aceptada por el cliente: queda guardada como registro de la firma', docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
+    es: { invoice: 'Factura', comprov: 'Comprobante de pago', pedido: 'Pedido de fábrica', pv: 'Propuesta', aceita: 'Aceptada', recusada: 'Rechazada', apagar_p: 'Borrar esta propuesta', apagar_pq: '¿Borrar la propuesta v{v}? El enlace del cliente dejará de funcionar.', apagar_pqa: 'Esta propuesta fue ACEPTADA por el cliente (registro de la firma). ¿Borrar la v{v} igual?', trava: 'Aceptada por el cliente: queda guardada como registro de la firma', docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
       env: 'Enlace enviado', vista: 'Vista por el cliente', venc: 'Enlace vencido', copiar: 'Copiar enlace de aprobación', copiado: 'Enlace copiado',
       termos: 'Términos', t_ped: 'Términos del pedido', t_ia: 'Término de la imagen IA', imgs: 'Imágenes', gal: 'Galería del proyecto', refs: 'Referencias',
       arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA', apagar: 'Borrar imagen', apagar_q: '¿Borrar esta imagen del proyecto? No se puede deshacer.', apagar_err: 'No se pudo borrar:' }
@@ -59,6 +59,7 @@
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     car: '<path d="M6 9l6 6 6-6"/>',
+    pay: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
   };
   const ico = (k, cor) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="' + (cor || '#5c564d') + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[k] || P.file) + '</svg>';
@@ -136,6 +137,8 @@
   function docsDoCartao(b) {
     const pid = b.dataset.pid || '', oid = b.dataset.oid || '', pasta = b.dataset.folder || '';
     const rows = (typeof docState !== 'undefined' && docState.rows) || [];
+    // 28/11 (Matt: "nada duplicado"): quadro do PEDIDO mostra só o que é do pedido; o do PROJETO, o resto
+    if (b.dataset.scope === 'ped') return rows.filter((d) => oid && d.order_id === oid);
     return rows.filter((d) => (pid && d.project_id === pid) || (oid && d.order_id === oid) || (!d.project_id && !d.order_id && pasta && d.client_folder === pasta));
   }
   async function htmlDocs(b) {
@@ -165,7 +168,12 @@
       }).join('');
       h += grupo(t('prop'), it);
     }
-    // 2) termos
+    // 2) pedido de fábrica: invoice e comprovante (quadro 2, 28/11)
+    let pd = '';
+    if (oid && b.dataset.inv) pd += item('doc', t('invoice') + (b.dataset.inv !== '-' ? ' ' + b.dataset.inv : ''), '', 'data-cx="inv" data-id="' + esc(oid) + '"');
+    if (oid && b.dataset.rcpt) pd += item('check', t('comprov'), '', 'data-cx="rcptview" data-id="' + esc(oid) + '"', 'ok', '#2f6b3a');
+    h += grupo(t('pedido'), pd);
+    // 3) termos
     let tm = '';
     if (oid && window.LegnoOrderTerms && b.dataset.terms === '1') tm += item('sign', t('t_ped'), '', 'data-cx="termsview" data-id="' + esc(oid) + '"');
     const ia = pid ? await iaTermos(pid) : [];
@@ -191,7 +199,7 @@
     h += grupo(t('imgs'), im);
     // 4) arquivos (gerados + anexados) e anexar
     let ar = docsDoCartao(b).map((d) => item(d.kind === 'reference' ? 'clip' : 'file', d.name, dia(d.updated_at || d.created_at), 'data-lcm-doc="' + esc(d.id) + '"')).join('');
-    if (pid && typeof docUploadFiles === 'function' && !(typeof docState !== 'undefined' && docState.missing)) ar += item('plus', t('anexar'), '', 'data-lcm-attach="' + esc(pid) + '"', 'add', '#6e4527');
+    if ((pid || oid) && typeof docUploadFiles === 'function' && !(typeof docState !== 'undefined' && docState.missing)) ar += item('plus', t('anexar'), '', pid ? 'data-lcm-attach="' + esc(pid) + '"' : 'data-lcm-attach-o="' + esc(oid) + '"', 'add', '#6e4527');
     h += grupo(t('arqs'), ar);
     return h || '<div class="lcm-vz">' + esc(t('nada')) + '</div>';
   }
@@ -323,6 +331,18 @@
         w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(t('ia_tit')) + '</title><style>body{font-family:Arial,sans-serif;max-width:820px;margin:30px auto;padding:0 18px;color:#2b2621}table{border-collapse:collapse;width:100%;margin:8px 0 14px}td{border-bottom:1px solid #eee;padding:7px 8px;font-size:13px;vertical-align:top}td:first-child{color:#7a7268;width:170px}.mono{font-family:monospace;font-size:11px;word-break:break-all}pre{white-space:pre-wrap;background:#f7f4ef;padding:12px;border-radius:8px;font-size:12px}h2{font-size:16px;margin-top:26px}</style></head><body>' + (h || '—') + '</body></html>');
         w.document.close();
       });
+      return;
+    }
+    if (i.dataset.lcmAttachO) {
+      e.preventDefault(); e.stopPropagation();
+      const oid = i.dataset.lcmAttachO; fecha();
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
+      inp.addEventListener('change', async () => {
+        if (!inp.files || !inp.files.length) return;
+        await docUploadFiles({ key: 'lco:' + oid, todos: [], lista: [], orders: [{ id: oid }], nome: '' }, 'other', Array.from(inp.files));
+        try { if (typeof mpRender === 'function') mpRender(); } catch (er) { /* ok */ }
+      });
+      inp.click();
       return;
     }
     if (i.dataset.lcmAttach) {

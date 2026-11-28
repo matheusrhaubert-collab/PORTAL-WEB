@@ -1,3 +1,3 @@
-﻿data: 2026-11-28 15:57:20
-cache: 202611281557
+﻿data: 2026-11-28 16:02:06
+cache: 202611281602
 mensagem: Proposta do cliente: valor manual, link de aprovacao (aprovar.html) e aceite do cliente no cartao

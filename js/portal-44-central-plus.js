@@ -1316,7 +1316,7 @@ function cxCartaoEtapas(o) {
     const pst = window.LegnoPropostaCliente && LegnoPropostaCliente.info && pid ? LegnoPropostaCliente.info(pid) : null;
     const dot = !pst ? '' : '<i class="lcm-dot" style="background:' + (pst.accepted_at ? '#2f8a4a' : pst.responded_at ? '#c0392b' : '#d39a2c') + '"></i>';
     const car = '<svg class="lcm-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
-    const docsB = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="' + id + '" data-pid="' + cEsc(pid || '') + '" data-oid="' + cEsc(ehProj ? '' : o.id) + '" data-folder="' + cEsc(o._folder || '') + '" data-terms="' + (!ehProj && window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '1' : '') + '">'
+    const docsB = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="' + id + '" data-pid="' + cEsc(pid || '') + '" data-oid="" data-folder="' + cEsc(o._folder || '') + '" data-terms="" data-scope="proj">'
       + MN.ico('doc') + cEsc(MN.t('docs')) + dot + car + '</button>';
     const actsB = acoes ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="' + id + '" aria-label="' + cEsc(MN.t('acts')) + '">' + cEsc(MN.t('acts')) + car + '</button>' : '';
     projBtns = (ehProj ? pj('open', lcT('abrir'), 'pri') : temProj ? pj('open', lcT('ver')) : '') + docsB + actsB;
@@ -1346,14 +1346,46 @@ function cxCartaoEtapas(o) {
   } else {
     const val = !preco ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
       + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—')
-      + '<div class="lc-tot"><span>' + cEsc(ivT('inv_total')) + '</span><span class="lc-big">' + (o._it != null ? cEsc(cMoney(o._it)) : '—') + '</span></div>';
+      + '<div class="lc-tot"><span>' + cEsc(ivT('inv_total')) + '</span><span class="lc-big">' + (o._it != null ? cEsc(cMoney(o._it)) : '—') + '</span>' + (o.status !== 'submitted' && !cxSeller() ? ' ' + cxPagSelo(o) : '') + '</div>';
     const relprod = cxAdmin() && o._s === 'pay' ? cx('relprod', cT('rel_prod'), 'go') : '';
-    const pedBtns = relprod + (cxInvBtns(o) || '')
-      + cx('openorder', odT('open') + ' →')
+    // 28/11 (Matt: "pedidos de fábrica, o quadro 2 também vai ter botões Documentos e Ações"):
+    // próxima etapa (admin) + Documentos + Ações; invoice, pagamento, comprovante, QB, abrir, voltar e excluir no menu.
+    let pedMenu = '';
+    if (MN) {
+      const sOk = (cxState.scope || {});
+      const semE = (x) => String(x || '').replace(/^[^\p{L}\p{N}$]+/u, '').trim();
+      const it2 = (k, txt, attrs, cls, cor) => '<button type="button" class="lcm-i' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + MN.ico(k, cor) + '<span class="lcm-tx">' + cEsc(semE(txt)) + '</span></button>';
+      const ca = (a) => 'data-cx="' + a + '" data-id="' + id + '"';
+      const grp2 = (tit, h) => h ? '<div class="lcm-g">' + (tit ? '<div class="lcm-h">' + cEsc(tit) + '</div>' : '') + h + '</div>' : '';
+      const GT = { pt: ['Pagamento', 'Invoice', 'Pedido'], en: ['Payment', 'Invoice', 'Order'], es: ['Pago', 'Factura', 'Pedido'] }[cxLang()] || ['Payment', 'Invoice', 'Order'];
+      const temInv2 = sOk.invOk && o.status !== 'submitted' && !cxSeller();
+      const pago2 = !!(o.paid_at || o.qbo_paid_at);
+      let gPag = '', gInv = '', gPed = '';
+      if (temInv2) {
+        if (!pago2 && cxPodePagar(o)) gPag += it2('pay', pyT('btn') + (o.pay_method ? ' · ' + pyT(o.pay_method).split(' (')[0] : ''), ca('payopen'));
+        else if (!pago2 && o.payment_link) gPag += it2('pay', ivT('pay'), ca('paylink'));
+        if (o.receipt_path) gPag += it2('check', ivT('rcpt_ok'), ca('rcptview'), '', '#2f6b3a');
+        if (!pago2 && !cxSeller()) gPag += it2('clip', o.receipt_path ? ivT('rcpt') + ' ↻' : ivT('rcpt'), ca('rcpt'));
+        if (cxAdmin()) gPag += it2('link', pgT(o.payment_link ? 'link_ed' : 'link_new'), ca('setlink'));
+        gInv += it2('doc', o.invoice_number ? ivT('inv') + ' ' + o.invoice_number : ivT('inv'), ca('inv'));
+        if (cxAdmin() && sOk.qbo && sOk.qbo.connected) gInv += it2('send', o.qbo_invoice_id ? 'QuickBooks ✓' : 'QuickBooks', ca('qbinv'));
+      }
+      gPed += it2('eye', odT('open'), ca('openorder'));
+      if (cxPodeVoltar(o)) gPed += it2('rename', (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project'), ca('backproj'));
+      const gDel = cxPodeExcluir(o) ? it2('trash', odT('del_btn'), ca('delorder'), 'is-danger', '#a3352b') : '';
+      const acoesPed = grp2(GT[0], gPag) + grp2(GT[1], gInv) + grp2(GT[2], gPed) + grp2('', gDel);
+      MN.acoes['o:' + id] = acoesPed;
+      const car2 = '<svg class="lcm-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+      const termos2 = window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '1' : '';
+      pedMenu = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="o:' + id + '" data-pid="" data-oid="' + id + '" data-folder="" data-scope="ped" data-terms="' + termos2 + '" data-inv="' + (temInv2 ? cEsc(o.invoice_number || '-') : '') + '" data-rcpt="' + (temInv2 && o.receipt_path ? '1' : '') + '">' + MN.ico('doc') + cEsc(MN.t('docs')) + car2 + '</button>'
+        + (acoesPed ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="o:' + id + '">' + cEsc(MN.t('acts')) + car2 + '</button>' : '');
+    }
+    const pedBtns = MN ? relprod + pedMenu : relprod + (cxInvBtns(o) || '')
+      + (MN ? '' : cx('openorder', odT('open') + ' →'))
       // ↩ desfazer o envio (pedido volta a ser projeto em design) mora no quadro do PEDIDO (28/11, Matt)
-      + (cxPodeVoltar(o) ? cx('backproj', '↩ ' + (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project')) : '')
-      + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? cx('termsview', LegnoOrderTerms.label()) : '')
-      + (cxPodeExcluir(o) ? cx('delorder', odT('del_btn'), 'lc-red lc-end') : '');
+      + (!MN && cxPodeVoltar(o) ? cx('backproj', '↩ ' + (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project')) : '')
+      + (!MN && window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? cx('termsview', LegnoOrderTerms.label()) : '')
+      + (!MN && cxPodeExcluir(o) ? cx('delorder', odT('del_btn'), 'lc-red lc-end') : '');
     const enviadoEm = o.submitted_at ? lcT('enviado_em') + ' ' + lcData(o.submitted_at) : '';
     sec2 = '<div class="lc-sec">' + hd(2, lcT('ped'), o._s === 'wait' || o._s === 'pay' ? 'on' : 'ok', cxStatusHtml(o), 'lc-stx')
       + '<div><div class="lc-ttl"' + (cxMotivoNaoExclui(o) ? ' title="' + cEsc(cxMotivoNaoExclui(o)) + '"' : '') + '>' + cEsc(lcT('pedido')) + ' ' + cEsc(fnum || '—') + '</div><div class="lc-sub">' + cEsc([o.po_name, enviadoEm].filter(Boolean).join(' · ')) + '</div></div>'
@@ -1680,6 +1712,19 @@ async function cxPickupReceipt(id, btn) {
   } catch (e) { alert((e && e.message) || String(e)); }
   if (btn) { btn.disabled = false; btn.textContent = rot; }
 }
+// SITUAÇÃO DO PAGAMENTO (28/11, Matt: "tira invoice lá de cima e pagar Zelle, deixa isso nas Ações;
+// status aguardando pagamento ou pago"). Selo só de leitura; os botões moram em Ações do quadro 2.
+const PG_TXT = { pt: { wait: 'Aguardando pagamento', paid: 'Pago', half: 'Entrada paga (50%)', part: 'Parcial · falta {v}', rcpt: 'Comprovante enviado', link_new: 'Criar link de pagamento', link_ed: 'Editar link de pagamento' },
+  en: { wait: 'Awaiting payment', paid: 'Paid', half: 'Deposit paid (50%)', part: 'Partial · {v} due', rcpt: 'Receipt sent', link_new: 'Create payment link', link_ed: 'Edit payment link' },
+  es: { wait: 'Esperando pago', paid: 'Pagado', half: 'Anticipo pagado (50%)', part: 'Parcial · falta {v}', rcpt: 'Comprobante enviado', link_new: 'Crear link de pago', link_ed: 'Editar link de pago' } };
+function pgT(k) { return (PG_TXT[cxLang()] || PG_TXT.en)[k] || PG_TXT.en[k] || k; }
+function cxPagSelo(o) {
+  if (o.paid_at || o.qbo_paid_at) return '<span class="cx-pg cx-pg-ok">' + cEsc(pgT('paid')) + '</span>';
+  if (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005)
+    return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('part').replace('{v}', cMoney(o.qbo_balance))) + '</span>';
+  if (o.pay_deposit_at) return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('half')) + '</span>';
+  return '<span class="cx-pg cx-pg-wait"' + (o.receipt_path ? ' title="' + cEsc(pgT('rcpt')) + '"' : '') + '>' + cEsc(pgT('wait')) + (o.receipt_path ? ' · ✓' : '') + '</span>';
+}
 function cxOrdOpen() { return cxState.ordOpen || (cxState.ordOpen = new Set()); }
 // linha da aba Orders: só o que decide (etapa, invoice, total, pagamento)
 function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
@@ -1691,10 +1736,11 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const mini = (cx, rot, extra, tip) => '<button type="button" class="cx-mini' + (extra || '') + '" data-cx="' + cx + '" data-id="' + id + '"' + (tip ? ' title="' + cEsc(tip) + '"' : '') + '>' + cEsc(rot) + '</button>';
   const temInv = s.invOk && !o._proj && o.status !== 'submitted' && !cxSeller();   // invoice = valores de fábrica: vendedor não abre
   const libera = !cxAdmin() ? '' : (o._s === 'pay' ? ' ' + mini('relprod', cT('rel_prod'), ' cx-mini-go') : o._s === 'prod' ? ' ' + mini('relpick', cT('rel_pick'), cxProdInfo(o).embalado ? ' cx-mini-go' : '') : o._s === 'ready' ? ' ' + mini('reldone', cT('rel_done'), ' cx-mini-go') : '');   // 21/11: marrom só quando já está tudo embalado; antes disso fica discreto
-  const inv = !temInv ? '—' : mini('inv', o.invoice_number || ivT('inv'), o.invoice_number ? ' cx-mini-ok' : '') + (o.qbo_invoice_id ? '<small class="cx-est" title="QuickBooks">QB</small>' : '');
+  const inv = !temInv ? '—' : (o.invoice_number ? '<span class="cx-invtx">' + cEsc(o.invoice_number) + '</span>' : '<span class="cx-invtx cx-invtx0">—</span>') + (o.qbo_invoice_id ? '<small class="cx-est" title="QuickBooks">QB</small>' : '');
   const pago = !!(o.paid_at || o.qbo_paid_at);
   const parcial = !pago && o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005;
-  const pag = !temInv ? '—'
+  const pag = !temInv ? '—' : cxPagSelo(o);
+  const pagAntigo = !temInv ? '—'
     : pago ? '<span class="cx-paid">' + cEsc(odT('paid')) + '</span>'
       : (cxPodePagar(o) ? mini('payopen', pyT('btn') + (o.pay_method ? ' · ' + pyT(o.pay_method).split(' (')[0] : '') + (o.pay_plan === 'split' ? (o.pay_deposit_at ? ' · 50% ✓' : ' · 50/50') : ''), ' cx-mini-pay') : o.payment_link ? mini('paylink', ivT('pay'), ' cx-mini-pay') : '')
         + (parcial ? '<span class="cx-paid cx-paid-p">' + cEsc(qbT('partial', { v: cMoney(o.qbo_balance) })) + '</span>' : '')
@@ -3343,6 +3389,7 @@ function cxCss() {
     '.cx-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border,#e0ddd6);background:#fff;color:var(--text,#2b2621);border-radius:20px;padding:5px 12px;font-size:13px;margin:0;cursor:pointer}.cx-chip i{width:11px;height:11px;border-radius:50%;display:inline-block}.cx-chip.on{border-color:var(--accent,#8a5a34);box-shadow:0 0 0 1px var(--accent,#8a5a34)}.cx-chip.off{opacity:.45}',
     '#cx-panel .cx-chips .cx-chip:not(.on):not(.off){opacity:1}',
     '.cx-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.cx-filters input{padding:7px 10px;border:1px solid var(--border,#e0ddd6);border-radius:8px;font-size:13px;background:#fff;width:320px;max-width:100%;flex:0 1 320px;margin:0;display:inline-block}.cx-filters button{margin:0}',
+    '.cx-pg{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:11.5px;font-weight:600;white-space:nowrap}.cx-pg-wait{background:#fbefdc;color:#8a5a14}.cx-pg-ok{background:#e3f1e6;color:#2f6b3a}.cx-pg-half{background:#e8eefb;color:#2c5aa0}.cx-invtx{font-size:12px;font-weight:600;color:#3d3730;font-variant-numeric:tabular-nums}.cx-invtx0{color:#b3a996}.lc-tot{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}',
     '.cx-cols{display:grid;grid-template-columns:.9fr 1.2fr 1.2fr 1.2fr 1.2fr;gap:12px;margin-bottom:12px}',
     '.cx-col{border:1px solid var(--border,#e0ddd6);border-radius:12px;background:#fff;display:flex;flex-direction:column;min-width:0;position:relative}',
     '.cx-col:not(:last-child)::after{content:"›";position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--muted,#766f64);background:var(--panel,#fff);line-height:1;z-index:1}',
