@@ -1354,7 +1354,19 @@ async function cxProjAction(a, o) {
       if (typeof mpLoad === 'function') mpLoad();
       return;
     }
-    if (a === 'open') { await full(); return restoreFavoriteProject(proj); }
+    if (a === 'open') {
+      await full();
+      // 28/11 (Matt: "no orders, ao abrir o projeto ele vem aberto, podendo editar
+      // tudo... deve entrar travado depois que foi pra produção"): projeto que já
+      // virou pedido abre no modo SÓ LEITURA (openFrozenProjectReadOnly, portal-09):
+      // olhar, medir, plano técnico e 3D; qualquer alteração é desfeita.
+      const doPedido = !o._proj;
+      if ((proj.frozen_order_id || doPedido) && typeof openFrozenProjectReadOnly === 'function') {
+        if (!proj.frozen_order_id) proj.frozen_order_id = o.id;
+        return openFrozenProjectReadOnly(proj);
+      }
+      return restoreFavoriteProject(proj);
+    }
     if (a === 'share') { await full(); await shareProjectFavorite(proj); return; }
     if (a === 'v3d') { await full(); await view3DFavoriteProject(proj); return; }
     if (a === 'rename' || a === 'folder') {
@@ -2955,7 +2967,7 @@ document.addEventListener('click', (e) => {
     e.stopPropagation();
     const o = cxState.scope && cxAllRows().find((x) => x.id === b.getAttribute('data-id'));
     if (!o) return;
-    (async () => { try { const proj = { id: o._pid, name: o._pname }; await fetchProjectFullRow(proj); restoreFavoriteProject(proj); } catch (err) { alert((err && err.message) || String(err)); } })();
+    (async () => { try { const proj = { id: o._pid, name: o._pname }; await fetchProjectFullRow(proj); if (proj.frozen_order_id && typeof openFrozenProjectReadOnly === 'function') return openFrozenProjectReadOnly(proj); restoreFavoriteProject(proj); } catch (err) { alert((err && err.message) || String(err)); } })();
     return;
   }
   if (a === 'sendfab') { e.stopPropagation(); e.preventDefault(); return cxSendFactoryOpen(b.getAttribute('data-id')); }
