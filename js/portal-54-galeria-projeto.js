@@ -183,7 +183,17 @@
     pinta();
   }
   const SEL = '.po-myproj-card-image-wrap img, img.cx-pimg';
-  function decoraTudo() { document.querySelectorAll(SEL).forEach(decora); }
+  // 28/11: botões do cartão ganharam ícone (css/style.css) — o emoji que vem
+  // no texto (🎥 Ver em 3D, 🔗 Compartilhar, 📁 Pasta) duplicava e cortava o rótulo.
+  const EMOJI_INICIO = /^[\s\u2000-\u3300\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\u200D]+/;
+  function limpaEmojis() {
+    document.querySelectorAll('.po-myproj-card-actions > button, .cx-pacts > button').forEach((b) => {
+      if (b.childElementCount) return;
+      const tx = b.textContent, novo = tx.replace(EMOJI_INICIO, '');
+      if (novo !== tx && novo.trim()) b.textContent = novo;
+    });
+  }
+  function decoraTudo() { limpaEmojis(); document.querySelectorAll(SEL).forEach(decora); }
 
   // clique na foto do cartão → galeria (captura: passa na frente do lightbox antigo)
   document.addEventListener('click', (e) => {
