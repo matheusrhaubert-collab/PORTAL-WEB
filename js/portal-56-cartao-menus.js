@@ -66,7 +66,8 @@
     if (document.getElementById('lcm-css')) return;
     const s = document.createElement('style'); s.id = 'lcm-css';
     s.textContent = `
-.lc-btns:has(.lc-mb){flex-wrap:nowrap}
+
+.lc-btns:has(.lc-mb) .lc-b{padding:0 10px!important}
 .lc-btns .lc-mb{gap:6px!important}
 .lc-btns .lc-mb svg{flex:none}
 .lc-btns .lc-mb .lcm-car{width:9px;height:9px;opacity:.55;margin-left:1px}
@@ -152,13 +153,29 @@
 
   // ---------- popover ----------
   let aberto = null; // botão que abriu
+  let acompanha = null;
   function fecha() {
     const p = document.getElementById('lcm-pop'); if (p) p.remove();
+    document.querySelectorAll('.lc-mb.is-on').forEach((x) => x.classList.remove('is-on'));
+    ultimoRect = null;
     if (aberto) aberto.classList.remove('is-on');
     aberto = null;
   }
+  // A Central redesenha os cartões (mpRender) enquanto o menu carrega — aí o botão
+  // original sai da página e o retângulo dele vira 0,0 (28/11: o menu ia pro canto
+  // de cima). Pega o botão novo (mesmo data-lcm + data-id) ou a última posição boa.
+  let ultimoRect = null;
+  function botaoVivo(b) {
+    if (b && b.isConnected) return b;
+    const n = b && document.querySelector('[data-lcm="' + b.dataset.lcm + '"][data-id="' + (window.CSS && CSS.escape ? CSS.escape(b.dataset.id) : b.dataset.id) + '"]');
+    if (n) n.classList.add('is-on');
+    return n;
+  }
   function posiciona(pop, b) {
-    const r = b.getBoundingClientRect();
+    const vivo = botaoVivo(b);
+    const r0 = vivo ? vivo.getBoundingClientRect() : null;
+    const r = (r0 && (r0.width || r0.height)) ? (ultimoRect = r0) : ultimoRect;
+    if (!r) return;
     const w = pop.offsetWidth, hgt = pop.offsetHeight;
     let left = Math.min(r.left, window.innerWidth - w - 10); left = Math.max(10, left);
     let top = r.bottom + 6;
@@ -185,6 +202,9 @@
       if (aberto !== b) return;
       pop.innerHTML = h; posiciona(pop, b);
     }
+    // redesenho da Central com o menu aberto: acompanha o botão novo
+    clearInterval(acompanha);
+    acompanha = setInterval(() => { const p = document.getElementById('lcm-pop'); if (!p || !aberto) { clearInterval(acompanha); return; } if (!aberto.isConnected) posiciona(p, aberto); }, 250);
   }
 
   // botões do cartão

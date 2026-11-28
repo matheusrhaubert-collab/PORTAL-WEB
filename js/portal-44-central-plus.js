@@ -1295,7 +1295,9 @@ function cxCartaoEtapas(o) {
   // de fora o abrir no editor"): 3 botões. Os menus flutuantes moram no portal-56.
   const MN = window.LegnoCartaoMenu;
   if (MN) {
-    const it = (k, txt, attrs, cls, cor) => '<button type="button" class="lcm-i' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + MN.ico(k, cor) + '<span class="lcm-tx">' + cEsc(txt) + '</span></button>';
+    // tira o emoji que vem no texto do botão antigo ("🖥 Ver em 3D", "📁 Pasta"…): o ícone já está no menu
+    const semEmoji = (x) => String(x || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    const it = (k, txt, attrs, cls, cor) => '<button type="button" class="lcm-i' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + MN.ico(k, cor) + '<span class="lcm-tx">' + cEsc(semEmoji(txt)) + '</span></button>';
     const pjA = (a) => 'data-cx="pj" data-a="' + a + '" data-id="' + id + '"';
     const grp = (tit, h) => h ? '<div class="lcm-g">' + (tit ? '<div class="lcm-h">' + cEsc(tit) + '</div>' : '') + h + '</div>' : '';
     const L = { pt: ['Cliente', 'Projeto', 'Organizar'], en: ['Client', 'Project', 'Organize'], es: ['Cliente', 'Proyecto', 'Organizar'] }[(typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'en'] || ['Client', 'Project', 'Organize'];
@@ -1316,7 +1318,7 @@ function cxCartaoEtapas(o) {
     const car = '<svg class="lcm-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
     const docsB = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="' + id + '" data-pid="' + cEsc(pid || '') + '" data-oid="' + cEsc(ehProj ? '' : o.id) + '" data-folder="' + cEsc(o._folder || '') + '" data-terms="' + (!ehProj && window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '1' : '') + '">'
       + MN.ico('doc') + cEsc(MN.t('docs')) + dot + car + '</button>';
-    const actsB = acoes ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="' + id + '" title="' + cEsc(MN.t('acts')) + '" aria-label="' + cEsc(MN.t('acts')) + '" style="width:34px;padding:0!important;justify-content:center">' + MN.ico('dots') + '</button>' : '';
+    const actsB = acoes ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="' + id + '" aria-label="' + cEsc(MN.t('acts')) + '">' + cEsc(MN.t('acts')) + car + '</button>' : '';
     projBtns = (ehProj ? pj('open', lcT('abrir'), 'pri') : temProj ? pj('open', lcT('ver')) : '') + docsB + actsB;
   } else if (ehProj) {
     projBtns = pj('open', lcT('abrir'), 'pri') + (window.LegnoPropostaCliente ? cx('cprop', LegnoPropostaCliente.label(), 'go') : '') + pj('rename', T('fav.rename_btn')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) + pj('folder', T('fav.folder_btn'))
