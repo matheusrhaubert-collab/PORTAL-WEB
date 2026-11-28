@@ -212,7 +212,7 @@
         </div>
         <div id="po-aiR-after" style="display:none;margin-top:14px;gap:8px;flex-wrap:wrap;align-items:center;">
           <div id="po-aiR-warn2" style="flex-basis:100%;font-size:12.5px;color:#8a3b2e;margin-bottom:6px;"></div>
-          <a id="po-aiR-dl" class="po-btn-primary" style="padding:10px 16px;text-decoration:none;" download="render-ia.png"></a>
+          <a id="po-aiR-dl" class="po-btn-primary" style="padding:10px 16px;text-decoration:none;" download="render-ia.jpg"></a>
           <button type="button" id="po-aiR-retry" class="po-btn-secondary" style="padding:10px 16px;"></button>
         </div>
       </div>`;
@@ -340,6 +340,31 @@
         sl && !sl.oculto && sl.ledConfigs && Object.keys(sl.ledConfigs).some((k) => { const v = sl.ledConfigs[k]; if (!v) return false; if (typeof Pricing !== 'undefined' && Pricing.ledLista) return Pricing.ledLista(v).length > 0; return Array.isArray(v) ? v.length > 0 : true; }));
     } catch (e) { return false; }
   }
+  // Aviso gravado NA imagem (28/11, Matt: "quero uma referência nas imagens de
+  // IA: imagem gerada por IA, pode haver divergência do pedido executivo, mera
+  // imagem ilustrativa aproximada") — vai junto pra onde a imagem for.
+  const CARIMBO = {
+    pt: '* Imagem gerada por IA. Pode haver divergência do pedido executivo. Mera imagem ilustrativa aproximada.',
+    en: '* AI-generated image. It may differ from the executive order. Approximate illustrative image only.',
+    es: '* Imagen generada por IA. Puede haber diferencias con el pedido ejecutivo. Imagen ilustrativa aproximada.'
+  };
+  async function carimbaIA(dataUrl, lg) {
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
+      const W = img.naturalWidth, H = img.naturalHeight; if (!W || !H) return dataUrl;
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+      const txt = CARIMBO[lg] || CARIMBO.en;
+      let fs = Math.max(12, Math.round(W * 0.016));
+      g.font = '600 ' + fs + 'px Arial, Helvetica, sans-serif';
+      while (g.measureText(txt).width > W * 0.94 && fs > 9) { fs--; g.font = '600 ' + fs + 'px Arial, Helvetica, sans-serif'; }
+      const band = Math.round(fs * 2.2);
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, H - band, W, band);
+      g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center';
+      g.fillText(txt, W / 2, H - band / 2);
+      return cv.toDataURL('image/jpeg', 0.92);
+    } catch (e) { console.warn('Render com IA: carimbo', e); return dataUrl; }
+  }
   async function runAi(baseUrl, cam) {
     openModal();
     resetView();
@@ -374,9 +399,9 @@
         try { if (error && error.context && typeof error.context.json === 'function') { const b = await error.context.json(); if (b && b.error) msg = b.error; } } catch (e) { /* mantém */ }
         throw new Error(msg);
       }
-      state.aiDataUrl = data.imageDataUrl;
+      state.aiDataUrl = await carimbaIA(data.imageDataUrl, lang());
       const ai = q('po-aiR-ai');
-      ai.src = data.imageDataUrl; ai.style.display = 'block';
+      ai.src = state.aiDataUrl; ai.style.display = 'block';
       setStatus('');
       // termo no fim, no idioma da tela
       state.lang = lang();
@@ -476,5 +501,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach);
   else attach();
-  window.LegnoRenderIA = { open: onButton, recordsHtml };
+  window.LegnoRenderIA = { open: onButton, recordsHtml, carimba: carimbaIA };
 })();

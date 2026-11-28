@@ -266,9 +266,12 @@
         try { if (error && error.context && typeof error.context.json === 'function') { const b = await error.context.json(); if (b && b.error) msg = b.error; } } catch (e) { /* mantém msg */ }
         throw new Error(msg);
       }
-      resultImg.src = data.imageDataUrl;
+      // aviso de imagem de IA gravado na imagem (28/11, portal-53)
+      let imgIA = data.imageDataUrl;
+      try { if (window.LegnoRenderIA && LegnoRenderIA.carimba) imgIA = await LegnoRenderIA.carimba(imgIA, (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en'); } catch (e) { /* sem carimbo */ }
+      resultImg.src = imgIA;
       resultImg.style.display = 'block';
-      await saveDecorated(data.imageDataUrl);
+      await saveDecorated(imgIA);
       status.style.color = '#2f6b3a';
       status.textContent = t('done');
     } catch (err) {

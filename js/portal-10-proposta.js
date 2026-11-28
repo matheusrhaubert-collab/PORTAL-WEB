@@ -617,6 +617,7 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
         doc.roundedRect(x, y, cw, ch, 1.5, 1.5, 'FD');
         const rgb = hexRgb(c.hex) || [220, 214, 204];
         doc.setFillColor(rgb[0], rgb[1], rgb[2]); doc.roundedRect(x + 2.5, y + 2.5, 19, ch - 5, 1, 1, 'F');
+        if (c.texData) { try { doc.addImage(c.texData, 'JPEG', x + 2.5, y + 2.5, 19, ch - 5); } catch (e) { /* fica a cor */ } }
         doc.setFontSize(7.5); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED); doc.text(String(c.papel).toUpperCase(), x + 24.5, y + 7);
         doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
         doc.text(doc.splitTextToSize(c.nome + (c.vidro ? ' (' + S.vidro + ')' : c.metal ? ' (' + S.metal + ')' : ''), cw - 27).slice(0, 2), x + 24.5, y + 12.5);
@@ -647,12 +648,17 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
       if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
       // 4) PUXADORES E ACESSÓRIOS — cada item com a descrição e a quantidade
-      sub(S.acess);
+      // 28/11 (Matt: "deve estar separado nos acessórios"): Puxadores e
+      // Acessórios em seções separadas — puxador = item que bate com um
+      // modelo do seletor de puxador (spec.fotos); o resto é acessório.
       const comp = Object.keys(spec.comprados).sort();
-      if (!comp.length) linha('', S.nenhum);
+      const ehPux = (k) => !!(spec.fotos && Object.prototype.hasOwnProperty.call(spec.fotos, k));
+      const puxs = comp.filter(ehPux), accs = comp.filter((k) => !ehPux(k));
       const qtdTxt = (e) => e.unit === 'm' ? (Math.round(e.qty * 100) / 100) + ' ' + S.m : Math.round(e.qty) + ' ' + S.un;
-      const comFoto = comp.filter((k) => spec.fotosData && spec.fotosData[k]);
-      const semFoto = comp.filter((k) => !(spec.fotosData && spec.fotosData[k]));
+      sub(S.pux || S.acess);
+      if (!puxs.length) linha('', S.nenhum);
+      const comFoto = puxs.filter((k) => spec.fotosData && spec.fotosData[k]);
+      const semFoto = puxs.filter((k) => !(spec.fotosData && spec.fotosData[k]));
       if (comFoto.length) {
         const fc = 3, fg = 4, fw = (contentWidth - fg * (fc - 1)) / fc, fh = 32;
         comFoto.forEach((k, i) => {
@@ -669,6 +675,10 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
         y += fh + 6; doc.setTextColor(0);
       }
       semFoto.forEach((k) => { linha(qtdTxt(spec.comprados[k]), k); });
+      y += 2;
+      sub(S.acc || S.acess);
+      if (!accs.length) linha('', S.nenhum);
+      accs.forEach((k) => { linha(qtdTxt(spec.comprados[k]), k); });
       y += 4;
     }
     function newPage(sectionTitle) {
@@ -1543,11 +1553,15 @@ function proposalSpecDoProjeto() {
     const q = (Number(r.quantity) || 1) * mult;
     if (r.slide_model_name && Number(r.slides_per_unit) > 0) add(spec.corredicas, r.slide_model_name, Number(r.slides_per_unit) * q, 'rail');
     if (r.hinge_model_name && Number(r.hinge_count) > 0) add(spec.dobradicas, r.hinge_model_name, Number(r.hinge_count) * q);
-    if (r.purchased_item_name && Number(r.purchased_item_qty) > 0) add(spec.comprados, r.purchased_item_name, r.purchased_item_qty, r.purchased_item_unit || 'un');
+    // item comprado entra mesmo sem qtd cadastrada (28/11, Matt: "tem uma trash e não mostrou como acessório")
+    if (r.purchased_item_name) add(spec.comprados, r.purchased_item_name, Number(r.purchased_item_qty) > 0 ? r.purchased_item_qty : 1, r.purchased_item_unit || 'un');
+    (r.lift_kit || []).forEach((k) => { if (k) add(spec.comprados, k.purchased_item_name || k.code, Number(k.qty) || 1, k.unit || 'un'); });
     if (r.support_purchased_item_name && Number(r.support_purchased_item_qty) > 0) add(spec.comprados, r.support_purchased_item_name, r.support_purchased_item_qty, 'un');
     if (r.drawer_model) add(spec.gavetas, r.drawer_model, q);
     if (Array.isArray(r.breakdown)) anda(r.breakdown, q);
     if (Array.isArray(r.children)) anda(r.children, q);
+    // módulo dentro de módulo (Construtor: Trash, Spice…) vem em child_breakdown
+    if (Array.isArray(r.child_breakdown)) anda(r.child_breakdown, r.is_module ? q : mult);
   });
   (typeof proposalSlotsInOrder === 'function' ? proposalSlotsInOrder() : (projectSlots || [])).forEach((slot) => {
     if (!slot || !slot.module || slot.module.visual_only || slot.module.is_decoration) return;
@@ -1559,7 +1573,7 @@ function proposalSpecDoProjeto() {
       const papel = (papeis.find((x) => x.id === roleId) || {}).name || '—';
       const k = papel + '|' + c.name;
       if (coresVistas[k]) return; coresVistas[k] = 1;
-      spec.cores.push({ papel, nome: c.name, hex: c.swatch_hex || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
+      spec.cores.push({ papel, nome: c.name, hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
     });
   });
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
@@ -1588,18 +1602,31 @@ async function proposalFotoDataUrl(url) {
     return await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(b); });
   } catch (e) { return null; }
 }
+// Textura da cor (EGGER etc.) → recorte quadrado JPEG pequeno pro cartão da
+// especificação (28/11, Matt: "não subiu as cores nos quadrinhos" — o
+// swatch_hex dessas cores é cinza; a cor de verdade está na textura).
+async function proposalTexturaDataUrl(url) {
+  if (!url) return null;
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const lado = Math.min(img.naturalWidth, img.naturalHeight); if (!lado) return null;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 240;
+    cv.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 240, 240);
+    return cv.toDataURL('image/jpeg', 0.85);
+  } catch (e) { return null; }
+}
 const PROPOSAL_SPEC_TXT = {
-  pt: { titulo: 'Especificação técnica', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', fix: 'Fixação',
+  pt: { titulo: 'Especificação técnica', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', pux: 'Puxadores', acc: 'Acessórios', fix: 'Fixação',
     chapa: 'Chapa', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Fita de borda', fita_v: 'PVC 1 mm, aplicada em todas as bordas (inclusive as que não aparecem), selando o substrato',
     caixa: 'Caixa', caixa_v: 'Estrutura em 3/4" (19 mm) com fundo estrutural em 3/4"', fix_v: 'Sistema de fixação com minifix e cavilhas',
     corr: 'Corrediças', dob: 'Dobradiças', gav: 'Gavetas', pares: 'pares', un: 'un', m: 'm', nenhum: 'Nenhum item neste projeto.', vidro: 'vidro', metal: 'alumínio',
     pv: 'Porta de vidro', pv_v: 'Perfil de alumínio anodizado {perfil} com vidro 1/8" (3 mm) {vidro}', p_black: 'preto', p_champ: 'champagne', v_inc: 'incolor', v_brz: 'bronze', v_fum: 'fumê' },
-  en: { titulo: 'Technical specification', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', fix: 'Assembly',
+  en: { titulo: 'Technical specification', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', pux: 'Handles', acc: 'Accessories', fix: 'Assembly',
     chapa: 'Panels', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Edge banding', fita_v: '1 mm PVC, applied on all edges (including non-visible ones), sealing the substrate',
     caixa: 'Cabinet box', caixa_v: '3/4" (19 mm) structure with 3/4" structural back', fix_v: 'Minifix cam-lock and dowel assembly system',
     corr: 'Drawer slides', dob: 'Hinges', gav: 'Drawers', pares: 'pairs', un: 'pcs', m: 'm', nenhum: 'No items in this project.', vidro: 'glass', metal: 'aluminum',
     pv: 'Glass doors', pv_v: '{perfil} anodized aluminum frame with 1/8" (3 mm) {vidro} glass', p_black: 'Black', p_champ: 'Champagne', v_inc: 'clear', v_brz: 'bronze', v_fum: 'smoked' },
-  es: { titulo: 'Especificación técnica', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', fix: 'Fijación',
+  es: { titulo: 'Especificación técnica', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', pux: 'Tiradores', acc: 'Accesorios', fix: 'Fijación',
     chapa: 'Tablero', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Canto', fita_v: 'PVC 1 mm, aplicado en todos los cantos (incluso los no visibles), sellando el sustrato',
     caixa: 'Caja', caixa_v: 'Estructura en 3/4" (19 mm) con fondo estructural de 3/4"', fix_v: 'Sistema de fijación con minifix y tarugos',
     corr: 'Correderas', dob: 'Bisagras', gav: 'Cajones', pares: 'pares', un: 'un', m: 'm', nenhum: 'Ningún ítem en este proyecto.', vidro: 'vidrio', metal: 'aluminio',
@@ -1675,6 +1702,7 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
             const sp = proposalSpecDoProjeto();
             sp.fotosData = {};
             for (const nome of Object.keys(sp.fotos || {})) { const d = await proposalFotoDataUrl(sp.fotos[nome]); if (d) sp.fotosData[nome] = d; }
+            for (const c of (sp.cores || [])) { if (c.tex) c.texData = await proposalTexturaDataUrl(c.tex); }
             return sp;
           } catch (e) { console.warn('[proposta] especificação', e); return null; }
         })(),

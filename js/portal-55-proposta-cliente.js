@@ -31,7 +31,7 @@
   const TXT = {
     pt: { titulo: 'Proposta do cliente', pasta: 'Pasta', proj: 'Projeto', sug: 'Valor sugerido', man: 'Valor manual', vale: 'Vale', total: 'Total',
       dica: 'Deixe em branco pra usar o sugerido. O valor manual vale pra proposta e pro pedido (é repartido nos módulos na proposta).',
-      cliente: 'Nome do cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma da proposta e do link', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
+      cliente: 'Nome do cliente', vend: 'Vendedor', novo_cli: '+ Novo cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma da proposta e do link', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
       fechar: 'Fechar', salvo: 'Valores salvos.', gerando: 'Gerando a proposta… (a tela de trás pisca enquanto os projetos são lidos)', pdf_ok: 'Proposta gerada e baixada (veja a pasta Downloads). Ela também fica nos documentos do card.', subindo: 'Subindo o PDF…', criando: 'Criando o link…',
       link_ok: 'Link de aprovação pronto. Mande pro cliente:', copiar: 'Copiar link', copiado: 'Copiado!', whats: 'WhatsApp', email: 'E-mail', abrir: 'Abrir',
       need356: 'Falta rodar a migration 356 no Supabase (proposta do cliente).', erro: 'Não deu: ',
@@ -40,7 +40,7 @@
       rec: 'Aceite da proposta pelo cliente', quem: 'Assinado por', quando: 'Data e hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Impressão digital do texto (SHA-256)', valores: 'Valores aceitos', imprimir: 'Imprimir' },
     en: { titulo: 'Client proposal', pasta: 'Folder', proj: 'Project', sug: 'Suggested price', man: 'Manual price', vale: 'Final', total: 'Total',
       dica: 'Leave blank to use the suggested price. The manual price is used in the proposal and the order (spread across the modules in the proposal).',
-      cliente: 'Client name', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Proposal and link language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
+      cliente: 'Client name', vend: 'Salesperson', novo_cli: '+ New client', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Proposal and link language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
       fechar: 'Close', salvo: 'Prices saved.', gerando: 'Generating the proposal… (the screen behind flickers while projects are read)', pdf_ok: 'Proposal generated and downloaded (check your Downloads folder). It is also saved in the card documents.', subindo: 'Uploading the PDF…', criando: 'Creating the link…',
       link_ok: 'Approval link ready. Send it to the client:', copiar: 'Copy link', copiado: 'Copied!', whats: 'WhatsApp', email: 'Email', abrir: 'Open',
       need356: 'Migration 356 must be run in Supabase (client proposal).', erro: 'Could not: ',
@@ -49,7 +49,7 @@
       rec: 'Client acceptance of the proposal', quem: 'Signed by', quando: 'Date and time (server)', ip: 'IP', nav: 'Browser', hash: 'Text fingerprint (SHA-256)', valores: 'Accepted prices', imprimir: 'Print' },
     es: { titulo: 'Propuesta del cliente', pasta: 'Carpeta', proj: 'Proyecto', sug: 'Precio sugerido', man: 'Precio manual', vale: 'Final', total: 'Total',
       dica: 'Déjalo en blanco para usar el sugerido. El precio manual vale para la propuesta y el pedido (se reparte entre los módulos).',
-      cliente: 'Nombre del cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma de la propuesta y del enlace', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
+      cliente: 'Nombre del cliente', vend: 'Vendedor', novo_cli: '+ Nuevo cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma de la propuesta y del enlace', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
       fechar: 'Cerrar', salvo: 'Precios guardados.', gerando: 'Generando la propuesta… (la pantalla de atrás parpadea mientras se leen los proyectos)', pdf_ok: 'Propuesta generada y descargada (revisa la carpeta Descargas). También queda en los documentos de la tarjeta.', subindo: 'Subiendo el PDF…', criando: 'Creando el enlace…',
       link_ok: 'Enlace de aprobación listo. Envíalo al cliente:', copiar: 'Copiar enlace', copiado: '¡Copiado!', whats: 'WhatsApp', email: 'Correo', abrir: 'Abrir',
       need356: 'Falta ejecutar la migration 356 en Supabase (propuesta del cliente).', erro: 'No se pudo: ',
@@ -134,7 +134,7 @@
 #pcl .pcl-row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}#pcl .pcl-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#5c564d;flex:1 1 220px}
 #pcl .pcl-row input,#pcl .pcl-row select{padding:8px 10px;border:1.5px solid #d8d0c3;border-radius:8px;font:inherit;font-size:14px}
 #pcl .pcl-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-#pcl .pcl-b{height:36px;padding:0 16px;border-radius:8px;border:1.5px solid #d8d0c3;background:#fff;color:#2b2621;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#pcl .pcl-b{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;vertical-align:middle;margin:0;text-decoration:none;line-height:1;height:36px;padding:0 16px;border-radius:8px;border:1.5px solid #d8d0c3;background:#fff;color:#2b2621;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 #pcl .pcl-b.pri{background:#2b2621;color:#fff;border-color:#2b2621}#pcl .pcl-b.go{background:#1f7a4d;color:#fff;border-color:#1f7a4d}#pcl .pcl-b:disabled{opacity:.45;cursor:default}
 #pcl .pcl-msg{font-size:13px;margin-top:10px;min-height:18px}
 #pcl .pcl-link{margin-top:14px;padding:14px;border-radius:10px;background:#eef6ef;border:1px solid #bcdcc4}
@@ -163,6 +163,27 @@
   function msg(txt, cor) { const e = document.getElementById('pcl-msg'); if (e) { e.textContent = txt || ''; e.style.color = cor || '#6b6259'; } }
   function trava(on) { const ov = document.getElementById('pcl'); if (ov) ov.style.background = on ? 'rgba(20,18,16,.96)' : ''; document.querySelectorAll('#pcl .pcl-b').forEach((b) => { if (b.dataset.a !== 'fechar') b.disabled = on; }); }
 
+  // Equipe da loja (account_team, migration 308) → opções do dropdown de vendedor.
+  // Nome: o mesmo que a Central mostra (cxState.scope.nomes); sem nome, o e-mail.
+  async function carregaVendedores() {
+    const sel = document.getElementById('pcl-vend'); if (!sel) return;
+    try {
+      const card = await supabaseClient.rpc('my_account_card');
+      const conta = card.data && (Array.isArray(card.data) ? (card.data[0] || {}).id : card.data.id);
+      const tm = await supabaseClient.rpc('account_team', conta ? { p_account: conta } : {});
+      if (tm.error) throw tm.error;
+      const nomes = (typeof cxState !== 'undefined' && cxState.scope && cxState.scope.nomes) || {};
+      const lista = [];
+      (tm.data || []).filter((x) => x.active !== false && (!conta || x.account_id === conta)).forEach((x) => {
+        const n = String(nomes[x.user_id] || x.email || '').trim();
+        if (n && lista.indexOf(n) < 0) lista.push(n);
+      });
+      if (st.vendedor && lista.indexOf(st.vendedor) < 0) lista.unshift(st.vendedor);
+      if (!lista.length) return;
+      sel.innerHTML = lista.map((n) => '<option' + (n === st.vendedor ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+      if (!st.vendedor) st.vendedor = sel.value;
+    } catch (e) { console.warn('[proposta] vendedores', e); }
+  }
   async function abrir(o) {
     css();
     st = { pids: (o.pids || []).filter(Boolean), pasta: o.pasta || null, nomes: o.nomes || {}, sugeridos: o.sugeridos || {}, loja: o.loja || '', vendedor: o.vendedor || '', cliente: o.cliente || '' };
@@ -171,6 +192,9 @@
     const m = document.createElement('div'); m.id = 'pcl';
     m.innerHTML = '<div class="pcl-box"><h3>' + esc(t('titulo')) + '</h3><div class="pcl-sub" id="pcl-sub"></div><div id="pcl-tab">…</div>'
       + '<div class="pcl-dica">' + esc(t('dica')) + '</div>'
+      // 28/11 (Matt): vendedor num dropdown com a equipe da loja + botão Novo cliente
+      + '<div class="pcl-row" style="align-items:flex-end"><label>' + esc(t('vend')) + '<select id="pcl-vend"><option>' + esc(st.vendedor || '—') + '</option></select></label>'
+      + '<button type="button" class="pcl-b" data-a="novocli" style="flex:0 0 auto;height:38px">' + esc(t('novo_cli')) + '</button></div>'
       + '<div class="pcl-row"><label>' + esc(t('cliente')) + '<input id="pcl-cli" type="text" autocomplete="off" value="' + esc(st.cliente) + '"></label>'
       + '<label>' + esc(t('c_email')) + '<input id="pcl-mail" type="email" autocomplete="off"></label></div>'
       + '<div class="pcl-row"><label>' + esc(t('c_tel')) + '<input id="pcl-tel" type="tel" autocomplete="off"></label>'
@@ -183,11 +207,14 @@
       + '<div class="pcl-msg" id="pcl-msg"></div><div id="pcl-link"></div></div>';
     document.body.appendChild(m);
     m.querySelector('#pcl-dias').addEventListener('input', mostraAte);
+    m.querySelector('#pcl-vend').addEventListener('change', (e) => { st.vendedor = e.target.value; m.querySelector('#pcl-sub').textContent = [st.pasta ? t('pasta') + ': ' + st.pasta : '', st.loja, st.vendedor].filter(Boolean).join(' · '); });
+    carregaVendedores();
     m.querySelector('#pcl-sub').textContent = [st.pasta ? t('pasta') + ': ' + st.pasta : '', st.loja, st.vendedor].filter(Boolean).join(' · ');
     m.addEventListener('click', (e) => {
       const b = e.target.closest && e.target.closest('.pcl-b'); if (!b) return;
       const a = b.dataset.a;
       if (a === 'fechar') return fecha();
+      if (a === 'novocli') { ['pcl-cli', 'pcl-mail', 'pcl-tel', 'pcl-end'].forEach((id) => { const i = document.getElementById(id); if (i) i.value = ''; }); const c = document.getElementById('pcl-cli'); if (c) c.focus(); return; }
       if (a === 'salvar') return salvar(true);
       if (a === 'gerar') return gerar(false);
       if (a === 'enviar') return gerar(true);
