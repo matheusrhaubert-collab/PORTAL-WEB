@@ -4206,7 +4206,8 @@ function mpMenuHtml(f) {
     + it('rename', I18n.t('fav.folder_rename_btn'))
     + (podeEnviar ? it('send', I18n.t('fav.folder_send_btn')) : '')
     + (window.LEGNO_IS_ADMIN === true || mpAdminCache === true ? it('budget', mpT('budget_btn')) : '')
-    + it('archive', mpT(f.arquivada ? 'unarchive' : 'archive'), '', mpState.archCol ? '' : mpT('archive_needs_migration'))
+    // Arquivar oculto (28/11, Matt) — só aparece pra DESARQUIVAR o que já está arquivado
+    + (f.arquivada ? it('archive', mpT('unarchive')) : '')
     + it('delete', I18n.t('fav.folder_delete_btn'), 'is-danger')
     + '</div>';
 }

@@ -999,7 +999,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
       + it('rename', T('fav.folder_rename_btn'))
-      + ((meus || adm) && temProj && typeof mpArchive === 'function' ? it('archive', T('mp.archive')) : ''))
+      // Arquivar saiu do menu (28/11, Matt: "oculta o arquivar" — o Perdido com motivo faz esse papel)
+      + '')
     // risco — PASTA PERDIDA (23/11, Matt: "coloca lost na pasta toda"): todos os projetos em construção da pasta, um motivo só
     + grupo(((cxAdmin() || meus) && window.LegnoMinhaEmpresa && itens.some((o) => o._proj) ? it('lost', fdT('lost'), 'is-danger') : '')
       + ((meus || adm) ? it('delete', T('fav.folder_delete_btn'), 'is-danger') : '')) + '</div>';

@@ -6958,3 +6958,21 @@ body .mp-exp-box .po-myproj-card-actions > button { width: auto !important; flex
 body .mp-exp-box .po-myproj-card-actions > .po-proj-fav-load { height: 32px; padding: 0 16px !important; }
 body .mp-exp-box .po-myproj-card-actions > .po-proj-fav-folder { grid-column: auto; }
 body .mp-exp-box .po-myproj-card-actions > .po-proj-fav-delete { margin: 0 0 0 auto !important; height: 32px; }
+
+/* 28/11 — cartão da Central pra projeto de OUTRA conta (.cx-pcard, portal-44)
+   igual ao cartão deitado dos meus projetos: dados à esquerda, botões numa
+   fileira só, Excluir na ponta direita. */
+body .cx-pcard { align-items: stretch !important; max-width: 1100px; }
+body .cx-pcard .cx-pimg { width: 220px !important; height: 140px !important; }
+body .cx-pbody { flex: 1 1 auto; min-width: 0; text-align: left !important; display: flex; flex-direction: column; gap: 4px; }
+body .cx-pbody > * { text-align: left !important; }
+body .cx-pbody > b { font-size: 16px; }
+body .cx-pacts { display: flex !important; flex-wrap: wrap; align-items: center; gap: 6px !important; max-width: none !important; margin-top: 10px !important; }
+body .cx-pacts > button { width: auto !important; flex: 0 0 auto; padding: 0 12px !important; }
+body .cx-pacts > button[data-a='open'] { height: 32px; padding: 0 16px !important; }
+body .cx-pacts > button[data-a='del'] { margin: 0 0 0 auto !important; height: 32px; }
+/* mesmo "cartão" pros dois (borda, fundo, cantos, folgas) — 28/11, Matt: "deixa todas as contas igual no visual" */
+body .cx-pcard { border: 1px solid var(--border, #e3ddd3) !important; border-radius: 10px !important; background: var(--panel, #fff) !important; overflow: hidden; padding: 0 !important; gap: 0 !important; margin: 0 0 8px !important; }
+body .cx-pcard .cx-pimg { border-radius: 0 !important; }
+body .cx-pbody { padding: 14px 18px !important; justify-content: space-between; }
+body .cx-pbody .hint, body .mp-exp-box .po-myproj-card-meta { font-size: 12.5px !important; }
