@@ -1289,7 +1289,8 @@ function cxCartaoEtapas(o) {
       + '<div class="lc-btns">' + (podeEnviar ? cx('sendfab', sfT('btn'), 'go') : '') + '</div></div>';
   } else {
     const val = !preco ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
-      + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—') + kv(ivT('inv_total'), o._it != null ? '<span class="lc-big">' + cEsc(cMoney(o._it)) + '</span>' : '—');
+      + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—')
+      + '<div class="lc-tot"><span>' + cEsc(ivT('inv_total')) + '</span><span class="lc-big">' + (o._it != null ? cEsc(cMoney(o._it)) : '—') + '</span></div>';
     const relprod = cxAdmin() && o._s === 'pay' ? cx('relprod', cT('rel_prod'), 'go') : '';
     const pedBtns = relprod + (cxInvBtns(o) || '')
       + cx('openorder', odT('open') + ' →')
@@ -1297,10 +1298,9 @@ function cxCartaoEtapas(o) {
       + (cxPodeExcluir(o) ? cx('delorder', odT('del_btn'), 'lc-red lc-end') : '');
     const enviadoEm = o.submitted_at ? lcT('enviado_em') + ' ' + lcData(o.submitted_at) : '';
     sec2 = '<div class="lc-sec">' + hd(2, lcT('ped'), o._s === 'wait' || o._s === 'pay' ? 'on' : 'ok', cxStatusHtml(o), 'lc-stx')
-      + '<div><div class="lc-ttl">' + cEsc(lcT('pedido')) + ' ' + cEsc(fnum || '—') + '</div><div class="lc-sub">' + cEsc([o.po_name, enviadoEm].filter(Boolean).join(' · ')) + '</div></div>'
-      + (val ? '<div class="lc-kv">' + val + '</div>' : '')
-      + '<div class="lc-btns">' + pedBtns + '</div>'
-      + (cxMotivoNaoExclui(o) ? '<div class="lc-sub">' + cEsc(cxMotivoNaoExclui(o)) + '</div>' : '') + '</div>';
+      + '<div><div class="lc-ttl"' + (cxMotivoNaoExclui(o) ? ' title="' + cEsc(cxMotivoNaoExclui(o)) + '"' : '') + '>' + cEsc(lcT('pedido')) + ' ' + cEsc(fnum || '—') + '</div><div class="lc-sub">' + cEsc([o.po_name, enviadoEm].filter(Boolean).join(' · ')) + '</div></div>'
+      + (val ? '<div class="lc-kv lc-kv2">' + val + '</div>' : '')
+      + '<div class="lc-btns">' + pedBtns + '</div></div>';   // motivo de não excluir = dica no nº do pedido (cabia mal na altura fixa)
   }
 
   // ---- 3 entrega
@@ -1674,7 +1674,8 @@ function cxFlatTable(rows, principal) {
       const quem = cxUserName(o.client_user_id, [o]);
       const quemMail = cxUserMail(o.client_user_id, [o]) || quem;
       // botão DENTRO da célula de etapa (21/11: "na própria barra de status"; a última coluna some em tela estreita)
-      const envia = o._proj && (cxAdmin() || (o.client_user_id === cxMe() && !cxSeller()))
+      // 28/11 (Matt: "tira send to factory da linha de cima e deixa o de baixo"): o envio fica só no cartão de etapas
+      const envia = false && o._proj && (cxAdmin() || (o.client_user_id === cxMe() && !cxSeller()))
         ? ' <button type="button" class="cx-sendfab" data-cx="sendfab" data-id="' + cEsc(o.id) + '">' + cEsc(sfT('btn')) + '</button>' : '';
       const acao = (!soProj && !o._proj ? cxInvBtns(o) : '') + (!cxAdmin() ? '' : (o._s === 'pay' ? '<button type="button" class="secondary" data-cx="relprod" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_prod')) + '</button>'
         : o._s === 'prod' ? '<button type="button" class="secondary" data-cx="relpick" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_pick')) + '</button>'
@@ -3221,7 +3222,9 @@ function cxCss() {
     + '.lc-btns .pri{background:#2b2621!important;color:#fff!important;border-color:#2b2621!important}.lc-btns .go,.lc-btns .cx-mini-go{background:#6e4527!important;color:#fff!important;border-color:#6e4527!important}'
     + '.lc-btns .cx-mini-pay{background:#1f7a4d!important;color:#fff!important;border-color:#1f7a4d!important}.lc-btns .ok,.lc-btns .cx-mini-ok{color:#1f7a4d!important;border-color:#9fd3b6!important}'
     + '.lc-btns .lc-red{border:0!important;background:transparent!important;color:#9a2b1e!important}.lc-btns .lc-red:hover{background:#fbeeec!important}.lc-btns .lc-end{margin-left:auto!important}'
-    + '@media (max-width:1100px){.lc-card{grid-template-columns:180px 1fr 1fr}.lc-card .lc-sec:last-child{grid-column:2 / -1;border-top:1px solid #eee7dc}}'
+    + '.lc-card{height:236px}.lc-sec{overflow:hidden auto}.lc-gal{min-height:0}'
+    + '.lc-kv.lc-kv2{grid-template-columns:auto 1fr auto 1fr;column-gap:12px}.lc-kv2 .lc-tot{grid-column:1 / -1;display:flex;align-items:baseline;gap:10px;margin-top:2px}'
+    + '@media (max-width:1100px){.lc-card{height:auto}.lc-card{grid-template-columns:180px 1fr 1fr}.lc-card .lc-sec:last-child{grid-column:2 / -1;border-top:1px solid #eee7dc}}'
     + '.cx-obox{display:flex;flex-wrap:wrap;gap:10px 40px}.cx-ocol{min-width:200px}.cx-ocol h5{margin:0 0 6px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8a8073;font-weight:700}'
     + '.cx-okv{display:flex;gap:10px;font-size:12.5px;line-height:1.7}.cx-okv span{color:#8a8073;min-width:110px}.cx-okv b{font-weight:600;color:#2b251d}.cx-otools>div{margin-bottom:8px}'
     + '.cx-fstatus{margin-left:8px;font-weight:400}.cx-fquem{margin-left:8px;font-weight:400;font-size:11.5px;color:#7a6b55}',
