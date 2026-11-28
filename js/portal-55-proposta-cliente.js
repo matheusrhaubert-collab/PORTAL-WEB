@@ -170,16 +170,21 @@
     const sel = document.getElementById('pcl-vend'); if (!sel) return;
     try {
       const card = await supabaseClient.rpc('my_account_card');
-      const conta = card.data && (Array.isArray(card.data) ? (card.data[0] || {}).id : card.data.id);
+      const cd = card.data && (Array.isArray(card.data) ? (card.data[0] || {}) : card.data);
+      const conta = cd && cd.id;
+      // vendedor logado vê só ele mesmo (28/11, Matt); dono/gerente/financeiro/admin veem a equipe toda
+      const eu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null;
+      const soEu = !!(cd && cd.role === 'seller' && !(typeof cxAdmin === 'function' && cxAdmin()));
       const tm = await supabaseClient.rpc('account_team', conta ? { p_account: conta } : {});
       if (tm.error) throw tm.error;
       const nomes = (typeof cxState !== 'undefined' && cxState.scope && cxState.scope.nomes) || {};
       const lista = [];
-      (tm.data || []).filter((x) => x.active !== false && (!conta || x.account_id === conta)).forEach((x) => {
+      (tm.data || []).filter((x) => x.active !== false && (!conta || x.account_id === conta) && (!soEu || x.user_id === eu)).forEach((x) => {
         const n = String(nomes[x.user_id] || x.email || '').trim();
         if (n && lista.indexOf(n) < 0) lista.push(n);
       });
-      if (st.vendedor && lista.indexOf(st.vendedor) < 0) lista.unshift(st.vendedor);
+      if (soEu && lista.length) { st.vendedor = lista[0]; sel.disabled = lista.length < 2; }
+      if (!soEu && st.vendedor && lista.indexOf(st.vendedor) < 0) lista.unshift(st.vendedor);
       if (!lista.length) return;
       sel.innerHTML = lista.map((n) => '<option' + (n === st.vendedor ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
       if (!st.vendedor) st.vendedor = sel.value;
