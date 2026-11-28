@@ -47,7 +47,7 @@ const CX_COLORS = { build: '#a8a29a', wait: '#c58a2b', pay: '#7b6fd0', prod: '#2
 const cxState = {
   off: false, view: '', extra: {}, extraFor: '', extraBusy: false, lost: {}, lostLoaded: false, lostBusy: false,
   acc: null, accLoaded: false, sug: {}, sugTimer: null, saving: {}, msg: {}, scope: null, scopeBusy: false,
-  net: { fab: false, own: false, hoje: false, periodo: '', gstatus: '', loja: '', user: '', cliente: '', etapa: '', q: '' }, netInit: false, colScroll: {}, accNames: {}, totalsFor: -1, colQ: { loja: '', user: '', cliente: '' }, colOpen: '', draft: {}, hasNet: null, mapEl: null, map: null, mapLayer: null, mapHide: {}, geoBusy: false
+  net: { fab: false, own: false, hoje: false, periodo: '', gstatus: '', loja: '', user: '', cliente: '', etapa: 'build', q: '' }, netInit: false, colScroll: {}, accNames: {}, totalsFor: -1, colQ: { loja: '', user: '', cliente: '' }, colOpen: '', draft: {}, hasNet: null, mapEl: null, map: null, mapLayer: null, mapHide: {}, geoBusy: false
 };
 
 function cxOn() {
@@ -980,7 +980,11 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const fechada = cxFolderClosed().has(k);
   const meus = itens[0].client_user_id === cxMe();
   const T = (key) => (typeof I18n !== 'undefined' ? I18n.t(key) : key);
-  const it = (v, rot, cls) => '<button type="button" class="cx-fmi' + (cls ? ' ' + cls : '') + '" data-cx="fact" data-v="' + v + '" data-k="' + cEsc(k) + '">' + cEsc(rot) + '</button>';
+  // 28/11 (Matt: "dá uma alinhada geral nesse dropdown, deixar mais espaçado"):
+  // ícone único por item via CSS (data-v), emoji do texto sai; grupos com linha.
+  const semEmoji = (t) => String(t || '').replace(/^[\s\u2000-\u3300\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\u200D✕×]+/, '');
+  const it = (v, rot, cls) => '<button type="button" class="cx-fmi' + (cls ? ' ' + cls : '') + '" data-cx="fact" data-v="' + v + '" data-k="' + cEsc(k) + '">' + cEsc(semEmoji(rot)) + '</button>';
+  const grupo = (html) => html ? '<div class="cx-fgrp">' + html + '</div>' : '';
   // 24/11 (Matt: "habilita pra todos administradores"): admin tem as mesmas opções do dono
   const adm = cxAdmin();
   const podeProposta = (meus || adm) && itens.some((o) => o._proj) && typeof generateClientProposalPDF === 'function' && (typeof canGenerateProposal !== 'function' || canGenerateProposal());
@@ -988,22 +992,26 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const temProj = itens.some((o) => cxFPid(o));
   // as opções de antes (menu da pasta do Meus Projetos) + Plano técnico da pasta toda
   const menu = cxState.fmenu !== k ? '' : '<div class="cx-fmenu">'
-    + (podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
-    + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
-    + (meus ? it('share', T('fav.folder_share_btn')) : '')
-    + it('rename', T('fav.folder_rename_btn'))
-    + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
-    + ((meus || adm) && temProj && typeof mpArchive === 'function' ? it('archive', T('mp.archive')) : '')
-    // PASTA PERDIDA (23/11, Matt: "coloca lost na pasta toda"): todos os projetos em construção da pasta, um motivo só
-    + ((cxAdmin() || meus) && window.LegnoMinhaEmpresa && itens.some((o) => o._proj) ? it('lost', fdT('lost')) : '')
-    + ((meus || adm) ? it('delete', T('fav.folder_delete_btn'), 'is-danger') : '') + '</div>';
+    // documentos
+    + grupo((podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
+      + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
+      + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : ''))
+    // organizar
+    + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
+      + it('rename', T('fav.folder_rename_btn'))
+      + ((meus || adm) && temProj && typeof mpArchive === 'function' ? it('archive', T('mp.archive')) : ''))
+    // risco — PASTA PERDIDA (23/11, Matt: "coloca lost na pasta toda"): todos os projetos em construção da pasta, um motivo só
+    + grupo(((cxAdmin() || meus) && window.LegnoMinhaEmpresa && itens.some((o) => o._proj) ? it('lost', fdT('lost'), 'is-danger') : '')
+      + ((meus || adm) ? it('delete', T('fav.folder_delete_btn'), 'is-danger') : '')) + '</div>';
+  // ⋯ na PONTA DIREITA da linha da pasta (28/11, Matt: "deixa esses 3 botões na direita da linha")
+  const dots = semPasta ? '' : '<button type="button" class="cx-fdots" data-cx="fmenu" data-k="' + cEsc(k) + '" aria-label="menu">⋯</button>' + menu;
   return '<tr class="cx-frow' + (fechada ? ' is-closed' : '') + (semPasta ? ' cx-frow-0' : '') + '" data-cx="ftoggle" data-k="' + cEsc(k) + '">'
     + '<td colspan="' + (enx ? 7 : 4) + '" class="cx-fname"><span class="cx-fchev">' + (fechada ? '▸' : '▾') + '</span> 📁 <b>' + cEsc(nome) + '</b> <span class="cx-fn">' + itens.length + '</span>'
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
     + ' <span class="cx-fquem">' + cEsc(String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]) + '</span>'
-    + (semPasta ? '' : '<button type="button" class="cx-fdots" data-cx="fmenu" data-k="' + cEsc(k) + '" aria-label="menu">⋯</button>') + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span>' + menu + '</td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3"></td></tr>'
-      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="4" class="cx-facts">' + fbtns + '</td></tr>');
+    + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
+    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-fend">' + dots + '</td></tr>'
+      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="4" class="cx-facts cx-fend">' + fbtns + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
 const FD_TXT = {
@@ -2766,7 +2774,7 @@ document.addEventListener('click', (e) => {
     else if (c === 'cliente') { f.cliente = f.cliente === v ? '' : v; }
     return mpRender();
   }
-  if (a === 'folders') { const f = cxState.net; f.fab = false; f.own = true; f.hoje = false; f.loja = ''; f.user = ''; f.cliente = ''; f.etapa = ''; f.q = ''; return mpRender(); }
+  if (a === 'folders') { const f = cxState.net; f.fab = false; f.own = true; f.hoje = false; f.loja = ''; f.user = ''; f.cliente = ''; f.etapa = 'build'; f.q = ''; return mpRender(); }
   if (a === 'grow') { const k = b.getAttribute('data-k'); const ab = cxState.netOpen || (cxState.netOpen = new Set()); if (ab.has(k)) ab.delete(k); else ab.add(k); return mpRender(); }
   if (a === 'gsort') { const c = b.getAttribute('data-col'); const st = cxState.netSort || (cxState.netSort = { col: 'upd', dir: -1 }); if (st.col === c) st.dir = -st.dir; else { st.col = c; st.dir = (c === 'nome' || c === 'cliente' || c === 'loja') ? 1 : -1; } return mpRender(); }
   if (a === 'hmenu') { const jaAberto = document.getElementById('cx-hmenu') && cxState.hmenuCol === b.getAttribute('data-col'); cxCloseHeadMenu(); if (jaAberto) { cxState.hmenuCol = ''; return; } cxState.hmenuCol = b.getAttribute('data-col'); return cxHeadMenu(cxState.hmenuCol, b); }
@@ -3070,6 +3078,7 @@ function cxCss() {
     + '.cx-fchev{display:inline-block;width:12px;color:#8a857c}.cx-fn{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:#e4e1db;color:#6b665e;font-size:11px;text-align:center}'
     + '.cx-fdots{border:1px solid #cfcbc4;background:#fff;color:#4a463f;font-size:20px;font-weight:700;line-height:1;padding:1px 12px 5px;margin:0 0 0 8px;cursor:pointer;border-radius:6px}.cx-fdots:hover{background:#e4e1db}'
     + '.cx-fmenu{position:absolute;left:180px;top:100%;z-index:30;background:#fff;border:1px solid #d9d3c8;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column;min-width:170px}'
+    + '.cx-fend{position:relative;text-align:right!important;white-space:nowrap}'+'.cx-fend .cx-fdots{margin:0 4px 0 10px}'+'.cx-fend .cx-fmenu{left:auto!important;right:4px;top:calc(100% - 2px)}'+'.cx-fmenu{min-width:250px!important;padding:6px!important;border-radius:10px!important;box-shadow:0 12px 32px rgba(0,0,0,.16)!important;gap:0;text-align:left}'+'.cx-fgrp{display:flex;flex-direction:column;padding:4px 0}.cx-fgrp+.cx-fgrp{border-top:1px solid #ece6dc}'+'.cx-fmi{display:flex!important;align-items:center;gap:11px;padding:9px 12px!important;font-size:13px!important;font-weight:500;line-height:1.2;white-space:nowrap;width:100%;text-align:left}'+'.cx-fmi::before{content:"";width:16px;height:16px;flex:none;background:center/contain no-repeat}'+'.cx-fmi.is-danger:hover{background:#fbeeec!important}'+'.cx-fmi[data-v="proposal"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z\'/%3E%3Cpath d=\'M14 3v4h4M9 12h6M9 16h6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="techplan"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3.5\' y=\'4\' width=\'17\' height=\'16\' rx=\'1\'/%3E%3Cpath d=\'M3.5 12h17M12 4v16\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="budget"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M12 3v18M16 7.5c0-1.4-1.8-2.5-4-2.5s-4 1.1-4 2.5 1.8 2.5 4 2.5 4 1.1 4 2.5-1.8 2.5-4 2.5-4-1.1-4-2.5\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="share"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'18\' cy=\'5\' r=\'2.5\'/%3E%3Ccircle cx=\'6\' cy=\'12\' r=\'2.5\'/%3E%3Ccircle cx=\'18\' cy=\'19\' r=\'2.5\'/%3E%3Cpath d=\'M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="rename"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 20h4L19 9l-4-4L4 16z\'/%3E%3Cpath d=\'M13.5 6.5l4 4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="archive"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3\' y=\'4\' width=\'18\' height=\'4\' rx=\'1\'/%3E%3Cpath d=\'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="lost"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'8.5\'/%3E%3Cpath d=\'M9 9l6 6M15 9l-6 6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="delete"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13\'/%3E%3C/svg%3E")}'
     + '.cx-fmi{border:0;background:transparent;color:#2f2a24;text-align:left;padding:7px 10px;margin:0;font-size:12.5px;font-weight:500;border-radius:5px;cursor:pointer}.cx-fmi:hover{background:#f3ece0}.cx-fmi.is-danger{color:#a3352b}'
     + '.cx-paid{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:9px;background:#dff1e2;color:#1f6b33;font-size:10.5px;font-weight:700;white-space:nowrap}.cx-paid.cx-paid-p{background:#fbeccc;color:#8a5a0a}'
     + '.cx-table .mp-chip{font-size:11.5px;padding:2px 9px}.cx-table .mp-chip.cx-ch-pay{background:#ece8fb;color:#5546b8}.cx-table td.cx-stcell .cx-mini{margin-left:6px}.cx-table td.cx-stcell>.mp-chip:first-child{display:inline-block;min-width:172px;box-sizing:border-box;text-align:center}.cx-table td.cx-next{white-space:nowrap}.cx-table td.cx-next .cx-mini,.cx-table td.cx-next .cx-sendfab{margin:0}'
