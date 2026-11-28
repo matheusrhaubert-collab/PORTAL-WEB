@@ -482,5 +482,5 @@
     };
   })();
 
-  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
+  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, info: (pid) => { if (!pid) return null; if (!(pid in cache)) { carrega(pid); return null; } return cache[pid]; }, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
 })();

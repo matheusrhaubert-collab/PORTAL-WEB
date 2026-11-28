@@ -1,0 +1,246 @@
+// ============================================================================
+// CARTÃO DO PROJETO — 3 botões: Abrir no editor · Documentos · Ações (28/11)
+// ============================================================================
+// Matt: "ficou muito poluído esse visual, quero um botão com documentos do
+// projeto (proposta, aceite dos termos, imagens, referências, todos documentos
+// anexados no pedido) e outro botão com os comandos (renomear, duplicar,
+// compartilhar, proposta, ver em 3D, pasta, perdido ou excluir). Deixa só de
+// fora o abrir no editor. Visual clean, mas fácil de encontrar tudo."
+//
+// O cartão (portal-44, cxCartaoEtapas) desenha só os botões com data-lcm.
+// Este arquivo abre o menu flutuante (fixo no body, não é cortado pelo cartão
+// de altura fixa). Os itens de AÇÕES chegam prontos do portal-44
+// (window.LegnoCartaoMenu.acoes[id]) e reusam os data-cx de sempre — o clique
+// cai no mesmo tratador da Central. DOCUMENTOS é montado aqui, na hora:
+//   · Proposta ao cliente (portal-55): PDF, aceite / alteração / link
+//   · Termos: aceite do pedido (order-terms) e termo da imagem de IA (portal-53)
+//   · Imagens: galeria do projeto (portal-54) e referências (portal-41)
+//   · Arquivos: gerados e anexados (portal-41, project_documents) + anexar
+(function () {
+  const TX = {
+    pt: { docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
+      env: 'Link enviado', vista: 'Vista pelo cliente', venc: 'Link vencido', copiar: 'Copiar link de aprovação', copiado: 'Link copiado',
+      termos: 'Termos', t_ped: 'Termos do pedido', t_ia: 'Termo da imagem de IA', imgs: 'Imagens', gal: 'Galeria do projeto', refs: 'Referências',
+      arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA' },
+    en: { docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
+      env: 'Link sent', vista: 'Viewed by client', venc: 'Link expired', copiar: 'Copy approval link', copiado: 'Link copied',
+      termos: 'Terms', t_ped: 'Order terms', t_ia: 'AI image acknowledgment', imgs: 'Images', gal: 'Project gallery', refs: 'References',
+      arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment' },
+    es: { docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
+      env: 'Enlace enviado', vista: 'Vista por el cliente', venc: 'Enlace vencido', copiar: 'Copiar enlace de aprobación', copiado: 'Enlace copiado',
+      termos: 'Términos', t_ped: 'Términos del pedido', t_ia: 'Término de la imagen IA', imgs: 'Imágenes', gal: 'Galería del proyecto', refs: 'Referencias',
+      arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA' }
+  };
+  const lang = () => { try { const l = I18n.getLanguage(); return TX[l] ? l : 'en'; } catch (e) { return 'en'; } };
+  const t = (k) => (TX[lang()] || TX.en)[k] || TX.en[k] || k;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dia = (v) => { if (!v) return ''; const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString(); };
+
+  // ícones de traço fino (mesma família dos menus da pasta)
+  const P = {
+    doc: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    sign: '<path d="M4 20h16"/><path d="M6 16l9-9 3 3-9 9H6z"/>',
+    check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    img: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>',
+    ref: '<path d="M8 4h8a1 1 0 0 1 1 1v15l-5-3-5 3V5a1 1 0 0 1 1-1z"/>',
+    clip: '<path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>',
+    file: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/>',
+    send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+    cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+    rename: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    dup: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+    folder: '<path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    lost: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+    car: '<path d="M6 9l6 6 6-6"/>'
+  };
+  const ico = (k, cor) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="' + (cor || '#5c564d') + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[k] || P.file) + '</svg>';
+
+  function css() {
+    if (document.getElementById('lcm-css')) return;
+    const s = document.createElement('style'); s.id = 'lcm-css';
+    s.textContent = `
+.lc-btns:has(.lc-mb){flex-wrap:nowrap}
+.lc-btns .lc-mb{gap:6px!important}
+.lc-btns .lc-mb svg{flex:none}
+.lc-btns .lc-mb .lcm-car{width:9px;height:9px;opacity:.55;margin-left:1px}
+.lc-btns .lc-mb.is-on{background:#f1ece4!important;border-color:#cfc6b8!important}
+.lc-btns .lc-mb .lcm-n{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:#efe9df;color:#5c564d;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.lc-btns .lc-mb .lcm-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+#lcm-pop{position:fixed;z-index:10060;width:296px;max-height:min(460px,70vh);overflow:auto;background:#fff;border:1px solid #ded7cb;border-radius:12px;box-shadow:0 16px 40px rgba(30,24,18,.18);padding:6px;font-family:inherit;color:#2b2621;animation:lcmIn .12s ease-out}
+@keyframes lcmIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+#lcm-pop .lcm-g{padding:4px 0}
+#lcm-pop .lcm-g+.lcm-g{border-top:1px solid #efe9df}
+#lcm-pop .lcm-h{font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#9a9083;padding:7px 12px 3px}
+#lcm-pop .lcm-i{display:flex;align-items:center;gap:11px;width:100%;box-sizing:border-box;padding:8px 12px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;font-weight:500;color:#2b2621;text-align:left;cursor:pointer;text-decoration:none;line-height:1.25}
+#lcm-pop .lcm-i:hover{background:#f6f2ec}
+#lcm-pop .lcm-i svg{flex:none}
+#lcm-pop .lcm-i .lcm-tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lcm-pop .lcm-i .lcm-s{font-size:11.5px;font-weight:500;color:#9a9083;white-space:nowrap}
+#lcm-pop .lcm-i.ok .lcm-s{color:#2f6b3a}#lcm-pop .lcm-i.wait .lcm-s{color:#8a5a14}
+#lcm-pop .lcm-i.is-danger{color:#9a2b1e}#lcm-pop .lcm-i.is-danger:hover{background:#fbeeec}
+#lcm-pop .lcm-i.add{color:#6e4527;font-weight:600}
+#lcm-pop .lcm-vz{padding:10px 12px;font-size:12.5px;color:#9a9083}`;
+    document.head.appendChild(s);
+  }
+
+  const item = (icone, txt, sub, attrs, cls, cor) => '<button type="button" class="lcm-i' + (cls ? ' ' + cls : '') + '" ' + (attrs || '') + '>' + ico(icone, cor)
+    + '<span class="lcm-tx">' + esc(txt) + '</span>' + (sub ? '<span class="lcm-s">' + esc(sub) + '</span>' : '') + '</button>';
+  const grupo = (tit, html) => html ? '<div class="lcm-g">' + (tit ? '<div class="lcm-h">' + esc(tit) + '</div>' : '') + html + '</div>' : '';
+
+  // ---------- conteúdo de DOCUMENTOS ----------
+  const iaCache = {};
+  async function iaTermos(pid) {
+    if (pid in iaCache) return iaCache[pid];
+    try {
+      const r = await supabaseClient.from('ai_render_acceptances').select('id, signed_name, accepted_at').eq('project_id', pid);
+      iaCache[pid] = r.error ? [] : (r.data || []);
+    } catch (e) { iaCache[pid] = []; }
+    return iaCache[pid];
+  }
+  function propostaInfo(pid) {
+    const L = window.LegnoPropostaCliente;
+    if (!L || !L.info) return null;
+    return L.info(pid);
+  }
+  function docsDoCartao(b) {
+    const pid = b.dataset.pid || '', oid = b.dataset.oid || '', pasta = b.dataset.folder || '';
+    const rows = (typeof docState !== 'undefined' && docState.rows) || [];
+    return rows.filter((d) => (pid && d.project_id === pid) || (oid && d.order_id === oid) || (!d.project_id && !d.order_id && pasta && d.client_folder === pasta));
+  }
+  async function htmlDocs(b) {
+    const pid = b.dataset.pid || '', oid = b.dataset.oid || '';
+    let h = '';
+    // 1) proposta ao cliente
+    const p = pid ? propostaInfo(pid) : null;
+    if (p) {
+      const hoje = new Date().toISOString().slice(0, 10);
+      let it = p.pdf_url ? '<a class="lcm-i" target="_blank" rel="noopener" href="' + esc(p.pdf_url) + '">' + ico('doc') + '<span class="lcm-tx">' + esc(t('pdf')) + '</span><span class="lcm-s">' + esc(dia(p.created_at)) + '</span></a>' : '';
+      if (p.accepted_at) it += item('check', t('aceite'), p.signed_name || '', 'data-pcl="aceite" data-id="' + esc(p.id) + '"', 'ok', '#2f6b3a');
+      else if (p.responded_at) it += item('sign', p.status === 'declined' ? t('rec') : t('alt'), dia(p.responded_at), 'data-pcl="nota" data-id="' + esc(p.id) + '"', 'wait', '#8a5a14');
+      else it += item('link', t('copiar'), p.valid_until && p.valid_until < hoje ? t('venc') : (p.viewed_at ? t('vista') : t('env')), 'data-lcm-copy="' + esc(p.token) + '"', 'wait');
+      h += grupo(t('prop'), it);
+    }
+    // 2) termos
+    let tm = '';
+    if (oid && window.LegnoOrderTerms && b.dataset.terms === '1') tm += item('sign', t('t_ped'), '', 'data-cx="termsview" data-id="' + esc(oid) + '"');
+    const ia = pid ? await iaTermos(pid) : [];
+    if (ia.length) tm += item('ai', t('t_ia'), ia.length > 1 ? ia.length + '×' : (ia[0].signed_name || ''), 'data-lcm-ia="' + esc(pid) + '"');
+    h += grupo(t('termos'), tm);
+    // 3) imagens
+    let im = '';
+    if (pid && window.LegnoGaleriaProjeto) im += item('img', t('gal'), '', 'data-lcm-gal="' + esc(pid) + '"');
+    if (pid && typeof docEnsureRefs === 'function') {
+      if (!docState.refs.has(pid)) { try { await docEnsureRefs([pid]); } catch (e) { /* sem refs */ } }
+      (docState.refs.get(pid) || []).forEach((r) => {
+        im += '<a class="lcm-i" target="_blank" rel="noopener" href="' + esc(r.image_url) + '">' + ico('ref') + '<span class="lcm-tx">' + esc(r.label || t('refs')) + '</span><span class="lcm-s">' + esc(t('refs')) + '</span></a>';
+      });
+    }
+    h += grupo(t('imgs'), im);
+    // 4) arquivos (gerados + anexados) e anexar
+    let ar = docsDoCartao(b).map((d) => item(d.kind === 'reference' ? 'clip' : 'file', d.name, dia(d.updated_at || d.created_at), 'data-lcm-doc="' + esc(d.id) + '"')).join('');
+    if (pid && typeof docUploadFiles === 'function' && !(typeof docState !== 'undefined' && docState.missing)) ar += item('plus', t('anexar'), '', 'data-lcm-attach="' + esc(pid) + '"', 'add', '#6e4527');
+    h += grupo(t('arqs'), ar);
+    return h || '<div class="lcm-vz">' + esc(t('nada')) + '</div>';
+  }
+
+  // ---------- popover ----------
+  let aberto = null; // botão que abriu
+  function fecha() {
+    const p = document.getElementById('lcm-pop'); if (p) p.remove();
+    if (aberto) aberto.classList.remove('is-on');
+    aberto = null;
+  }
+  function posiciona(pop, b) {
+    const r = b.getBoundingClientRect();
+    const w = pop.offsetWidth, hgt = pop.offsetHeight;
+    let left = Math.min(r.left, window.innerWidth - w - 10); left = Math.max(10, left);
+    let top = r.bottom + 6;
+    if (top + hgt > window.innerHeight - 10 && r.top - hgt - 6 > 10) top = r.top - hgt - 6;
+    pop.style.left = left + 'px'; pop.style.top = Math.max(10, top) + 'px';
+  }
+  async function abre(b) {
+    const mesmo = aberto && aberto.dataset.id === b.dataset.id && aberto.dataset.lcm === b.dataset.lcm;
+    fecha();
+    if (mesmo) return;
+    css();
+    aberto = b; b.classList.add('is-on');
+    const pop = document.createElement('div'); pop.id = 'lcm-pop';
+    pop.setAttribute('role', 'menu');
+    if (b.dataset.lcm === 'acts') {
+      pop.innerHTML = (window.LegnoCartaoMenu.acoes[b.dataset.id] || '') || '<div class="lcm-vz">—</div>';
+    } else {
+      pop.innerHTML = '<div class="lcm-vz">' + esc(t('carregando')) + '</div>';
+    }
+    document.body.appendChild(pop);
+    posiciona(pop, b);
+    if (b.dataset.lcm === 'docs') {
+      const h = await htmlDocs(b);
+      if (aberto !== b) return;
+      pop.innerHTML = h; posiciona(pop, b);
+    }
+  }
+
+  // botões do cartão
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-lcm]');
+    if (b) { e.preventDefault(); e.stopPropagation(); abre(b); return; }
+    const pop = document.getElementById('lcm-pop');
+    if (!pop) return;
+    if (!pop.contains(e.target)) { fecha(); return; }
+    const i = e.target.closest('.lcm-i'); if (!i) return;
+    // itens próprios deste menu
+    if (i.dataset.lcmCopy) {
+      e.preventDefault(); e.stopPropagation();
+      const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+      const url = base + 'aprovar.html?t=' + encodeURIComponent(i.dataset.lcmCopy);
+      try { navigator.clipboard.writeText(url); } catch (er) { prompt('', url); }
+      const tx = i.querySelector('.lcm-tx'); if (tx) tx.textContent = t('copiado');
+      setTimeout(fecha, 700); return;
+    }
+    if (i.dataset.lcmGal) {
+      e.preventDefault(); e.stopPropagation();
+      const img = document.querySelector('img.cx-pimg[data-pid="' + i.dataset.lcmGal + '"]');
+      fecha(); try { LegnoGaleriaProjeto.abrir(i.dataset.lcmGal, img ? img.getAttribute('src') : null); } catch (er) { /* sem galeria */ }
+      return;
+    }
+    if (i.dataset.lcmDoc) { e.preventDefault(); e.stopPropagation(); fecha(); if (typeof docOpen === 'function') docOpen(i.dataset.lcmDoc); return; }
+    if (i.dataset.lcmIa) {
+      e.preventDefault(); e.stopPropagation();
+      const pid = i.dataset.lcmIa; fecha();
+      const w = window.open('', '_blank');
+      Promise.resolve(window.LegnoRenderIA && LegnoRenderIA.recordsHtml ? LegnoRenderIA.recordsHtml(pid) : '').then((h) => {
+        if (!w) return;
+        w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(t('ia_tit')) + '</title><style>body{font-family:Arial,sans-serif;max-width:820px;margin:30px auto;padding:0 18px;color:#2b2621}table{border-collapse:collapse;width:100%;margin:8px 0 14px}td{border-bottom:1px solid #eee;padding:7px 8px;font-size:13px;vertical-align:top}td:first-child{color:#7a7268;width:170px}.mono{font-family:monospace;font-size:11px;word-break:break-all}pre{white-space:pre-wrap;background:#f7f4ef;padding:12px;border-radius:8px;font-size:12px}h2{font-size:16px;margin-top:26px}</style></head><body>' + (h || '—') + '</body></html>');
+        w.document.close();
+      });
+      return;
+    }
+    if (i.dataset.lcmAttach) {
+      e.preventDefault(); e.stopPropagation();
+      const pid = i.dataset.lcmAttach; fecha();
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
+      inp.addEventListener('change', async () => {
+        if (!inp.files || !inp.files.length) return;
+        await docUploadFiles({ key: 'lc:' + pid, todos: [{ id: pid }], lista: [], orders: [], nome: '' }, 'reference', Array.from(inp.files));
+        try { if (typeof mpRender === 'function') mpRender(); } catch (er) { /* ok */ }
+      });
+      inp.click();
+      return;
+    }
+    // os demais (data-cx / data-pcl / link) seguem pro tratador de sempre; o menu fecha depois
+    setTimeout(fecha, 0);
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecha(); });
+  window.addEventListener('resize', fecha);
+  document.addEventListener('scroll', (e) => { const p = document.getElementById('lcm-pop'); if (p && !p.contains(e.target)) fecha(); }, true);
+
+  window.LegnoCartaoMenu = { acoes: {}, ico, t, css };
+  css();
+})();

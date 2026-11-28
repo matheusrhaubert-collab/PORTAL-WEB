@@ -47,7 +47,7 @@ const CX_COLORS = { build: '#a8a29a', wait: '#c58a2b', pay: '#7b6fd0', prod: '#2
 const cxState = {
   off: false, view: '', extra: {}, extraFor: '', extraBusy: false, lost: {}, lostLoaded: false, lostBusy: false,
   acc: null, accLoaded: false, sug: {}, sugTimer: null, saving: {}, msg: {}, scope: null, scopeBusy: false,
-  net: { fab: false, own: false, hoje: false, periodo: '', gstatus: '', loja: '', user: '', cliente: '', etapa: 'build', q: '' }, netInit: false, colScroll: {}, accNames: {}, totalsFor: -1, colQ: { loja: '', user: '', cliente: '' }, colOpen: '', draft: {}, hasNet: null, mapEl: null, map: null, mapLayer: null, mapHide: {}, geoBusy: false
+  net: { fab: false, own: false, hoje: false, periodo: '', gstatus: '', loja: '', user: '', cliente: '', cli: '', etapa: 'build', q: '' }, netInit: false, colScroll: {}, accNames: {}, totalsFor: -1, colQ: { loja: '', user: '', cliente: '', cli: '' }, colOpen: '', draft: {}, hasNet: null, mapEl: null, map: null, mapLayer: null, mapHide: {}, geoBusy: false
 };
 
 function cxOn() {
@@ -69,7 +69,7 @@ const CX_TXT = {
     map_none: 'Nenhuma obra com endereço localizado ainda.', map_locate: 'Localizar {n} endereço(s) no mapa', map_locating: 'Localizando… {i}/{n}', map_missing: '{n} pedido(s) sem endereço', loading: 'Carregando…',
     map_fail: 'Não deu pra carregar o mapa (sem internet pro mapa?).', open: 'Abrir pedido',
     c_no: 'Nº', c_store: 'Loja', c_po: 'Etiqueta (PO)', c_room: 'Ambiente', c_city: 'Obra', c_stage: 'Etapa', c_date: 'Data', c_who: 'Quem',
-    col_factory: 'Fábrica', col_dealer: 'Dealer', col_seller: 'Vendedor', col_client: 'PO', no_po: '— sem PO —', col_all: 'Todos', col_find: 'buscar…', back_folders: '‹ Minhas pastas', today: 'Atualizados hoje', today_at: 'hoje', fl_all: 'Todos', fl_7: 'Últimos 7 dias', fl_30: 'Últimos 30 dias', fl_asc: 'Ordenar ↑', fl_desc: 'Ordenar ↓', fl_clear: 'Limpar filtros', lay_pastas: 'Ver por pastas', lay_lista: 'Ver lista numerada', c_item: 'Projeto / PO', col_pick: 'escolha à esquerda', matriz: 'Matriz', no_client: '— sem cliente —', f_all_stores: 'Todas as lojas', f_all_stages: 'Todas as etapas', f_search: 'Buscar PO, ambiente, endereço…', no_store: '— sem loja —', net_none: 'Nenhum pedido.',
+    col_factory: 'Fábrica', col_dealer: 'Dealer', col_seller: 'Vendedor', col_client: 'PO', col_cli: 'Cliente', no_po: '— sem PO —', col_all: 'Todos', col_find: 'buscar…', back_folders: '‹ Minhas pastas', today: 'Atualizados hoje', today_at: 'hoje', fl_all: 'Todos', fl_7: 'Últimos 7 dias', fl_30: 'Últimos 30 dias', fl_asc: 'Ordenar ↑', fl_desc: 'Ordenar ↓', fl_clear: 'Limpar filtros', lay_pastas: 'Ver por pastas', lay_lista: 'Ver lista numerada', c_item: 'Projeto / PO', col_pick: 'escolha à esquerda', matriz: 'Matriz', no_client: '— sem cliente —', f_all_stores: 'Todas as lojas', f_all_stages: 'Todas as etapas', f_search: 'Buscar PO, ambiente, endereço…', no_store: '— sem loja —', net_none: 'Nenhum pedido.',
     rel_prod: 'Liberar produção', rel_pick: 'Liberar coleta', rel_prod_q: 'Liberar o pedido {n} pra PRODUÇÃO?', rel_pick_q: 'Liberar o pedido {n} pra COLETA?', rel_done: 'Marcar entregue', rel_done_q: 'Marcar o pedido {n} como ENTREGUE (coletado)?\n\nEle sai de "Pronto pra coleta" e vai pra Entregue.', totals: '{n} pedido(s) · tabela {l} · com desconto {v}', fab_net: 'Fábrica c/ desc.', sale: 'Venda ao cliente', sum: 'Total ({n})'
   },
   en: {
@@ -83,7 +83,7 @@ const CX_TXT = {
     map_none: 'No job site located yet.', map_locate: 'Locate {n} address(es) on the map', map_locating: 'Locating… {i}/{n}', map_missing: '{n} order(s) with no address', loading: 'Loading…',
     map_fail: 'Could not load the map.', open: 'Open order',
     c_no: 'No.', c_store: 'Store', c_po: 'Label (PO)', c_room: 'Room', c_city: 'Job site', c_stage: 'Stage', c_date: 'Date', c_who: 'Who',
-    col_factory: 'Factory', col_dealer: 'Dealer', col_seller: 'Salesperson', col_client: 'PO', no_po: '— no PO —', col_all: 'All', col_find: 'search…', back_folders: '‹ My folders', today: 'Updated today', today_at: 'today', fl_all: 'All', fl_7: 'Last 7 days', fl_30: 'Last 30 days', fl_asc: 'Sort ↑', fl_desc: 'Sort ↓', fl_clear: 'Clear filters', lay_pastas: 'View as folders', lay_lista: 'View numbered list', c_item: 'Project / PO', col_pick: 'pick on the left', matriz: 'Headquarters', no_client: '— no client —', f_all_stores: 'All stores', f_all_stages: 'All stages', f_search: 'Search PO, room, address…', no_store: '— no store —', net_none: 'No orders.',
+    col_factory: 'Factory', col_dealer: 'Dealer', col_seller: 'Salesperson', col_client: 'PO', col_cli: 'Client', no_po: '— no PO —', col_all: 'All', col_find: 'search…', back_folders: '‹ My folders', today: 'Updated today', today_at: 'today', fl_all: 'All', fl_7: 'Last 7 days', fl_30: 'Last 30 days', fl_asc: 'Sort ↑', fl_desc: 'Sort ↓', fl_clear: 'Clear filters', lay_pastas: 'View as folders', lay_lista: 'View numbered list', c_item: 'Project / PO', col_pick: 'pick on the left', matriz: 'Headquarters', no_client: '— no client —', f_all_stores: 'All stores', f_all_stages: 'All stages', f_search: 'Search PO, room, address…', no_store: '— no store —', net_none: 'No orders.',
     rel_prod: 'Release production', rel_pick: 'Release pickup', rel_prod_q: 'Release order {n} to PRODUCTION?', rel_pick_q: 'Release order {n} for PICKUP?', rel_done: 'Mark delivered', rel_done_q: 'Mark order {n} as DELIVERED (picked up)?\n\nIt leaves "Ready for pickup" and goes to Delivered.', totals: '{n} order(s) · list {l} · net {v}', fab_net: 'Factory net', sale: 'Client price', sum: 'Total ({n})'
   },
   es: {
@@ -97,7 +97,7 @@ const CX_TXT = {
     map_none: 'Ninguna obra ubicada todavía.', map_locate: 'Ubicar {n} dirección(es) en el mapa', map_locating: 'Ubicando… {i}/{n}', map_missing: '{n} pedido(s) sin dirección', loading: 'Cargando…',
     map_fail: 'No se pudo cargar el mapa.', open: 'Abrir pedido',
     c_no: 'Nº', c_store: 'Tienda', c_po: 'Etiqueta (PO)', c_room: 'Ambiente', c_city: 'Obra', c_stage: 'Etapa', c_date: 'Fecha', c_who: 'Quién',
-    col_factory: 'Fábrica', col_dealer: 'Dealer', col_seller: 'Vendedor', col_client: 'PO', no_po: '— sin PO —', col_all: 'Todos', col_find: 'buscar…', back_folders: '‹ Mis carpetas', today: 'Actualizados hoy', today_at: 'hoy', fl_all: 'Todos', fl_7: 'Últimos 7 días', fl_30: 'Últimos 30 días', fl_asc: 'Ordenar ↑', fl_desc: 'Ordenar ↓', fl_clear: 'Limpiar filtros', lay_pastas: 'Ver por carpetas', lay_lista: 'Ver lista numerada', c_item: 'Proyecto / PO', col_pick: 'elija a la izquierda', matriz: 'Matriz', no_client: '— sin cliente —', f_all_stores: 'Todas las tiendas', f_all_stages: 'Todas las etapas', f_search: 'Buscar PO, ambiente, dirección…', no_store: '— sin tienda —', net_none: 'Ningún pedido.',
+    col_factory: 'Fábrica', col_dealer: 'Dealer', col_seller: 'Vendedor', col_client: 'PO', col_cli: 'Cliente', no_po: '— sin PO —', col_all: 'Todos', col_find: 'buscar…', back_folders: '‹ Mis carpetas', today: 'Actualizados hoy', today_at: 'hoy', fl_all: 'Todos', fl_7: 'Últimos 7 días', fl_30: 'Últimos 30 días', fl_asc: 'Ordenar ↑', fl_desc: 'Ordenar ↓', fl_clear: 'Limpiar filtros', lay_pastas: 'Ver por carpetas', lay_lista: 'Ver lista numerada', c_item: 'Proyecto / PO', col_pick: 'elija a la izquierda', matriz: 'Matriz', no_client: '— sin cliente —', f_all_stores: 'Todas las tiendas', f_all_stages: 'Todas las etapas', f_search: 'Buscar PO, ambiente, dirección…', no_store: '— sin tienda —', net_none: 'Ningún pedido.',
     rel_prod: 'Liberar producción', rel_pick: 'Liberar retiro', rel_prod_q: '¿Liberar el pedido {n} a PRODUCCIÓN?', rel_pick_q: '¿Liberar el pedido {n} para RETIRO?', rel_done: 'Marcar entregado', rel_done_q: '¿Marcar el pedido {n} como ENTREGADO (retirado)?\n\nSale de "Listo para retiro" y pasa a Entregado.', totals: '{n} pedido(s) · lista {l} · con descuento {v}', fab_net: 'Fábrica c/ desc.', sale: 'Venta al cliente', sum: 'Total ({n})'
   }
 };
@@ -266,7 +266,7 @@ async function cxLoadNetFlag() {
   } catch (e) { cxState.hasNet = false; }
   if (typeof mpRender === 'function' && typeof mpState !== 'undefined' && mpState.central) mpRender();
 }
-function cxNetSel() { const f = cxState.net; return !!(f.fab || f.loja || f.user || f.cliente); }
+function cxNetSel() { const f = cxState.net; return !!(f.fab || f.loja || f.user || f.cliente || f.cli); }
 function cxDecorate(folders) {
   if (!cxOn() || typeof mpState === 'undefined' || !mpState.central) return;
   const box = (typeof mpBox === 'function') ? mpBox() : document.getElementById('po-mp-v2');
@@ -597,6 +597,7 @@ function cxNetRows() {
     if (f.loja && (o.account_id || '_') !== f.loja) return false;
     if (f.user && o.client_user_id !== f.user) return false;
     if (f.origem && !o._proj && cxOrigem(o) !== f.origem) return false;
+    if (f.cli && cxCliNomeKey(o) !== f.cli) return false;
     if (f.cliente && cxClienteKey(o) !== f.cliente) return false;
     if (f.etapa === '_orders') { if (!['wait', 'pay', 'prod', 'ready'].includes(o._s)) return false; }
     else if (f.etapa && o._s !== f.etapa) return false;
@@ -609,6 +610,10 @@ function cxNetRows() {
 // 4ª coluna do filtro = PO (21/11, Matt: "trocar por PO, não client"). Projeto
 // em construção: PO do projeto (_po); po_name dele é o nome do projeto.
 function cxPoNome(o) { return String((o._proj ? o._po : o.po_name) || '').trim(); }
+// CLIENTE (28/11, Matt: "acrescenta depois de vendedor uma aba pra cliente também, pra todos os usuários
+// poderem filtrar por cliente"): nome do cliente do pedido / do projeto (client_info.name).
+function cxCliNome(o) { return String(o.client_name || '').trim(); }
+function cxCliNomeKey(o) { return cxCliNome(o).toLowerCase() || '_'; }
 function cxClienteKey(o) { return cxPoNome(o).toLowerCase() || '_'; }
 function cxUserLabel(uid, orders) {
   const m = cxState.scope.team[uid];
@@ -691,10 +696,21 @@ function cxTreeCols() {
     if (f.user) selUser = { nome: cxUserName(f.user, daLoja), q: qtd(porUser[f.user] || []) };
   }
 
-  // 4) PO do pedido (projeto: PO do projeto) do dealer / vendedor escolhido
+  // 4) CLIENTE — de todos os pedidos/projetos que eu enxergo (afunila por dealer/vendedor se escolhidos)
+  let cCli = '', nCli = null, selCliN = null;
+  {
+    const base = s.orders.filter((o) => (!f.loja || (o.account_id || '_') === f.loja) && (!f.user || o.client_user_id === f.user));
+    const por = {}; const nome = {};
+    base.forEach((o) => { const k = cxCliNomeKey(o); (por[k] = por[k] || []).push(o); if (!nome[k]) nome[k] = cxCliNome(o) || cT('no_client'); });
+    const ks = Object.keys(por).sort((a, b) => (a === '_') - (b === '_') || nome[a].localeCompare(nome[b]));
+    nCli = ks.length;
+    cCli = ks.map((k) => item('cli', k, nome[k], '', por[k], f.cli === k)).join('');
+    if (f.cli && por[f.cli]) selCliN = { nome: nome[f.cli], q: qtd(por[f.cli]) };
+  }
+  // 5) PO do pedido (projeto: PO do projeto) do dealer / vendedor / cliente escolhido
   let c4 = vazio, nC = null;
   if (lojaSel) {
-    const base = s.orders.filter((o) => (o.account_id || '_') === lojaSel && (!f.user || o.client_user_id === f.user));
+    const base = s.orders.filter((o) => (o.account_id || '_') === lojaSel && (!f.user || o.client_user_id === f.user) && (!f.cli || cxCliNomeKey(o) === f.cli));
     const porCli = {}; const nomeCli = {};
     base.forEach((o) => { const k = cxClienteKey(o); (porCli[k] = porCli[k] || []).push(o); if (!nomeCli[k]) nomeCli[k] = cxPoNome(o) || cT('no_po'); });
     const ks = Object.keys(porCli).sort((a, b) => porCli[b].length - porCli[a].length || nomeCli[a].localeCompare(nomeCli[b]));
@@ -707,7 +723,7 @@ function cxTreeCols() {
     + '<div class="cx-col cx-dd cx-dd-fab' + (fabOn ? ' on' : '') + '"><button type="button" class="cx-dd-btn" data-cx="col" data-c="fab" data-v="f"><span class="cx-dd-l">' + cEsc(cT('col_factory')) + '</span>'
       + '<span class="cx-dd-v">' + cEsc(fabNome) + '</span><span class="cx-dd-q">' + qtd(s.orders) + '</span></button></div>'
     + col(cT('col_dealer'), c2 || vazio, dealers.length + (porLoja._ ? 1 : 0), 'loja', selLoja)
-    + col(cT('col_seller'), c3, nV, 'user', selUser) + col(cT('col_client'), c4, nC, 'cliente', selCli) + '</div>';
+    + col(cT('col_seller'), c3, nV, 'user', selUser) + col(cT('col_cli'), cCli || vazio, nCli, 'cli', selCliN) + col(cT('col_client'), c4, nC, 'cliente', selCli) + '</div>';
 }
 // esconde as linhas da coluna que não batem com a lupa (sem redesenhar: o foco fica no campo)
 function cxColFilter(chave) {
@@ -767,7 +783,7 @@ async function cxMoveOrders(ids, destino) {
       s.orders.forEach((o) => { if (ok.has(o.id)) o.account_id = accId; });
     }
     const f = cxState.net; // a lista segue o pedido: fica na loja de destino
-    if (f.loja) { f.loja = accId || '_'; f.user = ''; f.cliente = ''; }
+    if (f.loja) { f.loja = accId || '_'; f.user = ''; f.cliente = ''; f.cli = ''; }
   } catch (e) { alert((e && e.message) || String(e)); }
   mpRender();
 }
@@ -1275,7 +1291,34 @@ function cxCartaoEtapas(o) {
   const sub = [pnum, o._folder ? '📁 ' + o._folder : '', quem ? String(quem).split('@')[0] : ''].filter(Boolean).map(cEsc).join(' · ');
   const dono = cxAdmin() || o.client_user_id === cxMe();
   let projBtns;
-  if (ehProj) {
+  // 28/11 (Matt: "ficou muito poluído… um botão com documentos, outro com os comandos, deixa só
+  // de fora o abrir no editor"): 3 botões. Os menus flutuantes moram no portal-56.
+  const MN = window.LegnoCartaoMenu;
+  if (MN) {
+    const it = (k, txt, attrs, cls, cor) => '<button type="button" class="lcm-i' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + MN.ico(k, cor) + '<span class="lcm-tx">' + cEsc(txt) + '</span></button>';
+    const pjA = (a) => 'data-cx="pj" data-a="' + a + '" data-id="' + id + '"';
+    const grp = (tit, h) => h ? '<div class="lcm-g">' + (tit ? '<div class="lcm-h">' + cEsc(tit) + '</div>' : '') + h + '</div>' : '';
+    const L = { pt: ['Cliente', 'Projeto', 'Organizar'], en: ['Client', 'Project', 'Organize'], es: ['Cliente', 'Proyecto', 'Organizar'] }[(typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'en'] || ['Client', 'Project', 'Organize'];
+    let acoes = '';
+    if (ehProj) {
+      acoes = grp(L[0], window.LegnoPropostaCliente ? it('send', MN.t('prop'), 'data-cx="cprop" data-id="' + id + '"') : '')
+        + grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d')))
+        + grp(L[2], it('rename', T('fav.rename_btn'), pjA('rename')) + it('dup', T('fav.duplicate_btn'), pjA('dup')) + it('folder', T('fav.folder_btn'), pjA('folder')) + it('share', T('project.share_btn'), pjA('share')))
+        + grp('', (window.LegnoMinhaEmpresa && dono ? it('lost', lcT('perdido'), 'data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '"', 'is-danger', '#a3352b') : '')
+          + (dono ? it('trash', T('fav.delete_btn'), pjA('del'), 'is-danger', '#a3352b') : ''));
+    } else if (temProj) {
+      acoes = grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d')))
+        + grp(L[2], it('dup', T('fav.duplicate_btn'), pjA('dup')) + it('share', T('project.share_btn'), pjA('share')));
+    }
+    MN.acoes[id] = acoes;
+    const pst = window.LegnoPropostaCliente && LegnoPropostaCliente.info && pid ? LegnoPropostaCliente.info(pid) : null;
+    const dot = !pst ? '' : '<i class="lcm-dot" style="background:' + (pst.accepted_at ? '#2f8a4a' : pst.responded_at ? '#c0392b' : '#d39a2c') + '"></i>';
+    const car = '<svg class="lcm-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+    const docsB = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="' + id + '" data-pid="' + cEsc(pid || '') + '" data-oid="' + cEsc(ehProj ? '' : o.id) + '" data-folder="' + cEsc(o._folder || '') + '" data-terms="' + (!ehProj && window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '1' : '') + '">'
+      + MN.ico('doc') + cEsc(MN.t('docs')) + dot + car + '</button>';
+    const actsB = acoes ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="' + id + '" title="' + cEsc(MN.t('acts')) + '" aria-label="' + cEsc(MN.t('acts')) + '" style="width:34px;padding:0!important;justify-content:center">' + MN.ico('dots') + '</button>' : '';
+    projBtns = (ehProj ? pj('open', lcT('abrir'), 'pri') : temProj ? pj('open', lcT('ver')) : '') + docsB + actsB;
+  } else if (ehProj) {
     projBtns = pj('open', lcT('abrir'), 'pri') + (window.LegnoPropostaCliente ? cx('cprop', LegnoPropostaCliente.label(), 'go') : '') + pj('rename', T('fav.rename_btn')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) + pj('folder', T('fav.folder_btn'))
       + (window.LegnoMinhaEmpresa && dono ? '<button type="button" class="lc-b lc-red" data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '">' + cEsc(lcT('perdido')) + '</button>' : '')
       + (dono ? pj('del', T('fav.delete_btn'), 'lc-red') : '');
@@ -1287,8 +1330,8 @@ function cxCartaoEtapas(o) {
     + '<div class="lc-kv">' + kv(lcT('cliente'), cEsc(o.client_name || '')) + kv(lcT('ambiente'), cEsc(o.room_name || '')) + kv(lcT('obra'), cEsc(o.delivery_address || ''))
     + (ehProj ? kv(lcT('atualizado'), cEsc(lcData(o._t))) : '') + '</div>'
     + (o._old && ehProj ? '<div class="lc-sub">' + cEsc(odT('old_hint').replace('{n}', CX_INATIVO_DIAS)) + '</div>' : '')
-    // documentos da proposta do cliente (28/11, portal-55): PDF, link enviado/visto, aceite do cliente
-    + (window.LegnoPropostaCliente && pid ? LegnoPropostaCliente.docsHtml(pid) : '')
+    // documentos da proposta do cliente: agora dentro do botão Documentos (portal-56, 28/11)
+    + (!window.LegnoCartaoMenu && window.LegnoPropostaCliente && pid ? LegnoPropostaCliente.docsHtml(pid) : '')
     + '<div class="lc-btns">' + projBtns + '</div></div>';
 
   // ---- 2 pedido de fábrica
@@ -2930,25 +2973,26 @@ document.addEventListener('click', (e) => {
     // Fábrica = SEMPRE tudo (20/11, Matt: "ainda mostra opção errada, sem tudo"): clicar
     // nela nunca desliga; só limpa dealer/vendedor/cliente. As pastas da própria
     // conta ficam só no botão "‹ Minhas pastas".
-    if (c === 'fab') { f.fab = true; f.loja = ''; f.user = ''; f.cliente = ''; }
-    else if (c === 'loja') { f.loja = (f.loja === v && !f.user && !f.cliente) ? '' : v; f.user = ''; f.cliente = ''; cxState.colQ.user = ''; cxState.colQ.cliente = ''; }
-    else if (c === 'user') { f.user = f.user === v ? '' : v; f.cliente = ''; }
+    if (c === 'fab') { f.fab = true; f.loja = ''; f.user = ''; f.cliente = ''; f.cli = ''; }
+    else if (c === 'loja') { f.loja = (f.loja === v && !f.user && !f.cliente) ? '' : v; f.user = ''; f.cliente = ''; f.cli = ''; cxState.colQ.user = ''; cxState.colQ.cliente = ''; }
+    else if (c === 'user') { f.user = f.user === v ? '' : v; f.cliente = ''; f.cli = ''; }
     else if (c === 'cliente') { f.cliente = f.cliente === v ? '' : v; }
+    else if (c === 'cli') { f.cli = f.cli === v ? '' : v; f.cliente = ''; }
     return mpRender();
   }
-  if (a === 'folders') { const f = cxState.net; f.fab = false; f.own = true; f.hoje = false; f.loja = ''; f.user = ''; f.cliente = ''; f.etapa = 'build'; f.q = ''; return mpRender(); }
+  if (a === 'folders') { const f = cxState.net; f.fab = false; f.own = true; f.hoje = false; f.loja = ''; f.user = ''; f.cliente = ''; f.cli = ''; f.etapa = 'build'; f.q = ''; return mpRender(); }
   if (a === 'grow') { const k = b.getAttribute('data-k'); const ab = cxState.netOpen || (cxState.netOpen = new Set()); if (ab.has(k)) ab.delete(k); else ab.add(k); return mpRender(); }
   if (a === 'gsort') { const c = b.getAttribute('data-col'); const st = cxState.netSort || (cxState.netSort = { col: 'upd', dir: -1 }); if (st.col === c) st.dir = -st.dir; else { st.col = c; st.dir = (c === 'nome' || c === 'cliente' || c === 'loja') ? 1 : -1; } return mpRender(); }
   if (a === 'hmenu') { const jaAberto = document.getElementById('cx-hmenu') && cxState.hmenuCol === b.getAttribute('data-col'); cxCloseHeadMenu(); if (jaAberto) { cxState.hmenuCol = ''; return; } cxState.hmenuCol = b.getAttribute('data-col'); return cxHeadMenu(cxState.hmenuCol, b); }
   if (a === 'hpick') {
     const g = b.getAttribute('data-g'), v = b.getAttribute('data-v'), f = cxState.net;
     if (g === 'sort') { const x = v.split(':'); cxState.netSort = { col: x[0], dir: Number(x[1]) }; }
-    else if (g === 'etapa') f.etapa = v; else if (g === 'user') { f.user = v; f.cliente = ''; } else if (g === 'gstatus') f.gstatus = v; else if (g === 'periodo') f.periodo = v; else if (g === 'origem') f.origem = v;
+    else if (g === 'etapa') f.etapa = v; else if (g === 'user') { f.user = v; f.cliente = ''; f.cli = ''; } else if (g === 'gstatus') f.gstatus = v; else if (g === 'periodo') f.periodo = v; else if (g === 'origem') f.origem = v;
     cxCloseHeadMenu(); cxState.hmenuCol = '';
     return mpRender();
   }
   if (a === 'layout') { cxState.netLayout = cxState.netLayout === 'pastas' ? 'lista' : 'pastas'; if (cxState.netLayout === 'pastas' && cxState.netSort && ['num', 'quem'].indexOf(cxState.netSort.col) < 0) { /* mesma ordem */ } else if (cxState.netLayout === 'pastas') cxState.netSort = { col: 'upd', dir: -1 }; return mpRender(); }
-  if (a === 'fclear') { const f = cxState.net; f.gstatus = ''; f.periodo = ''; f.origem = ''; f.user = ''; f.cliente = ''; if (f.etapa !== '_orders' && f.etapa !== 'build') f.etapa = ''; return mpRender(); }
+  if (a === 'fclear') { const f = cxState.net; f.gstatus = ''; f.periodo = ''; f.origem = ''; f.user = ''; f.cliente = ''; f.cli = ''; if (f.etapa !== '_orders' && f.etapa !== 'build') f.etapa = ''; return mpRender(); }
   if (a === 'etapa') { const v = b.getAttribute('data-v'); cxState.net.etapa = cxState.net.etapa === v ? '' : v; return mpRender(); }
   if (a === 'maplegend') { const v = b.getAttribute('data-v'); cxState.mapHide[v] = !cxState.mapHide[v]; return mpRender(); }
   if (a === 'geocode') return cxGeocodeMissing();
@@ -3071,7 +3115,7 @@ document.addEventListener('click', (e) => {
       const t = e.target.closest('[data-act="ctab"]').dataset.tab;
       if (t !== 'archived') { f.fab = true; f.etapa = { all: '', build: 'build', prod: '_orders', done: 'done' }[t] || ''; cxState.netSort = (t === 'build' || t === 'prod') ? { col: 'num', dir: -1 } : { col: 'upd', dir: -1 }; e.stopPropagation(); e.preventDefault(); mpRender(); return; }
     }
-    f.loja = ''; f.user = ''; f.cliente = '';
+    f.loja = ''; f.user = ''; f.cliente = ''; f.cli = '';
     f.fab = false; // aba normal = pastas
   }
 }, true);
@@ -3297,7 +3341,7 @@ function cxCss() {
     '.cx-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border,#e0ddd6);background:#fff;color:var(--text,#2b2621);border-radius:20px;padding:5px 12px;font-size:13px;margin:0;cursor:pointer}.cx-chip i{width:11px;height:11px;border-radius:50%;display:inline-block}.cx-chip.on{border-color:var(--accent,#8a5a34);box-shadow:0 0 0 1px var(--accent,#8a5a34)}.cx-chip.off{opacity:.45}',
     '#cx-panel .cx-chips .cx-chip:not(.on):not(.off){opacity:1}',
     '.cx-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.cx-filters input{padding:7px 10px;border:1px solid var(--border,#e0ddd6);border-radius:8px;font-size:13px;background:#fff;width:320px;max-width:100%;flex:0 1 320px;margin:0;display:inline-block}.cx-filters button{margin:0}',
-    '.cx-cols{display:grid;grid-template-columns:.9fr 1.2fr 1.2fr 1.2fr;gap:14px;margin-bottom:12px}',
+    '.cx-cols{display:grid;grid-template-columns:.9fr 1.2fr 1.2fr 1.2fr 1.2fr;gap:12px;margin-bottom:12px}',
     '.cx-col{border:1px solid var(--border,#e0ddd6);border-radius:12px;background:#fff;display:flex;flex-direction:column;min-width:0;position:relative}',
     '.cx-col:not(:last-child)::after{content:"›";position:absolute;right:-9px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--muted,#766f64);background:var(--panel,#fff);line-height:1;z-index:1}',
     '.cx-col h5{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#766f64);border-bottom:1px solid var(--border,#e0ddd6);display:flex;justify-content:space-between}.cx-col h5 span{font-weight:400}',
