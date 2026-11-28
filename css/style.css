@@ -6985,3 +6985,15 @@ body .cx-oacts > .cx-mini-go { background: #6e4527 !important; color: #fff !impo
 body .cx-oacts > .cx-mini-ok { color: #1f7a4d !important; border-color: #9fd3b6 !important; }
 body .cx-oacts > .cx-oc-del { margin-left: auto !important; border: 0 !important; background: transparent !important; color: #9a2b1e !important; }
 body .cx-ocard .cx-okv b { font-size: 13px; font-weight: 600; }
+
+/* ▾ do fim da linha sempre à vista (28/11, Matt: "a seta ficou fora da tela"):
+   a tabela da Central é mais larga que a tela e rola de lado — a última coluna
+   (▾ / menu) fica GRUDADA na direita, por cima, com fundo opaco. A linha aberta
+   (cartão de etapas) não entra. */
+body .cx-main tr:not(.cx-ordexp):not(.cx-projexp) > td:last-child,
+body .cx-main thead th:last-child {
+  position: sticky; right: 0; z-index: 2; background: #fff;
+  box-shadow: -8px 0 8px -8px rgba(0,0,0,.18);
+}
+body .cx-main tr.cx-frow > td:last-child { background: #f3f2f1; }
+body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
