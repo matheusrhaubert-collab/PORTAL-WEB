@@ -111,6 +111,8 @@
 #lcm-pop .lcm-del svg{width:13px;height:13px}
 #lcm-pop .lcm-tb:hover .lcm-del,#lcm-pop .lcm-del:focus{opacity:1}
 @media (hover:none){#lcm-pop .lcm-del{opacity:.9}}
+button.cu-tut{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:10px;border:1.5px solid #d8cfc2;background:#fff;color:#3d3730;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+button.cu-tut:hover{background:#f6f2ec;border-color:#b8ac9c}
 #lcm-pop .lcm-vz{padding:10px 12px;font-size:12.5px;color:#9a9083}`;
     document.head.appendChild(s);
   }
@@ -361,6 +363,13 @@
     setTimeout(fecha, 0);
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecha(); });
+  // ▶ Como funciona (vídeo da Central, no idioma da tela) — botão no topo da Central (portal-09)
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-cu-tut]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const tit = { pt: 'Central de Pedidos — como funciona', en: 'Order Center — how it works', es: 'Central de Pedidos — cómo funciona' }[lang()] || 'Order Center — how it works';
+    if (window.LegnoBoasVindas && LegnoBoasVindas.abreVideoCentral) LegnoBoasVindas.abreVideoCentral(tit);
+  });
   window.addEventListener('resize', fecha);
   document.addEventListener('scroll', (e) => { const p = document.getElementById('lcm-pop'); if (p && !p.contains(e.target)) fecha(); }, true);
 

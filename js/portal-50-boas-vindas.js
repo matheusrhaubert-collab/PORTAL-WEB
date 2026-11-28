@@ -278,17 +278,18 @@
   }
 
   // ---------- 4. Vídeo ----------
-  function videoUrl(l) { return 'assets/tutorial/tutorial-' + l + '.mp4'; }
+  function videoUrl(l, nome) { return 'assets/tutorial/' + (nome || 'tutorial') + '-' + l + '.mp4'; }
   async function videoExiste(url) {
     try { const r = await fetch(url, { method: 'HEAD', cache: 'no-store' }); return r.ok; } catch (e) { return false; }
   }
-  async function abreVideo(marcar) {
+  // nome: 'tutorial' (boas-vindas) ou 'central' (Central de Pedidos, 28/11) — um arquivo por idioma
+  async function abreVideo(marcar, nome, titulo) {
     css();
-    let url = videoUrl(lang());
-    if (!(await videoExiste(url))) { url = videoUrl('en'); if (!(await videoExiste(url))) return false; }
+    let url = videoUrl(lang(), nome);
+    if (!(await videoExiste(url))) { url = videoUrl('en', nome); if (!(await videoExiste(url))) return false; }
     const velho = document.getElementById('bv-vid'); if (velho) velho.remove();
     const ov = document.createElement('div'); ov.id = 'bv-vid';
-    ov.innerHTML = '<div class="bv-vbox" role="dialog" aria-modal="true"><div class="bv-vhead"><span>' + esc(T('vid_t')) + '</span></div>'
+    ov.innerHTML = '<div class="bv-vbox" role="dialog" aria-modal="true"><div class="bv-vhead"><span>' + esc(titulo || T('vid_t')) + '</span></div>'
       + '<video src="' + esc(url) + '" controls playsinline preload="auto"></video>'
       + '<div class="bv-vacts"><button type="button" class="bv-skip">' + esc(T('vid_skip')) + '</button><button type="button" class="bv-start">' + esc(T('vid_close')) + '</button></div></div>';
     document.body.appendChild(ov);
@@ -369,6 +370,6 @@
     } finally { rodando = false; }
   }
 
-  window.LegnoBoasVindas = { fluxo, abreVideo: () => abreVideo(false), definirExemplo, cadastro: (k) => pedeCadastro(k) };
+  window.LegnoBoasVindas = { fluxo, abreVideo: () => abreVideo(false), abreVideoCentral: (titulo) => abreVideo(false, 'central', titulo), definirExemplo, cadastro: (k) => pedeCadastro(k) };
   setInterval(() => { try { montaBotao(); lembraUnidade(); } catch (e) { /* ok */ } fluxo(); }, 800);
 })();

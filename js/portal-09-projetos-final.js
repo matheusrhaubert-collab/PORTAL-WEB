@@ -4148,7 +4148,9 @@ function mpRender() {
     const nC = (t) => { const a = mpState.ctab; mpState.ctab = t; const n = mpVisible(folders).length; mpState.ctab = a; return n; };
     box.innerHTML = ''
       + '<div class="mp-head"><div><h2>' + mpEsc(I18n.t('my_orders.title')) + '</h2><p class="hint">' + mpEsc(I18n.t('cu.subtitle')) + '</p></div>'
-      + '<button type="button" class="mp-new" data-act="new">+ ' + mpEsc(mpT('new_project')) + '</button></div>'
+      // ▶ vídeo tutorial da Central, um por idioma (28/11, Matt) — assets/tutorial/central-<en|es|pt>.mp4, portal-50
+      + '<div style="display:flex;gap:10px;align-items:center">' + (window.LegnoBoasVindas && LegnoBoasVindas.abreVideoCentral ? '<button type="button" class="cu-tut" data-cu-tut="1"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10.2 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>' + mpEsc({ pt: 'Como funciona', en: 'How it works', es: 'Cómo funciona' }[(I18n.getLanguage && I18n.getLanguage()) || 'en'] || 'How it works') + '</button>' : '')
+      + '<button type="button" class="mp-new" data-act="new">+ ' + mpEsc(mpT('new_project')) + '</button></div></div>'
       + '<div class="cu-bar"><div class="mp-tabs cu-tabs">'
       + ['build', 'prod', 'done'].map((t) => '<button type="button" class="mp-tab cu-tab cu-' + t + (mpState.ctab === t ? ' is-on' : '') + '" data-act="ctab" data-tab="' + t + '">' + mpEsc((t === 'all' ? mpT('tab_all') : I18n.t('cu.tab_' + t))) + ' <span class="cu-n">' + nC(t) + '</span></button>').join('')
       + '</div>'
