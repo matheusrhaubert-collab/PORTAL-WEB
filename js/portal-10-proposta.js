@@ -734,12 +734,14 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
     // gerado (não a do envio do pedido), e a validade conta 25 dias corridos
     // a partir dela.
     const geradaEm = new Date();
-    const validaAte = new Date(geradaEm.getFullYear(), geradaEm.getMonth(), geradaEm.getDate() + PROPOSAL_VALIDITY_DAYS);
+    // proposta pro cliente (portal-55, 28/11): a validade é a escolhida na janela (a mesma do link de aprovação)
+    const diasVal = Number(opts && opts.validadeDias) > 0 ? Number(opts.validadeDias) : PROPOSAL_VALIDITY_DAYS;
+    const validaAte = new Date(geradaEm.getFullYear(), geradaEm.getMonth(), geradaEm.getDate() + diasVal);
     const date = geradaEm.toLocaleDateString(currentLocale());
     doc.text(I18n.t('pdf.date', { date }), pageWidth - PROPOSAL_MARGIN_MM, y, { align: 'right' });
     doc.setFont('helvetica', 'bold');
     doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK);
-    doc.text(I18n.t('proposal.valid_until', { date: validaAte.toLocaleDateString(currentLocale()) }), pageWidth - PROPOSAL_MARGIN_MM, y + 4.5, { align: 'right' });
+    doc.text(I18n.t('proposal.valid_until', { date: validaAte.toLocaleDateString(currentLocale()), days: diasVal }), pageWidth - PROPOSAL_MARGIN_MM, y + 4.5, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(0);
     y += 9;
@@ -1711,7 +1713,7 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
     }
     say(I18n.t('proposal.generating'));
     const capa = { po_name: folderName, client_name: opts.cliente || folderName, submitted_at: null };
-    blobSaida = (await generateOrderProposalPDF(capa, [], projects, { retornaBlob: !!opts.retornaBlob })) || (opts.retornaBlob ? null : true); // true = baixou
+    blobSaida = (await generateOrderProposalPDF(capa, [], projects, { retornaBlob: !!opts.retornaBlob, validadeDias: opts.validadeDias })) || (opts.retornaBlob ? null : true); // true = baixou
   } catch (err) {
     console.error('[proposta do cliente]', err);
     alert((err && err.message) || String(err));

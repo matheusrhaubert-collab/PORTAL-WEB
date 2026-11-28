@@ -306,7 +306,7 @@
       let blob = null;
       try {
         if (typeof I18n !== 'undefined' && I18n.forceLanguage) I18n.forceLanguage(lingua);
-        blob = await generateClientProposalPDF(titulo, st.rows, document.getElementById('pcl-msg'), { manuais: m, retornaBlob: enviar, cliente: cliente || null });
+        blob = await generateClientProposalPDF(titulo, st.rows, document.getElementById('pcl-msg'), { manuais: m, retornaBlob: enviar, cliente: cliente || null, validadeDias: diasValidade() });
       } finally {
         if (typeof I18n !== 'undefined' && I18n.forceLanguage) I18n.forceLanguage(null);
       }

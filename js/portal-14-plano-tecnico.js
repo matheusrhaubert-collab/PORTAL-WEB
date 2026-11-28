@@ -2183,16 +2183,24 @@ async function ptProposalDrawings() {
     for (const m of macros) {
       await ptSleep(20);
       add(ptRenderWall(scene, m.front, nums, false), ptT('macro_title', { walls: m.front._nomes.join(', ') }), ptT('with_fronts'));
+      // 28/11 (Matt: "na proposta não subiu os desenhos técnicos do plano técnico sem portas, com as cotas
+      // internas também"): cada vista com frentes vem seguida da mesma vista SEM portas (cotas internas)
+      await ptSleep(20);
+      add(ptRenderWall(scene, m.front, nums, true), ptT('macro_title', { walls: m.front._nomes.join(', ') }), ptT('macro_cut_sub'));
     }
     const wallsWithModules = walls.filter((w) => ptHasComponent(ptWallSlots(w.wallIndex)));
     for (const w of wallsWithModules) {
       await ptSleep(20);
       add(ptRenderWall(scene, w, nums, false), ptT('wall_title', { n: w.wallIndex + 1 }), ptT('with_fronts'));
+      await ptSleep(20);
+      add(ptRenderWall(scene, w, nums, true), ptT('wall_title', { n: w.wallIndex + 1 }), ptT('without_fronts'));
     }
     const islandPages = islandViews.filter((v) => ptHasComponent(v._slots));
     for (let i = 0; i < islandPages.length; i++) {
       await ptSleep(20);
       add(ptRenderWall(scene, islandPages[i], nums, false), ptT('island_title', { n: i + 1 }), ptT('with_fronts'));
+      await ptSleep(20);
+      add(ptRenderWall(scene, islandPages[i], nums, true), ptT('island_title', { n: i + 1 }), ptT('without_fronts'));
     }
     return out;
   } catch (e) {
