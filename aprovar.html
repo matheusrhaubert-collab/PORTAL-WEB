@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Proposal</title>
+<!-- Página PÚBLICA de aprovação da proposta pelo cliente final (28/11/2026,
+     migration 356). Sem login: tudo pelo token do link (RPCs
+     client_proposal_public / client_proposal_accept, security definer).
+     White label: só o nome da loja do dealer, nada da fábrica. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<style>
+  :root { --ink:#2b2621; --muted:#7a7268; --line:#e6e0d6; --bg:#f7f4ef; --ok:#2f6b3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Segoe UI",Inter,-apple-system,Arial,sans-serif; font-size:15px; line-height:1.5; }
+  .wrap { max-width:860px; margin:0 auto; padding:28px 18px 60px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:24px 26px; margin-bottom:16px; }
+  .store { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:700; }
+  h1 { font-size:26px; margin:6px 0 4px; }
+  .meta { color:var(--muted); font-size:13.5px; }
+  h2 { font-size:13px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:10px 4px; border-bottom:1px solid #f0ebe3; }
+  td.r { text-align:right; font-weight:600; white-space:nowrap; }
+  tr.tot td { border-bottom:0; font-size:18px; font-weight:800; padding-top:14px; }
+  .btn { display:inline-flex; align-items:center; gap:8px; height:42px; padding:0 18px; border-radius:9px; border:1.5px solid #d8d0c3; background:#fff; color:var(--ink); font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
+  .btn.pri { background:var(--ink); color:#fff; border-color:var(--ink); font-size:16px; height:48px; padding:0 26px; }
+  .btn:disabled { opacity:.35; cursor:not-allowed; }
+  iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:10px; margin-top:14px; display:none; }
+  pre { white-space:pre-wrap; font-family:inherit; font-size:13.5px; background:#fbf9f6; border:1px solid var(--line); border-radius:10px; padding:16px 18px; max-height:340px; overflow:auto; margin:0; }
+  .step { display:flex; gap:12px; align-items:flex-start; margin-top:16px; }
+  .num { flex:0 0 26px; height:26px; border-radius:50%; background:var(--ink); color:#fff; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:2px; }
+  .lbl { font-size:14px; font-weight:600; margin:2px 0 6px; display:block; }
+  .in { width:100%; max-width:440px; padding:11px 13px; border:1.5px solid #cfc6b8; border-radius:9px; font:inherit; font-size:17px; }
+  .in:focus { outline:none; border-color:var(--ink); box-shadow:0 0 0 3px rgba(43,38,33,.12); }
+  .sig { font-family:"Segoe Script","Brush Script MT","Snell Roundhand",cursive; font-size:28px; color:#1f3a5f; min-height:38px; border-bottom:1px solid #d8d0c3; max-width:440px; padding-left:4px; margin-top:6px; }
+  .agree { display:flex; align-items:center; gap:12px; padding:14px 16px; border:2px solid #cfc6b8; border-radius:11px; cursor:pointer; user-select:none; max-width:600px; background:#fff; }
+  .agree:hover { border-color:var(--ink); }
+  .box { flex:0 0 26px; width:26px; height:26px; border:2px solid var(--ink); border-radius:6px; display:flex; align-items:center; justify-content:center; }
+  .box svg { opacity:0; }
+  .agree.on { border-color:var(--ok); background:#eef6ef; }
+  .agree.on .box { background:var(--ok); border-color:var(--ok); }
+  .agree.on .box svg { opacity:1; }
+  .agree span { font-weight:600; font-size:14.5px; }
+  .msg { margin-top:12px; font-size:14px; min-height:20px; }
+  .done { text-align:center; padding:40px 26px; }
+  .done .ok { width:64px; height:64px; border-radius:50%; background:var(--ok); color:#fff; font-size:34px; display:flex; align-items:center; justify-content:center; margin:0 auto 14px; }
+  .warn { background:#fbefdc; border-color:#f0d9b0; }
+  .foot { text-align:center; color:var(--muted); font-size:12px; margin-top:22px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card">Loading…</div></div>
+<script>
+(function () {
+  const UI = {
+    en: { prep: 'Proposal for', valid: 'Valid until', seller: 'Salesperson', summary: 'Summary', total: 'Total', view: 'View full proposal (PDF)', hide: 'Hide proposal',
+      terms: 'Terms and conditions', s1: 'Your full name — it counts as your signature', s2: 'I have read the full proposal and the terms above and I agree.', s3: 'Approve proposal',
+      need: 'Type your full name and check the agreement box.', sending: 'Recording your approval…', thanks: 'Proposal approved', thanks2: 'Thank you, {n}. Your approval was recorded on {d}. The store will contact you about the next steps.',
+      already: 'This proposal was approved by {n} on {d}.', expired: 'This proposal expired on {d}. Please contact the store for an updated proposal.', notfound: 'Proposal not found. Check the link or contact the store.', pdf: 'Download PDF' },
+    es: { prep: 'Propuesta para', valid: 'Válida hasta', seller: 'Vendedor', summary: 'Resumen', total: 'Total', view: 'Ver propuesta completa (PDF)', hide: 'Ocultar propuesta',
+      terms: 'Términos y condiciones', s1: 'Tu nombre completo — vale como firma', s2: 'Leí la propuesta completa y los términos y estoy de acuerdo.', s3: 'Aprobar propuesta',
+      need: 'Escribe tu nombre completo y marca la casilla.', sending: 'Registrando tu aprobación…', thanks: 'Propuesta aprobada', thanks2: 'Gracias, {n}. Tu aprobación quedó registrada el {d}. La tienda se pondrá en contacto para los próximos pasos.',
+      already: 'Esta propuesta fue aprobada por {n} el {d}.', expired: 'Esta propuesta venció el {d}. Contacta a la tienda para una propuesta actualizada.', notfound: 'Propuesta no encontrada. Revisa el enlace o contacta a la tienda.', pdf: 'Descargar PDF' },
+    pt: { prep: 'Proposta para', valid: 'Válida até', seller: 'Vendedor', summary: 'Resumo', total: 'Total', view: 'Ver proposta completa (PDF)', hide: 'Esconder proposta',
+      terms: 'Termos e condições', s1: 'Seu nome completo — vale como assinatura', s2: 'Li a proposta completa e os termos acima e concordo.', s3: 'Aprovar proposta',
+      need: 'Digite seu nome completo e marque o aceite.', sending: 'Registrando sua aprovação…', thanks: 'Proposta aprovada', thanks2: 'Obrigado, {n}. Sua aprovação foi registrada em {d}. A loja vai entrar em contato com os próximos passos.',
+      already: 'Esta proposta foi aprovada por {n} em {d}.', expired: 'Esta proposta venceu em {d}. Fale com a loja pra receber uma proposta atualizada.', notfound: 'Proposta não encontrada. Confira o link ou fale com a loja.', pdf: 'Baixar PDF' }
+  };
+  let L = UI.en;
+  const app = document.getElementById('app');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (v) => '$' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = (s, o) => s.replace(/\{(\w)\}/g, (m, k) => esc(o[k] || ''));
+  const dia = (v) => { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? '' : d.toLocaleDateString(); };
+  const token = new URLSearchParams(location.search).get('t') || '';
+  let P = null;
+
+  async function carrega() {
+    let r;
+    try { r = await supabaseClient.rpc('client_proposal_public', { p_token: token }); } catch (e) { r = { error: e }; }
+    P = r && r.data;
+    if (!P) { app.innerHTML = '<div class="card warn">' + esc(L.notfound) + '</div>'; return; }
+    L = UI[P.terms_lang] || UI.en;
+    document.documentElement.lang = P.terms_lang || 'en';
+    document.title = (P.store_name ? P.store_name + ' — ' : '') + L.prep + ' ' + (P.client_name || '');
+    desenha();
+  }
+
+  function cabecalho() {
+    return '<div class="card"><div class="store">' + esc(P.store_name || '') + '</div><h1>' + esc(L.prep) + ' ' + esc(P.client_name || P.folder || '') + '</h1>'
+      + '<div class="meta">' + [P.seller_name ? esc(L.seller) + ': ' + esc(P.seller_name) : '', P.valid_until ? esc(L.valid) + ' ' + esc(dia(P.valid_until)) : ''].filter(Boolean).join(' · ') + '</div></div>';
+  }
+  function resumo() {
+    return '<div class="card"><h2>' + esc(L.summary) + '</h2><table>' + (P.items || []).map((i) => '<tr><td>' + esc(i.name) + '</td><td class="r">' + money(i.value) + '</td></tr>').join('')
+      + '<tr class="tot"><td>' + esc(L.total) + '</td><td class="r">' + money(P.total) + '</td></tr></table>'
+      + (P.pdf_url ? '<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="ver">📄 ' + esc(L.view) + '</button><a class="btn" href="' + esc(P.pdf_url) + '" target="_blank" rel="noopener">⬇ ' + esc(L.pdf) + '</a></div><iframe id="pdf" title="PDF"></iframe>' : '')
+      + '</div>';
+  }
+  function desenha() {
+    let h = cabecalho();
+    if (P.accepted_at) {
+      h += '<div class="card done"><div class="ok">✓</div><h1>' + esc(L.thanks) + '</h1><div class="meta">' + fmt(L.already, { n: P.signed_name, d: new Date(P.accepted_at).toLocaleString() }) + '</div></div>' + resumo();
+      app.innerHTML = h + '<div class="foot">' + esc(P.store_name || '') + '</div>'; ligaPdf(); return;
+    }
+    if (P.expired) { app.innerHTML = h + '<div class="card warn">' + fmt(L.expired, { d: dia(P.valid_until) }) + '</div>'; return; }
+    h += resumo()
+      + '<div class="card"><h2>' + esc(L.terms) + '</h2><pre>' + esc(P.terms_text || '') + '</pre>'
+      + '<div class="step"><span class="num">1</span><div style="flex:1"><label class="lbl" for="nm">' + esc(L.s1) + '</label><input id="nm" class="in" autocomplete="name" value="' + esc(P.client_name || '') + '"><div class="sig" id="sig"></div></div></div>'
+      + '<div class="step"><span class="num">2</span><div style="flex:1"><div class="agree" id="ag" role="checkbox" aria-checked="false" tabindex="0"><span class="box"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>' + esc(L.s2) + '</span></div></div></div>'
+      + '<div class="step"><span class="num">3</span><div style="flex:1"><button class="btn pri" id="ok" disabled>' + esc(L.s3) + '</button><div class="msg" id="msg"></div></div></div></div>';
+    app.innerHTML = h + '<div class="foot">' + esc(P.store_name || '') + '</div>';
+    ligaPdf();
+    const nm = document.getElementById('nm'), ag = document.getElementById('ag'), ok = document.getElementById('ok'), sig = document.getElementById('sig');
+    let marcado = false;
+    const sync = () => { sig.textContent = nm.value.trim(); ag.classList.toggle('on', marcado); ag.setAttribute('aria-checked', marcado); ok.disabled = !(marcado && nm.value.trim().length >= 3); };
+    nm.addEventListener('input', sync);
+    const tg = () => { marcado = !marcado; sync(); };
+    ag.addEventListener('click', tg); ag.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tg(); } });
+    sync();
+    ok.addEventListener('click', async () => {
+      const m = document.getElementById('msg');
+      if (!(marcado && nm.value.trim().length >= 3)) { m.textContent = L.need; return; }
+      ok.disabled = true; m.style.color = '#7a7268'; m.textContent = L.sending;
+      const r = await supabaseClient.rpc('client_proposal_accept', { p_token: token, p_name: nm.value.trim() });
+      if (r.error) { m.style.color = '#8a3b2e'; m.textContent = r.error.message; ok.disabled = false; return; }
+      P.accepted_at = (r.data && r.data.accepted_at) || new Date().toISOString(); P.signed_name = nm.value.trim();
+      app.innerHTML = cabecalho() + '<div class="card done"><div class="ok">✓</div><h1>' + esc(L.thanks) + '</h1><div class="meta">' + fmt(L.thanks2, { n: P.signed_name, d: new Date(P.accepted_at).toLocaleString() }) + '</div></div>' + resumo() + '<div class="foot">' + esc(P.store_name || '') + '</div>';
+      ligaPdf(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+  function ligaPdf() {
+    const b = document.getElementById('ver'), f = document.getElementById('pdf');
+    if (!b || !f) return;
+    b.addEventListener('click', () => {
+      const on = f.style.display === 'block';
+      if (!on && !f.src) f.src = P.pdf_url;
+      f.style.display = on ? 'none' : 'block';
+      b.textContent = (on ? '📄 ' + L.view : L.hide);
+    });
+  }
+  carrega();
+})();
+</script>
+</body>
+</html>

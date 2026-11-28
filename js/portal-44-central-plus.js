@@ -849,6 +849,7 @@ async function cxLoadPricing(s, descConta) {
     const venda = aplica(mg > 0 ? custo * (1 + mg / 100) : custo, tab, ex.filter((x) => x.side === 'margem'));
     o._d = pct; o._n = r2(custo); o._v = r2(venda);
   });
+  cxAplicaValorManual(s);
   // INVOICE/TAX/PAGAMENTO (migration 316) — sem ela, tax fica "—" e os botões não aparecem
   s.invOk = false;
   try { const r = await sb.rpc('factory_sales_tax_pct'); if (!r.error) { s.taxPct = r.data == null ? null : Number(r.data); s.invOk = true; } } catch (e) { /* 316 não rodou */ }
@@ -1149,7 +1150,16 @@ async function cxFolderAction(v, k) {
   try { lista = await cxFolderProjects(itens); } catch (e) { alert((e && e.message) || String(e)); return; }
   if (v === 'rename') return renameProjectFolder(nome, lista);
   if (v === 'delete') return deleteProjectFolder(nome, lista);
-  if (v === 'proposal') return generateClientProposalPDF(nome, lista.filter((p) => !p.frozen_order_id), stEl);
+  if (v === 'proposal') {
+    const pend = lista.filter((p) => !p.frozen_order_id);
+    if (window.LegnoPropostaCliente && pend.length) {
+      const sug = {}, nomes = {};
+      pend.forEach((p) => { const o = (itens || []).find((x) => x._proj && x._pid === p.id); sug[p.id] = o ? (o._vSug != null ? o._vSug : o._v) : (Number(p.cached_value_usd) || 0); nomes[p.id] = p.name || ''; });
+      const o0 = (itens || [])[0] || {};
+      return LegnoPropostaCliente.abrir({ pids: pend.map((p) => p.id), pasta: nome, sugeridos: sug, nomes, loja: cxStoreName(o0), vendedor: String(cxUserName(o0.client_user_id, itens) || ''), cliente: o0.client_name || '' });
+    }
+    return generateClientProposalPDF(nome, pend, stEl);
+  }
   if (v === 'techplan') return cxFolderTechPlans(nome, lista);
   if (v === 'budget') return mpFolderBudget({ nome, lista }, stEl);
   if (v === 'archive') return mpArchive({ nome, lista, arquivada: lista.length > 0 && lista.every((p) => p.archived_at) });
@@ -1266,7 +1276,7 @@ function cxCartaoEtapas(o) {
   const dono = cxAdmin() || o.client_user_id === cxMe();
   let projBtns;
   if (ehProj) {
-    projBtns = pj('open', lcT('abrir'), 'pri') + pj('rename', T('fav.rename_btn')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) + pj('folder', T('fav.folder_btn'))
+    projBtns = pj('open', lcT('abrir'), 'pri') + (window.LegnoPropostaCliente ? cx('cprop', LegnoPropostaCliente.label(), 'go') : '') + pj('rename', T('fav.rename_btn')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) + pj('folder', T('fav.folder_btn'))
       + (window.LegnoMinhaEmpresa && dono ? '<button type="button" class="lc-b lc-red" data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '">' + cEsc(lcT('perdido')) + '</button>' : '')
       + (dono ? pj('del', T('fav.delete_btn'), 'lc-red') : '');
   } else {
@@ -1277,6 +1287,8 @@ function cxCartaoEtapas(o) {
     + '<div class="lc-kv">' + kv(lcT('cliente'), cEsc(o.client_name || '')) + kv(lcT('ambiente'), cEsc(o.room_name || '')) + kv(lcT('obra'), cEsc(o.delivery_address || ''))
     + (ehProj ? kv(lcT('atualizado'), cEsc(lcData(o._t))) : '') + '</div>'
     + (o._old && ehProj ? '<div class="lc-sub">' + cEsc(odT('old_hint').replace('{n}', CX_INATIVO_DIAS)) + '</div>' : '')
+    // documentos da proposta do cliente (28/11, portal-55): PDF, link enviado/visto, aceite do cliente
+    + (window.LegnoPropostaCliente && pid ? LegnoPropostaCliente.docsHtml(pid) : '')
     + '<div class="lc-btns">' + projBtns + '</div></div>';
 
   // ---- 2 pedido de fábrica
@@ -1323,6 +1335,34 @@ function cxCartaoEtapas(o) {
   }
   return '<div class="lc-card">' + gal + sec1 + sec2 + sec3 + '</div>';
 }
+// VALOR MANUAL DO CLIENTE (28/11, migration 356): user_projects.client_price
+// substitui o valor de venda sugerido (o._v) do projeto e do pedido que saiu dele.
+// o._vSug guarda o sugerido (a janela da proposta mostra os dois).
+function cxAplicaValorManual(s) {
+  const m = cxState.cpMap;
+  if (!m) {
+    if (!cxState.cpBusy) {
+      cxState.cpBusy = true;
+      supabaseClient.from('user_projects').select('id, client_price').not('client_price', 'is', null).limit(5000).then((r) => {
+        cxState.cpMap = {}; cxState.cpBusy = false;
+        ((r && r.data) || []).forEach((x) => { cxState.cpMap[x.id] = Number(x.client_price); });
+        if (Object.keys(cxState.cpMap).length && typeof mpRender === 'function') { cxAplicaValorManual(s); mpRender(); }
+      }, () => { cxState.cpMap = {}; cxState.cpBusy = false; });
+    }
+    return;
+  }
+  (s.orders || []).forEach((o) => {
+    const pid = o._proj ? o._pid : o.source_project_id;
+    if (o._vSug == null) o._vSug = o._v;
+    o._v = pid && m[pid] > 0 ? m[pid] : o._vSug;
+  });
+}
+window.LegnoCentralValorManual = function (mapa) {
+  cxState.cpMap = Object.assign(cxState.cpMap || {}, mapa || {});
+  Object.keys(mapa || {}).forEach((k) => { if (!(mapa[k] > 0)) delete cxState.cpMap[k]; });
+  if (cxState.scope) cxAplicaValorManual(cxState.scope);
+  if (typeof mpRender === 'function') mpRender();
+};
 function cxNumTxt(n) { return String(n == null ? '' : n).replace(/<[^>]*>/g, '').trim(); }
 function cxOrdProj(o) {
   if (!o || o._proj || !o.source_project_id) return null;
@@ -2958,6 +2998,15 @@ document.addEventListener('click', (e) => {
   }
   if (['inv', 'invgroup', 'paylink', 'setlink', 'rcpt', 'rcptview', 'taxrate'].includes(a)) { e.stopPropagation(); e.preventDefault(); return cxIvAction(a, b); }
   if (['qbinv', 'qbgroup', 'qbconn', 'qbsync'].includes(a)) { e.stopPropagation(); e.preventDefault(); return cxQbAction(a, b); }
+  if (a === 'cprop') {
+    e.stopPropagation(); e.preventDefault();
+    const o = cxState.scope && cxAllRows().find((x) => x.id === b.getAttribute('data-id'));
+    if (!o || !window.LegnoPropostaCliente) return;
+    const pid = o._proj ? o._pid : o.source_project_id;
+    LegnoPropostaCliente.abrir({ pids: [pid], sugeridos: { [pid]: o._vSug != null ? o._vSug : o._v }, nomes: { [pid]: o._pname || o.po_name || '' },
+      loja: cxStoreName(o), vendedor: String(cxUserName(o.client_user_id, [o]) || ''), cliente: o.client_name || '' });
+    return;
+  }
   if (a === 'pj') {
     e.stopPropagation(); e.preventDefault();
     const o = cxState.scope && cxAllRows().find((x) => x.id === b.getAttribute('data-id'));

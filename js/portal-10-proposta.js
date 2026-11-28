@@ -536,8 +536,31 @@ function proposalVWText(vw) {
   return formatVolumeM3(vw.m3) + ' · ' + formatWeightKg(vw.kg);
 }
 
-async function generateOrderProposalPDF(order, items, multi) {
+async function generateOrderProposalPDF(order, items, multi, opts) {
+  // opts.retornaBlob (28/11, proposta enviada ao cliente — portal-55): não baixa, devolve o PDF.
+  opts = opts || {};
+  let blobSaida = null;
   const projects = Array.isArray(multi) && multi.length ? multi : [{ order, items }];
+  // VALOR MANUAL (28/11, migration 356): projects[i].manual = valor de venda que o
+  // dealer digitou pro projeto. Reparte nos módulos na mesma proporção (Matt
+  // escolheu "reparte nos módulos") e substitui o sugerido nos totais.
+  const ratio = (v) => getDisplayPriceRatioOnly(v);
+  let ajusteManual = 0;
+  projects.forEach((p) => {
+    const its = p.items || [];
+    const fab = its.reduce((a, it) => a + Number(it.total_price || 0), 0);
+    const sug = ratio(fab);
+    const man = Number(p.manual);
+    p._clienteTotal = man > 0 ? Math.round(man * 100) / 100 : sug;
+    const k = man > 0 && sug > 0 ? man / sug : null;
+    let soma = 0;
+    its.forEach((it, i) => {
+      if (k == null) { it._cliente = ratio(Number(it.total_price || 0)); return; }
+      it._cliente = i === its.length - 1 ? Math.round((p._clienteTotal - soma) * 100) / 100 : Math.round(ratio(Number(it.total_price || 0)) * k * 100) / 100;
+      soma += it._cliente;
+    });
+    if (man > 0) ajusteManual += p._clienteTotal - sug;
+  });
   const isMulti = Array.isArray(multi) && multi.length > 0;
   const statusEl = document.getElementById('po-order-detail-proposal-status');
   const btn = document.getElementById('po-order-detail-proposal-btn');
@@ -660,7 +683,7 @@ async function generateOrderProposalPDF(order, items, multi) {
         doc.text(proposalVWText(proposalSumVW(p.items)), pageWidth - PROPOSAL_MARGIN_MM - 40, y, { align: 'right' });
         doc.setFontSize(10);
         doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK);
-        doc.text(formatMoney(getDisplayPriceRatioOnly(sub)), pageWidth - PROPOSAL_MARGIN_MM - 2, y, { align: 'right' });
+        doc.text(formatMoney(p._clienteTotal != null ? p._clienteTotal : getDisplayPriceRatioOnly(sub)), pageWidth - PROPOSAL_MARGIN_MM - 2, y, { align: 'right' });
         doc.setDrawColor.apply(doc, PROPOSAL_COLOR_BORDER);
         doc.setLineWidth(0.15);
         doc.line(PROPOSAL_MARGIN_MM, y + 2.5, pageWidth - PROPOSAL_MARGIN_MM, y + 2.5);
@@ -680,7 +703,7 @@ async function generateOrderProposalPDF(order, items, multi) {
       doc.text(I18n.t('proposal.total_all_label'), PROPOSAL_MARGIN_MM + 4, y + capaBandH / 2, { baseline: 'middle' });
       doc.setFontSize(13);
       doc.setTextColor(255, 255, 255);
-      doc.text(formatMoney(getDisplayPrice(somaFabrica)), pageWidth - PROPOSAL_MARGIN_MM - 4, y + capaBandH / 2, { align: 'right', baseline: 'middle' });
+      doc.text(formatMoney(getDisplayPrice(somaFabrica) + ajusteManual), pageWidth - PROPOSAL_MARGIN_MM - 4, y + capaBandH / 2, { align: 'right', baseline: 'middle' });
       doc.setFont('helvetica', 'normal');
       y += capaBandH + 4;
       doc.setFontSize(9.5);
@@ -892,7 +915,7 @@ async function generateOrderProposalPDF(order, items, multi) {
       const itemFactoryTotal = Number(it.total_price || 0);
       factoryTotal += itemFactoryTotal;
       projFactory += itemFactoryTotal;
-      const itemResaleTotal = getDisplayPriceRatioOnly(itemFactoryTotal);
+      const itemResaleTotal = it._cliente != null ? it._cliente : getDisplayPriceRatioOnly(itemFactoryTotal);
       const qty = it.quantity || 1;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10.5);
@@ -922,7 +945,7 @@ async function generateOrderProposalPDF(order, items, multi) {
       doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
       doc.text(I18n.t('proposal.subtotal_label', { name: order.po_name || '—' }), PROPOSAL_MARGIN_MM + 2, y);
       doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK);
-      doc.text(formatMoney(getDisplayPriceRatioOnly(projFactory)), pageWidth - PROPOSAL_MARGIN_MM - 2, y, { align: 'right' });
+      doc.text(formatMoney(projects[pi]._clienteTotal != null ? projects[pi]._clienteTotal : getDisplayPriceRatioOnly(projFactory)), pageWidth - PROPOSAL_MARGIN_MM - 2, y, { align: 'right' });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED);
@@ -936,7 +959,7 @@ async function generateOrderProposalPDF(order, items, multi) {
     // ---------- Faixa de total (com a margem de revenda) ----------
     ensureSpace(28);
     y += 4;
-    const finalTotal = getDisplayPrice(factoryTotal);
+    const finalTotal = getDisplayPrice(factoryTotal) + ajusteManual;
     const bandH = 16;
     doc.setFillColor.apply(doc, PROPOSAL_COLOR_TEXT);
     doc.roundedRect(PROPOSAL_MARGIN_MM, y, contentWidth, bandH, 1.2, 1.2, 'F');
@@ -978,7 +1001,8 @@ async function generateOrderProposalPDF(order, items, multi) {
     const filenameBase = (order.po_name || order.client_name || I18n.t('proposal.filename_fallback'))
       .toLowerCase().normalize('NFD').replace(new RegExp('[\\u0300-\\u036f]', 'g'), '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || I18n.t('proposal.filename_fallback');
     const nomeArq = `${I18n.t('proposal.filename_fallback')}-${filenameBase}.pdf`;
-    doc.save(nomeArq);
+    if (opts.retornaBlob) { blobSaida = doc.output('blob'); }
+    else doc.save(nomeArq);
     // guarda nos Documentos (portal-41) — o novo troca o anterior. Proposta
     // da PASTA (multi) fica na pasta; de pedido, no pedido/projeto de origem;
     // prévia do projeto, no projeto salvo.
@@ -998,6 +1022,7 @@ async function generateOrderProposalPDF(order, items, multi) {
   } finally {
     if (btn) btn.disabled = false;
   }
+  return blobSaida;
 }
 
 // Desenha 1 parede em elevação (visão de frente, largura x altura) — cada
@@ -1413,8 +1438,11 @@ if (projProposalBtnEl) {
 // projeto que estava aberto antes (ou deixa o editor vazio).
 // rows = linhas de user_projects (com slots), já da lista.
 let clientProposalRunning = false;
-async function generateClientProposalPDF(folderName, rows, statusEl) {
-  if (clientProposalRunning || !rows || !rows.length) return;
+async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
+  // opts (28/11, portal-55): manuais = { projectId: valor }, retornaBlob = devolve o PDF sem baixar
+  opts = opts || {};
+  let blobSaida = null;
+  if (clientProposalRunning || !rows || !rows.length) return null;
   if (typeof window.jspdf === 'undefined') { alert(I18n.t('pdf.not_available')); return; }
   if (projectSlots.length && projectDirty && !confirm(I18n.t('proposal.client_confirm_unsaved'))) return;
   clientProposalRunning = true;
@@ -1469,12 +1497,13 @@ async function generateClientProposalPDF(folderName, rows, statusEl) {
           project_thumbnail_data_url: row.thumbnail_data_url || null,
           tech_drawings: techDrawings
         },
-        items
+        items,
+        manual: (opts.manuais && Number(opts.manuais[row.id]) > 0) ? Number(opts.manuais[row.id]) : null
       });
     }
     say(I18n.t('proposal.generating'));
-    const capa = { po_name: folderName, client_name: folderName, submitted_at: null };
-    await generateOrderProposalPDF(capa, [], projects);
+    const capa = { po_name: folderName, client_name: opts.cliente || folderName, submitted_at: null };
+    blobSaida = await generateOrderProposalPDF(capa, [], projects, { retornaBlob: !!opts.retornaBlob });
   } catch (err) {
     console.error('[proposta do cliente]', err);
     alert((err && err.message) || String(err));
@@ -1493,4 +1522,5 @@ async function generateClientProposalPDF(folderName, rows, statusEl) {
     say('');
     if (typeof loadProjectFavoritesList === 'function') loadProjectFavoritesList(); // cards com o valor atualizado
   }
+  return blobSaida;
 }
