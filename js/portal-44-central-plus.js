@@ -1203,6 +1203,125 @@ async function cxProjCardLoad(pid) {
 // congelado pelo pedido: abrir é pra VER; pra mexer, Duplicar. Renomear e Pasta
 // ficam de fora. Pedido sem projeto de origem (New Quote) ou com o projeto
 // apagado não mostra nada.
+
+// ============================================================================
+// CARTÃO DE ETAPAS (28/11, Matt: "vamos dividir esse box horizontal em 4 partes
+// horizontais: galeria - projeto - factory order - delivered, e aí vamos
+// trabalhar com os botões de cada uma" + "estendida ao máximo horizontalmente").
+// Um cartão só pro projeto e pro pedido: cada parte tem cabeçalho (nº da etapa,
+// título, selo) e os SEUS botões; etapa que ainda não chegou fica apagada com
+// uma frase. Os botões são os de sempre (data-cx pj / sendfab / lost / inv… /
+// openorder / termsview / rcpdf / backproj / delorder / relprod / relpick /
+// reldone) — as ações não mudaram. Projeto enviado não se exclui (só voltando
+// pra design).
+// ============================================================================
+const LC_TXT = {
+  pt: { proj: 'Projeto', ped: 'Pedido de fábrica', ent: 'Entrega', em_design: 'Em design', enviado: 'Enviado', nao_env: 'Não enviado',
+    ped_vazio: 'Quando o projeto estiver pronto, envie pra fábrica. O pedido, a invoice e o pagamento aparecem aqui.',
+    ent_vazio: 'Produção, embalagem e coleta aparecem aqui depois da liberação.', ent_espera: 'Aguardando liberação da produção.',
+    pedido: 'Pedido', cliente: 'Cliente', ambiente: 'Ambiente', obra: 'Obra', atualizado: 'Atualizado',
+    embalagem: 'Embalagem', lote: 'Lote', coleta: 'Liberado pra coleta', entregue: 'Entregue', em_prod: 'Em produção', pronto: 'Pronto pra coleta',
+    abrir: 'Abrir no editor', ver: 'Ver projeto', perdido: 'Perdido', sem_proj: 'Pedido sem projeto no portal', enviado_em: 'Enviado' },
+  en: { proj: 'Project', ped: 'Factory order', ent: 'Delivery', em_design: 'In design', enviado: 'Sent', nao_env: 'Not sent',
+    ped_vazio: 'When the project is ready, send it to the factory. The order, invoice and payment show up here.',
+    ent_vazio: 'Production, packing and pickup show up here after release.', ent_espera: 'Waiting for production release.',
+    pedido: 'Order', cliente: 'Client', ambiente: 'Room', obra: 'Job site', atualizado: 'Updated',
+    embalagem: 'Packing', lote: 'Batch', coleta: 'Released for pickup', entregue: 'Delivered', em_prod: 'In production', pronto: 'Ready for pickup',
+    abrir: 'Open in editor', ver: 'View project', perdido: 'Lost', sem_proj: 'Order without a portal project', enviado_em: 'Sent' },
+  es: { proj: 'Proyecto', ped: 'Pedido de fábrica', ent: 'Entrega', em_design: 'En diseño', enviado: 'Enviado', nao_env: 'No enviado',
+    ped_vazio: 'Cuando el proyecto esté listo, envíalo a la fábrica. El pedido, la factura y el pago aparecen aquí.',
+    ent_vazio: 'Producción, embalaje y retiro aparecen aquí después de la liberación.', ent_espera: 'Esperando la liberación de la producción.',
+    pedido: 'Pedido', cliente: 'Cliente', ambiente: 'Ambiente', obra: 'Obra', atualizado: 'Actualizado',
+    embalagem: 'Embalaje', lote: 'Lote', coleta: 'Liberado para retiro', entregue: 'Entregado', em_prod: 'En producción', pronto: 'Listo para retiro',
+    abrir: 'Abrir en el editor', ver: 'Ver proyecto', perdido: 'Perdido', sem_proj: 'Pedido sin proyecto en el portal', enviado_em: 'Enviado' }
+};
+function lcT(k) { const l = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en'; return (LC_TXT[l] || LC_TXT.en)[k] || LC_TXT.en[k] || k; }
+function lcData(v) { if (!v) return ''; const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString(); }
+function cxCartaoEtapas(o) {
+  const ehProj = !!o._proj;
+  const id = cEsc(o.id);
+  const preco = !cxSeller();
+  const T = (k, v) => (typeof I18n !== 'undefined' ? I18n.t(k, v) : k);
+  const pid = ehProj ? o._pid : (o.source_project_id || null);
+  const pc = pid ? (cxState.projCard || {})[pid] : null;
+  if (pid && !pc) setTimeout(() => { try { cxProjCardLoad(pid); } catch (e) { /* sem foto */ } }, 0);
+  const temProj = !!pid && !(pc && pc.sumiu);
+  const src = pc && (pc.ai_preview_url || pc.thumbnail_data_url);
+  const kv = (k, v) => (v == null || v === '' ? '' : '<span>' + cEsc(k) + '</span><b>' + v + '</b>');
+  const pj = (a, rot, cls) => '<button type="button" class="lc-b' + (cls ? ' ' + cls : '') + '" data-cx="pj" data-a="' + a + '" data-id="' + id + '">' + cEsc(rot) + '</button>';
+  const cx = (a, rot, cls) => '<button type="button" class="lc-b' + (cls ? ' ' + cls : '') + '" data-cx="' + a + '" data-id="' + id + '">' + cEsc(rot) + '</button>';
+  const hd = (n, tit, estado, selo, seloCls) => '<div class="lc-hd"><span class="lc-dot ' + estado + '">' + (estado === 'ok' ? '✓' : n) + '</span>' + cEsc(tit) + (selo ? '<span class="lc-st ' + (seloCls || '') + '">' + selo + '</span>' : '') + '</div>';
+  const quem = cxUserName(o.client_user_id, [o]);
+  const pnum = cxPnum(o.project_number);
+  const fnum = Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : '';
+
+  // ---- galeria (portal-54 põe as setas/tela cheia no img.cx-pimg[data-pid])
+  const gal = '<div class="lc-gal">' + (src
+    ? '<img class="cx-pimg" alt="" src="' + cEsc(src) + '" data-pid="' + cEsc(pid) + '">'
+    : '<div class="lc-gal0">' + (pid && !pc ? '…' : '<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="#b3a996" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>') + '</div>') + '</div>';
+
+  // ---- 1 projeto
+  const nome = (pc && pc.name) || o._pname || o.po_name || '';
+  const sub = [pnum, o._folder ? '📁 ' + o._folder : '', quem ? String(quem).split('@')[0] : ''].filter(Boolean).map(cEsc).join(' · ');
+  const dono = cxAdmin() || o.client_user_id === cxMe();
+  let projBtns;
+  if (ehProj) {
+    projBtns = pj('open', lcT('abrir'), 'pri') + pj('rename', T('fav.rename_btn')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) + pj('folder', T('fav.folder_btn'))
+      + (window.LegnoMinhaEmpresa && dono ? '<button type="button" class="lc-b lc-red" data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '">' + cEsc(lcT('perdido')) + '</button>' : '')
+      + (dono ? pj('del', T('fav.delete_btn'), 'lc-red') : '');
+  } else {
+    projBtns = (temProj ? pj('open', lcT('ver')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) : '')
+      + (cxPodeVoltar(o) ? cx('backproj', '↩ ' + (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project')) : '');
+  }
+  const sec1 = '<div class="lc-sec">' + hd(1, lcT('proj'), ehProj ? 'on' : 'ok', cEsc(ehProj ? lcT('em_design') : lcT('enviado')), ehProj ? '' : 'green')
+    + '<div><div class="lc-ttl">' + cEsc(nome || '—') + '</div>' + (sub ? '<div class="lc-sub">' + sub + '</div>' : '') + (!temProj && !ehProj ? '<div class="lc-sub">' + cEsc(lcT('sem_proj')) + '</div>' : '') + '</div>'
+    + '<div class="lc-kv">' + kv(lcT('cliente'), cEsc(o.client_name || '')) + kv(lcT('ambiente'), cEsc(o.room_name || '')) + kv(lcT('obra'), cEsc(o.delivery_address || ''))
+    + (ehProj ? kv(lcT('atualizado'), cEsc(lcData(o._t))) : '') + '</div>'
+    + (o._old && ehProj ? '<div class="lc-sub">' + cEsc(odT('old_hint').replace('{n}', CX_INATIVO_DIAS)) + '</div>' : '')
+    + '<div class="lc-btns">' + projBtns + '</div></div>';
+
+  // ---- 2 pedido de fábrica
+  let sec2;
+  if (ehProj) {
+    const podeEnviar = cxAdmin() || (o.client_user_id === cxMe() && !cxSeller());
+    sec2 = '<div class="lc-sec lc-off">' + hd(2, lcT('ped'), '', cEsc(lcT('nao_env')))
+      + '<div class="lc-vazio">' + cEsc(lcT('ped_vazio')) + '</div>'
+      + '<div class="lc-btns">' + (podeEnviar ? cx('sendfab', sfT('btn'), 'go') : '') + '</div></div>';
+  } else {
+    const val = !preco ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
+      + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—') + kv(ivT('inv_total'), o._it != null ? '<span class="lc-big">' + cEsc(cMoney(o._it)) + '</span>' : '—');
+    const relprod = cxAdmin() && o._s === 'pay' ? cx('relprod', cT('rel_prod'), 'go') : '';
+    const pedBtns = relprod + (cxInvBtns(o) || '')
+      + cx('openorder', odT('open') + ' →')
+      + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? cx('termsview', LegnoOrderTerms.label()) : '')
+      + (cxPodeExcluir(o) ? cx('delorder', odT('del_btn'), 'lc-red lc-end') : '');
+    const enviadoEm = o.submitted_at ? lcT('enviado_em') + ' ' + lcData(o.submitted_at) : '';
+    sec2 = '<div class="lc-sec">' + hd(2, lcT('ped'), o._s === 'wait' || o._s === 'pay' ? 'on' : 'ok', cxStatusHtml(o), 'lc-stx')
+      + '<div><div class="lc-ttl">' + cEsc(lcT('pedido')) + ' ' + cEsc(fnum || '—') + '</div><div class="lc-sub">' + cEsc([o.po_name, enviadoEm].filter(Boolean).join(' · ')) + '</div></div>'
+      + (val ? '<div class="lc-kv">' + val + '</div>' : '')
+      + '<div class="lc-btns">' + pedBtns + '</div>'
+      + (cxMotivoNaoExclui(o) ? '<div class="lc-sub">' + cEsc(cxMotivoNaoExclui(o)) + '</div>' : '') + '</div>';
+  }
+
+  // ---- 3 entrega
+  let sec3;
+  const naProd = !ehProj && ['prod', 'ready', 'done'].includes(o._s);
+  if (!naProd) {
+    sec3 = '<div class="lc-sec lc-off">' + hd(3, lcT('ent'), '', '') + '<div class="lc-vazio">' + cEsc(ehProj ? lcT('ent_vazio') : lcT('ent_espera')) + '</div></div>';
+  } else {
+    const pi = cxProdInfo(o);
+    const selo = o._s === 'done' ? cEsc(lcT('entregue')) : o._s === 'ready' ? cEsc(lcT('pronto')) : cEsc(lcT('em_prod'));
+    const bar = pi.pct != null ? '<div class="lc-bar"><i style="width:' + Math.round(pi.pct * 100) + '%"></i></div>' : '';
+    const libera = !cxAdmin() ? '' : o._s === 'prod' ? cx('relpick', cT('rel_pick'), pi.embalado ? 'go' : '') : o._s === 'ready' ? cx('reldone', cT('rel_done'), 'go') : '';
+    sec3 = '<div class="lc-sec">' + hd(3, lcT('ent'), o._s === 'done' ? 'ok' : 'on', selo, o._s === 'done' ? 'green' : 'amber')
+      + '<div class="lc-kv">' + kv(lcT('embalagem'), pi.pct != null ? Math.round(pi.pct * 100) + '%' + (pi.tip ? ' · ' + cEsc(pi.tip) : '') : '—')
+      + (cxAdmin() && cxLoteDe(o) ? kv(lcT('lote'), cEsc(cxLoteDe(o))) : '')
+      + (o.pickup_released_at ? kv(lcT('coleta'), cEsc(lcData(o.pickup_released_at))) : '')
+      + (o.delivered_at ? kv(lcT('entregue'), cEsc(lcData(o.delivered_at))) : '') + '</div>' + bar
+      + '<div class="lc-btns">' + libera + (cxPodeRecibo(o) ? cx('rcpdf', odT('rc_btn'), 'ok') : '') + '</div></div>';
+  }
+  return '<div class="lc-card">' + gal + sec1 + sec2 + sec3 + '</div>';
+}
 function cxNumTxt(n) { return String(n == null ? '' : n).replace(/<[^>]*>/g, '').trim(); }
 function cxOrdProj(o) {
   if (!o || o._proj || !o.source_project_id) return null;
@@ -1504,36 +1623,8 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     + (cxAdmin() && cxLoteDe(o) ? kv(odT('lote'), cEsc(cxLoteDe(o))) : '');
   const val = !preco || o._proj ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
     + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—') + kv(ivT('inv_total'), o._it != null ? cEsc(cMoney(o._it)) : '—');
-  const px = cxOrdProj(o);
-  // PEDIDO ABERTO = MESMO CARTÃO dos projetos (28/11, Matt: "quero exatamente o
-  // mesmo formato do box que temos em projects in design, com a galeria na
-  // esquerda. porém os botões mudam pra esses... não dá pra deletar o projeto
-  // nessa etapa, só se voltar pra design"). Foto/galeria do projeto de origem à
-  // esquerda (portal-54 põe as setas), dados + valores no meio, botões do PEDIDO
-  // numa fileira. Sem os botões do projeto (excluir, renomear, pasta…).
-  const pc = px ? (cxState.projCard || {})[px._pid] : null;
-  if (px && !pc) setTimeout(() => { try { cxProjCardLoad(px._pid); } catch (e) { /* sem foto */ } }, 0);
-  const src = pc && (pc.ai_preview_url || pc.thumbnail_data_url);
-  const ICO_PED = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#b3a996" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l6 4V9l6 4V5h6v16z"/></svg>';
-  const foto = src
-    ? '<img class="cx-pimg" alt="" src="' + cEsc(src) + '" data-pid="' + cEsc(px._pid) + '">'
-    : '<div class="cx-pimg cx-pimg-0">' + (px && !pc ? '…' : ICO_PED) + '</div>';
-  const titulo = (pc && pc.name) || o._pname || o.po_name || '';
-  const sub = [num ? cxNumTxt(num) : '', o._folder ? '📁 ' + o._folder : '', quemL ? String(quemL) : ''].filter(Boolean).map(cEsc).join(' · ');
-  const acoes = (cxInvBtns(o) || '')
-    + '<button type="button" class="cx-mini" data-cx="openorder" data-id="' + id + '">' + cEsc(odT('open')) + ' →</button>'
-    + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '<button type="button" class="cx-mini" data-cx="termsview" data-id="' + id + '">' + cEsc(LegnoOrderTerms.label()) + '</button>' : '')
-    + (cxPodeRecibo(o) ? '<button type="button" class="cx-mini cx-mini-ok" data-cx="rcpdf" data-id="' + id + '">' + cEsc(odT('rc_btn')) + '</button>' : '')
-    + (cxPodeVoltar(o) ? '<button type="button" class="cx-mini" data-cx="backproj" data-id="' + id + '">↩ ' + cEsc(typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project') + '</button>' : '')
-    // excluir o PEDIDO (só enquanto pode — regra de sempre); o projeto não se exclui aqui
-    + (cxPodeExcluir(o) ? '<button type="button" class="cx-mini cx-mini-lost cx-oc-del" data-cx="delorder" data-id="' + id + '">' + cEsc(odT('del_btn')) + '</button>' : '');
-  return linha + '<tr class="cx-ordexp' + (dentro ? ' cx-in' : '') + '"><td colspan="20"><div class="cx-pcard cx-ocard">' + foto
-    + '<div class="cx-pbody"><b>' + cEsc(titulo) + '</b>' + (sub ? '<div class="hint">' + sub + '</div>' : '')
-    + '<div class="cx-obox"><div class="cx-ocol"><h5>' + cEsc(odT('more')) + '</h5>' + info + '</div>'
-    + (val ? '<div class="cx-ocol"><h5>' + cEsc(odT('prices')) + '</h5>' + val + '</div>' : '') + '</div>'
-    + '<div class="cx-pacts cx-oacts">' + acoes + '</div>'
-    + (cxMotivoNaoExclui(o) ? '<div class="hint cx-onote">' + cEsc(cxMotivoNaoExclui(o)) + '</div>' : '')
-    + '</div></div></td></tr>';
+  // 28/11: pedido aberto = cartão de etapas (galeria | projeto | pedido | entrega)
+  return linha + '<tr class="cx-ordexp' + (dentro ? ' cx-in' : '') + '"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>';
 }
 function cxFlatTable(rows, principal) {
   const s = cxState.scope; const f = cxState.net;
@@ -1610,11 +1701,8 @@ function cxFlatTable(rows, principal) {
           // sobe pra linha (openorder), que já abre/fecha o cartão do projeto.
           + (o._proj ? '<button type="button" class="cx-more' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : '')
           + '</td></tr>'
-        + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20"><div class="mp-exp-box" data-proj="' + cEsc(o._pid) + '">'
-          + cxProjCardHtml(o) + '</div>'
-          + (window.LegnoMinhaEmpresa && (cxAdmin() || o.client_user_id === cxMe()) ? '<div class="cx-plost"><button type="button" class="cx-mini cx-mini-lost" data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(o._pname || o.po_name || '') + '">' + cEsc(odT('lost_btn')) + '</button>'
-            + (o._old ? ' <span class="hint">' + cEsc(odT('old_hint').replace('{n}', CX_INATIVO_DIAS)) + '</span>' : '') + '</div>' : '')
-          + '</td></tr>' : '');
+        // 28/11: projeto aberto = cartão de etapas (antes: cartão do projeto + botão Perdido embaixo)
+        + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
     }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 3 : 4) + '"></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="3"></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
 }
 
@@ -3116,6 +3204,24 @@ function cxCss() {
     + '.cx-oacts .cx-mini:hover{background:#f6f2ec}.cx-oacts .cx-mini-pay,.cx-oacts .cx-mini-pay:hover{background:#1f7a4d;color:#fff;border-color:#1f7a4d}.cx-oacts .cx-mini-ok{color:#1f7a4d;border-color:#9fd3b6}'
     + '.cx-oacts .cx-oc-del{margin-left:auto!important;border:0;background:transparent;color:#9a2b1e}.cx-oacts small{align-self:center}'
     + '.cx-onote{white-space:normal;max-width:520px;margin-top:6px;font-size:12px}'
+    + '.lc-card{display:grid;grid-template-columns:240px minmax(0,1.1fr) minmax(0,1.35fr) minmax(0,1fr);width:100%;box-sizing:border-box;border:1px solid #e3ddd3;border-radius:12px;background:#fff;overflow:hidden;margin:4px 0 8px;white-space:normal;text-align:left}'
+    + '.lc-gal{position:relative;background:#efe9df;min-height:190px}.lc-gal img.cx-pimg{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:cover;border-radius:0!important}'
+    + '.lc-gal0{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a39a8c}'
+    + '.lc-sec{padding:14px 16px;border-left:1px solid #eee7dc;display:flex;flex-direction:column;gap:8px;min-width:0;white-space:normal}.lc-off{background:#fbf9f6}'
+    + '.lc-hd{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#8a8073}'
+    + '.lc-dot{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:#fff;background:#cfc6b8;flex:none;letter-spacing:0}.lc-dot.on{background:#2b2621}.lc-dot.ok{background:#2f6b3a}'
+    + '.lc-st{margin-left:auto;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;padding:2px 9px;border-radius:10px;background:#efe9df;color:#6b6259}.lc-st.green{background:#e3f1e6;color:#2f6b3a}.lc-st.amber{background:#fbefdc;color:#8a5a14}.lc-st.lc-stx{background:none;padding:0}'
+    + '.lc-ttl{font-size:16px;font-weight:700;color:#2b2621}.lc-sub{font-size:12px;color:#7a7268}'
+    + '.lc-kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:12.5px}.lc-kv span{color:#8a8073}.lc-kv b{font-weight:600;color:#2b2621;overflow-wrap:anywhere}.lc-big{font-size:17px;font-weight:700;color:#2b2621!important}'
+    + '.lc-vazio{font-size:12.5px;color:#9a9186;line-height:1.5}'
+    + '.lc-bar{height:6px;border-radius:3px;background:#efe9df;overflow:hidden}.lc-bar i{display:block;height:100%;background:#c98a2b}'
+    + '.lc-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}'
+    + '.lc-btns .lc-b,.lc-btns .cx-mini{height:30px!important;padding:0 11px!important;border:1px solid #e0d9cd!important;border-radius:8px!important;background:#fff!important;font-size:12px!important;font-weight:600!important;display:inline-flex!important;align-items:center;gap:5px;color:#3d3730!important;margin:0!important;cursor:pointer;line-height:1!important;white-space:nowrap}'
+    + '.lc-btns .lc-b:hover,.lc-btns .cx-mini:hover{background:#f6f2ec!important}'
+    + '.lc-btns .pri{background:#2b2621!important;color:#fff!important;border-color:#2b2621!important}.lc-btns .go,.lc-btns .cx-mini-go{background:#6e4527!important;color:#fff!important;border-color:#6e4527!important}'
+    + '.lc-btns .cx-mini-pay{background:#1f7a4d!important;color:#fff!important;border-color:#1f7a4d!important}.lc-btns .ok,.lc-btns .cx-mini-ok{color:#1f7a4d!important;border-color:#9fd3b6!important}'
+    + '.lc-btns .lc-red{border:0!important;background:transparent!important;color:#9a2b1e!important}.lc-btns .lc-red:hover{background:#fbeeec!important}.lc-btns .lc-end{margin-left:auto!important}'
+    + '@media (max-width:1100px){.lc-card{grid-template-columns:180px 1fr 1fr}.lc-card .lc-sec:last-child{grid-column:2 / -1;border-top:1px solid #eee7dc}}'
     + '.cx-obox{display:flex;flex-wrap:wrap;gap:10px 40px}.cx-ocol{min-width:200px}.cx-ocol h5{margin:0 0 6px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8a8073;font-weight:700}'
     + '.cx-okv{display:flex;gap:10px;font-size:12.5px;line-height:1.7}.cx-okv span{color:#8a8073;min-width:110px}.cx-okv b{font-weight:600;color:#2b251d}.cx-otools>div{margin-bottom:8px}'
     + '.cx-fstatus{margin-left:8px;font-weight:400}.cx-fquem{margin-left:8px;font-weight:400;font-size:11.5px;color:#7a6b55}',
