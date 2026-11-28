@@ -6893,3 +6893,42 @@ body .po-topnav-right .po-user-chip {
 }
 body .po-topnav-right .po-user-avatar { width: 34px !important; height: 34px !important; flex: none !important; }
 body .po-topnav-right .po-user-meta { display: flex !important; flex-direction: column !important; justify-content: center !important; line-height: 1.2 !important; }
+
+/* ==========================================================================
+   BOTÕES DO CARTÃO DO PROJETO (28/11, Matt: "deixa esses botões mais
+   organizados visualmente"). Hierarquia: Abrir no editor = principal, largura
+   toda; ações do dia a dia = grade de botões iguais com ícone; Excluir =
+   separado embaixo, discreto em vermelho. Vale pro cartão da lista
+   (.po-myproj-card-actions) e pro da Central (.cx-pacts). Só CSS: os botões
+   e listeners são os mesmos.
+   ========================================================================== */
+body .po-myproj-card-actions, body .cx-pacts { display: grid !important; grid-template-columns: 1fr 1fr; gap: 6px !important; margin-top: 12px !important; max-width: 340px; }
+body .cx-pacts { grid-template-columns: 1fr 1fr 1fr; max-width: 430px; }
+body .po-myproj-card-actions > button, body .cx-pacts > button {
+  margin: 0 !important; height: 32px; padding: 0 10px !important; display: flex !important; align-items: center; justify-content: center; gap: 6px;
+  font-size: 12.5px !important; font-weight: 600 !important; line-height: 1 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: #fff !important; color: #3d3730 !important; border: 1px solid #e0d9cd !important; border-radius: 8px !important; box-shadow: none !important; width: 100% !important;
+}
+body .po-myproj-card-actions > button:hover, body .cx-pacts > button:hover { background: #f6f2ec !important; border-color: #cfc6b8 !important; }
+body .po-myproj-card-actions > button::before, body .cx-pacts > button::before { content: ''; width: 15px; height: 15px; flex: none; background-repeat: no-repeat; background-size: contain; background-position: center; }
+
+body .po-myproj-card-actions > .po-proj-fav-load::before, body .cx-pacts > button[data-a='open']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6'/%3E%3Cpath d='M20 4l-9 9'/%3E%3Cpath d='M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-rename::before, body .cx-pacts > button[data-a='rename']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c564d' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9l-4-4L4 16z'/%3E%3Cpath d='M13.5 6.5l4 4'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-duplicate::before, body .cx-pacts > button[data-a='dup']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c564d' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-share::before, body .cx-pacts > button[data-a='share']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c564d' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='2.5'/%3E%3Ccircle cx='6' cy='12' r='2.5'/%3E%3Ccircle cx='18' cy='19' r='2.5'/%3E%3Cpath d='M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-view3d::before, body .cx-pacts > button[data-a='v3d']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c564d' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 4.5v9L12 21l-8-4.5v-9z'/%3E%3Cpath d='M4 7.5l8 4.5 8-4.5M12 12v9'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-folder::before, body .cx-pacts > button[data-a='folder']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c564d' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z'/%3E%3C/svg%3E"); }
+body .po-myproj-card-actions > .po-proj-fav-delete::before, body .cx-pacts > button[data-a='del']::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a2b1e' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'/%3E%3C/svg%3E"); }
+
+/* principal */
+body .po-myproj-card-actions > .po-proj-fav-load, body .cx-pacts > button[data-a='open'] { grid-column: 1 / -1; height: 36px; background: #2b2621 !important; color: #fff !important; border-color: #2b2621 !important; font-size: 13.5px !important; }
+body .po-myproj-card-actions > .po-proj-fav-load:hover, body .cx-pacts > button[data-a='open']:hover { background: #1a1713 !important; }
+/* pasta sozinha na última linha da grade de 2 */
+body .po-myproj-card-actions > .po-proj-fav-folder { grid-column: 1 / -1; }
+/* excluir: separado, discreto */
+body .po-myproj-card-actions > .po-proj-fav-delete, body .cx-pacts > button[data-a='del'] {
+  grid-column: 1 / -1; justify-self: end; width: auto !important; height: 28px; margin-top: 4px !important;
+  background: transparent !important; border: 0 !important; color: #9a2b1e !important; font-weight: 600 !important; font-size: 12px !important; padding: 0 6px !important;
+}
+body .po-myproj-card-actions > .po-proj-fav-delete:hover, body .cx-pacts > button[data-a='del']:hover { background: #fbeeec !important; }
+
