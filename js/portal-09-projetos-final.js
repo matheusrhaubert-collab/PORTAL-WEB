@@ -2536,8 +2536,12 @@ async function showLoggedIn(user) {
   // DEPOIS de loadModules, senão a biblioteca nasce vazia.
   const abaAtiva = document.querySelector('#po-sidebar .portal-tab-btn.active');
   if (!abaAtiva || abaAtiva.dataset.tab === 'po-tab-new-order' || (!PORTAL_GALLERY_ON && abaAtiva.dataset.tab === 'po-tab-gallery')) {
+    // 28/11 (Matt: "quando abre o portal quero direcionar o usuário sempre pra Central de Pedidos").
+    // Sem a aba da Central (escondida pra esse usuário), cai em Projetos como antes.
+    const centralBtn = document.querySelector('#po-sidebar .portal-tab-btn[data-tab="po-tab-my-orders"]');
     const projBtn = document.querySelector('#po-sidebar .portal-tab-btn[data-tab="po-tab-projects"]');
-    if (projBtn && projBtn.style.display !== 'none') projBtn.click();
+    if (centralBtn && centralBtn.style.display !== 'none') centralBtn.click();
+    else if (projBtn && projBtn.style.display !== 'none') projBtn.click();
   }
 }
 
