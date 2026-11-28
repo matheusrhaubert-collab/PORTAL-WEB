@@ -1270,8 +1270,7 @@ function cxCartaoEtapas(o) {
       + (window.LegnoMinhaEmpresa && dono ? '<button type="button" class="lc-b lc-red" data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '">' + cEsc(lcT('perdido')) + '</button>' : '')
       + (dono ? pj('del', T('fav.delete_btn'), 'lc-red') : '');
   } else {
-    projBtns = (temProj ? pj('open', lcT('ver')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) : '')
-      + (cxPodeVoltar(o) ? cx('backproj', '↩ ' + (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project')) : '');
+    projBtns = (temProj ? pj('open', lcT('ver')) + pj('dup', T('fav.duplicate_btn')) + pj('share', T('project.share_btn')) + pj('v3d', T('fav.view3d_btn')) : '');
   }
   const sec1 = '<div class="lc-sec">' + hd(1, lcT('proj'), ehProj ? 'on' : 'ok', cEsc(ehProj ? lcT('em_design') : lcT('enviado')), ehProj ? '' : 'green')
     + '<div><div class="lc-ttl">' + cEsc(nome || '—') + '</div>' + (sub ? '<div class="lc-sub">' + sub + '</div>' : '') + (!temProj && !ehProj ? '<div class="lc-sub">' + cEsc(lcT('sem_proj')) + '</div>' : '') + '</div>'
@@ -1294,6 +1293,8 @@ function cxCartaoEtapas(o) {
     const relprod = cxAdmin() && o._s === 'pay' ? cx('relprod', cT('rel_prod'), 'go') : '';
     const pedBtns = relprod + (cxInvBtns(o) || '')
       + cx('openorder', odT('open') + ' →')
+      // ↩ desfazer o envio (pedido volta a ser projeto em design) mora no quadro do PEDIDO (28/11, Matt)
+      + (cxPodeVoltar(o) ? cx('backproj', '↩ ' + (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project')) : '')
       + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? cx('termsview', LegnoOrderTerms.label()) : '')
       + (cxPodeExcluir(o) ? cx('delorder', odT('del_btn'), 'lc-red lc-end') : '');
     const enviadoEm = o.submitted_at ? lcT('enviado_em') + ' ' + lcData(o.submitted_at) : '';
