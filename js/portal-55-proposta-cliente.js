@@ -35,7 +35,7 @@
       fechar: 'Fechar', salvo: 'Valores salvos.', gerando: 'Gerando a proposta… (a tela de trás pisca enquanto os projetos são lidos)', pdf_ok: 'Proposta gerada e baixada (veja a pasta Downloads). Ela também fica nos documentos do card.', subindo: 'Subindo o PDF…', criando: 'Criando o link…',
       link_ok: 'Link de aprovação pronto. Mande pro cliente:', copiar: 'Copiar link', copiado: 'Copiado!', whats: 'WhatsApp', email: 'E-mail', abrir: 'Abrir',
       need356: 'Falta rodar a migration 356 no Supabase (proposta do cliente).', erro: 'Não deu: ',
-      doc_prop: 'Proposta (PDF)', doc_env: 'Link enviado', doc_vista: 'Vista pelo cliente', doc_aceite: 'Aceite do cliente', doc_venc: 'Link vencido', doc_link: 'Copiar link',
+      st_env: 'Novo · proposta enviada', st_ok: 'Proposta aprovada', st_alt: 'Alteração pedida', st_rec: 'Proposta recusada', st_venc: 'Proposta vencida', doc_prop: 'Proposta (PDF)', doc_env: 'Link enviado', doc_vista: 'Vista pelo cliente', doc_aceite: 'Aceite do cliente', doc_venc: 'Link vencido', doc_link: 'Copiar link',
       doc_btn: 'Proposta', msg: 'Olá {c}! Segue a proposta de {l} para sua aprovação: {u}', assunto: 'Proposta para aprovação — {l}',
       rec: 'Aceite da proposta pelo cliente', quem: 'Assinado por', quando: 'Data e hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Impressão digital do texto (SHA-256)', valores: 'Valores aceitos', imprimir: 'Imprimir' },
     en: { titulo: 'Client proposal', pasta: 'Folder', proj: 'Project', sug: 'Suggested price', man: 'Manual price', vale: 'Final', total: 'Total',
@@ -44,7 +44,7 @@
       fechar: 'Close', salvo: 'Prices saved.', gerando: 'Generating the proposal… (the screen behind flickers while projects are read)', pdf_ok: 'Proposal generated and downloaded (check your Downloads folder). It is also saved in the card documents.', subindo: 'Uploading the PDF…', criando: 'Creating the link…',
       link_ok: 'Approval link ready. Send it to the client:', copiar: 'Copy link', copiado: 'Copied!', whats: 'WhatsApp', email: 'Email', abrir: 'Open',
       need356: 'Migration 356 must be run in Supabase (client proposal).', erro: 'Could not: ',
-      doc_prop: 'Proposal (PDF)', doc_env: 'Link sent', doc_vista: 'Viewed by client', doc_aceite: 'Client acceptance', doc_venc: 'Link expired', doc_link: 'Copy link',
+      st_env: 'New · proposal sent', st_ok: 'Proposal approved', st_alt: 'Changes requested', st_rec: 'Proposal declined', st_venc: 'Proposal expired', doc_prop: 'Proposal (PDF)', doc_env: 'Link sent', doc_vista: 'Viewed by client', doc_aceite: 'Client acceptance', doc_venc: 'Link expired', doc_link: 'Copy link',
       doc_btn: 'Proposal', msg: 'Hi {c}! Here is the proposal from {l} for your approval: {u}', assunto: 'Proposal for approval — {l}',
       rec: 'Client acceptance of the proposal', quem: 'Signed by', quando: 'Date and time (server)', ip: 'IP', nav: 'Browser', hash: 'Text fingerprint (SHA-256)', valores: 'Accepted prices', imprimir: 'Print' },
     es: { titulo: 'Propuesta del cliente', pasta: 'Carpeta', proj: 'Proyecto', sug: 'Precio sugerido', man: 'Precio manual', vale: 'Final', total: 'Total',
@@ -53,7 +53,7 @@
       fechar: 'Cerrar', salvo: 'Precios guardados.', gerando: 'Generando la propuesta… (la pantalla de atrás parpadea mientras se leen los proyectos)', pdf_ok: 'Propuesta generada y descargada (revisa la carpeta Descargas). También queda en los documentos de la tarjeta.', subindo: 'Subiendo el PDF…', criando: 'Creando el enlace…',
       link_ok: 'Enlace de aprobación listo. Envíalo al cliente:', copiar: 'Copiar enlace', copiado: '¡Copiado!', whats: 'WhatsApp', email: 'Correo', abrir: 'Abrir',
       need356: 'Falta ejecutar la migration 356 en Supabase (propuesta del cliente).', erro: 'No se pudo: ',
-      doc_prop: 'Propuesta (PDF)', doc_env: 'Enlace enviado', doc_vista: 'Vista por el cliente', doc_aceite: 'Aceptación del cliente', doc_venc: 'Enlace vencido', doc_link: 'Copiar enlace',
+      st_env: 'Nuevo · propuesta enviada', st_ok: 'Propuesta aprobada', st_alt: 'Cambios pedidos', st_rec: 'Propuesta rechazada', st_venc: 'Propuesta vencida', doc_prop: 'Propuesta (PDF)', doc_env: 'Enlace enviado', doc_vista: 'Vista por el cliente', doc_aceite: 'Aceptación del cliente', doc_venc: 'Enlace vencido', doc_link: 'Copiar enlace',
       doc_btn: 'Propuesta', msg: '¡Hola {c}! Aquí está la propuesta de {l} para tu aprobación: {u}', assunto: 'Propuesta para aprobación — {l}',
       rec: 'Aceptación de la propuesta por el cliente', quem: 'Firmado por', quando: 'Fecha y hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Huella del texto (SHA-256)', valores: 'Precios aceptados', imprimir: 'Imprimir' }
   };
@@ -141,6 +141,7 @@
 #pcl .pcl-link input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #bcdcc4;border-radius:8px;font:inherit;font-size:13px;margin:8px 0}
 .pcl-docs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .pcl-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:13px;font-size:11.5px;font-weight:600;border:1px solid #e0d9cd;background:#fff;color:#3d3730;text-decoration:none;cursor:pointer;white-space:nowrap}
+.mp-chip.st-lost{background:#f8e3e0;color:#9a2b1e}.mp-chip.st-draft{background:#eeeae4;color:#6b6259}
 .pcl-chip.ok{background:#e3f1e6;border-color:#bcdcc4;color:#2f6b3a}.pcl-chip.wait{background:#fbefdc;border-color:#f0d9b0;color:#8a5a14}.pcl-chip.off{color:#9a9186}`;
     document.head.appendChild(s);
   }
@@ -369,6 +370,24 @@
     else sit = '<span class="pcl-chip wait">' + esc(p.viewed_at ? t('doc_vista') : t('doc_env')) + '</span><button type="button" class="pcl-chip" data-pcl="copiar" data-tok="' + esc(p.token) + '">' + esc(t('doc_link')) + '</button>';
     return '<div class="pcl-docs">' + (p.pdf_url ? '<a class="pcl-chip" target="_blank" rel="noopener" href="' + esc(p.pdf_url) + '">📄 ' + esc(t('doc_prop')) + '</a>' : '') + sit + '</div>';
   }
+  // Status do projeto na Central (28/11, Matt: "depois de proposta enviada, manter
+  // em projetos em construção com status novo (proposta enviada); após aprovada,
+  // status proposta aprovada" — quem aprova é o cliente do dealer; produção só
+  // quando o dealer envia pra fábrica). Devolve o chip ou '' (sem proposta).
+  function statusHtml(pid) {
+    if (!pid) return '';
+    if (!(pid in cache)) { carrega(pid); return ''; }
+    const p = cache[pid]; if (!p) return '';
+    css();
+    const hoje = new Date().toISOString().slice(0, 10);
+    let cls, k;
+    if (p.accepted_at) { cls = 'pr-done'; k = 'st_ok'; }
+    else if (p.responded_at && p.status === 'declined') { cls = 'st-lost'; k = 'st_rec'; }
+    else if (p.responded_at) { cls = 'st-proposal'; k = 'st_alt'; }
+    else if (p.valid_until && p.valid_until < hoje) { cls = 'st-draft'; k = 'st_venc'; }
+    else { cls = 'st-dev'; k = 'st_env'; }
+    return '<span class="mp-chip ' + cls + '">' + esc(t(k)) + '</span>';
+  }
   async function verAceite(id) {
     const r = await supabaseClient.from('client_proposals').select('*').eq('id', id).maybeSingle();
     if (r.error || !r.data) return alert(t('erro') + ((r.error && r.error.message) || '—'));
@@ -463,5 +482,5 @@
     };
   })();
 
-  window.LegnoPropostaCliente = { abrir, docsHtml, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
+  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
 })();

@@ -1749,7 +1749,7 @@ function cxFlatTable(rows, principal) {
           + '<td class="cx-r">' + (o._d != null && !o._proj ? o._d + '%' : '—') + '</td><td class="cx-r">' + (o._n != null && !o._proj ? cEsc(cMoney(o._n)) : '—') + '</td>'
           + '<td class="cx-r">' + (o._proj ? '—' : o._ex ? '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>' : o._tx != null ? cEsc(cMoney(o._tx)) : '—') + '</td>'
           + '<td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b>' + (o.invoice_number ? ' <small class="cx-est">' + cEsc(o.invoice_number) + '</small>' : '') + '</td>')
-        + '<td class="cx-stcell">' + (o._proj ? '<span class="mp-chip st-dev">' + cEsc(cT('s_' + o._s)) + '</span>' : cxStatusHtml(o)) + '</td><td class="cx-next">' + envia + '</td><td>' + cxQuando(o._t) + '</td><td class="cx-r">' + acao
+        + '<td class="cx-stcell">' + (o._proj ? ((window.LegnoPropostaCliente && LegnoPropostaCliente.statusHtml && LegnoPropostaCliente.statusHtml(o._pid)) || '<span class="mp-chip st-dev">' + cEsc(cT('s_' + o._s)) + '</span>') : cxStatusHtml(o)) + '</td><td class="cx-next">' + envia + '</td><td>' + cxQuando(o._t) + '</td><td class="cx-r">' + acao
           // ▾ no fim da linha do PROJETO (22/11, Matt: "uma seta lá no final da linha pra baixo... assim como
           // no orders, aí a pessoa intuitivamente vai sempre buscar mais lá"). Sem data-cx próprio: o clique
           // sobe pra linha (openorder), que já abre/fecha o cartão do projeto.
