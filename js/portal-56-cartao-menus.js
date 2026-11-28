@@ -18,15 +18,15 @@
 //   · Arquivos: gerados e anexados (portal-41, project_documents) + anexar
 (function () {
   const TX = {
-    pt: { docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
+    pt: { pv: 'Proposta', aceita: 'Aceita', recusada: 'Recusada', apagar_p: 'Apagar esta proposta', apagar_pq: 'Apagar a proposta v{v}? O link do cliente para de funcionar.', apagar_pqa: 'Esta proposta foi ACEITA pelo cliente (registro da assinatura). Apagar mesmo a v{v}?', trava: 'Aceita pelo cliente: fica guardada como registro da assinatura', docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
       env: 'Link enviado', vista: 'Vista pelo cliente', venc: 'Link vencido', copiar: 'Copiar link de aprovação', copiado: 'Link copiado',
       termos: 'Termos', t_ped: 'Termos do pedido', t_ia: 'Termo da imagem de IA', imgs: 'Imagens', gal: 'Galeria do projeto', refs: 'Referências',
       arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA', apagar: 'Apagar imagem', apagar_q: 'Apagar esta imagem do projeto? Não dá pra desfazer.', apagar_err: 'Não deu pra apagar:' },
-    en: { docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
+    en: { pv: 'Proposal', aceita: 'Accepted', recusada: 'Declined', apagar_p: 'Delete this proposal', apagar_pq: 'Delete proposal v{v}? The client link will stop working.', apagar_pqa: 'This proposal was ACCEPTED by the client (signature record). Delete v{v} anyway?', trava: 'Accepted by the client: kept as the signature record', docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
       env: 'Link sent', vista: 'Viewed by client', venc: 'Link expired', copiar: 'Copy approval link', copiado: 'Link copied',
       termos: 'Terms', t_ped: 'Order terms', t_ia: 'AI image acknowledgment', imgs: 'Images', gal: 'Project gallery', refs: 'References',
       arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment', apagar: 'Delete image', apagar_q: 'Delete this image from the project? This cannot be undone.', apagar_err: 'Could not delete:' },
-    es: { docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
+    es: { pv: 'Propuesta', aceita: 'Aceptada', recusada: 'Rechazada', apagar_p: 'Borrar esta propuesta', apagar_pq: '¿Borrar la propuesta v{v}? El enlace del cliente dejará de funcionar.', apagar_pqa: 'Esta propuesta fue ACEPTADA por el cliente (registro de la firma). ¿Borrar la v{v} igual?', trava: 'Aceptada por el cliente: queda guardada como registro de la firma', docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
       env: 'Enlace enviado', vista: 'Vista por el cliente', venc: 'Enlace vencido', copiar: 'Copiar enlace de aprobación', copiado: 'Enlace copiado',
       termos: 'Términos', t_ped: 'Términos del pedido', t_ia: 'Término de la imagen IA', imgs: 'Imágenes', gal: 'Galería del proyecto', refs: 'Referencias',
       arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA', apagar: 'Borrar imagen', apagar_q: '¿Borrar esta imagen del proyecto? No se puede deshacer.', apagar_err: 'No se pudo borrar:' }
@@ -58,7 +58,8 @@
     lost: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-    car: '<path d="M6 9l6 6 6-6"/>'
+    car: '<path d="M6 9l6 6 6-6"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
   };
   const ico = (k, cor) => '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="' + (cor || '#5c564d') + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[k] || P.file) + '</svg>';
 
@@ -74,7 +75,7 @@
 .lc-btns .lc-mb.is-on{background:#f1ece4!important;border-color:#cfc6b8!important}
 .lc-btns .lc-mb .lcm-n{min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:#efe9df;color:#5c564d;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
 .lc-btns .lc-mb .lcm-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
-#lcm-pop{position:fixed;z-index:10060;width:296px;max-height:min(460px,70vh);overflow:auto;background:#fff;border:1px solid #ded7cb;border-radius:12px;box-shadow:0 16px 40px rgba(30,24,18,.18);padding:6px;font-family:inherit;color:#2b2621;animation:lcmIn .12s ease-out}
+#lcm-pop{position:fixed;z-index:10060;width:336px;max-height:min(460px,70vh);overflow:auto;background:#fff;border:1px solid #ded7cb;border-radius:12px;box-shadow:0 16px 40px rgba(30,24,18,.18);padding:6px;font-family:inherit;color:#2b2621;animation:lcmIn .12s ease-out}
 @keyframes lcmIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 #lcm-pop .lcm-g{padding:4px 0}
 #lcm-pop .lcm-g+.lcm-g{border-top:1px solid #efe9df}
@@ -87,6 +88,19 @@
 #lcm-pop .lcm-i.ok .lcm-s{color:#2f6b3a}#lcm-pop .lcm-i.wait .lcm-s{color:#8a5a14}
 #lcm-pop .lcm-i.is-danger{color:#9a2b1e}#lcm-pop .lcm-i.is-danger:hover{background:#fbeeec}
 #lcm-pop .lcm-i.add{color:#6e4527;font-weight:600}
+#lcm-pop .lcm-pv{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border-radius:8px}
+#lcm-pop .lcm-pv:hover{background:#f6f2ec}
+#lcm-pop .lcm-pv-a{display:flex;align-items:center;gap:11px;flex:1;min-width:0;text-decoration:none;color:#2b2621;padding:4px 0}
+#lcm-pop .lcm-pv-t{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+#lcm-pop .lcm-pv-t b{font-size:13px;font-weight:600}
+#lcm-pop .lcm-pv-t small{font-size:11px;color:#9a9083;white-space:nowrap}
+#lcm-pop .lcm-pill{border:0;border-radius:10px;padding:3px 8px;font:inherit;font-size:11px;font-weight:600;white-space:nowrap;max-width:118px;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#lcm-pop .lcm-pill[disabled]{cursor:default}
+#lcm-pop .lcm-pill.ok{background:#e3f1e6;color:#2f6b3a}#lcm-pop .lcm-pill.no{background:#f8e3e0;color:#9a2b1e}
+#lcm-pop .lcm-pill.wait{background:#fbefdc;color:#8a5a14}#lcm-pop .lcm-pill.off{background:#eeeae4;color:#6b6259}
+#lcm-pop .lcm-pv-del,#lcm-pop .lcm-pv-lock{width:26px;height:26px;flex:none;display:flex;align-items:center;justify-content:center;border:0;border-radius:7px;background:none;padding:0}
+#lcm-pop .lcm-pv-del{cursor:pointer;opacity:.55}#lcm-pop .lcm-pv-del:hover{opacity:1;background:#fbeeec}
+#lcm-pop .lcm-pv-del svg,#lcm-pop .lcm-pv-lock svg{width:14px;height:14px}
 #lcm-pop .lcm-th{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:4px 12px 8px}
 #lcm-pop .lcm-tb{position:relative;aspect-ratio:4/3;border-radius:7px;overflow:hidden;background:#efe9df;cursor:zoom-in;outline:1px solid #e6dfd3}
 #lcm-pop .lcm-tb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .15s}
@@ -127,14 +141,28 @@
   async function htmlDocs(b) {
     const pid = b.dataset.pid || '', oid = b.dataset.oid || '';
     let h = '';
-    // 1) proposta ao cliente
-    const p = pid ? propostaInfo(pid) : null;
-    if (p) {
+    // 1) propostas ao cliente — uma linha por versão (v1, v2…), com o status de cada uma e apagar (28/11)
+    const L = window.LegnoPropostaCliente;
+    const vs = pid && L && L.versoes ? await L.versoes(pid) : [];
+    if (vs.length) {
       const hoje = new Date().toISOString().slice(0, 10);
-      let it = p.pdf_url ? '<a class="lcm-i" target="_blank" rel="noopener" href="' + esc(p.pdf_url) + '">' + ico('doc') + '<span class="lcm-tx">' + esc(t('pdf')) + '</span><span class="lcm-s">' + esc(dia(p.created_at)) + '</span></a>' : '';
-      if (p.accepted_at) it += item('check', t('aceite'), p.signed_name || '', 'data-pcl="aceite" data-id="' + esc(p.id) + '"', 'ok', '#2f6b3a');
-      else if (p.responded_at) it += item('sign', p.status === 'declined' ? t('rec') : t('alt'), dia(p.responded_at), 'data-pcl="nota" data-id="' + esc(p.id) + '"', 'wait', '#8a5a14');
-      else it += item('link', t('copiar'), p.valid_until && p.valid_until < hoje ? t('venc') : (p.viewed_at ? t('vista') : t('env')), 'data-lcm-copy="' + esc(p.token) + '"', 'wait');
+      const adm = typeof cxAdmin === 'function' && cxAdmin();
+      const it = vs.map((p) => {
+        let st, cls, acao = '';
+        if (p.accepted_at) { st = t('aceita') + (p.signed_name ? ' · ' + p.signed_name : ''); cls = 'ok'; acao = 'data-pcl="aceite" data-id="' + esc(p.id) + '"'; }
+        else if (p.responded_at && p.status === 'declined') { st = t('recusada'); cls = 'no'; acao = 'data-pcl="nota" data-id="' + esc(p.id) + '"'; }
+        else if (p.responded_at) { st = t('alt'); cls = 'wait'; acao = 'data-pcl="nota" data-id="' + esc(p.id) + '"'; }
+        else if (p.valid_until && p.valid_until < hoje) { st = t('venc'); cls = 'off'; }
+        else { st = p.viewed_at ? t('vista') : t('env'); cls = 'wait'; acao = 'data-lcm-copy="' + esc(p.token) + '"'; }
+        const podeApagar = !p.accepted_at || adm;
+        return '<div class="lcm-pv">'
+          + (p.pdf_url ? '<a class="lcm-pv-a" target="_blank" rel="noopener" href="' + esc(p.pdf_url) + '">' : '<span class="lcm-pv-a">') + ico('doc')
+          + '<span class="lcm-pv-t"><b>' + esc(t('pv')) + ' v' + p.versao + '</b><small>' + esc(dia(p.created_at)) + (p.total != null ? ' · $' + Number(p.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '</small></span>'
+          + (p.pdf_url ? '</a>' : '</span>')
+          + '<button type="button" class="lcm-pill ' + cls + '" ' + (acao || 'disabled') + ' title="' + esc(cls === 'wait' && !p.responded_at ? t('copiar') : st) + '">' + esc(st) + '</button>'
+          + (podeApagar ? '<button type="button" class="lcm-pv-del" data-lcm-delprop="' + esc(p.id) + '" data-aceita="' + (p.accepted_at ? '1' : '') + '" title="' + esc(t('apagar_p')) + '" aria-label="' + esc(t('apagar_p')) + '">' + ico('trash', '#9a2b1e') + '</button>' : '<span class="lcm-pv-lock" title="' + esc(t('trava')) + '">' + ico('lock', '#9a9083') + '</span>')
+          + '</div>';
+      }).join('');
       h += grupo(t('prop'), it);
     }
     // 2) termos
@@ -231,6 +259,27 @@
     const pop = document.getElementById('lcm-pop');
     if (!pop) return;
     if (!pop.contains(e.target)) { fecha(); return; }
+    const dp = e.target.closest('[data-lcm-delprop]');
+    if (dp) {
+      e.preventDefault(); e.stopPropagation();
+      const row = dp.closest('.lcm-pv'); const v = ((row && row.querySelector('.lcm-pv-t b')) || {}).textContent || '';
+      const num = (v.match(/v(\d+)/) || [])[1] || '';
+      if (!confirm(t(dp.dataset.aceita ? 'apagar_pqa' : 'apagar_pq').replace('{v}', num))) return;
+      if (row) row.style.opacity = '.35';
+      window.LegnoPropostaCliente.apagar(dp.dataset.lcmDelprop).then(() => {
+        if (row) { const g = row.parentElement; row.remove(); if (g && !g.querySelector('.lcm-pv')) g.remove(); }
+      }, (er) => { if (row) row.style.opacity = ''; alert((er && er.message) || er); });
+      return;
+    }
+    const cp = e.target.closest('.lcm-pill[data-lcm-copy]');
+    if (cp) {
+      e.preventDefault(); e.stopPropagation();
+      const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+      const url = base + 'aprovar.html?t=' + encodeURIComponent(cp.dataset.lcmCopy);
+      try { navigator.clipboard.writeText(url); } catch (er) { prompt('', url); }
+      cp.textContent = t('copiado'); setTimeout(fecha, 800); return;
+    }
+    if (e.target.closest('.lcm-pv-a') || e.target.closest('.lcm-pill[data-pcl]')) { setTimeout(fecha, 0); return; }
     const del = e.target.closest('[data-lcm-delimg]');
     if (del) {
       e.preventDefault(); e.stopPropagation();

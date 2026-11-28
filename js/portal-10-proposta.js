@@ -644,7 +644,22 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       // 3) FERRAGENS
       sub(S.ferr);
       const cor = Object.keys(spec.corredicas), dob = Object.keys(spec.dobradicas), gav = Object.keys(spec.gavetas);
-      linha(S.corr, cor.length ? cor.map((k) => k + ' — ' + Math.round(spec.corredicas[k].qty / 2) + ' ' + S.pares).join('\n') : '—');
+      // CORREDIÇA (28/11, Matt: "independente se for dovetail ou standard, esse modelo de gaveta é HÄFELE…
+      // e capacidade"): a corrediça é sempre a Häfele Matrix UM A35 (Itens Comprados, migration 128).
+      // Nome do cadastro vira o nome técnico + medida do trilho; o modelo genérico ("HAFELE undermount…")
+      // e a gaveta dovetail sem corrediça no orçamento entram como a mesma Matrix UM A35.
+      const corPorTam = {};
+      cor.forEach((k) => {
+        const mm = String(k).match(/\b(12|15|18|21|24)\b/);
+        const tam = mm ? mm[1] : '';
+        corPorTam[tam] = (corPorTam[tam] || 0) + Math.round(spec.corredicas[k].qty / 2);
+      });
+      let paresTot = Object.keys(corPorTam).reduce((a, k) => a + corPorTam[k], 0);
+      const gavTot = gav.reduce((a, k) => a + Math.round(spec.gavetas[k].qty), 0);
+      if (!paresTot && gavTot) { corPorTam[''] = gavTot; paresTot = gavTot; }
+      const IN_MM = { 12: 305, 15: 381, 18: 457, 21: 533, 24: 610 };
+      const corLinhas = Object.keys(corPorTam).sort().map((tam) => 'Häfele Matrix UM A35' + (tam ? ' ' + tam + '" (' + IN_MM[tam] + ' mm)' : '') + ' — ' + corPorTam[tam] + ' ' + S.pares);
+      linha(S.corr, corLinhas.length ? corLinhas.join('\n') + '\n' + S.corr_v : '—');
       linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
       if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
       // 4) PUXADORES E ACESSÓRIOS — cada item com a descrição e a quantidade
@@ -1621,17 +1636,17 @@ const PROPOSAL_SPEC_TXT = {
   pt: { titulo: 'Especificação técnica', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', pux: 'Puxadores', acc: 'Acessórios', fix: 'Fixação',
     chapa: 'Chapa', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Fita de borda', fita_v: 'PVC 1 mm, aplicada em todas as bordas (inclusive as que não aparecem), selando o substrato',
     caixa: 'Caixa', caixa_v: 'Estrutura em 3/4" (19 mm) com fundo estrutural em 3/4"', fix_v: 'Sistema de fixação com minifix e cavilhas',
-    corr: 'Corrediças', dob: 'Dobradiças', gav: 'Gavetas', pares: 'pares', un: 'un', m: 'm', nenhum: 'Nenhum item neste projeto.', vidro: 'vidro', metal: 'alumínio',
+    corr: 'Corrediças', corr_v: 'Corrediça oculta (undermount) Häfele, extração total, amortecimento soft close integrado, aço galvanizado — capacidade de carga 35 kg (75 lb) por par', dob: 'Dobradiças', gav: 'Gavetas', pares: 'pares', un: 'un', m: 'm', nenhum: 'Nenhum item neste projeto.', vidro: 'vidro', metal: 'alumínio',
     pv: 'Porta de vidro', pv_v: 'Perfil de alumínio anodizado {perfil} com vidro 1/8" (3 mm) {vidro}', p_black: 'preto', p_champ: 'champagne', v_inc: 'incolor', v_brz: 'bronze', v_fum: 'fumê' },
   en: { titulo: 'Technical specification', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', pux: 'Handles', acc: 'Accessories', fix: 'Assembly',
     chapa: 'Panels', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Edge banding', fita_v: '1 mm PVC, applied on all edges (including non-visible ones), sealing the substrate',
     caixa: 'Cabinet box', caixa_v: '3/4" (19 mm) structure with 3/4" structural back', fix_v: 'Minifix cam-lock and dowel assembly system',
-    corr: 'Drawer slides', dob: 'Hinges', gav: 'Drawers', pares: 'pairs', un: 'pcs', m: 'm', nenhum: 'No items in this project.', vidro: 'glass', metal: 'aluminum',
+    corr: 'Drawer slides', corr_v: 'Häfele concealed undermount slide, full extension, integrated soft close, galvanized steel — load capacity 35 kg (75 lb) per pair', dob: 'Hinges', gav: 'Drawers', pares: 'pairs', un: 'pcs', m: 'm', nenhum: 'No items in this project.', vidro: 'glass', metal: 'aluminum',
     pv: 'Glass doors', pv_v: '{perfil} anodized aluminum frame with 1/8" (3 mm) {vidro} glass', p_black: 'Black', p_champ: 'Champagne', v_inc: 'clear', v_brz: 'bronze', v_fum: 'smoked' },
   es: { titulo: 'Especificación técnica', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', pux: 'Tiradores', acc: 'Accesorios', fix: 'Fijación',
     chapa: 'Tablero', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Canto', fita_v: 'PVC 1 mm, aplicado en todos los cantos (incluso los no visibles), sellando el sustrato',
     caixa: 'Caja', caixa_v: 'Estructura en 3/4" (19 mm) con fondo estructural de 3/4"', fix_v: 'Sistema de fijación con minifix y tarugos',
-    corr: 'Correderas', dob: 'Bisagras', gav: 'Cajones', pares: 'pares', un: 'un', m: 'm', nenhum: 'Ningún ítem en este proyecto.', vidro: 'vidrio', metal: 'aluminio',
+    corr: 'Correderas', corr_v: 'Corredera oculta (undermount) Häfele, extracción total, cierre suave integrado, acero galvanizado — capacidad de carga 35 kg (75 lb) por par', dob: 'Bisagras', gav: 'Cajones', pares: 'pares', un: 'un', m: 'm', nenhum: 'Ningún ítem en este proyecto.', vidro: 'vidrio', metal: 'aluminio',
     pv: 'Puertas de vidrio', pv_v: 'Perfil de aluminio anodizado {perfil} con vidrio 1/8" (3 mm) {vidro}', p_black: 'negro', p_champ: 'champagne', v_inc: 'incoloro', v_brz: 'bronce', v_fum: 'ahumado' }
 };
 

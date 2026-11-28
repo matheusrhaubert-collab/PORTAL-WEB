@@ -357,15 +357,16 @@
       try {
         const r = await supabaseClient.from('client_proposals').select('id, token, project_ids, pdf_url, status, viewed_at, accepted_at, signed_name, valid_until, created_at, responded_at, response_note, response_name').overlaps('project_ids', ids).order('created_at', { ascending: false });
         const rows = (r && r.data) || [];
-        ids.forEach((pid) => { cache[pid] = rows.find((x) => (x.project_ids || []).includes(pid)) || null; });
-      } catch (e) { ids.forEach((pid) => { cache[pid] = null; }); }
+        // TODAS as versões do projeto, mais nova primeiro (28/11: v1, v2… — migration 358)
+        ids.forEach((pid) => { cache[pid] = rows.filter((x) => (x.project_ids || []).includes(pid)); });
+      } catch (e) { ids.forEach((pid) => { cache[pid] = []; }); }
       if (typeof mpRender === 'function') mpRender();
     }, 80);
   }
   function docsHtml(pid) {
     if (!pid) return '';
     if (!(pid in cache)) { carrega(pid); return ''; }
-    const p = cache[pid]; if (!p) return '';
+    const p = (cache[pid] || [])[0]; if (!p) return '';
     const hoje = new Date().toISOString().slice(0, 10);
     let sit;
     if (p.responded_at && p.status === 'changes') sit = '<button type="button" class="pcl-chip wait" data-pcl="nota" data-id="' + esc(p.id) + '">✎ ' + esc(t('doc_alt')) + '</button>';
@@ -382,7 +383,7 @@
   function statusHtml(pid) {
     if (!pid) return '';
     if (!(pid in cache)) { carrega(pid); return ''; }
-    const p = cache[pid]; if (!p) return '';
+    const p = (cache[pid] || [])[0]; if (!p) return '';
     css();
     const hoje = new Date().toISOString().slice(0, 10);
     let cls, k;
@@ -418,7 +419,7 @@
     e.preventDefault(); e.stopPropagation();
     if (b.dataset.pcl === 'aceite') return verAceite(b.dataset.id);
     if (b.dataset.pcl === 'nota') {
-      const p = Object.values(cache).find((x) => x && x.id === b.dataset.id);
+      const p = [].concat(...Object.values(cache).map((x) => x || [])).find((x) => x && x.id === b.dataset.id);
       if (p) alert(t(p.status === 'declined' ? 'doc_rec' : 'doc_alt') + (p.response_name ? ' — ' + p.response_name : '') + (p.responded_at ? ' (' + new Date(p.responded_at).toLocaleString() + ')' : '') + '\n\n' + t('motivo') + ':\n' + (p.response_note || '—'));
       return;
     }
@@ -487,5 +488,19 @@
     };
   })();
 
-  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, info: (pid) => { if (!pid) return null; if (!(pid in cache)) { carrega(pid); return null; } return cache[pid]; }, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
+  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, info: (pid) => { if (!pid) return null; if (!(pid in cache)) { carrega(pid); return null; } return (cache[pid] || [])[0] || null; },
+    // versões: [{...proposta, versao: n}] mais nova primeiro; espera carregar se preciso
+    versoes: async (pid) => {
+      if (!pid) return [];
+      if (!(pid in cache)) { carrega(pid); for (let i = 0; i < 40 && !(pid in cache); i++) await new Promise((r) => setTimeout(r, 100)); }
+      const l = (cache[pid] || []).slice(); const n = l.length;
+      return l.map((x, i) => Object.assign({}, x, { versao: n - i }));
+    },
+    apagar: async (id) => {
+      const r = await supabaseClient.rpc('client_proposal_delete', { p_id: id });
+      if (r.error) throw new Error(/client_proposal_delete|schema cache|does not exist/i.test(r.error.message || '') ? 'Rode a migration 358 no Supabase.' : r.error.message);
+      Object.keys(cache).forEach((k) => { if ((cache[k] || []).some((x) => x.id === id)) delete cache[k]; });
+      if (typeof mpRender === 'function') mpRender();
+    },
+    linkDe, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
 })();
