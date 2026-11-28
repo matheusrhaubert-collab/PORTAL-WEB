@@ -7614,7 +7614,12 @@
     return DEFAULT_LANG;
   }
 
+  // Idioma FORÇADO por um instante (28/11, proposta do cliente — portal-55):
+  // o PDF sai inteiro no idioma do cliente, sem trocar o idioma salvo da tela.
+  let forcedLang = null;
+  function forceLanguage(lang) { forcedLang = SUPPORTED.includes(lang) ? lang : null; }
   function getLanguage() {
+    if (forcedLang) return forcedLang;
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored && SUPPORTED.includes(stored)) return stored;
     // Sem escolha salva ainda (primeira visita) — detecta pelo navegador,
@@ -7761,7 +7766,7 @@
     return (d && d[s.trim()]) || s;
   }
 
-  const I18n = { t, getLanguage, setLanguage, applyStaticTranslations, onLanguageChange, role };
+  const I18n = { t, getLanguage, setLanguage, applyStaticTranslations, onLanguageChange, role, forceLanguage };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = I18n;
   } else {

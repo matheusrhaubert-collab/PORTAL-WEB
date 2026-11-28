@@ -31,7 +31,7 @@
   const TXT = {
     pt: { titulo: 'Proposta do cliente', pasta: 'Pasta', proj: 'Projeto', sug: 'Valor sugerido', man: 'Valor manual', vale: 'Vale', total: 'Total',
       dica: 'Deixe em branco pra usar o sugerido. O valor manual vale pra proposta e pro pedido (é repartido nos módulos na proposta).',
-      cliente: 'Nome do cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma do cliente', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
+      cliente: 'Nome do cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma da proposta e do link', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
       fechar: 'Fechar', salvo: 'Valores salvos.', gerando: 'Gerando a proposta…', subindo: 'Subindo o PDF…', criando: 'Criando o link…',
       link_ok: 'Link de aprovação pronto. Mande pro cliente:', copiar: 'Copiar link', copiado: 'Copiado!', whats: 'WhatsApp', email: 'E-mail', abrir: 'Abrir',
       need356: 'Falta rodar a migration 356 no Supabase (proposta do cliente).', erro: 'Não deu: ',
@@ -40,7 +40,7 @@
       rec: 'Aceite da proposta pelo cliente', quem: 'Assinado por', quando: 'Data e hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Impressão digital do texto (SHA-256)', valores: 'Valores aceitos', imprimir: 'Imprimir' },
     en: { titulo: 'Client proposal', pasta: 'Folder', proj: 'Project', sug: 'Suggested price', man: 'Manual price', vale: 'Final', total: 'Total',
       dica: 'Leave blank to use the suggested price. The manual price is used in the proposal and the order (spread across the modules in the proposal).',
-      cliente: 'Client name', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Client language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
+      cliente: 'Client name', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Proposal and link language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
       fechar: 'Close', salvo: 'Prices saved.', gerando: 'Generating the proposal…', subindo: 'Uploading the PDF…', criando: 'Creating the link…',
       link_ok: 'Approval link ready. Send it to the client:', copiar: 'Copy link', copiado: 'Copied!', whats: 'WhatsApp', email: 'Email', abrir: 'Open',
       need356: 'Migration 356 must be run in Supabase (client proposal).', erro: 'Could not: ',
@@ -49,7 +49,7 @@
       rec: 'Client acceptance of the proposal', quem: 'Signed by', quando: 'Date and time (server)', ip: 'IP', nav: 'Browser', hash: 'Text fingerprint (SHA-256)', valores: 'Accepted prices', imprimir: 'Print' },
     es: { titulo: 'Propuesta del cliente', pasta: 'Carpeta', proj: 'Proyecto', sug: 'Precio sugerido', man: 'Precio manual', vale: 'Final', total: 'Total',
       dica: 'Déjalo en blanco para usar el sugerido. El precio manual vale para la propuesta y el pedido (se reparte entre los módulos).',
-      cliente: 'Nombre del cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma del cliente', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
+      cliente: 'Nombre del cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma de la propuesta y del enlace', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
       fechar: 'Cerrar', salvo: 'Precios guardados.', gerando: 'Generando la propuesta…', subindo: 'Subiendo el PDF…', criando: 'Creando el enlace…',
       link_ok: 'Enlace de aprobación listo. Envíalo al cliente:', copiar: 'Copiar enlace', copiado: '¡Copiado!', whats: 'WhatsApp', email: 'Correo', abrir: 'Abrir',
       need356: 'Falta ejecutar la migration 356 en Supabase (propuesta del cliente).', erro: 'No se pudo: ',
@@ -177,7 +177,7 @@
       + '<label style="flex-basis:340px">' + esc(t('c_end')) + '<input id="pcl-end" type="text" autocomplete="off"></label></div>'
       + '<div class="pcl-dica" style="margin-top:-6px">' + esc(t('c_dica')) + '</div>'
       + '<div class="pcl-row"><label style="flex:0 0 200px">' + esc(t('validade')) + '<input id="pcl-dias" type="number" min="1" max="90" value="' + VALIDADE_DIAS + '"><small id="pcl-ate" style="font-weight:400;color:#8a8073"></small></label>'
-      + '<label>' + esc(t('idioma')) + '<select id="pcl-lang"><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option></select></label></div>'
+      + '<label>' + esc(t('idioma')) + '<select id="pcl-lang" title="Idioma da proposta (PDF) e do link"><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option></select></label></div>'
       + '<div class="pcl-acts"><button class="pcl-b" data-a="salvar">' + esc(t('salvar')) + '</button><button class="pcl-b" data-a="gerar">' + esc(t('gerar')) + '</button>'
       + '<button class="pcl-b go" data-a="enviar">' + esc(t('enviar')) + '</button><span style="flex:1"></span><button class="pcl-b" data-a="fechar">' + esc(t('fechar')) + '</button></div>'
       + '<div class="pcl-msg" id="pcl-msg"></div><div id="pcl-link"></div></div>';
@@ -267,7 +267,16 @@
       const cliente = (document.getElementById('pcl-cli').value || '').trim();
       const titulo = st.pasta || (st.rows[0] && st.rows[0].name) || '';
       msg(t('gerando'));
-      const blob = await generateClientProposalPDF(titulo, st.rows, document.getElementById('pcl-msg'), { manuais: m, retornaBlob: enviar, cliente: cliente || null });
+      // PDF INTEIRO no idioma do cliente (28/11, Matt: "tem coisa em português e
+      // inglês na mesma proposta") — o mesmo idioma dos termos do link.
+      const lingua = (document.getElementById('pcl-lang') || {}).value || 'en';
+      let blob = null;
+      try {
+        if (typeof I18n !== 'undefined' && I18n.forceLanguage) I18n.forceLanguage(lingua);
+        blob = await generateClientProposalPDF(titulo, st.rows, document.getElementById('pcl-msg'), { manuais: m, retornaBlob: enviar, cliente: cliente || null });
+      } finally {
+        if (typeof I18n !== 'undefined' && I18n.forceLanguage) I18n.forceLanguage(null);
+      }
       if (!enviar) { msg(''); return; }
       if (!blob) throw new Error('PDF');
       msg(t('subindo'));

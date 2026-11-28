@@ -590,6 +590,87 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
     function ensureSpace(next) {
       if (y + next > pageHeight - PROPOSAL_MARGIN_MM) { doc.addPage('a4', 'portrait'); y = PROPOSAL_MARGIN_MM; }
     }
+    // Folha de ESPECIFICAÇÃO TÉCNICA do projeto (28/11) — ver proposalSpecDoProjeto
+    function desenhaSpec(spec, nomeProj) {
+      const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
+      const S = PROPOSAL_SPEC_TXT[lg] || PROPOSAL_SPEC_TXT.en;
+      newPage(S.titulo + (nomeProj ? ' — ' + nomeProj : ''));
+      const sub = (tit) => { ensureSpace(14); y += 2; doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK); doc.text(tit.toUpperCase(), PROPOSAL_MARGIN_MM, y); doc.setDrawColor.apply(doc, PROPOSAL_COLOR_BORDER); doc.setLineWidth(0.2); doc.line(PROPOSAL_MARGIN_MM, y + 1.8, PROPOSAL_MARGIN_MM + contentWidth, y + 1.8); y += 7; doc.setFont('helvetica', 'normal'); doc.setTextColor(0); };
+      const linha = (rot, val) => {
+        const larg = contentWidth - 50;
+        doc.setFontSize(9); doc.setFont('helvetica', 'bold');   // a quebra usa a fonte em que o texto vai sair
+        const partes = doc.splitTextToSize(String(val || '—'), larg);
+        doc.setFont('helvetica', 'normal');
+        ensureSpace(5 * partes.length + 2);
+        doc.setFontSize(9); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED); doc.text(String(rot), PROPOSAL_MARGIN_MM, y);
+        doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT); doc.setFont('helvetica', 'bold'); doc.text(partes, PROPOSAL_MARGIN_MM + 48, y); doc.setFont('helvetica', 'normal');
+        y += 5 * partes.length + 1.5;
+      };
+      const hexRgb = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); if (!m) return null; const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+      // 1) CORES EM EVIDÊNCIA — cartões com a amostra grande
+      sub(S.cores);
+      const cols = 3, gap = 4, cw = (contentWidth - gap * (cols - 1)) / cols, ch = 24;
+      (spec.cores.length ? spec.cores : []).forEach((c, i) => {
+        if (i % cols === 0) { ensureSpace(ch + 4); if (i) y += ch + gap; }
+        const x = PROPOSAL_MARGIN_MM + (i % cols) * (cw + gap);
+        doc.setDrawColor.apply(doc, PROPOSAL_COLOR_BORDER); doc.setLineWidth(0.25); doc.setFillColor(255, 255, 255);
+        doc.roundedRect(x, y, cw, ch, 1.5, 1.5, 'FD');
+        const rgb = hexRgb(c.hex) || [220, 214, 204];
+        doc.setFillColor(rgb[0], rgb[1], rgb[2]); doc.roundedRect(x + 2.5, y + 2.5, 19, ch - 5, 1, 1, 'F');
+        doc.setFontSize(7.5); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED); doc.text(String(c.papel).toUpperCase(), x + 24.5, y + 7);
+        doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
+        doc.text(doc.splitTextToSize(c.nome + (c.vidro ? ' (' + S.vidro + ')' : c.metal ? ' (' + S.metal + ')' : ''), cw - 27).slice(0, 2), x + 24.5, y + 12.5);
+        doc.setFont('helvetica', 'normal');
+      });
+      if (spec.cores.length) y += ch + 6;
+      // 2) MATERIAL E CONSTRUÇÃO
+      sub(S.material);
+      linha(S.chapa, S.chapa_v);
+      linha(S.fita, S.fita_v);
+      linha(S.caixa, S.caixa_v);
+      // PORTA DE VIDRO (28/11, Matt: "perfil alumínio black ou champagne anodizado,
+      // com vidro 1/8 incolor, bronze ou fumê"): sai das cores de vidro/metal do projeto
+      const vidros = spec.cores.filter((c) => c.vidro), perfis = spec.cores.filter((c) => c.metal);
+      if (vidros.length || perfis.length) {
+        const tipoPerfil = (n) => /champ/i.test(n) ? S.p_champ : S.p_black;
+        const tipoVidro = (n) => /bronz/i.test(n) ? S.v_brz : /fum|smok/i.test(n) ? S.v_fum : S.v_inc;
+        const ps = [...new Set((perfis.length ? perfis : [{ nome: 'black' }]).map((c) => tipoPerfil(c.nome)))].join(' / ');
+        const vs = [...new Set((vidros.length ? vidros : [{ nome: '' }]).map((c) => tipoVidro(c.nome)))].join(' / ');
+        linha(S.pv, S.pv_v.replace('{perfil}', ps).replace('{vidro}', vs));
+      }
+      const fer = Object.keys(spec.ferragem);
+      linha(S.fix, S.fix_v + (fer.length ? ' — ' + fer.map((k) => k + ' (' + Math.round(spec.ferragem[k].qty) + ' ' + (spec.ferragem[k].unit === 'm' ? S.m : S.un) + ')').join('; ') : ''));
+      // 3) FERRAGENS
+      sub(S.ferr);
+      const cor = Object.keys(spec.corredicas), dob = Object.keys(spec.dobradicas), gav = Object.keys(spec.gavetas);
+      linha(S.corr, cor.length ? cor.map((k) => k + ' — ' + Math.round(spec.corredicas[k].qty / 2) + ' ' + S.pares).join('\n') : '—');
+      linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
+      if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
+      // 4) PUXADORES E ACESSÓRIOS — cada item com a descrição e a quantidade
+      sub(S.acess);
+      const comp = Object.keys(spec.comprados).sort();
+      if (!comp.length) linha('', S.nenhum);
+      const qtdTxt = (e) => e.unit === 'm' ? (Math.round(e.qty * 100) / 100) + ' ' + S.m : Math.round(e.qty) + ' ' + S.un;
+      const comFoto = comp.filter((k) => spec.fotosData && spec.fotosData[k]);
+      const semFoto = comp.filter((k) => !(spec.fotosData && spec.fotosData[k]));
+      if (comFoto.length) {
+        const fc = 3, fg = 4, fw = (contentWidth - fg * (fc - 1)) / fc, fh = 32;
+        comFoto.forEach((k, i) => {
+          if (i % fc === 0) { ensureSpace(fh + 4); if (i) y += fh + fg; }
+          const x = PROPOSAL_MARGIN_MM + (i % fc) * (fw + fg);
+          doc.setDrawColor.apply(doc, PROPOSAL_COLOR_BORDER); doc.setLineWidth(0.25); doc.setFillColor(255, 255, 255);
+          doc.roundedRect(x, y, fw, fh, 1.5, 1.5, 'FD');
+          try { const d = spec.fotosData[k]; doc.addImage(d, /^data:image\/png/i.test(d) ? 'PNG' : 'JPEG', x + 2.5, y + 2.5, fh - 5, fh - 5); } catch (e) { /* imagem ruim: fica o cartão */ }
+          doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
+          doc.text(doc.splitTextToSize(k, fw - fh - 1).slice(0, 3), x + fh, y + 8);
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED);
+          doc.text(qtdTxt(spec.comprados[k]), x + fh, y + fh - 4);
+        });
+        y += fh + 6; doc.setTextColor(0);
+      }
+      semFoto.forEach((k) => { linha(qtdTxt(spec.comprados[k]), k); });
+      y += 4;
+    }
     function newPage(sectionTitle) {
       doc.addPage('a4', 'portrait');
       y = PROPOSAL_MARGIN_MM;
@@ -954,6 +1035,7 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       doc.setTextColor(0);
       y += 6;
     }
+    if (projects[pi].spec) desenhaSpec(projects[pi].spec, order.po_name || '');
     } // fim do loop por ambiente
 
     // ---------- Faixa de total (com a margem de revenda) ----------
@@ -1438,6 +1520,92 @@ if (projProposalBtnEl) {
 // projeto que estava aberto antes (ou deixa o editor vazio).
 // rows = linhas de user_projects (com slots), já da lista.
 let clientProposalRunning = false;
+// ============================================================================
+// ESPECIFICAÇÃO TÉCNICA POR PROJETO (28/11, Matt: "na proposta quero acrescentar
+// as especificações técnicas dos projetos, com a cor em evidência, usando TFL
+// particleboard EGGER 3/4 CARB2 compliance... a cor escolhida pra caixas, portas,
+// painéis; fita 1 mm PVC; caixa em estrutura 3/4 com fundo estrutural; modelo
+// das corrediças Häfele, dobradiça, sistema de fixação com minifix; puxador e
+// acessórios com uma descrição certinha de cada item; tudo muito técnico, uma
+// folha pra cada projeto").
+// Lê do PROJETO ABERTO (projectSlots): cores por papel (colorsByRole), e do
+// breakdown de cada módulo: corrediça (slide_model_name × slides_per_unit),
+// dobradiça (hinge_model_name × hinge_count), item comprado (purchased_item_*),
+// suporte, modelo de gaveta; ferragem de montagem em slot.result.hardware.
+// ============================================================================
+function proposalSpecDoProjeto() {
+  const spec = { cores: [], corredicas: {}, dobradicas: {}, comprados: {}, ferragem: {}, gavetas: {} };
+  const add = (map, k, n, unit) => { if (!k || !(Number(n) > 0)) return; const e = map[k] || (map[k] = { qty: 0, unit: unit || 'un' }); e.qty += Number(n); };
+  const papeis = (typeof colorRolesCache !== 'undefined' && colorRolesCache) || [];
+  const coresVistas = {};
+  const anda = (rows, mult) => (rows || []).forEach((r) => {
+    if (!r) return;
+    const q = (Number(r.quantity) || 1) * mult;
+    if (r.slide_model_name && Number(r.slides_per_unit) > 0) add(spec.corredicas, r.slide_model_name, Number(r.slides_per_unit) * q, 'rail');
+    if (r.hinge_model_name && Number(r.hinge_count) > 0) add(spec.dobradicas, r.hinge_model_name, Number(r.hinge_count) * q);
+    if (r.purchased_item_name && Number(r.purchased_item_qty) > 0) add(spec.comprados, r.purchased_item_name, r.purchased_item_qty, r.purchased_item_unit || 'un');
+    if (r.support_purchased_item_name && Number(r.support_purchased_item_qty) > 0) add(spec.comprados, r.support_purchased_item_name, r.support_purchased_item_qty, 'un');
+    if (r.drawer_model) add(spec.gavetas, r.drawer_model, q);
+    if (Array.isArray(r.breakdown)) anda(r.breakdown, q);
+    if (Array.isArray(r.children)) anda(r.children, q);
+  });
+  (typeof proposalSlotsInOrder === 'function' ? proposalSlotsInOrder() : (projectSlots || [])).forEach((slot) => {
+    if (!slot || !slot.module || slot.module.visual_only || slot.module.is_decoration) return;
+    const res = slot.result || {};
+    anda(res.breakdown, 1);
+    (res.hardware || []).forEach((h) => { if (h && h.name) add(spec.ferragem, h.name, h.qty, h.unit || 'un'); });
+    Object.keys(slot.colorsByRole || {}).forEach((roleId) => {
+      const c = slot.colorsByRole[roleId]; if (!c || !c.name) return;
+      const papel = (papeis.find((x) => x.id === roleId) || {}).name || '—';
+      const k = papel + '|' + c.name;
+      if (coresVistas[k]) return; coresVistas[k] = 1;
+      spec.cores.push({ papel, nome: c.name, hex: c.swatch_hex || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
+    });
+  });
+  spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
+  // FOTO DOS PUXADORES (28/11, Matt: "carrega a foto dos puxadores na proposta
+  // também"): casa o item comprado com o modelo de puxador pelo nome (lista do
+  // seletor, projectHandleModels) → assets/handles/<código>.jpg
+  spec.fotos = {};
+  try {
+    const modelos = (typeof projectHandleModels === 'function') ? projectHandleModels() : [];
+    Object.keys(spec.comprados).forEach((nome) => {
+      const m = modelos.find((x) => x && String(x.name || '').trim().toLowerCase() === String(nome).trim().toLowerCase());
+      if (!m) return;
+      spec.fotos[nome] = m.code ? 'assets/handles/' + m.code + '.jpg' : ((typeof projectHandleFotoUrl === 'function' && projectHandleFotoUrl(m)) || null);
+    });
+  } catch (e) { /* sem fotos: segue em texto */ }
+  return spec;
+}
+// Foto → dataURL (jsPDF só desenha imagem carregada). Falhou = sem foto.
+async function proposalFotoDataUrl(url) {
+  if (!url) return null;
+  if (String(url).startsWith('data:')) return url;
+  try {
+    const r = await fetch(url, { cache: 'force-cache' });
+    if (!r.ok) return null;
+    const b = await r.blob();
+    return await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(b); });
+  } catch (e) { return null; }
+}
+const PROPOSAL_SPEC_TXT = {
+  pt: { titulo: 'Especificação técnica', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', fix: 'Fixação',
+    chapa: 'Chapa', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Fita de borda', fita_v: 'PVC 1 mm, aplicada em todas as bordas (inclusive as que não aparecem), selando o substrato',
+    caixa: 'Caixa', caixa_v: 'Estrutura em 3/4" (19 mm) com fundo estrutural em 3/4"', fix_v: 'Sistema de fixação com minifix e cavilhas',
+    corr: 'Corrediças', dob: 'Dobradiças', gav: 'Gavetas', pares: 'pares', un: 'un', m: 'm', nenhum: 'Nenhum item neste projeto.', vidro: 'vidro', metal: 'alumínio',
+    pv: 'Porta de vidro', pv_v: 'Perfil de alumínio anodizado {perfil} com vidro 1/8" (3 mm) {vidro}', p_black: 'preto', p_champ: 'champagne', v_inc: 'incolor', v_brz: 'bronze', v_fum: 'fumê' },
+  en: { titulo: 'Technical specification', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', fix: 'Assembly',
+    chapa: 'Panels', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Edge banding', fita_v: '1 mm PVC, applied on all edges (including non-visible ones), sealing the substrate',
+    caixa: 'Cabinet box', caixa_v: '3/4" (19 mm) structure with 3/4" structural back', fix_v: 'Minifix cam-lock and dowel assembly system',
+    corr: 'Drawer slides', dob: 'Hinges', gav: 'Drawers', pares: 'pairs', un: 'pcs', m: 'm', nenhum: 'No items in this project.', vidro: 'glass', metal: 'aluminum',
+    pv: 'Glass doors', pv_v: '{perfil} anodized aluminum frame with 1/8" (3 mm) {vidro} glass', p_black: 'Black', p_champ: 'Champagne', v_inc: 'clear', v_brz: 'bronze', v_fum: 'smoked' },
+  es: { titulo: 'Especificación técnica', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', fix: 'Fijación',
+    chapa: 'Tablero', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Canto', fita_v: 'PVC 1 mm, aplicado en todos los cantos (incluso los no visibles), sellando el sustrato',
+    caixa: 'Caja', caixa_v: 'Estructura en 3/4" (19 mm) con fondo estructural de 3/4"', fix_v: 'Sistema de fijación con minifix y tarugos',
+    corr: 'Correderas', dob: 'Bisagras', gav: 'Cajones', pares: 'pares', un: 'un', m: 'm', nenhum: 'Ningún ítem en este proyecto.', vidro: 'vidrio', metal: 'aluminio',
+    pv: 'Puertas de vidrio', pv_v: 'Perfil de aluminio anodizado {perfil} con vidrio 1/8" (3 mm) {vidro}', p_black: 'negro', p_champ: 'champagne', v_inc: 'incoloro', v_brz: 'bronce', v_fum: 'ahumado' }
+};
+
 async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
   // opts (28/11, portal-55): manuais = { projectId: valor }, retornaBlob = devolve o PDF sem baixar
   opts = opts || {};
@@ -1498,6 +1666,14 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
           tech_drawings: techDrawings
         },
         items,
+        spec: await (async () => {
+          try {
+            const sp = proposalSpecDoProjeto();
+            sp.fotosData = {};
+            for (const nome of Object.keys(sp.fotos || {})) { const d = await proposalFotoDataUrl(sp.fotos[nome]); if (d) sp.fotosData[nome] = d; }
+            return sp;
+          } catch (e) { console.warn('[proposta] especificação', e); return null; }
+        })(),
         manual: (opts.manuais && Number(opts.manuais[row.id]) > 0) ? Number(opts.manuais[row.id]) : null
       });
     }
