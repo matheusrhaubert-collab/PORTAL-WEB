@@ -1616,6 +1616,10 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
   clientProposalRunning = true;
   const say = (msg) => { if (statusEl) statusEl.textContent = msg || ''; };
   const abertoAntes = loadedProjectFavorite && loadedProjectFavorite.id ? loadedProjectFavorite.id : null;
+  // 28/11 (Matt: "saiu da tela onde eu tava… abriu um projeto vazio"): lembra a aba e a rolagem pra voltar nelas no fim
+  const abaAntesBtn = document.querySelector('#po-sidebar .portal-tab-btn.active');
+  const abaAntes = abaAntesBtn ? abaAntesBtn.dataset.tab : null;
+  const rolagemAntes = window.scrollY || 0;
   const lista = rows.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
   const projects = [];
   try {
@@ -1679,7 +1683,7 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
     }
     say(I18n.t('proposal.generating'));
     const capa = { po_name: folderName, client_name: opts.cliente || folderName, submitted_at: null };
-    blobSaida = await generateOrderProposalPDF(capa, [], projects, { retornaBlob: !!opts.retornaBlob });
+    blobSaida = (await generateOrderProposalPDF(capa, [], projects, { retornaBlob: !!opts.retornaBlob })) || (opts.retornaBlob ? null : true); // true = baixou
   } catch (err) {
     console.error('[proposta do cliente]', err);
     alert((err && err.message) || String(err));
@@ -1694,6 +1698,13 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
         resetProject();
       }
     } catch (e) { console.error('[proposta do cliente] reabrir:', e); }
+    try {
+      if (abaAntes && abaAntes !== 'po-tab-projects') {
+        const volta = document.querySelector('#po-sidebar .portal-tab-btn[data-tab="' + abaAntes + '"]');
+        if (volta) volta.click();
+      }
+      setTimeout(() => window.scrollTo(0, rolagemAntes), 60);
+    } catch (e) { /* ok */ }
     clientProposalRunning = false;
     say('');
     if (typeof loadProjectFavoritesList === 'function') loadProjectFavoritesList(); // cards com o valor atualizado
