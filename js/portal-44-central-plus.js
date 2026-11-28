@@ -1203,6 +1203,7 @@ async function cxProjCardLoad(pid) {
 // congelado pelo pedido: abrir é pra VER; pra mexer, Duplicar. Renomear e Pasta
 // ficam de fora. Pedido sem projeto de origem (New Quote) ou com o projeto
 // apagado não mostra nada.
+function cxNumTxt(n) { return String(n == null ? '' : n).replace(/<[^>]*>/g, '').trim(); }
 function cxOrdProj(o) {
   if (!o || o._proj || !o.source_project_id) return null;
   const c = (cxState.projCard || {})[o.source_project_id];
@@ -1504,17 +1505,35 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const val = !preco || o._proj ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
     + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—') + kv(ivT('inv_total'), o._it != null ? cEsc(cMoney(o._it)) : '—');
   const px = cxOrdProj(o);
-  return linha + '<tr class="cx-ordexp' + (dentro ? ' cx-in' : '') + '"><td colspan="20">' + (px ? '<div class="cx-oproj">' + cxProjCardHtml(px, true) + '</div>' : '') + '<div class="cx-obox">'
-    + '<div class="cx-ocol"><h5>' + cEsc(odT('more')) + '</h5>' + info + '</div>'
-    + (val ? '<div class="cx-ocol"><h5>' + cEsc(odT('prices')) + '</h5>' + val + '</div>' : '')
-    + '<div class="cx-ocol cx-otools"><h5>' + cEsc(odT('tools')) + '</h5><div>' + (cxInvBtns(o) || '—') + '</div>'
-    + '<div><button type="button" class="cx-mini" data-cx="openorder" data-id="' + id + '">' + cEsc(odT('open')) + ' →</button>'
-    + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? ' <button type="button" class="cx-mini" data-cx="termsview" data-id="' + id + '">' + cEsc(LegnoOrderTerms.label()) + '</button>' : '')
-    + (cxPodeRecibo(o) ? ' <button type="button" class="cx-mini cx-mini-ok" data-cx="rcpdf" data-id="' + id + '">' + cEsc(odT('rc_btn')) + '</button>' : '')
-    + (cxPodeVoltar(o) ? ' <button type="button" class="cx-mini" data-cx="backproj" data-id="' + id + '">↩ ' + cEsc(typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project') + '</button>' : '')
-    + (cxPodeExcluir(o) ? ' <button type="button" class="cx-mini cx-mini-lost" data-cx="delorder" data-id="' + id + '">' + cEsc(odT('del_btn')) + '</button>' : '') + '</div>'
-    + (cxMotivoNaoExclui(o) ? '<div class="hint" style="white-space:normal;max-width:340px;margin-top:6px;text-align:left">' + cEsc(cxMotivoNaoExclui(o)) + '</div>' : '') + '</div>'
-    + '</div></td></tr>';
+  // PEDIDO ABERTO = MESMO CARTÃO dos projetos (28/11, Matt: "quero exatamente o
+  // mesmo formato do box que temos em projects in design, com a galeria na
+  // esquerda. porém os botões mudam pra esses... não dá pra deletar o projeto
+  // nessa etapa, só se voltar pra design"). Foto/galeria do projeto de origem à
+  // esquerda (portal-54 põe as setas), dados + valores no meio, botões do PEDIDO
+  // numa fileira. Sem os botões do projeto (excluir, renomear, pasta…).
+  const pc = px ? (cxState.projCard || {})[px._pid] : null;
+  if (px && !pc) setTimeout(() => { try { cxProjCardLoad(px._pid); } catch (e) { /* sem foto */ } }, 0);
+  const src = pc && (pc.ai_preview_url || pc.thumbnail_data_url);
+  const ICO_PED = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#b3a996" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l6 4V9l6 4V5h6v16z"/></svg>';
+  const foto = src
+    ? '<img class="cx-pimg" alt="" src="' + cEsc(src) + '" data-pid="' + cEsc(px._pid) + '">'
+    : '<div class="cx-pimg cx-pimg-0">' + (px && !pc ? '…' : ICO_PED) + '</div>';
+  const titulo = (pc && pc.name) || o._pname || o.po_name || '';
+  const sub = [num ? cxNumTxt(num) : '', o._folder ? '📁 ' + o._folder : '', quemL ? String(quemL) : ''].filter(Boolean).map(cEsc).join(' · ');
+  const acoes = (cxInvBtns(o) || '')
+    + '<button type="button" class="cx-mini" data-cx="openorder" data-id="' + id + '">' + cEsc(odT('open')) + ' →</button>'
+    + (window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '<button type="button" class="cx-mini" data-cx="termsview" data-id="' + id + '">' + cEsc(LegnoOrderTerms.label()) + '</button>' : '')
+    + (cxPodeRecibo(o) ? '<button type="button" class="cx-mini cx-mini-ok" data-cx="rcpdf" data-id="' + id + '">' + cEsc(odT('rc_btn')) + '</button>' : '')
+    + (cxPodeVoltar(o) ? '<button type="button" class="cx-mini" data-cx="backproj" data-id="' + id + '">↩ ' + cEsc(typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project') + '</button>' : '')
+    // excluir o PEDIDO (só enquanto pode — regra de sempre); o projeto não se exclui aqui
+    + (cxPodeExcluir(o) ? '<button type="button" class="cx-mini cx-mini-lost cx-oc-del" data-cx="delorder" data-id="' + id + '">' + cEsc(odT('del_btn')) + '</button>' : '');
+  return linha + '<tr class="cx-ordexp' + (dentro ? ' cx-in' : '') + '"><td colspan="20"><div class="cx-pcard cx-ocard">' + foto
+    + '<div class="cx-pbody"><b>' + cEsc(titulo) + '</b>' + (sub ? '<div class="hint">' + sub + '</div>' : '')
+    + '<div class="cx-obox"><div class="cx-ocol"><h5>' + cEsc(odT('more')) + '</h5>' + info + '</div>'
+    + (val ? '<div class="cx-ocol"><h5>' + cEsc(odT('prices')) + '</h5>' + val + '</div>' : '') + '</div>'
+    + '<div class="cx-pacts cx-oacts">' + acoes + '</div>'
+    + (cxMotivoNaoExclui(o) ? '<div class="hint cx-onote">' + cEsc(cxMotivoNaoExclui(o)) + '</div>' : '')
+    + '</div></div></td></tr>';
 }
 function cxFlatTable(rows, principal) {
   const s = cxState.scope; const f = cxState.net;
@@ -3090,6 +3109,13 @@ function cxCss() {
     + '.cx-table .cx-mini.cx-mini-go{background:#7a4a1e;border-color:#7a4a1e;color:#fff}.cx-table .cx-mini.cx-mini-go:hover{background:#5f3915}'
     + '.cx-table tr.cx-ord-on td{background:#faf6ee;border-bottom-color:transparent}'
     + '.cx-table tr.cx-ordexp td{background:#faf6ee;white-space:normal;padding:4px 14px 14px}'
+    + '.cx-ocard .cx-pimg{align-self:stretch;min-height:150px;height:auto!important}'
+    + '.cx-ocard .cx-obox{gap:4px 48px;margin-top:8px}.cx-ocard .cx-ocol{min-width:220px}'
+    + '.cx-ocard .cx-okv{display:flex;gap:10px;font-size:12.5px;line-height:1.55}.cx-ocard .cx-okv span{color:#8a8073;min-width:110px}'
+    + '.cx-oacts .cx-mini{height:32px!important;padding:0 14px!important;font-size:12.5px!important;border-radius:8px!important;margin:0!important;display:inline-flex;align-items:center;border:1px solid #e0d9cd;background:#fff;color:#3d3730;font-weight:600;cursor:pointer}'
+    + '.cx-oacts .cx-mini:hover{background:#f6f2ec}.cx-oacts .cx-mini-pay,.cx-oacts .cx-mini-pay:hover{background:#1f7a4d;color:#fff;border-color:#1f7a4d}.cx-oacts .cx-mini-ok{color:#1f7a4d;border-color:#9fd3b6}'
+    + '.cx-oacts .cx-oc-del{margin-left:auto!important;border:0;background:transparent;color:#9a2b1e}.cx-oacts small{align-self:center}'
+    + '.cx-onote{white-space:normal;max-width:520px;margin-top:6px;font-size:12px}'
     + '.cx-obox{display:flex;flex-wrap:wrap;gap:10px 40px}.cx-ocol{min-width:200px}.cx-ocol h5{margin:0 0 6px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8a8073;font-weight:700}'
     + '.cx-okv{display:flex;gap:10px;font-size:12.5px;line-height:1.7}.cx-okv span{color:#8a8073;min-width:110px}.cx-okv b{font-weight:600;color:#2b251d}.cx-otools>div{margin-bottom:8px}'
     + '.cx-fstatus{margin-left:8px;font-weight:400}.cx-fquem{margin-left:8px;font-weight:400;font-size:11.5px;color:#7a6b55}',

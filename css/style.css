@@ -6976,3 +6976,12 @@ body .cx-pcard { border: 1px solid var(--border, #e3ddd3) !important; border-rad
 body .cx-pcard .cx-pimg { border-radius: 0 !important; }
 body .cx-pbody { padding: 14px 18px !important; justify-content: space-between; }
 body .cx-pbody .hint, body .mp-exp-box .po-myproj-card-meta { font-size: 12.5px !important; }
+/* cartão do PEDIDO aberto (cx-ocard, 28/11): foto acompanha a altura do cartão; botões do pedido sem ícone de projeto e com as cores de sempre (Pay verde, ✓ verde) */
+body .cx-pcard.cx-ocard .cx-pimg { height: auto !important; min-height: 150px; align-self: stretch; }
+body .cx-oacts > button::before { display: none !important; }
+body .cx-oacts > button { justify-content: center; }
+body .cx-oacts > .cx-mini-pay { background: #1f7a4d !important; color: #fff !important; border-color: #1f7a4d !important; }
+body .cx-oacts > .cx-mini-go { background: #6e4527 !important; color: #fff !important; border-color: #6e4527 !important; }
+body .cx-oacts > .cx-mini-ok { color: #1f7a4d !important; border-color: #9fd3b6 !important; }
+body .cx-oacts > .cx-oc-del { margin-left: auto !important; border: 0 !important; background: transparent !important; color: #9a2b1e !important; }
+body .cx-ocard .cx-okv b { font-size: 13px; font-weight: 600; }
