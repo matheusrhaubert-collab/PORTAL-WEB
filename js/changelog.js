@@ -31,6 +31,51 @@
 // bolinha de "tem novidade" atualizam sozinhos a partir do item [0] daqui.
 window.LEGNO_CHANGELOG = [
   {
+    version: '1.011',
+    date: '2026-11-28',
+    items: {
+      pt: [
+        "A Central de Pedidos agora é a primeira tela ao entrar no portal.",
+        "Cartão do projeto mais limpo: Abrir no editor, Documentos ▾ (propostas, termos, imagens, referências e arquivos) e Ações ▾ (proposta ao cliente, 3D, renomear, duplicar, pasta, compartilhar, perdido, excluir). A foto do cartão tem setas e abre todas as imagens em tela cheia; em Documentos › Imagens dá pra apagar imagens.",
+        "Pedidos de fábrica: invoice, pagamento, comprovante, abrir, voltar pra design e excluir ficaram em Ações do quadro Pedido de fábrica. A coluna Pagamento mostra Aguardando pagamento, Entrada paga (50%) ou Pago.",
+        "Filtro Cliente na Central (Fábrica › Dealer › Vendedor › Cliente › PO), pra todos os usuários.",
+        "PROPOSTA AO CLIENTE: valor manual por projeto (vale pra proposta e pro pedido), vendedor da equipe e + Novo cliente, validade em dias e idioma da proposta. Enviar pro cliente gera o PDF e um link de aprovação pra mandar por WhatsApp ou e-mail.",
+        "No link, o cliente confere os dados, lê os termos e aprova com nome + concordo, pede alteração ou recusa. O projeto continua em construção com o status Novo · proposta enviada / Proposta aprovada; só vira pedido quando você envia pra fábrica.",
+        "Versões da proposta (v1, v2, v3…) com o status de cada uma e lixeira pra apagar as não aceitas. My company › Proposta: validade padrão e termos do link (padrão, texto da loja ou só aprovação).",
+        "Especificação técnica em cada projeto da proposta: cores em destaque com a textura real, chapa EGGER TFL 3/4\" CARB2, fita PVC 1 mm, caixa 3/4\" com fundo estrutural, minifix, corrediças Häfele Matrix UM A35 (35 kg/75 lb por par), porta de vidro (perfil e vidro), puxadores com foto e acessórios. Desenhos técnicos com e sem portas, com cotas internas. Proposta inteira no idioma escolhido.",
+        "RENDER COM IA: render realista + IA com a mesma câmera, ambiente realista (piso, teto, bancada), LED só se o projeto tiver. Termo assinado antes de baixar, registrado no pedido, e aviso \"Imagem gerada por IA\" gravado na imagem.",
+        "Render realista: bancada, piso e porta de vidro transparente (deixando a luz entrar no móvel) agora aparecem.",
+        "Boas-vindas com cozinha de exemplo e vídeo, Reportar problema / solicitação, e bancada no canto em L."
+      ],
+      en: [
+        "The Order Center is now the first screen when you log in.",
+        "Cleaner project card: Open in editor, Documents ▾ (proposals, terms, images, references and files) and Actions ▾ (client proposal, 3D, rename, duplicate, folder, share, lost, delete). The card photo has arrows and opens all images in full screen; in Documents › Images you can delete images.",
+        "Factory orders: invoice, payment, receipt, open, back to design and delete moved to Actions in the Factory order box. The Payment column shows Awaiting payment, Deposit paid (50%) or Paid.",
+        "Client filter in the Order Center (Factory › Dealer › Salesperson › Client › PO), for every user.",
+        "CLIENT PROPOSAL: manual price per project (applies to the proposal and the order), salesperson from the team and + New client, validity in days and proposal language. Send to client creates the PDF and an approval link to send by WhatsApp or email.",
+        "On the link, the client checks the details, reads the terms and approves with name + agree, asks for changes or declines. The project stays in design with the status New · proposal sent / Proposal approved; it only becomes an order when you send it to the factory.",
+        "Proposal versions (v1, v2, v3…) with the status of each and a trash icon to delete the ones not accepted. My company › Proposal: default validity and link terms (standard, store text or approval only).",
+        "Technical specification for each project in the proposal: highlighted colors with the real texture, EGGER TFL 3/4\" CARB2 panels, 1 mm PVC edge, 3/4\" box with structural back, minifix, Häfele Matrix UM A35 slides (35 kg/75 lb per pair), glass doors (frame and glass), handles with photo and accessories. Technical drawings with and without doors, with internal dimensions. The whole proposal in the chosen language.",
+        "AI RENDER: photoreal render + AI with the same camera, realistic room (floor, ceiling, countertop), LED only if the project has it. Signed acknowledgment before download, recorded in the order, and an \"AI-generated image\" notice burned into the image.",
+        "Photoreal render: countertop, floor and transparent glass doors (letting light into the cabinet) now show.",
+        "Welcome with a sample kitchen and video, Report a problem / request, and L-shaped corner countertop."
+      ],
+      es: [
+        "La Central de Pedidos ahora es la primera pantalla al entrar al portal.",
+        "Tarjeta del proyecto más limpia: Abrir en el editor, Documentos ▾ (propuestas, términos, imágenes, referencias y archivos) y Acciones ▾ (propuesta al cliente, 3D, renombrar, duplicar, carpeta, compartir, perdido, eliminar). La foto de la tarjeta tiene flechas y abre todas las imágenes en pantalla completa; en Documentos › Imágenes puedes borrar imágenes.",
+        "Pedidos de fábrica: factura, pago, comprobante, abrir, volver a diseño y eliminar pasaron a Acciones del recuadro Pedido de fábrica. La columna Pago muestra Esperando pago, Anticipo pagado (50%) o Pagado.",
+        "Filtro Cliente en la Central (Fábrica › Dealer › Vendedor › Cliente › PO), para todos los usuarios.",
+        "PROPUESTA AL CLIENTE: valor manual por proyecto (vale para la propuesta y el pedido), vendedor del equipo y + Nuevo cliente, validez en días e idioma de la propuesta. Enviar al cliente genera el PDF y un enlace de aprobación para mandar por WhatsApp o correo.",
+        "En el enlace, el cliente revisa los datos, lee los términos y aprueba con nombre + acepto, pide cambios o rechaza. El proyecto sigue en construcción con el estado Nuevo · propuesta enviada / Propuesta aprobada; solo se convierte en pedido cuando lo envías a fábrica.",
+        "Versiones de la propuesta (v1, v2, v3…) con el estado de cada una y papelera para borrar las no aceptadas. My company › Propuesta: validez por defecto y términos del enlace (estándar, texto de la tienda o solo aprobación).",
+        "Especificación técnica de cada proyecto en la propuesta: colores destacados con la textura real, tablero EGGER TFL 3/4\" CARB2, canto PVC 1 mm, caja 3/4\" con fondo estructural, minifix, correderas Häfele Matrix UM A35 (35 kg/75 lb por par), puerta de vidrio (perfil y vidrio), tiradores con foto y accesorios. Dibujos técnicos con y sin puertas, con cotas internas. Toda la propuesta en el idioma elegido.",
+        "RENDER CON IA: render realista + IA con la misma cámara, ambiente realista (piso, techo, encimera), LED solo si el proyecto lo tiene. Término firmado antes de descargar, registrado en el pedido, y aviso \"Imagen generada por IA\" grabado en la imagen.",
+        "Render realista: encimera, piso y puerta de vidrio transparente (dejando entrar la luz al mueble) ahora aparecen.",
+        "Bienvenida con cocina de ejemplo y video, Reportar problema / solicitud, y encimera en esquina en L."
+      ]
+    }
+  },
+  {
     version: '1.010',
     date: '2026-11-24',
     items: {

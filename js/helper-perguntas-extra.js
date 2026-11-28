@@ -1,4 +1,4 @@
-// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11); cada item tem resposta escrita (resp) em pt/en/es.
+// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11, lote 5 = 11 novas + 5 revistas em 28/11); cada item tem resposta escrita (resp) em pt/en/es.
 // Formato: {id, cat, alvo, kw, pt, en, es, resp:{pt,en,es}}. Carregado antes do portal-24, que funde em HELPER_PERGUNTAS.
 window.HELPER_PERGUNTAS_EXTRA = [
  {
@@ -52,9 +52,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "How do I organize projects by client?",
   "es": "¿Cómo organizo los proyectos por cliente?",
   "resp": {
-   "pt": "Na Central de Pedidos, abra o projeto pela seta ▾ e clique em Folder: escreva o nome da pasta (nova ou já existente) e salve. Dá pra trocar de pasta quantas vezes quiser.",
-   "en": "In the Order Center, open the project with the ▾ arrow and click Folder: type the folder name (new or existing) and save. You can change folders as often as you like.",
-   "es": "En la Central de Pedidos, abre el proyecto con la flecha ▾ y haz clic en Folder: escribe el nombre de la carpeta (nueva o existente) y guarda. Puedes cambiarlo de carpeta cuantas veces quieras."
+   "pt": "Na Central de Pedidos, abra o projeto pela seta ▾ e clique em Ações › Pasta: escreva o nome da pasta (nova ou já existente) e salve. Dá pra trocar de pasta quantas vezes quiser. Pra achar tudo de um cliente, use o filtro Cliente no topo.",
+   "en": "In the Order Center, open the project with the ▾ arrow and click Actions › Folder: type the folder name (new or existing) and save. You can change folders as often as you like. To find everything for one client, use the Client filter at the top.",
+   "es": "En la Central de Pedidos, abre el proyecto con la flecha ▾ y haz clic en Acciones › Carpeta: escribe el nombre de la carpeta (nueva o existente) y guarda. Puedes cambiarla cuantas veces quieras. Para encontrar todo de un cliente, usa el filtro Cliente arriba."
   }
  },
  {
@@ -80,9 +80,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "How do I delete a saved project?",
   "es": "¿Cómo borro un proyecto guardado?",
   "resp": {
-   "pt": "Na Central de Pedidos, abra o projeto pela seta ▾ e use Excluir. Projeto que já virou pedido não pode ser excluído; ele continua no pedido.",
-   "en": "In the Order Center, open the project with the ▾ arrow and use Delete. A project that already became an order cannot be deleted; it stays with the order.",
-   "es": "En la Central de Pedidos, abre el proyecto con la flecha ▾ y usa Borrar. Un proyecto que ya es pedido no se puede borrar; queda en el pedido."
+   "pt": "Na Central de Pedidos, abra o projeto pela seta ▾ e clique em Ações › Excluir. Projeto que já virou pedido não pode ser excluído; ele continua no pedido (dá pra voltar o pedido pra design em Ações do quadro Pedido de fábrica enquanto não estiver pago).",
+   "en": "In the Order Center, open the project with the ▾ arrow and click Actions › Delete. A project that already became an order cannot be deleted; it stays in the order (you can send the order back to design in Actions of the Factory order box while it is unpaid).",
+   "es": "En la Central de Pedidos, abre el proyecto con la flecha ▾ y haz clic en Acciones › Eliminar. Un proyecto que ya se convirtió en pedido no se puede eliminar; queda en el pedido (puedes volver el pedido a diseño en Acciones del recuadro Pedido de fábrica mientras no esté pagado)."
   }
  },
  {
@@ -1620,9 +1620,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "What is the AI Render?",
   "es": "¿Qué es el Render con IA?",
   "resp": {
-   "pt": "A partir da cena 3D, a IA gera uma foto fotorrealista mantendo cores, módulos e proporções. Leva até 1 min. Bom pra apresentação; o 3D continua sendo a referência de medidas.",
-   "en": "From the 3D scene, the AI creates a photorealistic image keeping colors, cabinets and proportions. Takes up to 1 min. Great for presentations; the 3D remains the size reference.",
-   "es": "A partir de la escena 3D, la IA genera una foto fotorrealista manteniendo colores, módulos y proporciones. Tarda hasta 1 min. Ideal para presentar; el 3D sigue siendo la referencia de medidas."
+   "pt": "No editor, Render › Render com IA: o portal faz o render realista e depois a IA transforma em uma foto de ambiente real (piso, teto, bancada, luz), com a mesma câmera e sem mudar os móveis. LED só aparece se o projeto tiver LED. Pra baixar, você lê e assina o termo (nome + concordo); a imagem sai com o aviso \"Imagem gerada por IA… mera imagem ilustrativa aproximada\" gravado no rodapé, e o termo fica registrado no projeto e no pedido. Vale sempre o projeto do portal.",
+   "en": "In the editor, Render › AI render: the portal makes the photoreal render and then the AI turns it into a real-room photo (floor, ceiling, countertop, light), with the same camera and without changing the cabinets. LED only shows if the project has LED. To download, you read and sign the acknowledgment (name + agree); the image carries the notice \"AI-generated image… approximate illustrative image only\" burned into the bottom, and the acknowledgment is recorded in the project and the order. The portal project always prevails.",
+   "es": "En el editor, Render › Render con IA: el portal hace el render realista y luego la IA lo convierte en una foto de ambiente real (piso, techo, encimera, luz), con la misma cámara y sin cambiar los muebles. El LED solo aparece si el proyecto tiene LED. Para descargar, lees y firmas el término (nombre + acepto); la imagen sale con el aviso \"Imagen generada por IA… imagen ilustrativa aproximada\" grabado abajo, y el término queda registrado en el proyecto y en el pedido. Siempre vale el proyecto del portal."
   }
  },
  {
@@ -3846,9 +3846,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "Where are my projects and orders now?",
   "es": "¿Dónde están ahora mis proyectos y pedidos?",
   "resp": {
-   "pt": "Tudo na Central de Pedidos, numa lista só, por pasta. As abas filtram projetos e pedidos, e a seta ▾ no fim da linha abre os detalhes e os botões.",
-   "en": "Everything is in the Order Center, in a single list, by folder. The tabs filter projects and orders, and the ▾ arrow at the end of the row opens the details and buttons.",
-   "es": "Todo está en la Central de Pedidos, en una sola lista, por carpeta. Las pestañas filtran proyectos y pedidos, y la flecha ▾ al final de la fila abre los detalles y los botones."
+   "pt": "Tudo na Central de Pedidos, que agora é a primeira tela ao entrar no portal. As abas separam Projetos em construção, Pedidos de fábrica, Entregues e Perdidos; os filtros do topo vão de Fábrica › Dealer › Vendedor › Cliente › PO. A seta ▾ no fim da linha abre o cartão com a galeria, o projeto, o pedido de fábrica e a entrega.",
+   "en": "Everything is in the Order Center, which is now the first screen when you log in. The tabs split Projects in design, Factory orders, Delivered and Lost; the top filters go Factory › Dealer › Salesperson › Client › PO. The ▾ arrow at the end of the row opens the card with the gallery, the project, the factory order and the delivery.",
+   "es": "Todo está en la Central de Pedidos, que ahora es la primera pantalla al entrar al portal. Las pestañas separan Proyectos en construcción, Pedidos de fábrica, Entregados y Perdidos; los filtros de arriba van Fábrica › Dealer › Vendedor › Cliente › PO. La flecha ▾ al final de la fila abre la tarjeta con la galería, el proyecto, el pedido de fábrica y la entrega."
   }
  },
  {
@@ -3874,9 +3874,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "How do I pay for an order and what discounts are there?",
   "es": "¿Cómo pago un pedido y qué descuentos hay?",
   "resp": {
-   "pt": "Clique em Pay na linha do pedido. Pagamento total antes da produção tem 3% de desconto; por Zelle ou wire soma mais 3%. Também dá pra pagar 50% de entrada e 50% antes de carregar (sem o desconto de pagamento total), ou pelo link (QuickBooks). Depois anexe o comprovante ali mesmo.",
-   "en": "Click Pay on the order row. Paying in full before production gets 3% off; by Zelle or wire you get another 3%. You can also pay 50% deposit and 50% before loading (without the full-payment discount), or by link (QuickBooks). Then attach the receipt right there.",
-   "es": "Haz clic en Pay en la fila del pedido. El pago total antes de la producción tiene 3% de descuento; por Zelle o wire suma otro 3%. También puedes pagar 50% de anticipo y 50% antes de cargar (sin el descuento de pago total), o por enlace (QuickBooks). Después adjunta el comprobante ahí mismo."
+   "pt": "Abra o pedido pela seta ▾ e, no quadro Pedido de fábrica, clique em Ações › Pagar. Pagamento total antes da produção tem 3% de desconto; por Zelle ou wire soma mais 3%. Também dá pra pagar 50% de entrada e 50% antes de carregar, ou pelo link de pagamento. Em Ações › Comprovante você envia o comprovante. A coluna Pagamento mostra Aguardando pagamento, Entrada paga (50%) ou Pago.",
+   "en": "Open the order with the ▾ arrow and, in the Factory order box, click Actions › Pay. Paying in full before production gives 3% off; Zelle or wire adds another 3%. You can also pay a 50% deposit and 50% before loading, or use the payment link. In Actions › Receipt you send the payment receipt. The Payment column shows Awaiting payment, Deposit paid (50%) or Paid.",
+   "es": "Abre el pedido con la flecha ▾ y, en el recuadro Pedido de fábrica, haz clic en Acciones › Pagar. Pagar el total antes de la producción da 3% de descuento; por Zelle o wire suma otro 3%. También puedes pagar 50% de anticipo y 50% antes de cargar, o usar el link de pago. En Acciones › Comprobante envías el comprobante. La columna Pago muestra Esperando pago, Anticipo pagado (50%) o Pagado."
   }
  },
  {
@@ -4017,6 +4017,160 @@ window.HELPER_PERGUNTAS_EXTRA = [
    "pt": "Sim: Custom Closet Corner 90° · Left e · Right, em Closets › Custom Closets. São 2 caixas, com cabideiro duplo e suporte em L no canto; a altura do cabide é ajustável no painel.",
    "en": "Yes: Custom Closet Corner 90° · Left and · Right, in Closets › Custom Closets. They are 2 boxes, with a double hanging rod and an L bracket in the corner; the rod height is adjustable in the panel.",
    "es": "Sí: Custom Closet Corner 90° · Left y · Right, en Closets › Custom Closets. Son 2 cajas, con barra doble y soporte en L en la esquina; la altura de la barra se ajusta en el panel."
+  }
+ },
+ {
+  "id": "x-central-cartao-botoes",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "o que tem nos botões documentos e ações do cartão what is in the documents and actions buttons on the card qué hay en los botones documentos y acciones de la tarjeta",
+  "pt": "O que tem nos botões Documentos e Ações do cartão?",
+  "en": "What is in the Documents and Actions buttons on the card?",
+  "es": "¿Qué hay en los botones Documentos y Acciones de la tarjeta?",
+  "resp": {
+   "pt": "No quadro Projeto: Abrir no editor fica à mostra; Documentos ▾ junta propostas ao cliente (todas as versões), termo da imagem de IA, imagens, referências e arquivos; Ações ▾ junta Proposta ao cliente, Ver em 3D, Renomear, Duplicar, Pasta, Compartilhar, Perdido e Excluir. No quadro Pedido de fábrica: Documentos ▾ mostra só o que é do pedido (invoice, comprovante, termos do pedido, anexos) e Ações ▾ junta pagar, comprovante, invoice, abrir o pedido, voltar pra design e excluir.",
+   "en": "In the Project box: Open in editor stays visible; Documents ▾ gathers client proposals (all versions), the AI image acknowledgment, images, references and files; Actions ▾ gathers Client proposal, View in 3D, Rename, Duplicate, Folder, Share, Lost and Delete. In the Factory order box: Documents ▾ shows only what belongs to the order (invoice, receipt, order terms, attachments) and Actions ▾ gathers pay, receipt, invoice, open order, back to design and delete.",
+   "es": "En el recuadro Proyecto: Abrir en el editor queda a la vista; Documentos ▾ reúne las propuestas al cliente (todas las versiones), el término de la imagen IA, imágenes, referencias y archivos; Acciones ▾ reúne Propuesta al cliente, Ver en 3D, Renombrar, Duplicar, Carpeta, Compartir, Perdido y Eliminar. En el recuadro Pedido de fábrica: Documentos ▾ muestra solo lo del pedido (factura, comprobante, términos del pedido, adjuntos) y Acciones ▾ reúne pagar, comprobante, factura, abrir el pedido, volver a diseño y eliminar."
+  }
+ },
+ {
+  "id": "x-proposta-cliente-enviar",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "como mando a proposta pro cliente aprovar how do i send the proposal for the client to approve cómo envío la propuesta para que el cliente la apruebe",
+  "pt": "Como mando a proposta pro cliente aprovar?",
+  "en": "How do I send the proposal for the client to approve?",
+  "es": "¿Cómo envío la propuesta para que el cliente la apruebe?",
+  "resp": {
+   "pt": "Na Central, abra o projeto (seta ▾) › Ações › Proposta ao cliente (ou, na pasta, ⋯ › Proposta). Confira os valores, o vendedor e os dados do cliente, escolha a validade e o idioma e clique em Enviar pro cliente. O portal gera o PDF e um link de aprovação pra mandar por WhatsApp ou e-mail. Não precisa gerar o PDF antes: Gerar proposta (PDF) serve só pra conferir.",
+   "en": "In the Order Center, open the project (▾ arrow) › Actions › Client proposal (or, on the folder, ⋯ › Proposal). Check the prices, the salesperson and the client details, choose the validity and the language and click Send to client. The portal creates the PDF and an approval link to send by WhatsApp or email. No need to generate the PDF first: Generate proposal (PDF) is only for checking.",
+   "es": "En la Central, abre el proyecto (flecha ▾) › Acciones › Propuesta al cliente (o, en la carpeta, ⋯ › Propuesta). Revisa los valores, el vendedor y los datos del cliente, elige la validez y el idioma y haz clic en Enviar al cliente. El portal genera el PDF y un enlace de aprobación para mandar por WhatsApp o correo. No hace falta generar el PDF antes: Generar propuesta (PDF) es solo para revisar."
+  }
+ },
+ {
+  "id": "x-proposta-valor-manual",
+  "cat": "preco",
+  "alvo": null,
+  "kw": "posso mudar o valor que vai pro cliente na proposta can i change the price that goes to the client in the proposal puedo cambiar el valor que va al cliente en la propuesta",
+  "pt": "Posso mudar o valor que vai pro cliente na proposta?",
+  "en": "Can I change the price that goes to the client in the proposal?",
+  "es": "¿Puedo cambiar el valor que va al cliente en la propuesta?",
+  "resp": {
+   "pt": "Sim. Na janela da proposta cada projeto mostra o valor sugerido e uma caixa de valor manual. O valor manual vale pra proposta e pro pedido e é repartido nos módulos; deixando em branco, vale o sugerido.",
+   "en": "Yes. In the proposal window each project shows the suggested price and a manual price box. The manual price applies to the proposal and the order and is spread across the cabinets; left blank, the suggested price applies.",
+   "es": "Sí. En la ventana de la propuesta cada proyecto muestra el valor sugerido y una casilla de valor manual. El valor manual vale para la propuesta y el pedido y se reparte en los módulos; si queda en blanco, vale el sugerido."
+  }
+ },
+ {
+  "id": "x-proposta-aprovacao-cliente",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "o que o cliente vê no link de aprovação what does the client see on the approval link qué ve el cliente en el enlace de aprobación",
+  "pt": "O que o cliente vê no link de aprovação?",
+  "en": "What does the client see on the approval link?",
+  "es": "¿Qué ve el cliente en el enlace de aprobación?",
+  "resp": {
+   "pt": "A proposta completa com os valores, os termos (com o nome da loja e do vendedor) e os dados dele pra conferir (nome, e-mail, telefone, endereço). Ele aprova com o nome + concordo, ou pede alteração ou recusa com uma mensagem. Depois da validade o link não deixa mais aprovar. A resposta aparece no cartão do projeto.",
+   "en": "The full proposal with prices, the terms (with the store and salesperson names) and his details to check (name, email, phone, address). He approves with his name + agree, or asks for changes or declines with a message. After the validity date the link no longer allows approval. The answer shows on the project card.",
+   "es": "La propuesta completa con los valores, los términos (con el nombre de la tienda y del vendedor) y sus datos para revisar (nombre, correo, teléfono, dirección). Aprueba con su nombre + acepto, o pide cambios o rechaza con un mensaje. Después de la validez el enlace ya no permite aprobar. La respuesta aparece en la tarjeta del proyecto."
+  }
+ },
+ {
+  "id": "x-proposta-aprovada-producao",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "o cliente aprovou a proposta. já vai pra produção the client approved the proposal. does it go to production el cliente aprobó la propuesta. ya va a producción",
+  "pt": "O cliente aprovou a proposta. Já vai pra produção?",
+  "en": "The client approved the proposal. Does it go to production?",
+  "es": "El cliente aprobó la propuesta. ¿Ya va a producción?",
+  "resp": {
+   "pt": "Não. A aprovação é do seu cliente com você: o projeto continua em Projetos em construção com o status Proposta aprovada. Só vira pedido de fábrica quando você clica em Enviar pra fábrica.",
+   "en": "No. The approval is between your client and you: the project stays in Projects in design with the status Proposal approved. It only becomes a factory order when you click Send to factory.",
+   "es": "No. La aprobación es de tu cliente contigo: el proyecto sigue en Proyectos en construcción con el estado Propuesta aprobada. Solo se convierte en pedido de fábrica cuando haces clic en Enviar a fábrica."
+  }
+ },
+ {
+  "id": "x-proposta-versoes",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "mandei uma proposta nova. o que acontece com a anterior i sent a new proposal. what happens to the old one envié una propuesta nueva. qué pasa con la anterior",
+  "pt": "Mandei uma proposta nova. O que acontece com a anterior?",
+  "en": "I sent a new proposal. What happens to the old one?",
+  "es": "Envié una propuesta nueva. ¿Qué pasa con la anterior?",
+  "resp": {
+   "pt": "Cada envio vira uma versão (v1, v2, v3…). Em Documentos ▾ do projeto aparecem todas, com data, valor e o status de cada uma (link enviado, vista, aceita, recusada, alteração pedida, vencida). Proposta não aceita pode ser apagada na lixeira; a aceita fica guardada como registro da assinatura do cliente.",
+   "en": "Each send becomes a version (v1, v2, v3…). The project's Documents ▾ lists all of them, with date, amount and the status of each (link sent, viewed, accepted, declined, changes requested, expired). A proposal not accepted can be deleted with the trash icon; the accepted one is kept as the client's signature record.",
+   "es": "Cada envío se convierte en una versión (v1, v2, v3…). En Documentos ▾ del proyecto aparecen todas, con fecha, valor y el estado de cada una (enlace enviado, vista, aceptada, rechazada, cambios pedidos, vencida). Una propuesta no aceptada se puede borrar con la papelera; la aceptada queda guardada como registro de la firma del cliente."
+  }
+ },
+ {
+  "id": "x-proposta-validade-termos",
+  "cat": "conta",
+  "alvo": null,
+  "kw": "onde configuro a validade e os termos da proposta where do i set the proposal validity and terms dónde configuro la validez y los términos de la propuesta",
+  "pt": "Onde configuro a validade e os termos da proposta?",
+  "en": "Where do I set the proposal validity and terms?",
+  "es": "¿Dónde configuro la validez y los términos de la propuesta?",
+  "resp": {
+   "pt": "Em My company › Proposta: validade padrão em dias (7 se não mudar) e qual termo vai no link: o padrão do portal, um texto da sua loja ou só a aprovação do projeto (quando o contrato é feito por fora). A validade também pode ser ajustada em cada envio, e sai igual no PDF e no link.",
+   "en": "In My company › Proposal: default validity in days (7 if unchanged) and which terms go on the link: the portal standard, your store's own text or project approval only (when the contract is done separately). The validity can also be adjusted on each send, and it is the same on the PDF and on the link.",
+   "es": "En My company › Propuesta: validez por defecto en días (7 si no se cambia) y qué término va en el enlace: el estándar del portal, un texto de tu tienda o solo la aprobación del proyecto (cuando el contrato se hace aparte). La validez también se ajusta en cada envío, y sale igual en el PDF y en el enlace."
+  }
+ },
+ {
+  "id": "x-proposta-vendedor-cliente",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "como escolho o vendedor e um cliente novo na proposta how do i pick the salesperson and a new client in the proposal cómo elijo el vendedor y un cliente nuevo en la propuesta",
+  "pt": "Como escolho o vendedor e um cliente novo na proposta?",
+  "en": "How do I pick the salesperson and a new client in the proposal?",
+  "es": "¿Cómo elijo el vendedor y un cliente nuevo en la propuesta?",
+  "resp": {
+   "pt": "Na janela da proposta, o campo Vendedor lista a equipe da loja (o vendedor logado vê só ele mesmo). O botão + Novo cliente limpa nome, e-mail, telefone e endereço pra digitar outro cliente.",
+   "en": "In the proposal window, the Salesperson field lists the store team (a logged-in salesperson only sees themselves). The + New client button clears name, email, phone and address to type another client.",
+   "es": "En la ventana de la propuesta, el campo Vendedor lista el equipo de la tienda (el vendedor conectado solo se ve a sí mismo). El botón + Nuevo cliente limpia nombre, correo, teléfono y dirección para escribir otro cliente."
+  }
+ },
+ {
+  "id": "x-proposta-especificacao",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "o que vai na especificação técnica da proposta what goes in the proposal's technical specification qué va en la especificación técnica de la propuesta",
+  "pt": "O que vai na especificação técnica da proposta?",
+  "en": "What goes in the proposal's technical specification?",
+  "es": "¿Qué va en la especificación técnica de la propuesta?",
+  "resp": {
+   "pt": "Uma folha por projeto: cores em destaque (caixa, portas, painéis, vidro e alumínio), chapa EGGER TFL 3/4\" CARB2, fita PVC 1 mm, caixa 3/4\" com fundo estrutural, fixação minifix, corrediças Häfele Matrix UM A35 (extração total, soft close, 35 kg/75 lb por par), dobradiças, gavetas, puxadores com foto e acessórios (trash, spice…). Também entram os desenhos técnicos com portas e sem portas, com as cotas internas. Tudo sai no idioma escolhido.",
+   "en": "One sheet per project: highlighted colors (box, doors, panels, glass and aluminum), EGGER TFL 3/4\" CARB2 panels, 1 mm PVC edge, 3/4\" box with structural back, minifix assembly, Häfele Matrix UM A35 slides (full extension, soft close, 35 kg/75 lb per pair), hinges, drawers, handles with photo and accessories (trash, spice…). The technical drawings with and without doors, with internal dimensions, are included too. Everything comes out in the chosen language.",
+   "es": "Una hoja por proyecto: colores destacados (caja, puertas, paneles, vidrio y aluminio), tablero EGGER TFL 3/4\" CARB2, canto PVC 1 mm, caja 3/4\" con fondo estructural, fijación minifix, correderas Häfele Matrix UM A35 (extracción total, cierre suave, 35 kg/75 lb por par), bisagras, cajones, tiradores con foto y accesorios (trash, spice…). También entran los dibujos técnicos con y sin puertas, con cotas internas. Todo sale en el idioma elegido."
+  }
+ },
+ {
+  "id": "x-imagens-gerenciar",
+  "cat": "render",
+  "alvo": null,
+  "kw": "como vejo e apago as imagens do projeto pela central how do i see and delete the project images from the order center cómo veo y borro las imágenes del proyecto desde la central",
+  "pt": "Como vejo e apago as imagens do projeto pela Central?",
+  "en": "How do I see and delete the project images from the Order Center?",
+  "es": "¿Cómo veo y borro las imágenes del proyecto desde la Central?",
+  "resp": {
+   "pt": "Clique na foto do cartão (ou use as setas) pra ver todas em tela cheia. Em Documentos ▾ › Imagens aparecem as miniaturas: clique pra abrir, ou passe o mouse e use a lixeira vermelha pra apagar (pede confirmação). As imagens de IA têm o selo IA.",
+   "en": "Click the card photo (or use the arrows) to see them all in full screen. In Documents ▾ › Images you get the thumbnails: click to open, or hover and use the red trash icon to delete (it asks to confirm). AI images carry the AI tag.",
+   "es": "Haz clic en la foto de la tarjeta (o usa las flechas) para verlas todas en pantalla completa. En Documentos ▾ › Imágenes aparecen las miniaturas: haz clic para abrir, o pasa el mouse y usa la papelera roja para borrar (pide confirmación). Las imágenes de IA llevan la etiqueta IA."
+  }
+ },
+ {
+  "id": "x-central-filtro-cliente",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "como vejo tudo de um cliente só how do i see everything for a single client cómo veo todo de un solo cliente",
+  "pt": "Como vejo tudo de um cliente só?",
+  "en": "How do I see everything for a single client?",
+  "es": "¿Cómo veo todo de un solo cliente?",
+  "resp": {
+   "pt": "No topo da Central, escolha o cliente no filtro Cliente (fica depois de Vendedor). A lista mostra só os projetos e pedidos dele, e o filtro PO passa a listar só as POs desse cliente.",
+   "en": "At the top of the Order Center, pick the client in the Client filter (after Salesperson). The list shows only their projects and orders, and the PO filter then lists only that client's POs.",
+   "es": "Arriba en la Central, elige el cliente en el filtro Cliente (después de Vendedor). La lista muestra solo sus proyectos y pedidos, y el filtro PO pasa a listar solo las POs de ese cliente."
   }
  }
 ];
