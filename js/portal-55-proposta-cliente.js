@@ -26,12 +26,12 @@
 // =============================================================================
 (function () {
   const TERMS_VERSION = 'cliente-2026-11-28';
-  const VALIDADE_DIAS = 25; // proposta vale 25 dias corridos (regra do Matt, nov/2026)
+  const VALIDADE_DIAS = 7; // padrão 7 dias (28/11, Matt); cada loja muda no My company › Proposta, e dá pra ajustar na janela antes de enviar
 
   const TXT = {
     pt: { titulo: 'Proposta do cliente', pasta: 'Pasta', proj: 'Projeto', sug: 'Valor sugerido', man: 'Valor manual', vale: 'Vale', total: 'Total',
       dica: 'Deixe em branco pra usar o sugerido. O valor manual vale pra proposta e pro pedido (é repartido nos módulos na proposta).',
-      cliente: 'Nome do cliente', idioma: 'Idioma do cliente', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
+      cliente: 'Nome do cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma do cliente', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
       fechar: 'Fechar', salvo: 'Valores salvos.', gerando: 'Gerando a proposta…', subindo: 'Subindo o PDF…', criando: 'Criando o link…',
       link_ok: 'Link de aprovação pronto. Mande pro cliente:', copiar: 'Copiar link', copiado: 'Copiado!', whats: 'WhatsApp', email: 'E-mail', abrir: 'Abrir',
       need356: 'Falta rodar a migration 356 no Supabase (proposta do cliente).', erro: 'Não deu: ',
@@ -40,7 +40,7 @@
       rec: 'Aceite da proposta pelo cliente', quem: 'Assinado por', quando: 'Data e hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Impressão digital do texto (SHA-256)', valores: 'Valores aceitos', imprimir: 'Imprimir' },
     en: { titulo: 'Client proposal', pasta: 'Folder', proj: 'Project', sug: 'Suggested price', man: 'Manual price', vale: 'Final', total: 'Total',
       dica: 'Leave blank to use the suggested price. The manual price is used in the proposal and the order (spread across the modules in the proposal).',
-      cliente: 'Client name', idioma: 'Client language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
+      cliente: 'Client name', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Client language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
       fechar: 'Close', salvo: 'Prices saved.', gerando: 'Generating the proposal…', subindo: 'Uploading the PDF…', criando: 'Creating the link…',
       link_ok: 'Approval link ready. Send it to the client:', copiar: 'Copy link', copiado: 'Copied!', whats: 'WhatsApp', email: 'Email', abrir: 'Open',
       need356: 'Migration 356 must be run in Supabase (client proposal).', erro: 'Could not: ',
@@ -49,7 +49,7 @@
       rec: 'Client acceptance of the proposal', quem: 'Signed by', quando: 'Date and time (server)', ip: 'IP', nav: 'Browser', hash: 'Text fingerprint (SHA-256)', valores: 'Accepted prices', imprimir: 'Print' },
     es: { titulo: 'Propuesta del cliente', pasta: 'Carpeta', proj: 'Proyecto', sug: 'Precio sugerido', man: 'Precio manual', vale: 'Final', total: 'Total',
       dica: 'Déjalo en blanco para usar el sugerido. El precio manual vale para la propuesta y el pedido (se reparte entre los módulos).',
-      cliente: 'Nombre del cliente', idioma: 'Idioma del cliente', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
+      cliente: 'Nombre del cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma del cliente', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
       fechar: 'Cerrar', salvo: 'Precios guardados.', gerando: 'Generando la propuesta…', subindo: 'Subiendo el PDF…', criando: 'Creando el enlace…',
       link_ok: 'Enlace de aprobación listo. Envíalo al cliente:', copiar: 'Copiar enlace', copiado: '¡Copiado!', whats: 'WhatsApp', email: 'Correo', abrir: 'Abrir',
       need356: 'Falta ejecutar la migration 356 en Supabase (propuesta del cliente).', erro: 'No se pudo: ',
@@ -92,6 +92,24 @@
       ['Defeitos', 'Defeitos de fabricação devem ser informados à Loja, que cuida da troca da peça afetada. Instalação, montagem e ajustes conforme combinado entre a Loja e o Cliente.'],
       ['Aceite', 'Ao digitar o nome completo e marcar o aceite, o Cliente confirma que leu e concorda com esta proposta e estes termos, e que este aceite eletrônico (nome digitado, data, hora e dados de acesso) tem o mesmo valor de uma assinatura. Valem as leis do estado onde fica a Loja.']] }
   };
+  // Cláusula fixa que a loja NÃO tira (protege a fábrica): fornecedor independente.
+  const FIXA = {
+    en: 'The cabinets are manufactured by an independent supplier of the Store, which is not a party to this agreement and has no obligation to the Client.',
+    es: 'Los gabinetes los fabrica un proveedor independiente de la Tienda, que no es parte de este acuerdo ni tiene obligaciones con el Cliente.',
+    pt: 'Os móveis são fabricados por um fornecedor independente da Loja, que não é parte deste acordo e não tem obrigação com o Cliente.'
+  };
+  const SO_APROVACAO = {
+    en: 'PROJECT APPROVAL\n\nSELLER: {loja}, salesperson {vendedor}. CLIENT: {cliente}.\n\nBy approving, the Client confirms the design, dimensions, finishes and prices shown in this proposal. Commercial terms (payment, delivery, installation and warranty) are those of the Store\'s own agreement with the Client. Renders and AI images are illustrative only.',
+    es: 'APROBACIÓN DEL PROYECTO\n\nVENDEDOR: {loja}, vendedor {vendedor}. CLIENTE: {cliente}.\n\nAl aprobar, el Cliente confirma el diseño, las medidas, los acabados y los precios de esta propuesta. Las condiciones comerciales (pago, entrega, instalación y garantía) son las del contrato propio de la Tienda con el Cliente. Los renders e imágenes de IA son ilustrativos.',
+    pt: 'APROVAÇÃO DO PROJETO\n\nVENDEDOR: {loja}, vendedor {vendedor}. CLIENTE: {cliente}.\n\nAo aprovar, o Cliente confirma o projeto, as medidas, os acabamentos e os valores desta proposta. As condições comerciais (pagamento, entrega, instalação e garantia) são as do contrato próprio da Loja com o Cliente. Renders e imagens de IA são apenas ilustrativos.'
+  };
+  function termosParaEnvio(l, dados, cfg) {
+    const sub = (x) => String(x || '').replace(/\{loja\}/g, dados.loja || '—').replace(/\{vendedor\}/g, dados.vendedor || '—').replace(/\{cliente\}/g, dados.cliente || '—');
+    const modo = (cfg && cfg.terms_mode) || 'padrao';
+    if (modo === 'proprio' && cfg.terms_text && cfg.terms_text.trim().length > 50) return sub(cfg.terms_text.trim()) + '\n\n' + (FIXA[l] || FIXA.en);
+    if (modo === 'aprovacao') return sub(SO_APROVACAO[l] || SO_APROVACAO.en) + '\n\n' + (FIXA[l] || FIXA.en);
+    return termosTexto(l, dados);
+  }
   function termosTexto(l, dados) {
     const T = TERMOS[l] || TERMOS.en;
     const sub = (s) => s.replace(/\{loja\}/g, dados.loja || '—').replace(/\{vendedor\}/g, dados.vendedor || '—').replace(/\{cliente\}/g, dados.cliente || '—');
@@ -154,11 +172,17 @@
     m.innerHTML = '<div class="pcl-box"><h3>' + esc(t('titulo')) + '</h3><div class="pcl-sub" id="pcl-sub"></div><div id="pcl-tab">…</div>'
       + '<div class="pcl-dica">' + esc(t('dica')) + '</div>'
       + '<div class="pcl-row"><label>' + esc(t('cliente')) + '<input id="pcl-cli" type="text" autocomplete="off" value="' + esc(st.cliente) + '"></label>'
+      + '<label>' + esc(t('c_email')) + '<input id="pcl-mail" type="email" autocomplete="off"></label></div>'
+      + '<div class="pcl-row"><label>' + esc(t('c_tel')) + '<input id="pcl-tel" type="tel" autocomplete="off"></label>'
+      + '<label style="flex-basis:340px">' + esc(t('c_end')) + '<input id="pcl-end" type="text" autocomplete="off"></label></div>'
+      + '<div class="pcl-dica" style="margin-top:-6px">' + esc(t('c_dica')) + '</div>'
+      + '<div class="pcl-row"><label style="flex:0 0 200px">' + esc(t('validade')) + '<input id="pcl-dias" type="number" min="1" max="90" value="' + VALIDADE_DIAS + '"><small id="pcl-ate" style="font-weight:400;color:#8a8073"></small></label>'
       + '<label>' + esc(t('idioma')) + '<select id="pcl-lang"><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option></select></label></div>'
       + '<div class="pcl-acts"><button class="pcl-b" data-a="salvar">' + esc(t('salvar')) + '</button><button class="pcl-b" data-a="gerar">' + esc(t('gerar')) + '</button>'
       + '<button class="pcl-b go" data-a="enviar">' + esc(t('enviar')) + '</button><span style="flex:1"></span><button class="pcl-b" data-a="fechar">' + esc(t('fechar')) + '</button></div>'
       + '<div class="pcl-msg" id="pcl-msg"></div><div id="pcl-link"></div></div>';
     document.body.appendChild(m);
+    m.querySelector('#pcl-dias').addEventListener('input', mostraAte);
     m.querySelector('#pcl-sub').textContent = [st.pasta ? t('pasta') + ': ' + st.pasta : '', st.loja, st.vendedor].filter(Boolean).join(' · ');
     m.addEventListener('click', (e) => {
       const b = e.target.closest && e.target.closest('.pcl-b'); if (!b) return;
@@ -177,6 +201,20 @@
     } catch (e) { msg(t('erro') + (e.message || e), '#8a3b2e'); return; }
     st.rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
     st.pids = st.rows.map((r) => r.id);
+    const ci = (st.rows.find((r) => r.client_info) || {}).client_info || {};
+    const pf = (id, v) => { const el = document.getElementById(id); if (el && !el.value && v) el.value = v; };
+    pf('pcl-cli', ci.name); pf('pcl-mail', ci.email); pf('pcl-tel', ci.phone); pf('pcl-end', ci.address);
+    // configuração da loja (My company › Proposta): validade padrão e termos
+    st.cfg = { valid_days: VALIDADE_DIAS, terms_mode: 'padrao' };
+    try {
+      const acc = (st.rows.find((r) => r.account_id) || {}).account_id || null;
+      const c = await supabaseClient.rpc('client_proposal_settings_get', { p_account: acc });
+      if (!c.error && c.data) st.cfg = c.data;
+    } catch (e) { /* sem a 356: padrão */ }
+    const dEl = document.getElementById('pcl-dias'); if (dEl) dEl.value = st.cfg.valid_days || VALIDADE_DIAS;
+    const sub0 = document.getElementById('pcl-sub');
+    if (sub0) sub0.textContent += (sub0.textContent ? ' · ' : '') + t('termos_de', { m: t('m_' + (st.cfg.terms_mode || 'padrao')) });
+    mostraAte();
     const temCol = st.rows.length && Object.prototype.hasOwnProperty.call(st.rows[0], 'client_price');
     st.temCol = temCol;
     document.getElementById('pcl-tab').innerHTML = '<table><thead><tr><th>' + esc(t('proj')) + '</th><th class="r">' + esc(t('sug')) + '</th><th class="r">' + esc(t('man')) + '</th><th class="r">' + esc(t('vale')) + '</th></tr></thead><tbody>'
@@ -195,8 +233,13 @@
   async function salvar(aviso) {
     const { m } = recalcula();
     if (!st.temCol) { msg(t('need356'), '#8a3b2e'); return false; }
+    const cli = dadosCliente();
     for (const pid of st.pids) {
-      const r = await supabaseClient.from('user_projects').update({ client_price: m[pid] }).eq('id', pid);
+      const row0 = st.rows.find((x) => x.id === pid) || {};
+      const info = Object.assign({}, row0.client_info || {});
+      Object.keys(cli).forEach((k) => { if (cli[k]) info[k] = cli[k]; });
+      const r = await supabaseClient.from('user_projects').update({ client_price: m[pid], client_info: Object.keys(info).length ? info : null }).eq('id', pid);
+      if (!r.error) row0.client_info = info;
       if (r.error) { msg(t('erro') + r.error.message, '#8a3b2e'); return false; }
       const row = st.rows.find((x) => x.id === pid); if (row) row.client_price = m[pid];
     }
@@ -206,6 +249,15 @@
     return true;
   }
 
+  function diasValidade() { const v = parseInt((document.getElementById('pcl-dias') || {}).value, 10); return v >= 1 && v <= 90 ? v : VALIDADE_DIAS; }
+  function mostraAte() {
+    const d = new Date(); d.setDate(d.getDate() + diasValidade());
+    const el = document.getElementById('pcl-ate'); if (el) el.textContent = t('ate', { d: d.toLocaleDateString() });
+  }
+  function dadosCliente() {
+    const v = (id) => ((document.getElementById(id) || {}).value || '').trim();
+    return { name: v('pcl-cli'), email: v('pcl-mail'), phone: v('pcl-tel'), address: v('pcl-end') };
+  }
   async function gerar(enviar) {
     if (typeof generateClientProposalPDF !== 'function') return;
     trava(true);
@@ -225,12 +277,12 @@
       const pdfUrl = supabaseClient.storage.from('client-proposals').getPublicUrl(path).data.publicUrl;
       msg(t('criando'));
       const l = document.getElementById('pcl-lang').value || 'en';
-      const texto = termosTexto(l, { loja: st.loja, vendedor: st.vendedor, cliente: cliente });
+      const texto = termosParaEnvio(l, { loja: st.loja, vendedor: st.vendedor, cliente: cliente }, st.cfg);
       const items = st.rows.map((r) => ({ project_id: r.id, name: r.name || '', suggested: Number(st.sugeridos[r.id]) || 0, value: m[r.id] != null ? m[r.id] : (Number(st.sugeridos[r.id]) || 0) }));
       const rpc = await supabaseClient.rpc('client_proposal_create', {
         p_project_ids: st.pids, p_folder: st.pasta, p_items: items, p_total: Math.round(tot * 100) / 100, p_pdf_url: pdfUrl,
         p_client_name: cliente, p_store_name: st.loja, p_seller_name: st.vendedor,
-        p_terms_version: TERMS_VERSION, p_terms_lang: l, p_terms_text: texto, p_valid_days: VALIDADE_DIAS
+        p_terms_version: TERMS_VERSION, p_terms_lang: l, p_terms_text: texto, p_valid_days: diasValidade(), p_client: dadosCliente()
       });
       if (rpc.error) throw new Error(/client_proposal_create|schema cache|does not exist/i.test(rpc.error.message || '') ? t('need356') : rpc.error.message);
       const url = linkDe(rpc.data.token);
@@ -261,7 +313,7 @@
     tm = setTimeout(async () => {
       const ids = Array.from(pend); pend.clear();
       try {
-        const r = await supabaseClient.from('client_proposals').select('id, token, project_ids, pdf_url, status, viewed_at, accepted_at, signed_name, valid_until, created_at').overlaps('project_ids', ids).order('created_at', { ascending: false });
+        const r = await supabaseClient.from('client_proposals').select('id, token, project_ids, pdf_url, status, viewed_at, accepted_at, signed_name, valid_until, created_at, responded_at, response_note, response_name').overlaps('project_ids', ids).order('created_at', { ascending: false });
         const rows = (r && r.data) || [];
         ids.forEach((pid) => { cache[pid] = rows.find((x) => (x.project_ids || []).includes(pid)) || null; });
       } catch (e) { ids.forEach((pid) => { cache[pid] = null; }); }
@@ -274,7 +326,9 @@
     const p = cache[pid]; if (!p) return '';
     const hoje = new Date().toISOString().slice(0, 10);
     let sit;
-    if (p.accepted_at) sit = '<button type="button" class="pcl-chip ok" data-pcl="aceite" data-id="' + esc(p.id) + '">✓ ' + esc(t('doc_aceite')) + ' · ' + esc(p.signed_name || '') + '</button>';
+    if (p.responded_at && p.status === 'changes') sit = '<button type="button" class="pcl-chip wait" data-pcl="nota" data-id="' + esc(p.id) + '">✎ ' + esc(t('doc_alt')) + '</button>';
+    else if (p.responded_at && p.status === 'declined') sit = '<button type="button" class="pcl-chip" style="color:#9a2b1e;border-color:#e6c3be" data-pcl="nota" data-id="' + esc(p.id) + '">✕ ' + esc(t('doc_rec')) + '</button>';
+    else if (p.accepted_at) sit = '<button type="button" class="pcl-chip ok" data-pcl="aceite" data-id="' + esc(p.id) + '">✓ ' + esc(t('doc_aceite')) + ' · ' + esc(p.signed_name || '') + '</button>';
     else if (p.valid_until && p.valid_until < hoje) sit = '<span class="pcl-chip off">' + esc(t('doc_venc')) + '</span>';
     else sit = '<span class="pcl-chip wait">' + esc(p.viewed_at ? t('doc_vista') : t('doc_env')) + '</span><button type="button" class="pcl-chip" data-pcl="copiar" data-tok="' + esc(p.token) + '">' + esc(t('doc_link')) + '</button>';
     return '<div class="pcl-docs">' + (p.pdf_url ? '<a class="pcl-chip" target="_blank" rel="noopener" href="' + esc(p.pdf_url) + '">📄 ' + esc(t('doc_prop')) + '</a>' : '') + sit + '</div>';
@@ -288,7 +342,10 @@
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(t('rec')) + '</title><style>body{font-family:Arial,sans-serif;color:#222;max-width:820px;margin:28px auto;padding:0 22px;font-size:13px;line-height:1.5}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:10px 0}td{padding:4px 8px;border-bottom:1px solid #e5e5e5;vertical-align:top}td:first-child{color:#666;width:230px}pre{white-space:pre-wrap;font-family:inherit;background:#f6f4f0;border:1px solid #e0ddd6;border-radius:6px;padding:12px 14px}.mono{font-family:monospace;font-size:11.5px;word-break:break-all}@media print{.np{display:none}}</style></head><body>'
       + '<div class="np" style="text-align:right"><button onclick="print()">' + esc(t('imprimir')) + '</button></div><h1>' + esc(t('rec')) + '</h1>'
       + '<table><tr><td>' + esc(t('quem')) + '</td><td><b>' + esc(a.signed_name || '') + '</b></td></tr><tr><td>' + esc(t('quando')) + '</td><td>' + esc(dh(a.accepted_at)) + '</td></tr>'
-      + '<tr><td>' + esc(t('cliente')) + '</td><td>' + esc(a.client_name || '') + '</td></tr><tr><td>Store / Seller</td><td>' + esc([a.store_name, a.seller_name].filter(Boolean).join(' · ')) + '</td></tr>'
+      + '<tr><td>' + esc(t('cliente')) + '</td><td>' + esc(((a.client_confirmed || {}).name) || a.client_name || '') + '</td></tr>'
+      + '<tr><td>' + esc(t('c_email')) + '</td><td>' + esc((a.client_confirmed || {}).email || '') + '</td></tr>'
+      + '<tr><td>' + esc(t('c_tel')) + '</td><td>' + esc((a.client_confirmed || {}).phone || '') + '</td></tr>'
+      + '<tr><td>' + esc(t('c_end')) + '</td><td>' + esc((a.client_confirmed || {}).address || '') + '</td></tr><tr><td>Store / Seller</td><td>' + esc([a.store_name, a.seller_name].filter(Boolean).join(' · ')) + '</td></tr>'
       + '<tr><td>' + esc(t('ip')) + '</td><td class="mono">' + esc(a.ip || '—') + '</td></tr><tr><td>' + esc(t('nav')) + '</td><td class="mono">' + esc(a.user_agent || '—') + '</td></tr>'
       + '<tr><td>' + esc(t('hash')) + '</td><td class="mono">' + esc(a.terms_sha256 || '') + '</td></tr>'
       + '<tr><td>' + esc(t('doc_prop')) + '</td><td>' + (a.pdf_url ? '<a href="' + esc(a.pdf_url) + '">' + esc(a.pdf_url) + '</a>' : '—') + '</td></tr></table>'
@@ -300,8 +357,75 @@
     const b = e.target.closest && e.target.closest('[data-pcl]'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
     if (b.dataset.pcl === 'aceite') return verAceite(b.dataset.id);
+    if (b.dataset.pcl === 'nota') {
+      const p = Object.values(cache).find((x) => x && x.id === b.dataset.id);
+      if (p) alert(t(p.status === 'declined' ? 'doc_rec' : 'doc_alt') + (p.response_name ? ' — ' + p.response_name : '') + (p.responded_at ? ' (' + new Date(p.responded_at).toLocaleString() + ')' : '') + '\n\n' + t('motivo') + ':\n' + (p.response_note || '—'));
+      return;
+    }
     if (b.dataset.pcl === 'copiar') { try { navigator.clipboard.writeText(linkDe(b.dataset.tok)); b.textContent = t('copiado'); } catch (er) { prompt('', linkDe(b.dataset.tok)); } }
   }, true);
 
-  window.LegnoPropostaCliente = { abrir, docsHtml, label: () => t('doc_btn'), termosTexto };
+  // ---------- My company › aba "Proposta" (28/11): validade padrão + termos do link ----------
+  const MC = {
+    pt: { tab: 'Proposta', h: 'Proposta para o cliente', hint: 'Como sai o link de aprovação que a loja manda pro cliente final. A validade pode ser ajustada em cada envio.', dias: 'Validade padrão (dias)',
+      modo: 'Termos no link', padrao: 'Termos padrão do portal', proprio: 'Texto da loja (cole o seu contrato)', aprovacao: 'Só aprovação do projeto e dos valores (contrato comercial por fora)',
+      texto: 'Texto da loja', texto_dica: 'Pode usar {loja}, {vendedor} e {cliente}. No fim entra sempre uma frase fixa: os móveis são feitos por fornecedor independente, que não é parte do acordo.', ver: 'Ver como fica', salvar: 'Salvar', salvo: 'Salvo.', so_dono: 'Só o dono ou gerente da loja muda isso.' },
+    en: { tab: 'Proposal', h: 'Client proposal', hint: 'How the approval link the store sends to the end client works. The validity can be adjusted on each send.', dias: 'Default validity (days)',
+      modo: 'Terms on the link', padrao: 'Portal standard terms', proprio: 'Store text (paste your own contract)', aprovacao: 'Project and price approval only (commercial contract handled separately)',
+      texto: 'Store text', texto_dica: 'You can use {loja}, {vendedor} and {cliente}. A fixed sentence is always added at the end: the cabinets are made by an independent supplier that is not a party to the agreement.', ver: 'Preview', salvar: 'Save', salvo: 'Saved.', so_dono: 'Only the store owner or manager can change this.' },
+    es: { tab: 'Propuesta', h: 'Propuesta al cliente', hint: 'Cómo sale el enlace de aprobación que la tienda manda al cliente final. La validez se puede ajustar en cada envío.', dias: 'Validez por defecto (días)',
+      modo: 'Términos en el enlace', padrao: 'Términos estándar del portal', proprio: 'Texto de la tienda (pega tu contrato)', aprovacao: 'Solo aprobación del proyecto y los precios (contrato comercial aparte)',
+      texto: 'Texto de la tienda', texto_dica: 'Puedes usar {loja}, {vendedor} y {cliente}. Al final siempre va una frase fija: los gabinetes los hace un proveedor independiente que no es parte del acuerdo.', ver: 'Vista previa', salvar: 'Guardar', salvo: 'Guardado.', so_dono: 'Solo el dueño o gerente de la tienda cambia esto.' }
+  };
+  const mc = (k) => (MC[lang()] || MC.en)[k] || MC.en[k] || k;
+  let mcCfg = null;
+  function mcPode() { try { return !!(meState.card && ['owner', 'manager'].includes(meState.card.role)); } catch (e) { return false; } }
+  function mcView() {
+    if (!mcCfg) {
+      supabaseClient.rpc('client_proposal_settings_get', { p_account: null }).then((r) => { mcCfg = (r && r.data) || { valid_days: VALIDADE_DIAS, terms_mode: 'padrao' }; if (typeof meRender === 'function') meRender(); }, () => { mcCfg = { valid_days: VALIDADE_DIAS, terms_mode: 'padrao' }; });
+      return '<p class="hint">…</p>';
+    }
+    const opt = (v) => '<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer"><input type="radio" name="pcl-mc-modo" value="' + v + '"' + ((mcCfg.terms_mode || 'padrao') === v ? ' checked' : '') + ' style="width:auto;margin-top:3px"> <span>' + esc(mc(v)) + '</span></label>';
+    return '<div style="max-width:720px"><h4 style="margin:0 0 4px">' + esc(mc('h')) + '</h4><p class="hint" style="margin:0 0 14px">' + esc(mc('hint')) + '</p>'
+      + '<label style="display:flex;flex-direction:column;gap:4px;font-weight:600;max-width:220px;margin-bottom:14px">' + esc(mc('dias')) + '<input id="pcl-mc-dias" type="number" min="1" max="90" value="' + esc(mcCfg.valid_days || VALIDADE_DIAS) + '"></label>'
+      + '<div style="font-weight:600;margin-bottom:4px">' + esc(mc('modo')) + '</div>' + opt('padrao') + opt('proprio') + opt('aprovacao')
+      + '<div id="pcl-mc-txtbox" style="margin-top:10px;' + ((mcCfg.terms_mode === 'proprio') ? '' : 'display:none') + '"><div style="font-weight:600;margin-bottom:4px">' + esc(mc('texto')) + '</div>'
+      + '<textarea id="pcl-mc-txt" rows="12" style="width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:10px;border:1px solid #d8d2c8;border-radius:8px">' + esc(mcCfg.terms_text || '') + '</textarea><p class="hint" style="margin:4px 0 0">' + esc(mc('texto_dica')) + '</p></div>'
+      + '<div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="pcl-mc-salvar"' + (mcPode() ? '' : ' disabled title="' + esc(mc('so_dono')) + '"') + '>' + esc(mc('salvar')) + '</button><button type="button" class="secondary" id="pcl-mc-ver">' + esc(mc('ver')) + '</button><span id="pcl-mc-msg" class="hint" style="align-self:center"></span></div>'
+      + '<pre id="pcl-mc-prev" style="display:none;white-space:pre-wrap;font-family:inherit;font-size:12.5px;background:#f6f4f0;border:1px solid #e0ddd6;border-radius:8px;padding:12px;margin-top:12px;max-height:300px;overflow:auto"></pre></div>';
+  }
+  function mcLiga() {
+    const box = document.querySelector('.me-body'); if (!box) return;
+    box.querySelectorAll('input[name="pcl-mc-modo"]').forEach((r) => r.addEventListener('change', () => { const tb = document.getElementById('pcl-mc-txtbox'); if (tb) tb.style.display = r.value === 'proprio' && r.checked ? '' : 'none'; }));
+    const cfgDaTela = () => ({ valid_days: parseInt((document.getElementById('pcl-mc-dias') || {}).value, 10) || VALIDADE_DIAS,
+      terms_mode: ((box.querySelector('input[name="pcl-mc-modo"]:checked') || {}).value) || 'padrao', terms_text: (document.getElementById('pcl-mc-txt') || {}).value || '' });
+    const ver = document.getElementById('pcl-mc-ver');
+    if (ver) ver.addEventListener('click', () => { const pv = document.getElementById('pcl-mc-prev'); const loja = (meState.card && (meState.card.trade_name || meState.card.legal_name)) || ''; pv.textContent = termosParaEnvio(lang() === 'pt' ? 'pt' : lang(), { loja, vendedor: '(vendedor)', cliente: '(cliente)' }, cfgDaTela()); pv.style.display = 'block'; });
+    const sv = document.getElementById('pcl-mc-salvar');
+    if (sv) sv.addEventListener('click', async () => {
+      const c = cfgDaTela(); const msgEl = document.getElementById('pcl-mc-msg');
+      const r = await supabaseClient.rpc('client_proposal_settings_set', { p_valid_days: c.valid_days, p_mode: c.terms_mode, p_text: c.terms_text });
+      if (r.error) { msgEl.style.color = '#8a3b2e'; msgEl.textContent = /settings_set|schema cache|does not exist/i.test(r.error.message || '') ? t('need356') : r.error.message; return; }
+      mcCfg = r.data; msgEl.style.color = '#2f6b3a'; msgEl.textContent = mc('salvo');
+    });
+  }
+  (function ligaMyCompany() {
+    if (typeof meTabs !== 'function' || typeof meRender !== 'function') return;
+    try { Object.keys(ME_TXT).forEach((l) => { ME_TXT[l].t_proposta = (MC[l] || MC.en).tab; }); } catch (e) { /* rótulo cai no padrão */ }
+    const tabsOrig = meTabs;
+    window.meTabs = function () {
+      const tabs = tabsOrig.apply(this, arguments);
+      if (meState.card && !tabs.includes('proposta')) { const i = tabs.indexOf('conta'); tabs.splice(i >= 0 ? i : tabs.length, 0, 'proposta'); }
+      return tabs;
+    };
+    const renderOrig = meRender;
+    window.meRender = function () {
+      if (meState.tab !== 'proposta') return renderOrig.apply(this, arguments);
+      const ov = meEl();
+      ov.innerHTML = meFrame(mcView());
+      mcLiga();
+    };
+  })();
+
+  window.LegnoPropostaCliente = { abrir, docsHtml, label: () => t('doc_btn'), termosTexto, termosParaEnvio };
 })();

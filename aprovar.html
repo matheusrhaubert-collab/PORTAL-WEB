@@ -44,6 +44,15 @@
   .agree.on .box { background:var(--ok); border-color:var(--ok); }
   .agree.on .box svg { opacity:1; }
   .agree span { font-weight:600; font-size:14.5px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px 14px; }
+  .grid label { display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600; color:#5c564d; }
+  .grid .full { grid-column:1 / -1; }
+  .grid .in { max-width:none; font-size:15px; }
+  @media (max-width:620px) { .grid { grid-template-columns:1fr; } }
+  .other { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .btn.lite { height:38px; font-size:14px; }
+  .btn.red { color:#9a2b1e; border-color:#e6c3be; }
+  textarea.in { max-width:none; min-height:90px; resize:vertical; font-size:15px; }
   .msg { margin-top:12px; font-size:14px; min-height:20px; }
   .done { text-align:center; padding:40px 26px; }
   .done .ok { width:64px; height:64px; border-radius:50%; background:var(--ok); color:#fff; font-size:34px; display:flex; align-items:center; justify-content:center; margin:0 auto 14px; }
@@ -57,15 +66,15 @@
 (function () {
   const UI = {
     en: { prep: 'Proposal for', valid: 'Valid until', seller: 'Salesperson', summary: 'Summary', total: 'Total', view: 'View full proposal (PDF)', hide: 'Hide proposal',
-      terms: 'Terms and conditions', s1: 'Your full name — it counts as your signature', s2: 'I have read the full proposal and the terms above and I agree.', s3: 'Approve proposal',
+      terms: 'Terms and conditions', dados: 'Confirm your details', d_name: 'Full name', d_email: 'Email', d_phone: 'Phone', d_addr: 'Job site address', d_need: 'Please fill in your name, email, phone and address.', outro: 'Not ready to approve?', alt: 'Request changes', rec: 'Decline proposal', alt_q: 'What would you like to change?', rec_q: 'Reason (optional)', enviar: 'Send to the store', cancelar: 'Cancel', alt_ok: 'Your change request was sent to the store. They will contact you with a new proposal.', rec_ok: 'You declined this proposal. The store was notified.', alt_dono: 'Changes requested on {d}.', rec_dono: 'Proposal declined on {d}.', s1: 'Your full name — it counts as your signature', s2: 'I have read the full proposal and the terms above and I agree.', s3: 'Approve proposal',
       need: 'Type your full name and check the agreement box.', sending: 'Recording your approval…', thanks: 'Proposal approved', thanks2: 'Thank you, {n}. Your approval was recorded on {d}. The store will contact you about the next steps.',
       already: 'This proposal was approved by {n} on {d}.', expired: 'This proposal expired on {d}. Please contact the store for an updated proposal.', notfound: 'Proposal not found. Check the link or contact the store.', pdf: 'Download PDF' },
     es: { prep: 'Propuesta para', valid: 'Válida hasta', seller: 'Vendedor', summary: 'Resumen', total: 'Total', view: 'Ver propuesta completa (PDF)', hide: 'Ocultar propuesta',
-      terms: 'Términos y condiciones', s1: 'Tu nombre completo — vale como firma', s2: 'Leí la propuesta completa y los términos y estoy de acuerdo.', s3: 'Aprobar propuesta',
+      terms: 'Términos y condiciones', dados: 'Confirma tus datos', d_name: 'Nombre completo', d_email: 'Correo', d_phone: 'Teléfono', d_addr: 'Dirección de la obra', d_need: 'Completa tu nombre, correo, teléfono y dirección.', outro: '¿Todavía no quieres aprobar?', alt: 'Pedir cambios', rec: 'Rechazar propuesta', alt_q: '¿Qué te gustaría cambiar?', rec_q: 'Motivo (opcional)', enviar: 'Enviar a la tienda', cancelar: 'Cancelar', alt_ok: 'Tu pedido de cambios fue enviado a la tienda. Te contactarán con una nueva propuesta.', rec_ok: 'Rechazaste esta propuesta. La tienda fue avisada.', alt_dono: 'Cambios pedidos el {d}.', rec_dono: 'Propuesta rechazada el {d}.', s1: 'Tu nombre completo — vale como firma', s2: 'Leí la propuesta completa y los términos y estoy de acuerdo.', s3: 'Aprobar propuesta',
       need: 'Escribe tu nombre completo y marca la casilla.', sending: 'Registrando tu aprobación…', thanks: 'Propuesta aprobada', thanks2: 'Gracias, {n}. Tu aprobación quedó registrada el {d}. La tienda se pondrá en contacto para los próximos pasos.',
       already: 'Esta propuesta fue aprobada por {n} el {d}.', expired: 'Esta propuesta venció el {d}. Contacta a la tienda para una propuesta actualizada.', notfound: 'Propuesta no encontrada. Revisa el enlace o contacta a la tienda.', pdf: 'Descargar PDF' },
     pt: { prep: 'Proposta para', valid: 'Válida até', seller: 'Vendedor', summary: 'Resumo', total: 'Total', view: 'Ver proposta completa (PDF)', hide: 'Esconder proposta',
-      terms: 'Termos e condições', s1: 'Seu nome completo — vale como assinatura', s2: 'Li a proposta completa e os termos acima e concordo.', s3: 'Aprovar proposta',
+      terms: 'Termos e condições', dados: 'Confirme seus dados', d_name: 'Nome completo', d_email: 'E-mail', d_phone: 'Telefone', d_addr: 'Endereço da obra', d_need: 'Preencha nome, e-mail, telefone e endereço.', outro: 'Ainda não quer aprovar?', alt: 'Solicitar alteração', rec: 'Recusar proposta', alt_q: 'O que você gostaria de mudar?', rec_q: 'Motivo (opcional)', enviar: 'Enviar pra loja', cancelar: 'Cancelar', alt_ok: 'Seu pedido de alteração foi enviado pra loja. Ela vai entrar em contato com uma nova proposta.', rec_ok: 'Você recusou esta proposta. A loja foi avisada.', alt_dono: 'Alteração pedida em {d}.', rec_dono: 'Proposta recusada em {d}.', s1: 'Seu nome completo — vale como assinatura', s2: 'Li a proposta completa e os termos acima e concordo.', s3: 'Aprovar proposta',
       need: 'Digite seu nome completo e marque o aceite.', sending: 'Registrando sua aprovação…', thanks: 'Proposta aprovada', thanks2: 'Obrigado, {n}. Sua aprovação foi registrada em {d}. A loja vai entrar em contato com os próximos passos.',
       already: 'Esta proposta foi aprovada por {n} em {d}.', expired: 'Esta proposta venceu em {d}. Fale com a loja pra receber uma proposta atualizada.', notfound: 'Proposta não encontrada. Confira o link ou fale com a loja.', pdf: 'Baixar PDF' }
   };
@@ -105,26 +114,59 @@
       h += '<div class="card done"><div class="ok">✓</div><h1>' + esc(L.thanks) + '</h1><div class="meta">' + fmt(L.already, { n: P.signed_name, d: new Date(P.accepted_at).toLocaleString() }) + '</div></div>' + resumo();
       app.innerHTML = h + '<div class="foot">' + esc(P.store_name || '') + '</div>'; ligaPdf(); return;
     }
+    if (P.responded_at) {
+      h += '<div class="card warn">' + esc(P.status === 'declined' ? L.rec_ok : L.alt_ok) + '<div class="meta" style="margin-top:6px">' + fmt(P.status === 'declined' ? L.rec_dono : L.alt_dono, { d: new Date(P.responded_at).toLocaleString() }) + '</div></div>' + resumo();
+      app.innerHTML = h + '<div class="foot">' + esc(P.store_name || '') + '</div>'; ligaPdf(); return;
+    }
     if (P.expired) { app.innerHTML = h + '<div class="card warn">' + fmt(L.expired, { d: dia(P.valid_until) }) + '</div>'; return; }
+    const c = P.client || {};
     h += resumo()
+      + '<div class="card"><h2>' + esc(L.dados) + '</h2><div class="grid">'
+      + '<label>' + esc(L.d_name) + '<input id="cn" class="in" autocomplete="name" value="' + esc(c.name || P.client_name || '') + '"></label>'
+      + '<label>' + esc(L.d_email) + '<input id="ce" class="in" type="email" autocomplete="email" value="' + esc(c.email || '') + '"></label>'
+      + '<label>' + esc(L.d_phone) + '<input id="cp" class="in" type="tel" autocomplete="tel" value="' + esc(c.phone || '') + '"></label>'
+      + '<label class="full">' + esc(L.d_addr) + '<input id="ca" class="in" autocomplete="street-address" value="' + esc(c.address || '') + '"></label>'
+      + '</div></div>'
       + '<div class="card"><h2>' + esc(L.terms) + '</h2><pre>' + esc(P.terms_text || '') + '</pre>'
       + '<div class="step"><span class="num">1</span><div style="flex:1"><label class="lbl" for="nm">' + esc(L.s1) + '</label><input id="nm" class="in" autocomplete="name" value="' + esc(P.client_name || '') + '"><div class="sig" id="sig"></div></div></div>'
       + '<div class="step"><span class="num">2</span><div style="flex:1"><div class="agree" id="ag" role="checkbox" aria-checked="false" tabindex="0"><span class="box"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>' + esc(L.s2) + '</span></div></div></div>'
-      + '<div class="step"><span class="num">3</span><div style="flex:1"><button class="btn pri" id="ok" disabled>' + esc(L.s3) + '</button><div class="msg" id="msg"></div></div></div></div>';
+      + '<div class="step"><span class="num">3</span><div style="flex:1"><button class="btn pri" id="ok" disabled>' + esc(L.s3) + '</button><div class="msg" id="msg"></div></div></div></div>'
+      + '<div class="card"><h2>' + esc(L.outro) + '</h2><div class="other"><button class="btn lite" id="b-alt">✎ ' + esc(L.alt) + '</button><button class="btn lite red" id="b-rec">✕ ' + esc(L.rec) + '</button></div>'
+      + '<div id="resp" style="display:none;margin-top:14px"><label class="lbl" id="resp-q" for="resp-t"></label><textarea id="resp-t" class="in"></textarea>'
+      + '<div class="other" style="margin-top:10px"><button class="btn pri" id="resp-env" style="height:42px;font-size:15px">' + esc(L.enviar) + '</button><button class="btn lite" id="resp-can">' + esc(L.cancelar) + '</button></div><div class="msg" id="resp-msg"></div></div></div>';
     app.innerHTML = h + '<div class="foot">' + esc(P.store_name || '') + '</div>';
     ligaPdf();
     const nm = document.getElementById('nm'), ag = document.getElementById('ag'), ok = document.getElementById('ok'), sig = document.getElementById('sig');
     let marcado = false;
-    const sync = () => { sig.textContent = nm.value.trim(); ag.classList.toggle('on', marcado); ag.setAttribute('aria-checked', marcado); ok.disabled = !(marcado && nm.value.trim().length >= 3); };
+    const val = (id) => (document.getElementById(id).value || '').trim();
+    const dadosOk = () => val('cn').length >= 3 && /.+@.+\..+/.test(val('ce')) && val('cp').replace(/\D/g, '').length >= 7 && val('ca').length >= 6;
+    const sync = () => { sig.textContent = nm.value.trim(); ag.classList.toggle('on', marcado); ag.setAttribute('aria-checked', marcado); ok.disabled = !(marcado && nm.value.trim().length >= 3 && dadosOk()); };
     nm.addEventListener('input', sync);
+    ['cn', 'ce', 'cp', 'ca'].forEach((id) => document.getElementById(id).addEventListener('input', sync));
     const tg = () => { marcado = !marcado; sync(); };
     ag.addEventListener('click', tg); ag.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tg(); } });
     sync();
+    let tipo = null;
+    const abreResp = (k) => { tipo = k; document.getElementById('resp').style.display = 'block'; document.getElementById('resp-q').textContent = k === 'changes' ? L.alt_q : L.rec_q; document.getElementById('resp-t').focus(); };
+    document.getElementById('b-alt').addEventListener('click', () => abreResp('changes'));
+    document.getElementById('b-rec').addEventListener('click', () => abreResp('declined'));
+    document.getElementById('resp-can').addEventListener('click', () => { tipo = null; document.getElementById('resp').style.display = 'none'; });
+    document.getElementById('resp-env').addEventListener('click', async () => {
+      const nota = document.getElementById('resp-t').value.trim(); const rm = document.getElementById('resp-msg');
+      if (tipo === 'changes' && nota.length < 3) { rm.style.color = '#8a3b2e'; rm.textContent = L.alt_q; return; }
+      const b = document.getElementById('resp-env'); b.disabled = true; rm.style.color = '#7a7268'; rm.textContent = '…';
+      const r = await supabaseClient.rpc('client_proposal_respond', { p_token: token, p_kind: tipo, p_note: nota, p_name: (document.getElementById('cn').value || nm.value || '').trim() });
+      if (r.error) { rm.style.color = '#8a3b2e'; rm.textContent = r.error.message; b.disabled = false; return; }
+      P.status = tipo; P.responded_at = new Date().toISOString();
+      desenha(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
     ok.addEventListener('click', async () => {
       const m = document.getElementById('msg');
+      if (!dadosOk()) { m.style.color = '#8a3b2e'; m.textContent = L.d_need; return; }
       if (!(marcado && nm.value.trim().length >= 3)) { m.textContent = L.need; return; }
       ok.disabled = true; m.style.color = '#7a7268'; m.textContent = L.sending;
-      const r = await supabaseClient.rpc('client_proposal_accept', { p_token: token, p_name: nm.value.trim() });
+      const r = await supabaseClient.rpc('client_proposal_accept', { p_token: token, p_name: nm.value.trim(),
+        p_client: { name: val('cn'), email: val('ce'), phone: val('cp'), address: val('ca') } });
       if (r.error) { m.style.color = '#8a3b2e'; m.textContent = r.error.message; ok.disabled = false; return; }
       P.accepted_at = (r.data && r.data.accepted_at) || new Date().toISOString(); P.signed_name = nm.value.trim();
       app.innerHTML = cabecalho() + '<div class="card done"><div class="ok">✓</div><h1>' + esc(L.thanks) + '</h1><div class="meta">' + fmt(L.thanks2, { n: P.signed_name, d: new Date(P.accepted_at).toLocaleString() }) + '</div></div>' + resumo() + '<div class="foot">' + esc(P.store_name || '') + '</div>';
