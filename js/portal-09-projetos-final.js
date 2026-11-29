@@ -191,6 +191,9 @@ async function saveProjectFavorite(overwriteId, opts) {
   let id = null;
   try {
     id = await saveProjectFavoriteInner(overwriteId, opts);
+    // Central desatualizada (28/11, Matt: "não subiu projeto que eu salvei"):
+    // ela relê a lista na próxima vez que abrir (cuShow).
+    if (id) window.LEGNO_CENTRAL_SUJA = true;
     return id;
   } finally {
     projectSaveInFlight = false;
@@ -4558,6 +4561,13 @@ async function cuShow(tab) {
   try { ok = await cuCanSee(); } catch (e) { ok = false; }
   if (!ok) return;
   if (tab === 'po-tab-my-orders') {
+    // salvou projeto / gerou render desde a última leitura: relê a lista da
+    // Central (cópia em cxState.scope, portal-44) e os cartões dos projetos
+    if (window.LEGNO_CENTRAL_SUJA) {
+      window.LEGNO_CENTRAL_SUJA = false;
+      try { if (typeof cxState !== 'undefined') { cxState.scope = null; cxState.projCard = {}; } } catch (e) { /* sem a Central+ */ }
+      try { if (window.LegnoGaleriaProjeto && LegnoGaleriaProjeto.limpa) LegnoGaleriaProjeto.limpa(); } catch (e) { /* ok */ }
+    }
     cuMoveTo(true);
     if (!mpState.loaded) loadProjectFavoritesList(); else { mpRender(); mpLoad(); }
   } else if (tab === 'po-tab-my-projects') {

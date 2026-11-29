@@ -1164,7 +1164,7 @@ async function cxFolderAction(v, k) {
   }
   let lista;
   try { lista = await cxFolderProjects(itens); } catch (e) { alert((e && e.message) || String(e)); return; }
-  if (v === 'rename') return renameProjectFolder(nome, lista);
+  if (v === 'rename') { await renameProjectFolder(nome, lista); cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); return; }
   if (v === 'delete') return deleteProjectFolder(nome, lista);
   if (v === 'proposal') {
     const pend = lista.filter((p) => !p.frozen_order_id);
@@ -1498,7 +1498,16 @@ async function cxProjAction(a, o) {
       if (error) throw error;
       if (!data || !data.length) throw new Error(T('project.update_blocked'));
       if (a === 'rename') { o._pname = novo; o.po_name = novo; proj.name = novo; } else { o._folder = novo; proj.client_folder = novo || null; }
-      return mpRender();
+      // ATUALIZA NA HORA (28/11, Matt: "renomeei o projeto mas não atualizou
+      // enquanto não dei F5"): a lista é montada de novo a partir da cópia da
+      // Central (cxState.scope) e do cartão (projCard) — os dois ainda tinham o
+      // nome antigo. Corrige o cartão e relê a lista do banco.
+      const card = (cxState.projCard || {})[o._pid];
+      if (card) { if (a === 'rename') card.name = novo; else card.client_folder = novo || null; }
+      cxState.scope = null;
+      mpRender();
+      if (typeof mpLoad === 'function') mpLoad();
+      return;
     }
     if (a === 'dup') {
       const novoNome = (prompt(T('fav.duplicate_name_prompt'), (o._pname || '') + T('fav.duplicate_name_suffix')) || '').trim();

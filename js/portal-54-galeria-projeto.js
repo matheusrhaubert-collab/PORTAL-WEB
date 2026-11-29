@@ -228,5 +228,7 @@
     document.querySelectorAll('.po-gp-host').forEach((h) => { if (h.dataset.gpPid === pid) delete h.dataset.gpPid; });
     decoraTudo();
   }
-  window.LegnoGaleriaProjeto = { abrir, fotos, apaga };
+  // esquece as fotos guardadas (render novo gerado no editor — portal-09 cuShow)
+  function limpa() { Object.keys(cache).forEach((k) => delete cache[k]); }
+  window.LegnoGaleriaProjeto = { abrir, fotos, apaga, limpa };
 })();

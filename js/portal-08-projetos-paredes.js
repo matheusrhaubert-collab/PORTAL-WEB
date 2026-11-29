@@ -5219,6 +5219,7 @@ async function savePhotorealRenderToProject(dataUrl, opts) {
   if (!loadedProjectFavorite || !loadedProjectFavorite.id) {
     throw new Error(I18n.t('photoreal.need_saved_project'));
   }
+  window.LEGNO_CENTRAL_SUJA = true; // a Central relê a galeria do cartão ao voltar (portal-09 cuShow)
   const publicUrl = await uploadGalleryImageToStorage(dataUrl);
 
   // Grade de versões (migration 077, Matt precisa rodar) — se a tabela
