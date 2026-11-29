@@ -289,7 +289,7 @@ async function runProjectPdfAttach(file) {
     for (let i = 1; i <= n; i++) {
       setProjectPdfStatus(tPdf('status_rendering', { i, n }));
       const r = await renderProjectPdfPage(i, PROJECT_PDF_THUMB_PX, 0.6);
-      let text = '', textItems = [];
+      let text = '', textItems = [], vec = null;
       try {
         const page = await projectPdfDoc.getPage(i);
         const tc = await page.getTextContent();
@@ -299,8 +299,16 @@ async function runProjectPdfAttach(file) {
         // a IA lê a cota como texto exato em vez de adivinhar pela imagem.
         const vp = page.getViewport({ scale: 1 });
         textItems = projectPdfTextItems(tc.items, vp);
+        // PAREDES EXATAS (29/11, js/pdf-paredes-vetor.js): planta com paredes
+        // vetoriais (Rendr & cia.) → contorno medido, sem IA.
+        if (typeof LegnoPdfParedes !== 'undefined') {
+          try {
+            const rv = LegnoPdfParedes.monta(await LegnoPdfParedes.extrai(page, pdfjsLib));
+            if (rv && rv.ok) vec = rv;
+          } catch (e) { console.warn('[pdf-paredes-vetor] página ' + i, e); }
+        }
       } catch (e) { /* PDF escaneado: sem texto, só imagem */ }
-      projectPdfPages.push({ page: i, thumb: r.dataUrl, base64: r.base64, mime: r.mime, text, textItems });
+      projectPdfPages.push({ page: i, thumb: r.dataUrl, base64: r.base64, mime: r.mime, text, textItems, vec });
     }
     const fileLbl = document.getElementById('po-proj-pdf-file');
     if (fileLbl) {
@@ -624,9 +632,17 @@ async function runProjectPdfCreate() {
       const crops = await projectPdfCropsForRoom(r, pages, lang, (msg) => setRoom(r, 'reading', msg));
       // referências pra conferência visual: recortes das vistas (se houver), senão as pranchas
       r._refs = (crops.length ? crops : images).slice(0, 6);
+      // PAREDES EXATAS (29/11): a planta vetorial do ambiente (1ª página dele
+      // que tem uma) manda nas paredes/aberturas/pé-direito; a IA só lê os móveis.
+      const vecPg = (r.pages || []).map((n) => projectPdfPages[n - 1]).find((pg) => pg && pg.vec && pg.vec.ok);
+      const fixedRoom = vecPg ? vecPg.vec : null;
       return projectPhotoRunPipeline({
-        images: images.concat(crops), pageTexts, quality, ceilingMm, source: 'drawing', roomName: r.name, roomKind: r.kind, catalogP,
-        notes: [sp.project_title ? 'Projeto: ' + sp.project_title : '', notes].filter(Boolean).join(' · ')
+        images: images.concat(crops), pageTexts, quality, source: 'drawing', roomName: r.name, roomKind: r.kind, catalogP,
+        ceilingMm: fixedRoom && fixedRoom.ceiling_mm ? fixedRoom.ceiling_mm : ceilingMm,
+        fixedRoom,
+        // paredes PRIMEIRO: a função corta as observações em 800 caracteres
+        notes: [fixedRoom ? LegnoPdfParedes.descricao(fixedRoom) : '',
+          sp.project_title ? 'Projeto: ' + sp.project_title : '', notes].filter(Boolean).join(' · ')
       }, (msg) => setRoom(r, 'reading', msg));
     }), PROJECT_PDF_AI_PARALLEL);
 

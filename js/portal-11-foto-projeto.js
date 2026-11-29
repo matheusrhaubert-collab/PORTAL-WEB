@@ -1489,6 +1489,14 @@ async function projectPhotoRunPipeline(opts, status) {
       if (!err.isTimeout || k === tentativas.length - 1) throw err;
     }
   }
+  // PAREDES EXATAS do desenho vetorial do PDF (29/11, js/pdf-paredes-vetor.js):
+  // troca paredes/aberturas/pé-direito lidos pela IA pelos medidos e leva cada
+  // volume pra parede certa (a IA tinha montado a Pantry espelhada).
+  let paredesVetor = null;
+  if (opts.fixedRoom && typeof LegnoPdfParedes !== 'undefined') {
+    if (!Array.isArray(room.volumes)) room.volumes = [];
+    paredesVetor = LegnoPdfParedes.aplicaNaLeitura(room, opts.fixedRoom);
+  }
   if (!Array.isArray(room.walls) || !room.walls.length) throw new Error(tPhoto('err_empty_result'));
 
   const [catalog, colors] = await catalogP;
@@ -1496,6 +1504,7 @@ async function projectPhotoRunPipeline(opts, status) {
 
   if (typeof aiBusy !== 'undefined') aiBusy.step('match');
   const warnings = [];
+  if (paredesVetor) warnings.push(tPhoto('warn_vector_walls', { n: room.walls.length }));
   say(tPhoto('status_step2'));
   // casamento: a 1ª imagem basta pra estilo/cor (economiza payload)
   const diretos = projectPhotoDirectVolumes(room, catalog);
