@@ -4075,6 +4075,8 @@ function projectWallSegmentGeometry(seg, idx) {
     segmentId: seg.id,
     thicknessMm: Number(seg.thicknessMm) || PROJECT_WALL_THICKNESS_MM,
     ceilingMm: seg.ceilingMm || null,
+    // Textura própria da parede (29/11, Minhas texturas — portal-65). Só visual.
+    tex: (typeof projectWallTexDe === 'function') ? projectWallTexDe(seg, idx) : null,
     // Só de visualização — ver alternaOculta no wall-editor.js. A parede
     // continua existindo pro projeto e pro pedido.
     oculta: !!seg.oculta,

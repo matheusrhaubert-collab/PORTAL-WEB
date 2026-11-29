@@ -2061,6 +2061,22 @@ const Photoreal = (() => {
     decor_abertura: buildDecorAbertura,
     // Modelo 3D pronto (.glb, 28/11): converte o que o editor já carregou (js/decor-glb.js)
     decor_glb: (w, h, d, mats, part) => (window.LegnoDecorGLB ? window.LegnoDecorGLB.buildPh(T, w, h, d, part) : new T.Group()),
+    // BLOCO DE PEDRA (29/11, migration 362): mesma textura da vista 3D, carregada aqui
+    decor_pedra: (w, h, d, mats, part) => {
+      const geo = new T.BoxGeometry(w, h, d);
+      const uv = geo.attributes.uv;
+      if (uv) {
+        const L = 1.5, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+        for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / L, uv.getY(i) * tam[f][1] / L); }
+        uv.needsUpdate = true;
+      }
+      geo.translate(0, h / 2, 0);
+      const c = (part && part.color) || {};
+      const tex = c.texture_url ? loadTexture(c.texture_url, false) : null;
+      const m = new T.Mesh(geo, new T.MeshStandardMaterial({ map: tex, color: tex ? 0xffffff : (c.swatch_hex || '#d9d4cc'), roughness: 0.35, metalness: 0 }));
+      m.castShadow = true; m.receiveShadow = true;
+      return m;
+    },
   };
 
   function placePieceInBox(part, parentGroup, W, H, D, index, count, bounds) {
@@ -2348,7 +2364,30 @@ const Photoreal = (() => {
       } else {
         wallGeom = new T.BoxGeometry(widthM, wallH, WALL_THICK_M);
       }
-      const wallMesh = new T.Mesh(wallGeom, wallMat);
+      // Textura própria da parede (29/11, portal-65): UV em metros / medida real
+      // (a geometria aqui está no referencial da parede: x ao longo, y altura,
+      // z espessura) — repeat da textura fica 1, igual às chapas.
+      let wallMatUsado = wallMat;
+      if (wall.tex && wall.tex.url) {
+        try {
+          const tw = (Number(wall.tex.t && wall.tex.t[0]) || 1000) / 1000, th = (Number(wall.tex.t && wall.tex.t[1]) || Number(wall.tex.t && wall.tex.t[0]) || 1000) / 1000;
+          const pos = wallGeom.attributes.position;
+          if (!wallGeom.attributes.normal) wallGeom.computeVertexNormals();
+          const nor = wallGeom.attributes.normal;
+          const uv = new Float32Array(pos.count * 2);
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) + widthM / 2, y = pos.getY(i) + wallH / 2, z = pos.getZ(i);
+            const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
+            const u = nx > 0.7 ? z : x, v = ny > 0.7 ? z : y;
+            uv[i * 2] = u / tw; uv[i * 2 + 1] = v / th;
+          }
+          wallGeom.setAttribute('uv', new T.BufferAttribute(uv, 2));
+          wallMatUsado = wallMat.clone();
+          wallMatUsado.map = loadTexture(wall.tex.url, false);
+          wallMatUsado.color.setScalar(0.92);
+        } catch (e) { console.warn('Render realista: textura da parede não entrou', e); wallMatUsado = wallMat; }
+      }
+      const wallMesh = new T.Mesh(wallGeom, wallMatUsado);
       wallMesh.rotation.y = rotY;
       wallMesh.position.set(midX - ix * (WALL_THICK_M / 2), wallH / 2, midZ - iz * (WALL_THICK_M / 2));
       if (!wallHiddenByCamera && !wall.oculta) sc.add(wallMesh);

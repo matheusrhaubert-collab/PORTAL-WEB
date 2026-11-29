@@ -60,11 +60,21 @@ const PISO_GRUPOS = ['lvp', 'wood', 'tile', 'other', 'carpet'];
 let projectFloor = null;   // { id, rotation_deg } ou null (piso liso de sempre)
 
 function pisoDoCatalogo(id) { return PISO_CATALOGO.find((p) => p.id === id) || null; }
+// TEXTURA PRÓPRIA (29/11, Minhas texturas — portal-65): sel = { id: 'u:<uuid>',
+// url, thumb, t: [largura, comprimento] mm, n } — a cópia fica no projeto.
+function pisoEhProprio(sel) { return !!(sel && sel.url && Array.isArray(sel.t) && String(sel.id || '').indexOf('u:') === 0); }
+function pisoSelValida(sel) {
+  if (!sel || !sel.id) return null;
+  const rotation_deg = Number(sel.rotation_deg) === 90 ? 90 : 0;
+  if (pisoEhProprio(sel)) return { id: sel.id, url: sel.url, thumb: sel.thumb || null, t: [Number(sel.t[0]) || 1000, Number(sel.t[1]) || 1000], n: sel.n || '', rotation_deg };
+  return pisoDoCatalogo(sel.id) ? { id: sel.id, rotation_deg } : null;
+}
 function pisoNome(p) {
   const lang = (typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'pt';
   return (p && p.n && (p.n[lang] || p.n.pt)) || '';
 }
 function pisoCfg(sel) {
+  if (pisoEhProprio(sel)) return { url: sel.url, tile_mm: sel.t, roughness: 0.6, rotation_deg: Number(sel.rotation_deg) === 90 ? 90 : 0 };
   const p = sel && pisoDoCatalogo(sel.id);
   if (!p) return null;
   return { url: 'assets/floors/' + p.id + '.jpg?v=3',  // v=3: texturas regeradas 25/10 (bloco maior, sem grade, tom mais uniforme)
@@ -89,21 +99,21 @@ function aplicarPisoProjeto(redesenhar) {
   }
 }
 function setProjectFloor(sel, opts) {
-  projectFloor = (sel && pisoDoCatalogo(sel.id)) ? { id: sel.id, rotation_deg: Number(sel.rotation_deg) === 90 ? 90 : 0 } : null;
+  projectFloor = pisoSelValida(sel);
   aplicarPisoProjeto(true);
   if (!(opts && opts.semDirty) && typeof markProjectDirty === 'function') markProjectDirty();
 }
 // Salvar/abrir projeto (portal-09)
-function getProjectFloorForSave() { return projectFloor ? { id: projectFloor.id, rotation_deg: projectFloor.rotation_deg || 0 } : null; }
+function getProjectFloorForSave() { return projectFloor ? JSON.parse(JSON.stringify(projectFloor)) : null; }
 function restoreProjectFloor(v) {
-  projectFloor = (v && v.id && pisoDoCatalogo(v.id)) ? { id: v.id, rotation_deg: Number(v.rotation_deg) === 90 ? 90 : 0 } : null;
+  projectFloor = pisoSelValida(v);
   aplicarPisoProjeto(false);
 }
 
 function atualizaBotaoPiso() {
   const btn = document.getElementById('po-proj-floor-btn');
   if (!btn) return;
-  const p = projectFloor && pisoDoCatalogo(projectFloor.id);
+  const p = projectFloor && (pisoEhProprio(projectFloor) ? { n: { pt: projectFloor.n } } : pisoDoCatalogo(projectFloor.id));
   btn.classList.toggle('active', !!p);
   btn.title = I18n.t('floor.btn_title') + (p ? ' — ' + pisoNome(p) : '');
 }
@@ -122,6 +132,14 @@ function renderJanelaPiso() {
         + '<img src="assets/floors/' + p.id + '_thumb.jpg?v=3" alt="" loading="lazy"><span>' + pisoNome(p) + '</span></button>').join('')
       + '</div>';
   });
+  // Minhas texturas (29/11): a própria escolhida + botão que abre a biblioteca
+  if (window.LegnoTexturas) {
+    const esc = (x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const pr = pisoEhProprio(projectFloor) ? projectFloor : null;
+    corpo += '<h4 class="po-floor-grupo">' + esc(window.LegnoTexturas.t('mine')) + '</h4><div class="po-floor-grid">'
+      + (pr ? '<button type="button" class="po-floor-card selected" data-floor-proprio="1" title="' + esc(pr.n) + '"><img src="' + esc(pr.thumb || pr.url) + '" alt=""><span>' + esc(pr.n) + '</span></button>' : '')
+      + '<button type="button" class="po-floor-card" data-floor-lib="1"><span class="po-floor-sem">+</span><span>' + esc(window.LegnoTexturas.t('open_lib')) + '</span></button></div>';
+  }
   const rot = projectFloor && projectFloor.rotation_deg === 90;
   m.querySelector('.po-floor-corpo').innerHTML = '<div class="po-floor-grid">' + html + '</div>' + corpo;
   const giro = m.querySelector('.po-floor-giro');
@@ -147,8 +165,17 @@ function abrirJanelaPiso() {
       if (ev.target === m || ev.target.closest('.po-floor-fechar')) { fechar(); return; }
       if (ev.target.closest('.po-floor-giro')) {
         if (!projectFloor) return;
-        setProjectFloor({ id: projectFloor.id, rotation_deg: projectFloor.rotation_deg === 90 ? 0 : 90 });
+        setProjectFloor(Object.assign({}, projectFloor, { rotation_deg: projectFloor.rotation_deg === 90 ? 0 : 90 }));
         renderJanelaPiso();
+        return;
+      }
+      if (ev.target.closest('[data-floor-proprio]')) return;
+      if (ev.target.closest('[data-floor-lib]') && window.LegnoTexturas) {
+        window.LegnoTexturas.escolher({ modo: 'piso', atual: pisoEhProprio(projectFloor) ? projectFloor : null }).then((tx) => {
+          if (!tx) return;
+          setProjectFloor({ id: 'u:' + tx.id, url: tx.url, thumb: tx.thumb, t: tx.t, n: tx.n, rotation_deg: projectFloor ? projectFloor.rotation_deg : 0 });
+          renderJanelaPiso();
+        });
         return;
       }
       const card = ev.target.closest('[data-floor]');

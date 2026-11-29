@@ -93,7 +93,7 @@ const BANCADA_CATALOGO = [
   { id: "solid-white", g: "other", n: {"pt": "Branco liso", "en": "Solid White", "es": "Blanco liso"}, t: 1500, r: 0.25 },
   { id: "solid-black", g: "other", n: {"pt": "Preto liso", "en": "Solid Black", "es": "Negro liso"}, t: 1500, r: 0.25 }
 ];
-const BANCADA_GRUPOS = ['quartz', 'granite', 'marble', 'quartzite', 'travertine', 'other'];
+const BANCADA_GRUPOS = ['quartz', 'granite', 'marble', 'quartzite', 'travertine', 'other', 'custom'];   // custom = Minhas texturas (29/11, portal-65)
 const IN_MM = 25.4;
 const BANCADA_PADRAO = {
   ativo: true,
@@ -125,7 +125,7 @@ const BAN_TXT = {
     wf_left: 'Waterfall esquerda', wf_right: 'Waterfall direita', ext_left: 'Esticar ponta esq.', ext_right: 'Esticar ponta dir.', back: 'Esticar atrás (banquetas)',
     stone: 'Pedra', thick: 'Espessura', splash: 'Backsplash', sp_none: 'Sem (só tampo)', sp_mirror: 'Espelho atrás da pedra', sp_high: 'Alto (até os aéreos)', sp_h: 'Altura do espelho',
     ov_door: 'Balanço à frente da porta', ov_box: 'Balanço à frente da caixa (sem porta)', ov_end: 'Balanço na ponta livre', area: 'Área de pedra (aprox.)',
-    g_quartz: 'Quartzo', g_granite: 'Granito', g_marble: 'Mármore', g_quartzite: 'Quartzito', g_travertine: 'Travertino', g_other: 'Outros',
+    g_quartz: 'Quartzo', g_granite: 'Granito', g_marble: 'Mármore', g_quartzite: 'Quartzito', g_travertine: 'Travertino', g_other: 'Outros', g_custom: 'Minhas texturas', tex_lib: 'Enviar / escolher textura',
     remove: 'Tirar a bancada', legend_stone: 'pedra', legend_off: 'sem pedra'
   },
   en: {
@@ -136,7 +136,7 @@ const BAN_TXT = {
     wf_left: 'Waterfall left', wf_right: 'Waterfall right', ext_left: 'Extend left end', ext_right: 'Extend right end', back: 'Extend back (seating)',
     stone: 'Stone', thick: 'Thickness', splash: 'Backsplash', sp_none: 'None (top only)', sp_mirror: 'Short splash behind the top', sp_high: 'Full height (up to the uppers)', sp_h: 'Splash height',
     ov_door: 'Overhang past the door', ov_box: 'Overhang past the box (no door)', ov_end: 'Overhang at free ends', area: 'Stone area (approx.)',
-    g_quartz: 'Quartz', g_granite: 'Granite', g_marble: 'Marble', g_quartzite: 'Quartzite', g_travertine: 'Travertine', g_other: 'Other',
+    g_quartz: 'Quartz', g_granite: 'Granite', g_marble: 'Marble', g_quartzite: 'Quartzite', g_travertine: 'Travertine', g_other: 'Other', g_custom: 'My textures', tex_lib: 'Upload / choose texture',
     remove: 'Remove countertop', legend_stone: 'stone', legend_off: 'no stone'
   },
   es: {
@@ -147,7 +147,7 @@ const BAN_TXT = {
     wf_left: 'Waterfall izquierda', wf_right: 'Waterfall derecha', ext_left: 'Extender punta izq.', ext_right: 'Extender punta der.', back: 'Extender atrás (taburetes)',
     stone: 'Piedra', thick: 'Espesor', splash: 'Salpicadero', sp_none: 'Sin (solo encimera)', sp_mirror: 'Zócalo detrás de la piedra', sp_high: 'Alto (hasta los altos)', sp_h: 'Altura del zócalo',
     ov_door: 'Vuelo delante de la puerta', ov_box: 'Vuelo delante de la caja (sin puerta)', ov_end: 'Vuelo en punta libre', area: 'Área de piedra (aprox.)',
-    g_quartz: 'Cuarzo', g_granite: 'Granito', g_marble: 'Mármol', g_quartzite: 'Cuarcita', g_travertine: 'Travertino', g_other: 'Otros',
+    g_quartz: 'Cuarzo', g_granite: 'Granito', g_marble: 'Mármol', g_quartzite: 'Cuarcita', g_travertine: 'Travertino', g_other: 'Otros', g_custom: 'Mis texturas', tex_lib: 'Subir / elegir textura',
     remove: 'Quitar la encimera', legend_stone: 'piedra', legend_off: 'sin piedra'
   }
 };
@@ -169,6 +169,22 @@ function banT(k, vars) {
   return t;
 }
 function bancadaPedra(id) { return BANCADA_CATALOGO.find((p) => p.id === id) || BANCADA_CATALOGO[0]; }
+// Imagem da pedra: catálogo (assets/stones) ou textura própria (url, 29/11).
+function bancadaImg(p, thumb) {
+  if (p && p.url) return thumb ? (p.thumb || p.url) : p.url;
+  return 'assets/stones/' + (p && p.id) + (thumb ? '_thumb' : '') + '.jpg?v=1';
+}
+// Textura própria vira pedra do catálogo (aba "Minhas texturas"). tx = cópia
+// guardada no projeto (portal-65): { id, url, thumb, t: [w, h] mm, n }.
+function bancadaRegistraPropria(tx) {
+  if (!tx || !tx.id || !tx.url) return null;
+  const id = 'u:' + String(tx.id).replace(/^u:/, '');
+  let p = BANCADA_CATALOGO.find((q) => q.id === id);
+  if (!p) { p = { id, g: 'custom', r: 0.4 }; BANCADA_CATALOGO.push(p); }
+  const t = Array.isArray(tx.t) ? tx.t : [1000, 1000];
+  Object.assign(p, { url: tx.url, thumb: tx.thumb || tx.url, t: Number(t[0]) || 1000, th: Number(t[1]) || Number(t[0]) || 1000, n: { pt: tx.n || '', en: tx.n || '', es: tx.n || '' }, tex: tx });
+  return p;
+}
 function bancadaNome(p) {
   const lang = (typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'pt';
   return (p && p.n && (p.n[lang] || p.n.pt)) || '';
@@ -721,7 +737,7 @@ function bancadaAjustaAssembly(slot, assembly) {
 const BAN_TEX = (typeof window !== 'undefined') ? (window.__legnoStoneTex || (window.__legnoStoneTex = {})) : {};
 let banRedesenhoPend = false;
 function bancadaTextura(THREE, pedra, renderer) {
-  const url = 'assets/stones/' + pedra.id + '.jpg?v=1';
+  const url = bancadaImg(pedra);
   let t = BAN_TEX[url];
   if (!t) {
     t = BAN_TEX[url] = new THREE.TextureLoader().load(url, () => {
@@ -732,7 +748,7 @@ function bancadaTextura(THREE, pedra, renderer) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
     const tile = (Number(pedra.t) || 1500) / 1000;
-    t.repeat.set(1 / tile, 1 / tile);
+    t.repeat.set(1 / tile, 1 / ((Number(pedra.th) || Number(pedra.t) || 1500) / 1000));
   }
   try { if (renderer && renderer.capabilities) t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); } catch (e) { /* ok */ }
   return t;
@@ -899,11 +915,11 @@ function bancadaParaFoto(T, carregaTextura) {
   const pedra = bancadaPedra(cfg.pedra);
   let mapa = null;
   try {
-    mapa = carregaTextura ? carregaTextura('assets/stones/' + pedra.id + '.jpg?v=1') : null;
+    mapa = carregaTextura ? carregaTextura(bancadaImg(pedra)) : null;
     if (mapa) {
       const tile = (Number(pedra.t) || 1500) / 1000;
       mapa.wrapS = mapa.wrapT = T.RepeatWrapping;
-      mapa.repeat.set(1 / tile, 1 / tile);
+      mapa.repeat.set(1 / tile, 1 / ((Number(pedra.th) || Number(pedra.t) || 1500) / 1000));
     }
   } catch (e) { mapa = null; }
   return bancadaMontar(T, { foto: true, mapa });
@@ -1021,6 +1037,7 @@ function bancadaMudou() {
 // Salvar / abrir (portal-09) e projeto novo (portal-08)
 function getProjectBancadaForSave() { return projectBancada ? JSON.parse(JSON.stringify(projectBancada)) : null; }
 function restoreProjectBancada(v) {
+  if (v && v.pedra_tex) bancadaRegistraPropria(v.pedra_tex);
   projectBancada = bancadaNormaliza(v);
   banCache.chave = null;
   bancadaRecortes = {};
@@ -1149,7 +1166,8 @@ function renderJanelaBancada() {
   if (runs.length) h += '<p class="hint po-ban-dica">' + banEsc(banT('tip_3d')) + '</p>';
   // 1) pedra (abas por tipo)
   h += '<div class="po-ban-tit">' + banEsc(banT('stone')) + '</div><div class="po-ban-abas">' + BANCADA_GRUPOS.map((g) => '<button type="button" data-aba="' + g + '"' + (banAba === g ? ' class="ativo"' : '') + '>' + banEsc(banT('g_' + g)) + '</button>').join('') + '</div>';
-  h += '<div class="po-ban-grid">' + BANCADA_CATALOGO.filter((p) => p.g === banAba).map((p) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === p.id ? ' selected' : '') + '" data-pedra="' + p.id + '" title="' + banEsc(bancadaNome(p)) + '"><img src="assets/stones/' + p.id + '_thumb.jpg?v=1" alt="" loading="lazy"><span>' + banEsc(bancadaNome(p)) + '</span></button>').join('') + '</div>';
+  h += '<div class="po-ban-grid">' + BANCADA_CATALOGO.filter((p) => p.g === banAba).map((p) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === p.id ? ' selected' : '') + '" data-pedra="' + p.id + '" title="' + banEsc(bancadaNome(p)) + '"><img src="' + banEsc(bancadaImg(p, true)) + '" alt="" loading="lazy"><span>' + banEsc(bancadaNome(p)) + '</span></button>').join('')
+    + ((banAba === 'custom' && window.LegnoTexturas) ? '<button type="button" class="po-ban-pedra-card" data-ban-tex-lib="1"><span style="display:flex;align-items:center;justify-content:center;aspect-ratio:1;font-size:28px;color:#6e4527;background:#f2ede6;border-radius:6px">+</span><span>' + banEsc(banT('tex_lib')) + '</span></button>' : '') + '</div>';
   // 3) ajustes (fechado): só espessura e balanços
   let aj = '';
   aj += '<div class="po-geo-campos po-ban-opcoes">';
@@ -1221,6 +1239,16 @@ function abrirJanelaBancada() {
       const sp = t.closest('[data-splash]');
       if (sp) { const c = bancadaGaranteCfg(); c.splash = sp.dataset.splash; c.ativo = true; bancadaMudou(); return; }
       if (t.closest('[data-ban-ligar]')) { const c = bancadaGaranteCfg(); c.ativo = true; atualizaBotaoBancada(); bancadaMudou(); return; }
+      if (t.closest('[data-ban-tex-lib]') && window.LegnoTexturas) {
+        const atual = bancadaPedra(bancadaGaranteCfg().pedra);
+        window.LegnoTexturas.escolher({ modo: 'pedra', atual: atual && atual.tex }).then((tx) => {
+          if (!tx) return;
+          const p = bancadaRegistraPropria(tx);
+          if (!p) return;
+          const c = bancadaGaranteCfg(); c.pedra = p.id; c.pedra_tex = tx; c.ativo = true; bancadaMudou();
+        });
+        return;
+      }
       const pd = t.closest('[data-pedra]');
       if (pd) { const c = bancadaGaranteCfg(); c.pedra = pd.dataset.pedra; c.ativo = true; bancadaMudou(); return; }
       if (t.closest('[data-ban-remover]')) { const c = bancadaGaranteCfg(); c.ativo = false; bancadaRecortes = {}; atualizaBotaoBancada(); bancadaMudou(); }

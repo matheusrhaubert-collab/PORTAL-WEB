@@ -1461,6 +1461,37 @@ function createViewerComposition3D() {
   // atravessando a parede acima/abaixo da janela. Na malha, aresta interna é
   // sempre compartilhada por duas células coplanares (não desenha) e só o
   // contorno do vão sobra (desenha — é o requadro que se quer ver).
+  // TEXTURA DA PAREDE (29/11, Minhas texturas — portal-65): seg.tex = { url,
+  // t: [largura, altura] mm }. UV plano em metros: face de dentro/fora = ao
+  // longo da parede × altura; pontas e topo usam a espessura. A medida real
+  // da textura vale (não estica).
+  function aplicaTexturaParede(mesh, seg, p0) {
+    const tx = seg && seg.tex;
+    const L = (typeof window !== 'undefined') ? window.LegnoTexturas : null;
+    if (!tx || !tx.url || !L || !L.mapa || !mesh || !mesh.geometry || !seg.alongDir || !seg.intoDir) return;
+    const mapa = L.mapa(THREE, tx.url, { renderer });
+    if (!mapa) return;
+    const tw = (Number(tx.t && tx.t[0]) || 1000) / 1000, th = (Number(tx.t && tx.t[1]) || Number(tx.t && tx.t[0]) || 1000) / 1000;
+    const geo = mesh.geometry, pos = geo.attributes.position;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const nor = geo.attributes.normal;
+    const ax = seg.alongDir.x || 0, az = seg.alongDir.z || 0, ix = seg.intoDir.x || 0, iz = seg.intoDir.z || 0;
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) - p0.x, y = pos.getY(i), z = pos.getZ(i) - p0.z;
+      const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
+      const ponta = Math.abs(nx * ax + nz * az) > 0.7;
+      const al = x * ax + z * az, es = x * ix + z * iz;
+      let u, v;
+      if (Math.abs(ny) > 0.7) { u = al; v = es; } else { u = ponta ? es : al; v = y; }
+      uv[i * 2] = u / tw; uv[i * 2 + 1] = v / th;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    mesh.material.map = mapa;
+    mesh.material.color.setScalar(0.92);
+    mesh.material.needsUpdate = true;
+  }
+
   function makeWallPrism(footprint, ceilingH, intoDir, alongDir, openings, origin, thick) {
     const [A, B, C, D] = footprint;
     const h = Math.max(ceilingH, 0.01);
@@ -1915,6 +1946,7 @@ function createViewerComposition3D() {
         // duplo toque "mostra essa parede de frente" (iPad) saber qual parede
         // ativar sem depender de nenhum módulo estar em cima dela.
         wallSurface.userData.wallIndex = seg.wallIndex;
+        try { aplicaTexturaParede(wallSurface, seg, p0); } catch (e) { console.warn('[textura parede]', e); }
         group.add(wallSurface);
         cutawayItens.push({ obj: wallSurface, ix, iz, px: A.x, pz: A.z, h: ceilingH });
       }
@@ -2400,7 +2432,9 @@ function createViewerComposition3D() {
         // quero colocar uma baixa ele não deixa"): o editor já gravava
         // ceilingMm por parede, mas o 3D usava o pé-direito do ambiente pra
         // todas. null = segue o ambiente.
-        ceilingM: wall.ceilingMm > 0 ? wall.ceilingMm / 1000 : null
+        ceilingM: wall.ceilingMm > 0 ? wall.ceilingMm / 1000 : null,
+        // textura própria da parede (29/11, portal-65)
+        tex: wall.tex || null
       }));
       const envGroup = buildRoomEnvironmentMultiWall(segments, room);
       // Botão "Camadas" (02/09, pedido do Matt: "incluir... paredes como...

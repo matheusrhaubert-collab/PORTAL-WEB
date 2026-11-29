@@ -36,7 +36,8 @@ const GEO_TXT = {
     dup: 'Duplicar', del: 'Remover', steps: 'degraus', floor: 'Chão (solto)', rot: 'Giro', wall_n: 'Parede {n}',
     t_pilar: 'Pilar', t_coluna_redonda: 'Coluna redonda', t_viga: 'Viga', t_sanca: 'Sanca / rebaixo', t_chase: 'Caixa de tubulação',
     t_mureta: 'Mureta', t_arco: 'Arco de passagem', t_nicho: 'Nicho', t_escada_reta: 'Escada reta', t_corrimao: 'Corrimão', t_lareira: 'Lareira',
-    t_bancada: 'Bancada (pedra)', stone: 'Pedra (cor do box inteiro)', thick: 'Altura / espessura'
+    t_bancada: 'Bancada (pedra)', stone: 'Pedra (cor do box inteiro)', thick: 'Altura / espessura',
+    t_imagem: 'Quadro / TV / imagem', tex: 'Textura própria', tex_pick: 'Escolher', tex_none: 'Cor da parede', tex_off: 'Tirar', img: 'Imagem', img_pick: 'Escolher imagem', img_none: 'Nenhuma imagem ainda', modo: 'Tipo', m_quadro: 'Quadro com moldura', m_tv: 'TV (tela)', m_painel: 'Painel / adesivo', moldura: 'Moldura', mo_preta: 'Preta', mo_branca: 'Branca', mo_madeira: 'Madeira', mo_dourada: 'Dourada', tex_hint: 'Textura enviada por você (Minhas texturas). A medida real dela vale aqui.'
   },
   en: {
     btn: 'Geometry', title: 'Wall geometry', subtitle: 'Building elements — same color as the wall, not in the quote. Pick one to add on the active wall. In 3D: click to select, drag to move (onto another wall or freestanding on the floor), red arrows stretch, Delete removes.',
@@ -47,7 +48,8 @@ const GEO_TXT = {
     dup: 'Duplicate', del: 'Remove', steps: 'steps', floor: 'Floor (freestanding)', rot: 'Rotation', wall_n: 'Wall {n}',
     t_pilar: 'Pillar', t_coluna_redonda: 'Round column', t_viga: 'Beam', t_sanca: 'Soffit / bulkhead', t_chase: 'Pipe chase',
     t_mureta: 'Half wall', t_arco: 'Archway', t_nicho: 'Niche', t_escada_reta: 'Straight stairs', t_corrimao: 'Handrail', t_lareira: 'Fireplace',
-    t_bancada: 'Countertop (stone)', stone: 'Stone (color of the whole box)', thick: 'Height / thickness'
+    t_bancada: 'Countertop (stone)', stone: 'Stone (color of the whole box)', thick: 'Height / thickness',
+    t_imagem: 'Picture / TV / image', tex: 'Custom texture', tex_pick: 'Choose', tex_none: 'Wall color', tex_off: 'Remove', img: 'Image', img_pick: 'Choose image', img_none: 'No image yet', modo: 'Type', m_quadro: 'Framed picture', m_tv: 'TV (screen)', m_painel: 'Panel / decal', moldura: 'Frame', mo_preta: 'Black', mo_branca: 'White', mo_madeira: 'Wood', mo_dourada: 'Gold', tex_hint: 'Texture you uploaded (My textures). Its real size is used here.'
   },
   es: {
     btn: 'Geometría', title: 'Geometría de la pared', subtitle: 'Elementos de la construcción — mismo color de la pared, fuera del presupuesto. Elige uno para agregar en la pared activa. En el 3D: clic para seleccionar, arrastra para mover (a otra pared o suelto en el piso), las flechas rojas estiran, Supr elimina.',
@@ -58,7 +60,8 @@ const GEO_TXT = {
     dup: 'Duplicar', del: 'Quitar', steps: 'escalones', floor: 'Piso (suelto)', rot: 'Giro', wall_n: 'Pared {n}',
     t_pilar: 'Pilar', t_coluna_redonda: 'Columna redonda', t_viga: 'Viga', t_sanca: 'Plafón / bajada', t_chase: 'Caja de tuberías',
     t_mureta: 'Muro bajo', t_arco: 'Arco de paso', t_nicho: 'Nicho', t_escada_reta: 'Escalera recta', t_corrimao: 'Pasamanos', t_lareira: 'Chimenea',
-    t_bancada: 'Encimera (piedra)', stone: 'Piedra (color de todo el bloque)', thick: 'Alto / espesor'
+    t_bancada: 'Encimera (piedra)', stone: 'Piedra (color de todo el bloque)', thick: 'Alto / espesor',
+    t_imagem: 'Cuadro / TV / imagen', tex: 'Textura propia', tex_pick: 'Elegir', tex_none: 'Color de la pared', tex_off: 'Quitar', img: 'Imagen', img_pick: 'Elegir imagen', img_none: 'Ninguna imagen todavía', modo: 'Tipo', m_quadro: 'Cuadro con marco', m_tv: 'TV (pantalla)', m_painel: 'Panel / vinilo', moldura: 'Marco', mo_preta: 'Negro', mo_branca: 'Blanco', mo_madeira: 'Madera', mo_dourada: 'Dorado', tex_hint: 'Textura subida por ti (Mis texturas). Se usa su medida real.'
   }
 };
 function geoT(k, vars) {
@@ -85,7 +88,8 @@ const GEO_ICONES = {
   escada_reta: '<path d="M3 21h4v-4h4v-4h4V9h4V5h2"/>',
   corrimao: '<path d="M3 9h18"/><path d="M6 9v4M18 9v4M12 9v4"/><path d="M3 21h18"/>',
   lareira: '<path d="M5 21V8h14v13"/><path d="M3 8h18"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/>',
-  bancada: '<path d="M3 8l3-3h15l-3 3z"/><path d="M3 8h15v4H3z"/><path d="M18 8l3-3v4l-3 3"/>'
+  bancada: '<path d="M3 8l3-3h15l-3 3z"/><path d="M3 8h15v4H3z"/><path d="M18 8l3-3v4l-3 3"/>',
+  imagem: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M6 14l4-4 3 3 2-2 3 3"/><circle cx="15.5" cy="7.8" r="1.2"/><path d="M9 20h6"/>'
 };
 
 // Campos de cada tipo: [chave do elemento, rótulo]. 'y' só onde faz sentido.
@@ -105,9 +109,13 @@ const GEO_TIPOS = {
   // largura, altura e profundidade, com as mesmas cores do countertop, escolher a cor pro box
   // todo"). Pedras = BANCADA_CATALOGO do portal-30; padrão = a pedra da bancada do projeto.
   bancada:        { campos: [['w', 'length'], ['d', 'd'], ['h', 'thick'], ['y', 'y']], extra: 'pedra',
-    def: () => ({ w: 1500, d: 635, h: 30, y: 884, p: { pedra: (typeof projectBancada !== 'undefined' && projectBancada && projectBancada.pedra) || null } }) }
+    def: () => ({ w: 1500, d: 635, h: 30, y: 884, p: { pedra: (typeof projectBancada !== 'undefined' && projectBancada && projectBancada.pedra) || null } }) },
+  // QUADRO / TV / IMAGEM (29/11, Matt: "pra colocar dentro da tv ou quadro") — a
+  // imagem (Minhas texturas, portal-65) vai ESTICADA na frente, sem repetir.
+  imagem:         { campos: [['w', 'w'], ['h', 'h'], ['d', 'd'], ['y', 'y']], extra: 'imagem',
+    def: () => ({ w: 1000, d: 40, h: 600, y: 1200, p: { modo: 'quadro', moldura: 'preta', tex: null } }) }
 };
-const GEO_ORDEM = ['pilar', 'coluna_redonda', 'viga', 'sanca', 'chase', 'mureta', 'arco', 'nicho', 'escada_reta', 'corrimao', 'lareira', 'bancada'];
+const GEO_ORDEM = ['pilar', 'coluna_redonda', 'viga', 'sanca', 'chase', 'mureta', 'arco', 'nicho', 'escada_reta', 'corrimao', 'lareira', 'bancada', 'imagem'];
 let geoPedraAba = null;   // aba de pedras aberta no painel da bancada
 
 // Material de pedra do box (mesma textura da bancada): na vista 3D usa o cache do
@@ -119,8 +127,8 @@ function geoMatPedra(THREE, ctx, el) {
   let mapa = null;
   try {
     if (ctx && ctx.carregaTextura) {
-      mapa = ctx.carregaTextura('assets/stones/' + pedra.id + '.jpg?v=1');
-      if (mapa) { const tile = (Number(pedra.t) || 1500) / 1000; mapa.wrapS = mapa.wrapT = THREE.RepeatWrapping; mapa.repeat.set(1 / tile, 1 / tile); }
+      mapa = ctx.carregaTextura(typeof bancadaImg === 'function' ? bancadaImg(pedra) : 'assets/stones/' + pedra.id + '.jpg?v=1');
+      if (mapa) { const tile = (Number(pedra.t) || 1500) / 1000; mapa.wrapS = mapa.wrapT = THREE.RepeatWrapping; mapa.repeat.set(1 / tile, 1 / ((Number(pedra.th) || Number(pedra.t) || 1500) / 1000)); }
     } else if (!(ctx && ctx.foto) && typeof bancadaTextura === 'function') {
       mapa = bancadaTextura(THREE, pedra, ctx && ctx.renderer);
     }
@@ -144,6 +152,35 @@ function geoNovoId() { return 'g' + Date.now().toString(36) + Math.random().toSt
 
 function geoParedes() {
   try { return (typeof getProjectWallGeometry === 'function' ? getProjectWallGeometry() : []) || []; } catch (e) { return []; }
+}
+
+// 29/11 (Matt: "deixa ela ser inserida naquela tela e faz ela se comportar como
+// uma decoração"): o cartão "Bancada (pedra)" insere o MÓDULO de decoração
+// "Countertop Stone Block" (migration 362) — colide, arrasta, reposiciona com o
+// botão direito, duplica, agrupa como qualquer módulo; cor = pedra (mesmas da
+// bancada), já com a pedra da bancada do projeto. Sem a 362 cai no box antigo.
+async function adicionarBlocoPedra() {
+  const mod = (typeof allModules !== 'undefined' ? allModules : []).find((m) => m.name === 'Countertop Stone Block');
+  if (!mod || typeof insertProjectModuleDefault !== 'function') return false;
+  geoFecharJanela();
+  const slot = await insertProjectModuleDefault(mod.id);
+  if (!slot) return true;
+  try {
+    slot.floor_height_mm = 884;   // altura de bancada (34¾" até o topo de 30 mm) — muda nas setas/painel
+    const pedraId = typeof projectBancada !== 'undefined' && projectBancada && projectBancada.pedra;
+    const pedra = pedraId && typeof bancadaPedra === 'function' ? bancadaPedra(pedraId) : null;
+    const roleId = Object.keys(slot.colorsByRole || {})[0];
+    if (pedra && roleId) {
+      const opts = (slot.colorOptionsByRole && slot.colorOptionsByRole[roleId]) || [];
+      const cor = opts.find((c) => c.name === 'Stone · ' + ((pedra.n && pedra.n.en) || ''));
+      if (cor && typeof updateProjectSlotColor === 'function') updateProjectSlotColor(slot, roleId, cor);
+    }
+    if (typeof markProjectDirty === 'function') markProjectDirty();
+    if (typeof renderProjectCanvas === 'function') renderProjectCanvas();
+    const w = document.getElementById('po-proj-3d-wrap');
+    if (w && w.style.display !== 'none' && typeof generateProject3D === 'function') generateProject3D();
+  } catch (e) { console.warn('[bloco de pedra]', e); }
+  return true;
 }
 
 function adicionarGeometria(tipo) {
@@ -208,6 +245,9 @@ function geometriaMontar(THREE, ctx) {
   const raiz = new THREE.Group();
   raiz.userData.isGeometria = true;
   const matParede = new THREE.MeshStandardMaterial({ color: ctx.wallColor, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  // TEXTURA PRÓPRIA (29/11, portal-65): elemento com p.tex troca o material da
+  // parede pelo dele; o UV é refeito em metros / medida real da textura no fim.
+  let matBase = matParede;
   const matEscuro = new THREE.MeshStandardMaterial({ color: 0x2b2a28, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   const matPedra = new THREE.MeshStandardMaterial({ color: 0x8d8780, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   const matLinha = new THREE.LineBasicMaterial({ color: 0x9c968b });
@@ -221,7 +261,7 @@ function geometriaMontar(THREE, ctx) {
   };
   const caixa = (g, x0, y0, z0, w, h, d, mat) => {
     if (!(w > 0.0005 && h > 0.0005 && d > 0.0005)) return null;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || matParede);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || matBase);
     m.position.set(x0 + w / 2, y0 + h / 2, z0 + d / 2);
     g.add(comContorno(m));
     return m;
@@ -230,7 +270,7 @@ function geometriaMontar(THREE, ctx) {
     const geo = new THREE.CylinderGeometry(r, r, len, 28);
     if (eixo === 'x') geo.rotateZ(Math.PI / 2);
     if (eixo === 'z') geo.rotateX(Math.PI / 2);
-    const m = new THREE.Mesh(geo, mat || matParede);
+    const m = new THREE.Mesh(geo, mat || matBase);
     m.position.set(cx, cy, cz);
     g.add(comContorno(m));
     return m;
@@ -240,6 +280,9 @@ function geometriaMontar(THREE, ctx) {
     const w = (Number(el.w_mm) || 0) / 1000, h = (Number(el.h_mm) || 0) / 1000, d = (Number(el.d_mm) || 0) / 1000;
     const g = new THREE.Group();
     const p = el.p || {};
+    const texL = (window.LegnoTexturas && el.tipo !== 'imagem' && p.tex && p.tex.url) ? window.LegnoTexturas : null;
+    const mapaTex = texL ? texL.mapa(THREE, p.tex.url, ctx) : null;
+    matBase = mapaTex ? new THREE.MeshStandardMaterial({ map: mapaTex, color: 0xffffff, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }) : matParede;
     switch (el.tipo) {
       case 'pilar': case 'chase': case 'viga': case 'sanca': case 'mureta':
         caixa(g, 0, 0, 0, w, h, d);
@@ -267,7 +310,7 @@ function geometriaMontar(THREE, ctx) {
           const folga = 0.001;
           // Duas placas planas (frente e trás, sem faces laterais pra não
           // aparecer "fresta") + a faixa curva do intradorso.
-          const mat = matParede.clone();
+          const mat = matBase.clone();
           mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -1;
           [folga, -esp - folga].forEach((z) => {
             const pg = new THREE.ShapeGeometry(sh, 48);
@@ -285,7 +328,7 @@ function geometriaMontar(THREE, ctx) {
           const tg = new THREE.BufferGeometry();
           tg.setAttribute('position', new THREE.Float32BufferAttribute(tira, 3));
           tg.computeVertexNormals();
-          g.add(new THREE.Mesh(tg, matParede));
+          g.add(new THREE.Mesh(tg, matBase));
           const pts = [];
           for (let i = 0; i <= 48; i++) { const a = Math.PI * i / 48; pts.push(new THREE.Vector3(w / 2 + r * Math.cos(a), h - r + r * Math.sin(a), 0)); }
           [folga, -esp - folga].forEach((z) => {
@@ -318,7 +361,7 @@ function geometriaMontar(THREE, ctx) {
         pts.pop();
         const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(fx(x), y)));
         if (d > 0.01) {
-          g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), matParede));
+          g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), matBase));
           // Contorno feito à mão: o EdgesGeometry riscava a diagonal da
           // triangulação (cantos internos dos degraus ficam alinhados).
           const seg = [];
@@ -352,9 +395,35 @@ function geometriaMontar(THREE, ctx) {
         if (!(w > 0.0005 && h > 0.0005 && d > 0.0005)) break;
         const geo = new THREE.BoxGeometry(w, h, d);
         geoUvMetros(geo, w, h, d);
-        const m = new THREE.Mesh(geo, geoMatPedra(THREE, ctx, el) || matParede);
+        const m = new THREE.Mesh(geo, (p.tex && p.tex.url) ? matBase : (geoMatPedra(THREE, ctx, el) || matParede));
         m.position.set(w / 2, h / 2, d / 2);
         g.add(ctx && ctx.foto ? m : comContorno(m));
+        break;
+      }
+      case 'imagem': {
+        if (!(w > 0.01 && h > 0.01)) break;
+        const modo = p.modo || 'quadro';
+        const mapa = (window.LegnoTexturas && p.tex && p.tex.url) ? window.LegnoTexturas.mapa(THREE, p.tex.url, ctx) : null;
+        const matImg = new THREE.MeshStandardMaterial({ map: mapa, color: mapa ? 0xffffff : (modo === 'tv' ? 0x1a1b1d : 0xdcd8d0), roughness: modo === 'tv' ? 0.22 : 0.6, metalness: 0 });
+        if (modo === 'tv' && mapa) { matImg.emissive = new THREE.Color(0xffffff); matImg.emissiveMap = mapa; matImg.emissiveIntensity = 0.35; }
+        const corMold = { preta: 0x1c1c1c, branca: 0xf3f1ec, madeira: 0x8a5a36, dourada: 0xb08d4a }[p.moldura] || 0x1c1c1c;
+        const matM = new THREE.MeshStandardMaterial({ color: modo === 'tv' ? 0x111214 : corMold, roughness: modo === 'tv' ? 0.35 : 0.55, metalness: modo === 'tv' ? 0.2 : 0 });
+        const dd = Math.max(d, 0.004);
+        let bw = 0, zImg = dd + 0.0015;
+        if (modo === 'tv') { caixa(g, 0, 0, 0, w, h, dd, matM); bw = Math.min(0.012, w * 0.02, h * 0.02); }
+        else if (modo === 'quadro') {
+          bw = Math.min(0.045, w * 0.08, h * 0.08);
+          caixa(g, 0, 0, 0, w, bw, dd, matM); caixa(g, 0, h - bw, 0, w, bw, dd, matM);
+          caixa(g, 0, bw, 0, bw, h - 2 * bw, dd, matM); caixa(g, w - bw, bw, 0, bw, h - 2 * bw, dd, matM);
+          caixa(g, bw, bw, 0, w - 2 * bw, h - 2 * bw, Math.min(0.006, dd), matM);   // fundo
+          zImg = Math.min(0.006, dd) + 0.0015;
+        } else caixa(g, 0, 0, 0, w, h, dd, matParede);
+        const iw = w - 2 * bw, ih = h - 2 * bw;
+        if (iw > 0.005 && ih > 0.005) {
+          const pl = new THREE.Mesh(new THREE.PlaneGeometry(iw, ih), matImg);
+          pl.position.set(w / 2, h / 2, zImg);
+          g.add(pl);
+        }
         break;
       }
       case 'lareira': {
@@ -364,7 +433,7 @@ function geometriaMontar(THREE, ctx) {
         // Corpo num bloco só (sem emenda entre as partes): contorno em "U
         // invertido" com a boca da lareira, extrudado na profundidade.
         const sh = new THREE.Shape([[0, 0], [xl, 0], [xl, fh], [xl + fw, fh], [xl + fw, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => new THREE.Vector2(x, y)));
-        if (d > 0.01) g.add(comContorno(new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), matParede)));
+        if (d > 0.01) g.add(comContorno(new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), matBase)));
         caixa(g, xl, 0, 0, fw, fh, d - rec, matEscuro);    // fundo da boca (escuro)
         const yM = Math.min(1.37, h - 0.12);
         caixa(g, -0.08, yM, 0, w + 0.16, 0.06, d + 0.08);  // prateleira (mantel)
@@ -373,6 +442,7 @@ function geometriaMontar(THREE, ctx) {
       }
       default: return null;
     }
+    if (mapaTex && texL) texL.uvNoGrupo(g, mapaTex, p.tex);
     // Realce de seleção (contorno vermelho, igual módulo) — nasce escondido;
     // geoMostraSelecao liga no selecionado sem refazer a cena.
     try {
@@ -519,11 +589,23 @@ function renderJanelaGeometria() {
         const nome = (q) => (typeof bancadaNome === 'function' ? bancadaNome(q) : q.id);
         extra = '<div class="po-geo-pedras"><div class="po-geo-pedras-tit">' + esc(geoT('stone')) + (atual ? ': <b>' + esc(nome(atual)) + '</b>' : '') + '</div>'
           + '<div class="po-geo-pedras-abas">' + grupos.map((gq) => '<button type="button" data-gaba="' + gq + '"' + (geoPedraAba === gq ? ' class="ativo"' : '') + '>' + esc(typeof banT === 'function' ? banT('g_' + gq) : gq) + '</button>').join('') + '</div>'
-          + '<div class="po-geo-pedras-grid">' + BANCADA_CATALOGO.filter((q) => q.g === geoPedraAba).map((q) => '<button type="button" data-gpedra="' + q.id + '" title="' + esc(nome(q)) + '"' + (atual && atual.id === q.id ? ' class="sel"' : '') + '><img src="assets/stones/' + q.id + '_thumb.jpg?v=1" alt="" loading="lazy"><span>' + esc(nome(q)) + '</span></button>').join('') + '</div></div>';
+          + '<div class="po-geo-pedras-grid">' + BANCADA_CATALOGO.filter((q) => q.g === geoPedraAba).map((q) => '<button type="button" data-gpedra="' + q.id + '" title="' + esc(nome(q)) + '"' + (atual && atual.id === q.id ? ' class="sel"' : '') + '><img src="' + (typeof bancadaImg === 'function' ? bancadaImg(q, true) : 'assets/stones/' + q.id + '_thumb.jpg?v=1') + '" alt="" loading="lazy"><span>' + esc(nome(q)) + '</span></button>').join('') + '</div></div>';
+      } else if (T.extra === 'imagem') {
+        const tx = el.p.tex;
+        const so = (v, k, ks) => '<select data-p="' + k + '">' + ks.map((o) => '<option value="' + o + '"' + ((el.p[k] || ks[0]) === o ? ' selected' : '') + '>' + esc(geoT(v + o)) + '</option>').join('') + '</select>';
+        extra = '<label>' + esc(geoT('modo')) + so('m_', 'modo', ['quadro', 'tv', 'painel']) + '</label>'
+          + ((el.p.modo || 'quadro') === 'quadro' ? '<label>' + esc(geoT('moldura')) + so('mo_', 'moldura', ['preta', 'branca', 'madeira', 'dourada']) + '</label>' : '')
+          + '<div class="po-geo-tex"><span>' + esc(geoT('img')) + ':</span>' + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt=""><b>' + esc(tx.n || '') + '</b>' : '<em>' + esc(geoT('img_none')) + '</em>')
+          + '<button type="button" class="secondary" data-geo-tex="' + el.id + '" data-geo-tex-modo="imagem">' + esc(geoT('img_pick')) + '</button></div>';
       } else if (T.extra === 'sobe') {
         const n = Math.max(2, Math.round((Number(el.h_mm) || 0) / 190));
         extra = '<label>' + esc(geoT('goes_up')) + '<select data-p="sobe"><option value="direita"' + (el.p.sobe !== 'esquerda' ? ' selected' : '') + '>' + esc(geoT('right')) + '</option><option value="esquerda"' + (el.p.sobe === 'esquerda' ? ' selected' : '') + '>' + esc(geoT('left')) + '</option></select></label>'
           + '<p class="hint">' + n + ' ' + esc(geoT('steps')) + '</p>';
+      }
+      if (T.extra !== 'imagem' && window.LegnoTexturas) {
+        const tx = el.p.tex;
+        extra += '<div class="po-geo-tex" title="' + esc(geoT('tex_hint')) + '"><span>' + esc(geoT('tex')) + ':</span>' + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt=""><b>' + esc(tx.n || '') + '</b><button type="button" class="secondary" data-geo-tex-off="' + el.id + '">' + esc(geoT('tex_off')) + '</button>' : '<em>' + esc(el.tipo === 'bancada' ? geoT('stone') : geoT('tex_none')) + '</em>')
+          + '<button type="button" class="secondary" data-geo-tex="' + el.id + '">' + esc(geoT('tex_pick')) + '</button></div>';
       }
       corpo = '<div class="po-geo-campos"><label>' + esc(geoT('wall')) + '<select data-wall>' + opts + '</select></label>' + campos + extra + '</div>'
         + '<div class="po-geo-acoes"><button type="button" class="secondary" data-dup="' + el.id + '">' + esc(geoT('dup')) + '</button><button type="button" class="secondary po-geo-del" data-del="' + el.id + '">' + esc(geoT('del')) + '</button></div>';
@@ -567,13 +649,39 @@ function abrirJanelaGeometria(compacto) {
     m.addEventListener('click', (ev) => {
       if (ev.target.closest('.po-geo-fechar')) { fechar(); return; }
       const add = ev.target.closest('[data-add]');
-      if (add) { if (add.dataset.add === 'bancada') geoPedraAba = null; adicionarGeometria(add.dataset.add); renderJanelaGeometria(); return; }
+      if (add && add.dataset.add === 'bancada') {
+        adicionarBlocoPedra().then((ok) => { if (!ok) { geoPedraAba = null; adicionarGeometria('bancada'); renderJanelaGeometria(); } });
+        return;
+      }
+      if (add) { adicionarGeometria(add.dataset.add); renderJanelaGeometria(); return; }
       const aba = ev.target.closest('[data-gaba]');
       if (aba) { geoPedraAba = aba.dataset.gaba; renderJanelaGeometria(); return; }
       const gp = ev.target.closest('[data-gpedra]');
       if (gp) {
         const it = gp.closest('.po-geo-item'); const el = it && achar(it.dataset.id);
-        if (el) { el.p = el.p || {}; el.p.pedra = gp.dataset.gpedra; geometriaMudou(); renderJanelaGeometria(); }
+        if (el) { el.p = el.p || {}; el.p.pedra = gp.dataset.gpedra; { const pq = (typeof bancadaPedra === 'function') ? bancadaPedra(el.p.pedra) : null; if (pq && pq.tex) el.p.tex = pq.tex; else delete el.p.tex; } geometriaMudou(); renderJanelaGeometria(); }
+        return;
+      }
+      // TEXTURA PRÓPRIA / IMAGEM (29/11) — Minhas texturas (portal-65)
+      const gto = ev.target.closest('[data-geo-tex-off]');
+      if (gto) {
+        const el = achar(gto.dataset.geoTexOff);
+        if (el && el.p) { delete el.p.tex; geometriaMudou(); renderJanelaGeometria(); }
+        return;
+      }
+      const gt = ev.target.closest('[data-geo-tex]');
+      if (gt && window.LegnoTexturas) {
+        const el = achar(gt.dataset.geoTex);
+        if (!el) return;
+        const ehImg = gt.dataset.geoTexModo === 'imagem';
+        window.LegnoTexturas.escolher({ modo: ehImg ? 'imagem' : 'textura', atual: el.p && el.p.tex }).then((tx) => {
+          if (!tx) return;
+          el.p = el.p || {};
+          el.p.tex = tx;
+          // imagem: altura segue a proporção da foto (a largura fica)
+          if (ehImg && tx.px && tx.px[0] > 0 && tx.px[1] > 0) el.h_mm = Math.max(50, Math.round((Number(el.w_mm) || 1000) * tx.px[1] / tx.px[0]));
+          geometriaMudou(); renderJanelaGeometria();
+        });
         return;
       }
       const sel = ev.target.closest('[data-sel]');
@@ -642,7 +750,9 @@ function abrirJanelaGeometria(compacto) {
       + '.po-geo-pedras-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-height:210px;overflow:auto}'
       + '.po-geo-pedras-grid button{display:flex;flex-direction:column;gap:2px;padding:3px;border:2px solid transparent;border-radius:8px;background:#f7f4ef;cursor:pointer;color:#2b2621}'
       + '.po-geo-pedras-grid button.sel{border-color:#6e4527}.po-geo-pedras-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:5px;display:block}'
-      + '.po-geo-pedras-grid span{font-size:9.5px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+      + '.po-geo-pedras-grid span{font-size:9.5px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '.po-geo-tex{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#5c564d;margin-top:4px}.po-geo-tex img{width:34px;height:34px;object-fit:cover;border-radius:5px;border:1px solid #d8d0c4}'
+      + '.po-geo-tex b{font-weight:600;color:#2b2621;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.po-geo-tex button{padding:3px 10px;font-size:12px}';
     document.head.appendChild(st);
   }
   m.querySelector('h2').textContent = geoT('title');

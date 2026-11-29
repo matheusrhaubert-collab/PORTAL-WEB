@@ -2367,6 +2367,40 @@ const Viewer3D = (function () {
     '#6b4f3a': { metal: 0.03, rough: 0.60 }, // Decor Madeira
   };
 
+  // UV em "ladrilhos" de 1,5 m (as pedras da bancada valem 1500 mm por imagem):
+  // cada face recebe o tamanho real, a pedra sai na escala certa em qualquer medida.
+  function uvPedraDecor(geo, w, h, d) {
+    const uv = geo.attributes.uv; if (!uv) return;
+    const L = 1.5, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // px nx py ny pz nz
+    for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / L, uv.getY(i) * tam[f][1] / L); }
+    uv.needsUpdate = true;
+  }
+  const pedraTexCache = {};
+  let pedraRedesenho = false;
+  function pedraTex(url) {
+    if (!url) return null;
+    let t = pedraTexCache[url];
+    if (!t) {
+      // quando a imagem chega, redesenha a cena uma vez (o editor não desenha em loop)
+      t = pedraTexCache[url] = new THREE.TextureLoader().load(url, () => {
+        if (pedraRedesenho) return; pedraRedesenho = true;
+        setTimeout(() => { pedraRedesenho = false; try { if (typeof window.generateProject3D === 'function') window.generateProject3D(); } catch (e) { /* ok */ } }, 60);
+      });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
+    }
+    return t;
+  }
+  function buildDecorPedra(w, h, d, part) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    uvPedraDecor(geo, w, h, d);
+    geo.translate(0, h / 2, 0);
+    const c = (part && part.color) || {};
+    const comTextura = !(typeof estiloDesenho !== 'undefined' && estiloDesenho && estiloDesenho.textura === false);
+    const tex = comTextura ? pedraTex(c.texture_url) : null;
+    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, color: tex ? 0xffffff : (c.swatch_hex || '#d9d4cc'), roughness: 0.4, metalness: 0 }));
+  }
+
   function resolveDecorMaterials(color) {
     const hex = (color && color.swatch_hex) || '#c9cdd1';
     const hint = DECOR_SWATCH_MATERIAL_HINTS[String(hex).toLowerCase()] || { metal: 0.5, rough: 0.4 };
@@ -3729,6 +3763,8 @@ const Viewer3D = (function () {
     decor_cano: buildDecorCano,
     decor_cano_saida: buildDecorCanoSaida,
     decor_abertura: buildDecorAbertura,
+    // BLOCO DE PEDRA (29/11, migration 362): caixa com a textura da cor (Stone · …)
+    decor_pedra: (w, h, d, mats, part) => buildDecorPedra(w, h, d, part),
     // Modelo 3D pronto (.glb, 28/11) — js/decor-glb.js; recebe a peça (model_path)
     decor_glb: (w, h, d, mats, part) => (window.LegnoDecorGLB
       ? window.LegnoDecorGLB.build(w, h, d, part)
