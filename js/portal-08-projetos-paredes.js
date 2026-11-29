@@ -3006,6 +3006,15 @@ function handleProject3DFloorMove(state, slot, ev) {
   xMm = solved.x;
   zMm = solved.y;
 
+  // ÍMÃ DO CHÃO (2026-11-29, ver portal-57-ima.js): encosta/alinha com o
+  // módulo ou parede mais perto. Membros do grupo arrastado ficam de fora.
+  if (typeof projectFloorMagnetSnap === 'function') {
+    const ignorar = state.groupCoDrag ? new Set(state.groupCoDrag.map((m) => m.id)) : null;
+    const ima = projectFloorMagnetSnap(slot, xMm, zMm, ignorar);
+    xMm = ima.x;
+    zMm = ima.z;
+  }
+
   // ---------- VOLTAR PRO ENCOSTO DA PAREDE ----------
   // 2026-08-13, Matt: "agora saiu de uma parede foi pro piso mas nao volta pra
   // parede nem pra outras. preciso que ele pule de uma pra outra. ir e voltar."
