@@ -3240,7 +3240,10 @@ async function cxGetProjectStoreForSave(opts) {
     }
     const tr = await supabaseClient.rpc('account_tree');
     if (tr.error) return null;
-    const lojas = (tr.data || []).filter((a) => a.kind !== 'factory' && a.status !== 'draft' && a.status !== 'rejected')
+    // 29/11 (Matt: "esses são os únicos dealers... mas nos filtros aparece Mr. Manatee"): loja SUSPENSA
+    // (dealer que virou vendedor de outra loja) não aparece mais aqui — os 6 projetos da Ross and Sandra
+    // tinham sido salvos nela e ela voltava pra caixa DEALER da Central.
+    const lojas = (tr.data || []).filter((a) => a.kind !== 'factory' && a.status !== 'draft' && a.status !== 'rejected' && a.status !== 'suspended')
       .sort((a, b) => String(a.trade_name || a.legal_name || '').localeCompare(String(b.trade_name || b.legal_name || '')));
     const fab = (tr.data || []).find((a) => a.kind === 'factory');
     cxCss();
