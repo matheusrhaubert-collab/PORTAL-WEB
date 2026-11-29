@@ -21,6 +21,43 @@
   const colarOrig = pasteProjectSlotAtClient;
   let grupoCopiado = null; // { anchorId, itens: [{ slot, box }], groupName, eraGrupo }
 
+  // COLAR EM CIMA DE UM MÓVEL (29/11, Matt: "decoração não funciona com
+  // Ctrl+C e Ctrl+V"). O colar ia pro chão (ou parede) embaixo do mouse,
+  // ignorando os móveis — com o mouse em cima da mesa, o monitor colado caía
+  // no chão, escondido DENTRO da mesa. Agora, se o mouse está em cima de um
+  // módulo, a cópia fica solta em CIMA dele, no ponto do mouse, com o mesmo
+  // giro do original.
+  function topoSobMouse(x, y) {
+    try {
+      if (!ViewerProjectEdit || !ViewerProjectEdit.pickAssemblyAt || !ViewerProjectEdit.intersectPlaneAtClient) return null;
+      const hit = ViewerProjectEdit.pickAssemblyAt(x, y, (typeof projectActiveWallIndex !== 'undefined') ? projectActiveWallIndex : 0);
+      const alvo = hit && hit.slotId != null ? projectSlots.find((s) => s.id === hit.slotId) : null;
+      const b = alvo ? projectSlotWorldBox3D(alvo) : null;
+      if (!b) return null;
+      const yTopo = b.yMax + ((alvo.placement === 'floor') ? Number(alvo.fineOffsetYMm || 0) : 0);
+      const p = ViewerProjectEdit.intersectPlaneAtClient(x, y, { x: 0, y: yTopo / 1000, z: 0 }, { x: 0, y: 1, z: 0 });
+      if (!p) return null;
+      // o ponto precisa cair DENTRO do tampo do módulo (senão é a lateral dele)
+      const dx = p.x * 1000 - b.cx, dz = p.z * 1000 - b.cz;
+      const u = dx * Math.cos(b.angleRad) + dz * Math.sin(b.angleRad);
+      const v = -dx * Math.sin(b.angleRad) + dz * Math.cos(b.angleRad);
+      if (Math.abs(u) > b.halfAlongMm + 1 || Math.abs(v) > b.halfIntoMm + 1) return null;
+      return { xMm: p.x * 1000, zMm: p.z * 1000, yMm: yTopo, alvoId: alvo.id };
+    } catch (e) { return null; }
+  }
+  function colarComTopo(self, args) {
+    const topo = topoSobMouse(args[0], args[1]);
+    const giro = projectClipboardSlot ? projectSlotWorldBox3D(projectClipboardSlot) : null;
+    const c = colarOrig.apply(self, args);
+    if (!c || !topo) return c;
+    convertProjectSlotToFloor(c, topo.xMm, topo.zMm);
+    if (giro) c.floor_rotation_deg = ((((-giro.angleRad * 180) / Math.PI) % 360) + 360) % 360;
+    c.floor_height_mm = topo.yMm;
+    renderProjectCanvas();
+    if (typeof refreshProject3DResizeArrows === 'function') refreshProject3DResizeArrows();
+    return c;
+  }
+
   function selecaoMultipla() {
     if (typeof projectMultiSelectIds === 'undefined' || !projectMultiSelectIds || projectMultiSelectIds.size < 2) return null;
     const ms = Array.from(projectMultiSelectIds).map((id) => projectSlots.find((s) => s.id === id)).filter(Boolean);
@@ -49,13 +86,13 @@
 
   // eslint-disable-next-line no-global-assign
   pasteProjectSlotAtClient = function (clientX, clientY) {
-    if (!grupoCopiado) return colarOrig.apply(this, arguments);
+    if (!grupoCopiado) return colarComTopo(this, arguments);
     const g = grupoCopiado;
     const itA = g.itens.find((i) => i.slot.id === g.anchorId) || g.itens[0];
     if (!itA.box) return colarOrig.apply(this, arguments);
     // cola a âncora pelo caminho de sempre
     projectClipboardSlot = cloneProjectSlotForUndo(itA.slot);
-    const anc = colarOrig.call(this, clientX, clientY);
+    const anc = colarComTopo(this, [clientX, clientY]);
     if (!anc) return null;
     const novaBox = projectSlotWorldBox3D(anc);
     if (!novaBox) return anc;
