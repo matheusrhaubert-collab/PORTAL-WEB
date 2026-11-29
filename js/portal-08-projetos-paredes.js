@@ -2059,6 +2059,8 @@ function attachProject3DEditDrag() {
     const limEsqMm = edgeInfo.left ? recuoCanto.ini : 0;
     const limDirMm = (edgeInfo.right ? (wallWidthMm - recuoCanto.fim) : wallWidthMm) - widthMm;
     xMm = clamp(xMm, limEsqMm, Math.max(limEsqMm, limDirMm));
+    // TRAVA DE EIXO (29/11, segurar X/Y — ver portal-57)
+    if (typeof projectEixoParede === 'function') { const tr = projectEixoParede(state, slot, xMm, yMm); xMm = tr.x; yMm = tr.y; }
 
     // COLISÃO (botão, 2026-08-08) — última etapa antes de commitar a posição,
     // DEPOIS do ímã e da troca de parede de propósito: o ímã pode encostar o
@@ -2087,7 +2089,7 @@ function attachProject3DEditDrag() {
     // vizinho, desfazendo o ímã em silêncio. Só reaplica se NÃO houver módulo
     // ocupando o pedaço de parede embaixo dele; com algo embaixo, parar em
     // cima do vizinho é o certo e a colisão é quem manda.
-    if (yMm > 0 && yMm <= PROJECT_FLOOR_SNAP_MM
+    if (yMm > 0 && yMm <= PROJECT_FLOOR_SNAP_MM && window.projectEixoTravado !== 'x'
         && !projectSlotHasNeighborBelow(slot, xMm, yMm)) {
       yMm = 0;
     }
@@ -2993,10 +2995,16 @@ function handleProject3DFloorMove(state, slot, ev) {
     }
   }
 
+  // TRAVA DE EIXO (29/11, segurar X/Y/Z — ver portal-57): Y = só altura
+  if (window.projectEixoTravado === 'y' && typeof projectEixoAlturaChao === 'function') {
+    projectEixoAlturaChao(state, slot, ev);
+    return;
+  }
   const fp = projectFloorPointMm(ev.clientX, ev.clientY);
   if (!fp) return;
   let xMm = fp.xMm - (state.grabOffsetFloorXMm || 0);
   let zMm = fp.zMm - (state.grabOffsetFloorZMm || 0);
+  if (typeof projectEixoChao === 'function') { const tr = projectEixoChao(state, slot, xMm, zMm); xMm = tr.x; zMm = tr.z; }
 
   const solved = clampFloorSlotAgainstCollision(
     slot, xMm, zMm,
@@ -3013,6 +3021,8 @@ function handleProject3DFloorMove(state, slot, ev) {
     const ima = projectFloorMagnetSnap(slot, xMm, zMm, ignorar);
     xMm = ima.x;
     zMm = ima.z;
+    // eixo travado: o ímã só vale ao longo do eixo
+    if (typeof projectEixoChao === 'function') { const tr = projectEixoChao(state, slot, xMm, zMm); xMm = tr.x; zMm = tr.z; }
   }
 
   // ---------- VOLTAR PRO ENCOSTO DA PAREDE ----------
@@ -3065,7 +3075,9 @@ function handleProject3DFloorMove(state, slot, ev) {
   if (state.group) {
     state.group.position.x = xMm / 1000;
     state.group.position.z = zMm / 1000;
-    state.group.position.y = 0;
+    // Peça SOLTA levantada do chão (29/11, Matt: "ao mover ela vai pro chão e
+    // depois se posiciona alto de novo"): o preview mantém a altura dela.
+    state.group.position.y = (projectWallSlotYMm(slot) + Number(slot.fineOffsetYMm || 0)) / 1000;
     ViewerProjectEdit.updateHoverHighlight();
     applyProjectGroupCoDragPreview(state);
   }

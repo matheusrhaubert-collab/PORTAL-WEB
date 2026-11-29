@@ -218,4 +218,123 @@
   }
   window.projectMagnetLine = projectMagnetLine;
 
+  // ---- TRAVA DE EIXO segurando X / Y / Z (2026-11-29) ----
+  // Matt: "criar um atalho x, y e z que ao pressionar essas teclas e
+  // movimentar qualquer objeto na cena ele só vai correr no eixo selecionado,
+  // e com ímã ligado pra conectar nos outros objetos".
+  //  · X = ao longo da largura (da parede, ou da própria peça solta);
+  //  · Z = profundidade (frente/trás) — peça de parede não sai da parede;
+  //  · Y = altura (sobe/desce), o resto fica parado.
+  // Segura a tecla durante o arraste (pode apertar no meio dele); soltou,
+  // volta ao arraste livre. O ímã continua valendo no eixo travado.
+  window.projectEixoTravado = null;
+  function selo() {
+    let b = document.getElementById('po-eixo-selo');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'po-eixo-selo';
+      b.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:3700;padding:6px 14px;border-radius:999px;font:600 13px system-ui,sans-serif;color:#fff;pointer-events:none;display:none;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+      document.body.appendChild(b);
+    }
+    const e = window.projectEixoTravado;
+    const cor = { x: '#c0392b', y: '#2f8f4f', z: '#2f62c0' };
+    const txt = { pt: 'Eixo ' , en: 'Axis ', es: 'Eje ' };
+    if (!e) { b.style.display = 'none'; return; }
+    b.style.background = cor[e];
+    b.textContent = (txt[lang()] || txt.en) + e.toUpperCase();
+    b.style.display = 'block';
+  }
+  function abaProjetos() { const t = document.getElementById('po-tab-projects'); return !!(t && t.style.display !== 'none'); }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const k = String(ev.key || '').toLowerCase();
+    if (k !== 'x' && k !== 'y' && k !== 'z') return;
+    const el = document.activeElement;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+    if (!abaProjetos()) return;
+    if (window.projectEixoTravado !== k) { window.projectEixoTravado = k; selo(); }
+  });
+  function solta(ev) {
+    const k = ev && String(ev.key || '').toLowerCase();
+    if (ev && ev.type === 'keyup' && k !== window.projectEixoTravado) return;
+    if (window.projectEixoTravado) { window.projectEixoTravado = null; selo(); }
+  }
+  document.addEventListener('keyup', solta);
+  window.addEventListener('blur', solta);
+
+  // eixo (no chão) da peça: X = largura dela, Z = profundidade
+  function eixosDa(slot) {
+    const b = projectSlotWorldBox3D(slot);
+    const a = b ? b.angleRad : 0;
+    return { u: { x: Math.cos(a), z: Math.sin(a) }, v: { x: -Math.sin(a), z: Math.cos(a) } };
+  }
+  function ancora(state, slot, extra) {
+    const e = window.projectEixoTravado;
+    if (!state.eixoAnc || state.eixoAnc.eixo !== e) {
+      state.eixoAnc = Object.assign({
+        eixo: e,
+        fx: Number(slot.floor_x_mm || 0), fz: Number(slot.floor_z_mm || 0),
+        x: Number(slot.x_mm || 0), h: Number(slot.floor_height_mm || 0)
+      }, extra || {});
+    }
+    return state.eixoAnc;
+  }
+  // Peça SOLTA no chão: prende (x, z) na linha do eixo travado.
+  window.projectEixoChao = function (state, slot, xMm, zMm) {
+    const e = window.projectEixoTravado;
+    if (!e || e === 'y') { state.eixoAnc = null; return { x: xMm, z: zMm }; }
+    const an = ancora(state, slot);
+    const ax = eixosDa(slot)[e === 'x' ? 'u' : 'v'];
+    const t = (xMm - an.fx) * ax.x + (zMm - an.fz) * ax.z;
+    return { x: an.fx + ax.x * t, z: an.fz + ax.z * t };
+  };
+  // Peça SOLTA no chão, eixo Y: sobe/desce pelo movimento vertical do mouse.
+  window.projectEixoAlturaChao = function (state, slot, ev) {
+    const an = ancora(state, slot, { cy: ev.clientY, cx: ev.clientX });
+    if (an.cy == null) { an.cy = ev.clientY; an.cx = ev.clientX; }
+    const H = Number(slot.height_mm || 0);
+    const origem = { x: an.fx / 1000, y: (an.h + H / 2) / 1000, z: an.fz / 1000 };
+    const sv = (typeof projectScreenVecPerMeter === 'function') ? projectScreenVecPerMeter(origem, { x: 0, y: 1, z: 0 }) : null;
+    if (!sv) return;
+    const n2 = sv.x * sv.x + sv.y * sv.y;
+    if (n2 < 1) return;
+    let h = an.h + (((ev.clientX - an.cx) * sv.x + (ev.clientY - an.cy) * sv.y) / n2) * 1000;
+    // ímã: base ou topo gruda na linha mais perto
+    if (typeof projectMagnetLine === 'function') {
+      const ex = new Set([slot.id]);
+      const pert = { cx: an.fx, cz: an.fz, meia: Number(slot.width_mm || 0) / 2 };
+      const hb = projectMagnetLine(ex, 'y', h, pert), ht = projectMagnetLine(ex, 'y', h + H, pert) - H;
+      const db = Math.abs(hb - h), dt = Math.abs(ht - h);
+      if (db > 0.01 || dt > 0.01) h = (db > 0.01 && (dt <= 0.01 || db <= dt)) ? hb : ht;
+    }
+    h = Math.max(0, h);
+    if (h <= 15) h = 0;
+    // colisão ligada: não entra em outra peça
+    if (typeof projectCollisionEnabled !== 'undefined' && projectCollisionEnabled && typeof projectAllOtherSlotWorldBoxes === 'function') {
+      const eps = (typeof PROJECT_COLLISION_EPS_MM !== 'undefined') ? PROJECT_COLLISION_EPS_MM : 0.5;
+      const antes = projectSlotCollisionBox3D(slot);
+      const obst = projectAllOtherSlotWorldBoxes(slot).filter((o) => !slotsOverlap3D(antes, o, eps));
+      const bx = projectSlotCollisionBox3D(slot, { floorXMm: an.fx, floorZMm: an.fz, floorHeightMm: h });
+      if (obst.some((o) => slotsOverlap3D(bx, o, eps))) return;
+    }
+    slot.floor_x_mm = an.fx; slot.floor_z_mm = an.fz;
+    slot.floor_height_mm = h;
+    if (state.group) {
+      state.group.position.x = an.fx / 1000; state.group.position.z = an.fz / 1000;
+      state.group.position.y = (h + Number(slot.fineOffsetYMm || 0)) / 1000;
+      if (ViewerProjectEdit.updateHoverHighlight) ViewerProjectEdit.updateHoverHighlight();
+      if (typeof applyProjectGroupCoDragPreview === 'function') applyProjectGroupCoDragPreview(state);
+      if (ViewerProjectEdit.updateMultiHighlight) ViewerProjectEdit.updateMultiHighlight();
+    }
+  };
+  // Peça de PAREDE: X = só ao longo da parede, Y = só altura (Z não sai da parede).
+  window.projectEixoParede = function (state, slot, xMm, yMm) {
+    const e = window.projectEixoTravado;
+    if (!e) { state.eixoAnc = null; return { x: xMm, y: yMm }; }
+    const an = ancora(state, slot);
+    if (e === 'x') return { x: xMm, y: an.h };
+    if (e === 'y') return { x: an.x, y: yMm };
+    return { x: an.x, y: an.h };
+  };
+
+
 })();
