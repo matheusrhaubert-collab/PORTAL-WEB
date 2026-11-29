@@ -1,3 +1,3 @@
-﻿data: 2026-11-29 11:14:43
-cache: 202611291114
-mensagem: Versao 1.012 + Tutorial lote 6 (ima, colar grupo, esticar grupo, decoracao 3D)
+﻿data: 2026-11-29 11:16:20
+cache: 202611291116
+mensagem: Referencias do projeto saem da lateral e vao pra janela Imagens
