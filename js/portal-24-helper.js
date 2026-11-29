@@ -841,6 +841,8 @@
       + '<div class="po-hlp-pop-btns">'
       + (n > 1 ? '<button type="button" class="secondary" data-hlp="voltar">' + esc(t('helper.back')) + '</button>' : '')
       + (art ? '<button type="button" class="secondary" data-hlp="artigo">' + esc(t('helper.read_article')) + '</button>' : '')
+      // LINK POR PERGUNTA (29/11, Matt: "quero mandar por mensagem pra um cliente o tutorial de como fazer algo")
+      + (tour.meta.q && tour.meta.q.id ? '<button type="button" class="secondary" data-hlp="link" title="' + esc(t('helper.copy_link_tip')) + '">🔗 ' + esc(t('helper.copy_link')) + '</button>' : '')
       + '<button type="button" data-hlp="proximo">' + esc(n === total ? t('helper.finish') : (espera ? t('helper.skip') : t('helper.next'))) + '</button>'
       + '</div>';
     pop.style.display = 'block';
@@ -854,6 +856,11 @@
     else if (a === 'voltar') irPara(tour.i - 1, -1);
     else if (a === 'artigo') { const art = tour.meta.q && tour.meta.q.artigo; pararTour(); abrirArtigo(art); }
     else if (a === 'outra') { pararTour(); abrirHelper(); }
+    else if (a === 'link') {
+      const url = linkDaPergunta(tour.meta.q);
+      const ok = () => { b.textContent = '✓ ' + t('helper.link_copied'); setTimeout(() => { if (b.isConnected) b.textContent = '🔗 ' + t('helper.copy_link'); }, 2200); };
+      try { navigator.clipboard.writeText(url).then(ok, () => prompt(t('helper.copy_link'), url)); } catch (e) { prompt(t('helper.copy_link'), url); }
+    }
   }
   function loop() {
     raf = requestAnimationFrame(loop);
@@ -871,7 +878,7 @@
     }
     posicionar(el);
     const miss = pop.querySelector('.po-hlp-pop-miss');
-    if (miss) miss.style.display = (!el && Date.now() - tour.enterAt > 1500) ? 'block' : 'none';
+    if (miss) miss.style.display = (st.el && !el && Date.now() - tour.enterAt > 1500) ? 'block' : 'none';
     if (tour.manual || Date.now() - tour.enterAt < 350) return;
     if (typeof st.wait === 'function' && seguro(st.wait, st)) avancar();
     else if (typeof st.wait === 'string' && st.wait !== 'click' && achar(st.wait)) avancar();
@@ -935,6 +942,11 @@
     if (pronto) return pronto;
     // resposta escrita (banco extra): balão com o texto, no alvo ou na barra
     if (q.resp) {
+      // 29/11: pergunta da Central/conta sem botão-alvo → balão no meio da tela
+      // (antes mandava abrir a aba Projetos e apontava pra barra do editor)
+      if (!q.alvo && (q.cat === 'pedidos' || q.cat === 'conta')) {
+        return [{ el: null, text: T(q.resp.pt, q.resp.en || q.resp.pt, q.resp.es || q.resp.pt) }];
+      }
       const alvo = (q.alvo && $(q.alvo)) ? q.alvo : '#po-proj-canvas-tools';
       const passos = [];
       const alvoEl = $(alvo);
@@ -1176,6 +1188,46 @@
     });
   }
 
+  // ==========================================================================
+  // LINK POR PERGUNTA (29/11/2026) — portal.html?ajuda=<id da pergunta>
+  // ==========================================================================
+  // Quem recebe o link entra (login, se precisar) e o Tutorial abre direto na
+  // resposta, apontando o botão na tela, no idioma da conta. O id fica guardado
+  // no sessionStorage até rodar (sobrevive à tela de login) e sai da barra de
+  // endereço depois, pra não abrir de novo no F5.
+  function linkDaPergunta(q) {
+    return location.origin + location.pathname.replace(/[^/]*$/, '') + 'portal.html?ajuda=' + encodeURIComponent(String(q.id || '').replace(/^x-/, ''));
+  }
+  function acharPergunta(id) {
+    id = String(id || '').trim();
+    return HELPER_PERGUNTAS.find((x) => x.id === id) || HELPER_PERGUNTAS.find((x) => x.id === 'x-' + id) || null;
+  }
+  (function linkDeEntrada() {
+    const CHAVE = 'legno_ajuda_pend';
+    let id = null;
+    try { id = new URLSearchParams(location.search).get('ajuda'); } catch (e) { /* sem URLSearchParams */ }
+    try {
+      if (id) sessionStorage.setItem(CHAVE, id); else id = sessionStorage.getItem(CHAVE);
+    } catch (e) { /* sem sessionStorage */ }
+    if (!id) return;
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('ajuda')) { u.searchParams.delete('ajuda'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+    } catch (e) { /* fica na barra */ }
+    const inicio = Date.now();
+    const tenta = () => {
+      const logado = typeof currentUser !== 'undefined' && !!currentUser;
+      const aba = document.querySelector('.portal-tab-btn');
+      const pronto = logado && aba && aba.offsetParent !== null
+        && !document.getElementById('dt-ov') && !document.getElementById('bv-ov');   // termos / boas-vindas na frente
+      if (!pronto) { if (Date.now() - inicio < 30 * 60 * 1000) setTimeout(tenta, 700); return; }
+      try { sessionStorage.removeItem(CHAVE); } catch (e) { /* ok */ }
+      const q = acharPergunta(id);
+      setTimeout(() => { if (q) rodarPergunta(q); else abrirHelper(); }, 1500);
+    };
+    tenta();
+  })();
+
   // Exposto pra testes e pra outros botões poderem chamar um tour direto.
   window.LegnoHelper = {
     abrir: abrirHelper,
@@ -1183,6 +1235,7 @@
     buscar,
     perguntas: HELPER_PERGUNTAS,
     tours: HELPER_TOURS,
+    link: (id) => { const q = acharPergunta(id); return q ? linkDaPergunta(q) : null; },
     parar: pararTour
   };
 })();
