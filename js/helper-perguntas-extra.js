@@ -1,4 +1,4 @@
-// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11, lote 5 = 11 novas + 5 revistas em 28/11); cada item tem resposta escrita (resp) em pt/en/es.
+// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11, lote 5 = 11 novas + 5 revistas em 28/11, lote 6 = 12 em 29/11); cada item tem resposta escrita (resp) em pt/en/es.
 // Formato: {id, cat, alvo, kw, pt, en, es, resp:{pt,en,es}}. Carregado antes do portal-24, que funde em HELPER_PERGUNTAS.
 window.HELPER_PERGUNTAS_EXTRA = [
  {
@@ -4171,6 +4171,174 @@ window.HELPER_PERGUNTAS_EXTRA = [
    "pt": "No topo da Central, escolha o cliente no filtro Cliente (fica depois de Vendedor). A lista mostra só os projetos e pedidos dele, e o filtro PO passa a listar só as POs desse cliente.",
    "en": "At the top of the Order Center, pick the client in the Client filter (after Salesperson). The list shows only their projects and orders, and the PO filter then lists only that client's POs.",
    "es": "Arriba en la Central, elige el cliente en el filtro Cliente (después de Vendedor). La lista muestra solo sus proyectos y pedidos, y el filtro PO pasa a listar solo las POs de ese cliente."
+  }
+ },
+ {
+  "id": "x-modulo-ima",
+  "cat": "modulos",
+  "alvo": "#po-proj-ima-btn",
+  "kw": "ima imã encaixar encostar alinhar solto chão painel magnet snap align loose floor imán encajar alinear suelto piso",
+  "pt": "Como faço um módulo ou painel solto no chão encostar e alinhar no outro?",
+  "en": "How do I make a loose cabinet or panel on the floor snap and line up with another?",
+  "es": "¿Cómo hago que un módulo o panel suelto en el piso se encaje y alinee con otro?",
+  "resp": {
+   "pt": "Com o Ímã ligado (botão Ímã na barra, ao lado do Colisão), é só arrastar perto do vizinho: a menos de uns 6 cm ele encosta lado com lado e alinha a frente, o fundo e as pontas. Funciona com outros módulos e com as paredes.",
+   "en": "With the Magnet on (Magnet button on the toolbar, next to Collision), just drag it near the neighbor: within about 6 cm it touches side to side and lines up front, back and ends. It works with other cabinets and with walls.",
+   "es": "Con el Imán activado (botón Imán en la barra, al lado de Colisión), solo arrástralo cerca del vecino: a menos de unos 6 cm toca lado con lado y alinea frente, fondo y puntas. Funciona con otros módulos y con las paredes."
+  }
+ },
+ {
+  "id": "x-modulo-ima-desligar",
+  "cat": "modulos",
+  "alvo": "#po-proj-ima-btn",
+  "kw": "desligar ima imã puxando sozinho turn off magnet pulling desactivar imán",
+  "pt": "O módulo fica puxando pro vizinho sozinho. Como desligo o ímã?",
+  "en": "The cabinet keeps pulling to the neighbor. How do I turn the magnet off?",
+  "es": "El módulo se va solo hacia el vecino. ¿Cómo desactivo el imán?",
+  "resp": {
+   "pt": "Clique no botão Ímã da barra (ao lado do Colisão). Desligado, nenhum ímã puxa: nem no chão, nem na parede, nem nas setas de esticar. O portal lembra a sua escolha. Encostar no piso continua sempre ligado.",
+   "en": "Click the Magnet button on the toolbar (next to Collision). When off, no magnet pulls: not on the floor, on the wall or on the stretch arrows. The portal remembers your choice. Snapping to the floor always stays on.",
+   "es": "Haz clic en el botón Imán de la barra (al lado de Colisión). Desactivado, ningún imán atrae: ni en el piso, ni en la pared, ni en las flechas de estirar. El portal recuerda tu elección. Apoyar en el piso siempre queda activo."
+  }
+ },
+ {
+  "id": "x-grupo-copiar-colar",
+  "cat": "modulos",
+  "alvo": "#po-proj-canvas-tools",
+  "kw": "copiar colar grupo ctrl c ctrl v conjunto copy paste group set copiar pegar grupo",
+  "pt": "Como copio e colo um grupo inteiro?",
+  "en": "How do I copy and paste a whole group?",
+  "es": "¿Cómo copio y pego un grupo entero?",
+  "resp": {
+   "pt": "Selecione o grupo (ou vários módulos com Ctrl+clique), aperte Ctrl+C, leve o mouse até onde quer e aperte Ctrl+V. O conjunto inteiro é colado ali, cada peça na mesma posição em relação às outras. Grupo salvo vira um grupo novo \"(cópia)\". Colando numa parede, as peças daquela parede vão pra parede nova; as outras ficam soltas no chão, no lugar certo.",
+   "en": "Select the group (or several cabinets with Ctrl+click), press Ctrl+C, move the mouse where you want it and press Ctrl+V. The whole set is pasted there, each piece in the same position relative to the others. A saved group becomes a new \"(copy)\" group. Pasting on a wall sends that wall's pieces to the new wall; the rest stay loose on the floor in the right place.",
+   "es": "Selecciona el grupo (o varios módulos con Ctrl+clic), presiona Ctrl+C, lleva el mouse adonde quieras y presiona Ctrl+V. El conjunto entero se pega ahí, cada pieza en la misma posición respecto a las otras. Un grupo guardado se vuelve un grupo nuevo \"(copia)\". Al pegar en una pared, las piezas de esa pared van a la pared nueva; las demás quedan sueltas en el piso, en su lugar."
+  }
+ },
+ {
+  "id": "x-grupo-esticar",
+  "cat": "modulos",
+  "alvo": "#po-proj-canvas-tools",
+  "kw": "esticar grupo setas conjunto composição favorito redimensionar stretch group arrows resize set favorite estirar grupo flechas",
+  "pt": "Como estico um grupo inteiro (ou um favorito) pelas setas?",
+  "en": "How do I stretch a whole group (or a favorite) with the arrows?",
+  "es": "¿Cómo estiro un grupo entero (o un favorito) con las flechas?",
+  "resp": {
+   "pt": "Clique no grupo pra selecionar o conjunto: aparecem setas de largura, altura e profundidade. Arraste uma seta: aquele lado anda e o oposto fica parado. As peças que esticam crescem juntas, as de medida fixa ficam iguais, e a seta para quando alguma peça chega no seu mínimo ou máximo. Funciona como uma composição de fábrica editável.",
+   "en": "Click the group to select the set: width, height and depth arrows appear. Drag an arrow: that side moves and the opposite stays put. Stretchable pieces grow together, fixed-size pieces stay the same, and the arrow stops when any piece reaches its minimum or maximum. It works like an editable factory composition.",
+   "es": "Haz clic en el grupo para seleccionar el conjunto: aparecen flechas de ancho, alto y profundidad. Arrastra una flecha: ese lado se mueve y el opuesto queda quieto. Las piezas que se estiran crecen juntas, las de medida fija quedan iguales, y la flecha se detiene cuando alguna pieza llega a su mínimo o máximo. Funciona como una composición de fábrica editable."
+  }
+ },
+ {
+  "id": "x-grupo-medidas",
+  "cat": "modulos",
+  "alvo": "#po-proj-config-panel",
+  "kw": "medida grupo digitar largura altura profundidade conjunto group size type width height depth medida grupo escribir",
+  "pt": "Como digito a medida de um grupo?",
+  "en": "How do I type a group's size?",
+  "es": "¿Cómo escribo la medida de un grupo?",
+  "resp": {
+   "pt": "Com o grupo selecionado, o painel da direita mostra Largura, Altura e Profundidade do conjunto, com a faixa possível embaixo de cada uma. Digite a medida (aceita fração em polegada e conta, ex.: +10) e Enter. A esquerda, a base e o fundo ficam parados. Campo cinza = nenhuma peça estica naquele sentido.",
+   "en": "With the group selected, the right panel shows the set's Width, Height and Depth, with the possible range under each. Type the size (inch fractions and math like +10 work) and press Enter. The left side, bottom and back stay put. A gray field means no piece stretches in that direction.",
+   "es": "Con el grupo seleccionado, el panel derecho muestra Ancho, Alto y Profundidad del conjunto, con el rango posible debajo de cada uno. Escribe la medida (acepta fracciones de pulgada y cuentas, ej.: +10) y Enter. La izquierda, la base y el fondo quedan quietos. Campo gris = ninguna pieza se estira en ese sentido."
+  }
+ },
+ {
+  "id": "x-grupo-peca-fixa",
+  "cat": "modulos",
+  "alvo": "#po-proj-config-panel",
+  "kw": "grupo não estica peça fixa painel 19 não cresce setas não aparecem group won't stretch fixed piece no arrows grupo no estira pieza fija",
+  "pt": "Por que uma parte do grupo não estica, ou o grupo não mostra setas?",
+  "en": "Why does part of the group not stretch, or the group shows no arrows?",
+  "es": "¿Por qué una parte del grupo no se estira, o el grupo no muestra flechas?",
+  "resp": {
+   "pt": "Peça com medida fixa naquele sentido (painel de 19 mm na largura, medida travada, Trash/Spice) não muda; o espaço vazio entre peças também fica igual. Se nenhuma peça estica num sentido, não há seta nele. Grupos com peças em paredes diferentes (canto) ou giradas fora de 90° não ganham setas.",
+   "en": "A piece with a fixed size in that direction (a 19 mm panel across the width, a locked size, Trash/Spice) doesn't change; empty space between pieces also stays the same. If no piece stretches in a direction, there's no arrow for it. Groups with pieces on different walls (corner) or turned off 90° get no arrows.",
+   "es": "Una pieza con medida fija en ese sentido (panel de 19 mm a lo ancho, medida trabada, Trash/Spice) no cambia; el espacio vacío entre piezas también queda igual. Si ninguna pieza se estira en un sentido, no hay flecha. Los grupos con piezas en paredes distintas (esquina) o giradas fuera de 90° no tienen flechas."
+  }
+ },
+ {
+  "id": "x-decor-onde",
+  "cat": "modulos",
+  "alvo": "#po-proj-library-search-btn",
+  "kw": "decoração geladeira sofá planta tapete luminária cama mesa eletrodoméstico decoration fridge sofa plant rug lamp decoración refrigerador sofá planta",
+  "pt": "Onde acho geladeira, sofá, plantas e outros itens pra decorar?",
+  "en": "Where do I find a fridge, sofa, plants and other items to decorate?",
+  "es": "¿Dónde encuentro refrigerador, sofá, plantas y otros objetos para decorar?",
+  "resp": {
+   "pt": "Em + Módulo, na família Decoration: abas Appliances, Bathroom, Laundry, Living Room, Dining, Bedroom, Office, Rugs, Lighting, Accessories e Plants. Arraste pro ambiente e estique pelas setas como qualquer módulo.",
+   "en": "In + Cabinet, in the Decoration family: tabs Appliances, Bathroom, Laundry, Living Room, Dining, Bedroom, Office, Rugs, Lighting, Accessories and Plants. Drag it into the room and stretch it with the arrows like any cabinet.",
+   "es": "En + Módulo, en la familia Decoration: pestañas Appliances, Bathroom, Laundry, Living Room, Dining, Bedroom, Office, Rugs, Lighting, Accessories y Plants. Arrástralo al ambiente y estíralo con las flechas como cualquier módulo."
+  }
+ },
+ {
+  "id": "x-decor-cor",
+  "cat": "cores",
+  "alvo": "#po-proj-config-panel",
+  "kw": "cor geladeira inox preto branco tecido sofá bege cinza decoração appliance color stainless black white fabric color electrodoméstico inox negro tela",
+  "pt": "Como troco a cor de um eletrodoméstico ou do tecido do sofá?",
+  "en": "How do I change an appliance's color or the sofa fabric?",
+  "es": "¿Cómo cambio el color de un electrodoméstico o la tela del sofá?",
+  "resp": {
+   "pt": "Selecione o item e escolha a cor no painel da direita, como num módulo: eletrodomésticos em Inox, Preto Fosco ou Branco; sofás, poltronas, almofadas e tapetes em tecido bege ou cinza.",
+   "en": "Select the item and pick the color in the right panel, like a cabinet: appliances in Stainless, Matte Black or White; sofas, armchairs, cushions and rugs in beige or gray fabric.",
+   "es": "Selecciona el objeto y elige el color en el panel derecho, como en un módulo: electrodomésticos en Inox, Negro mate o Blanco; sofás, sillones, cojines y alfombras en tela beige o gris."
+  }
+ },
+ {
+  "id": "x-decor-pedido",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "decoração entra no pedido orçamento proposta plano técnico decoration order quote decoración pedido presupuesto",
+  "pt": "A decoração entra no pedido ou no orçamento?",
+  "en": "Does decoration go into the order or the quote?",
+  "es": "¿La decoración entra en el pedido o el presupuesto?",
+  "resp": {
+   "pt": "Não. Itens de decoração aparecem só no 3D e nas fotos/renders. Não entram no pedido, no orçamento, na proposta nem no plano técnico.",
+   "en": "No. Decoration items only show in 3D and in photos/renders. They don't go into the order, quote, proposal or technical plan.",
+   "es": "No. Los objetos de decoración solo aparecen en el 3D y en las fotos/renders. No entran en el pedido, el presupuesto, la propuesta ni el plano técnico."
+  }
+ },
+ {
+  "id": "x-render-ia-mudanca",
+  "cat": "render",
+  "alvo": "#po-proj-render-ia-btn",
+  "kw": "render ia mudança refazer pedir alteração ai render change redo render ia cambio rehacer",
+  "pt": "Como peço uma mudança no render com IA?",
+  "en": "How do I ask for a change in the AI render?",
+  "es": "¿Cómo pido un cambio en el render con IA?",
+  "resp": {
+   "pt": "Depois que a imagem da IA aparece, escreva na caixa o que quer mudar (ex.: \"piso de madeira clara\", \"tira a planta\") e clique em Refazer com a mudança. A IA mexe só naquilo e mantém os móveis. Gerar de novo refaz do zero.",
+   "en": "Once the AI image shows up, type what you want to change in the box (e.g. \"light wood floor\", \"remove the plant\") and click Redo with the change. The AI changes only that and keeps the cabinets. Generate again starts over.",
+   "es": "Cuando aparece la imagen de la IA, escribe en la caja lo que quieres cambiar (ej.: \"piso de madera clara\", \"quita la planta\") y haz clic en Rehacer con el cambio. La IA cambia solo eso y mantiene los muebles. Generar de nuevo empieza desde cero."
+  }
+ },
+ {
+  "id": "x-bancada-backsplash-setas",
+  "cat": "construtor",
+  "alvo": "#po-proj-countertop-btn",
+  "kw": "backsplash espelho bancada esticar altura setas countertop backsplash stretch height encimera salpicadero estirar",
+  "pt": "Como estico o backsplash ou mudo a altura dele?",
+  "en": "How do I stretch the backsplash or change its height?",
+  "es": "¿Cómo estiro el backsplash o cambio su altura?",
+  "resp": {
+   "pt": "O backsplash acompanha sempre a largura da pedra. Clique na pedra no 3D: além das setas da bancada aparecem setas no backsplash — as das pontas esticam a pedra e a de cima muda a altura (vale pro projeto todo).",
+   "en": "The backsplash always follows the stone width. Click the stone in 3D: besides the countertop arrows, arrows show on the backsplash — the end ones stretch the stone and the top one changes the height (for the whole project).",
+   "es": "El backsplash sigue siempre el ancho de la piedra. Haz clic en la piedra en el 3D: además de las flechas de la encimera aparecen flechas en el backsplash — las de las puntas estiran la piedra y la de arriba cambia la altura (vale para todo el proyecto)."
+  }
+ },
+ {
+  "id": "x-construtor-plywood-porta",
+  "cat": "construtor",
+  "alvo": null,
+  "kw": "plywood porta cresceu folga caixa trocar cor egger door grew gap plywood puerta creció holgura",
+  "pt": "Se eu trocar a caixa pra plywood, a porta muda?",
+  "en": "If I switch the box to plywood, does the door change?",
+  "es": "¿Si cambio la caja a plywood, cambia la puerta?",
+  "resp": {
+   "pt": "Não. A chapa de plywood (18 mm) é mais fina que a EGGER (19,5 mm), mas a porta e as frentes de gaveta mantêm as mesmas folgas entre si e com as bordas.",
+   "en": "No. Plywood (18 mm) is thinner than EGGER (19.5 mm), but the door and drawer fronts keep the same gaps between them and to the edges.",
+   "es": "No. El plywood (18 mm) es más delgado que el EGGER (19,5 mm), pero la puerta y los frentes de cajón mantienen las mismas holguras entre sí y con los bordes."
   }
  }
 ];

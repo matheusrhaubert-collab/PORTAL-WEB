@@ -31,6 +31,54 @@
 // bolinha de "tem novidade" atualizam sozinhos a partir do item [0] daqui.
 window.LEGNO_CHANGELOG = [
   {
+    version: '1.012',
+    date: '2026-11-29',
+    items: {
+      pt: [
+        "ÍMÃ: módulo ou painel solto no chão agora se aproxima e se encaixa no vizinho — encosta lado com lado e alinha frente, fundo e pontas. Novo botão Ímã na barra (ao lado do Colisão) liga e desliga todos os ímãs.",
+        "Copiar e colar GRUPO: com o grupo (ou vários módulos) selecionado, Ctrl+C e Ctrl+V colam o conjunto inteiro onde está o mouse, mantendo a posição de cada peça. Grupo salvo vira um grupo novo \"(cópia)\".",
+        "Grupo editável como composição de fábrica: grupo selecionado ganha setas pra esticar largura, altura e profundidade do conjunto inteiro. Peças de medida fixa (ex.: painel de 19 mm) ficam iguais, o resto estica, sempre dentro do mínimo e máximo de cada peça. Vale pra grupos vindos dos Favoritos.",
+        "Medidas do grupo no painel da direita: largura, altura e profundidade do conjunto, com a faixa possível embaixo. Digite (aceita fração e conta, ex.: +10) e o grupo se ajusta.",
+        "Decoração em 3D: 148 itens novos na família Decoration — eletrodomésticos, banheiro, lavanderia, sala, jantar, quarto, escritório, tapetes, luminárias, acessórios e plantas. Sofás e poltronas em tecido bege ou cinza; eletrodomésticos em inox, preto fosco ou branco.",
+        "Decoração nunca entra no pedido, no orçamento, na proposta nem no plano técnico — serve só pra apresentar o ambiente.",
+        "Render com IA: caixa pra pedir uma mudança (ex.: \"troca o piso por madeira clara\") e refazer só aquilo. Porta lisa continua lisa e vidro continua vidro.",
+        "Foto realista: paredes com a altura de cada uma, portas e janelas recortadas, piso com a textura escolhida, Geometria e LED mais forte.",
+        "Bancada: as setas da pedra agora pegam em qualquer ponto da seta, e o backsplash acompanha sempre a largura da pedra, com setas próprias pra esticar e pra mudar a altura.",
+        "Trocar a caixa de EGGER pra plywood não faz mais a porta ou a frente crescer: as folgas entre portas continuam as mesmas.",
+        "Trocar o lado da dobradiça leva o puxador junto pro lado certo (no 3D e na furação).",
+        "Central de Pedidos atualiza sozinha depois de renomear, salvar ou gerar render — sem precisar dar F5."
+      ],
+      en: [
+        "MAGNET: a cabinet or panel loose on the floor now snaps to its neighbor — touches side to side and lines up front, back and ends. New Magnet button on the toolbar (next to Collision) turns every magnet on or off.",
+        "Copy and paste a GROUP: with the group (or several cabinets) selected, Ctrl+C and Ctrl+V paste the whole set where the mouse is, keeping each piece's position. A saved group becomes a new \"(copy)\" group.",
+        "Editable group like a factory composition: a selected group gets arrows to stretch the width, height and depth of the whole set. Fixed-size pieces (e.g. a 19 mm panel) stay the same, the rest stretches, always within each piece's minimum and maximum. Works for groups from Favorites.",
+        "Group sizes in the right panel: width, height and depth of the whole set, with the possible range below. Type a value (fractions and math like +10 work) and the group adjusts.",
+        "3D decoration: 148 new items in the Decoration family — appliances, bathroom, laundry, living, dining, bedroom, office, rugs, lighting, accessories and plants. Sofas and armchairs in beige or gray fabric; appliances in stainless, matte black or white.",
+        "Decoration never goes into the order, quote, proposal or technical plan — it's only for presenting the room.",
+        "AI render: a box to ask for a change (e.g. \"make the floor light wood\") and redo only that. Flat doors stay flat and glass stays glass.",
+        "Photoreal render: walls with their own height, door and window openings, the chosen floor texture, Geometry and stronger LED.",
+        "Countertop: the stone arrows now grab anywhere along the arrow, and the backsplash always follows the stone width, with its own arrows to stretch it and change its height.",
+        "Switching the box from EGGER to plywood no longer makes the door or front grow: the gaps between doors stay the same.",
+        "Switching the hinge side moves the handle to the right side too (in 3D and in the drilling).",
+        "The Order Center refreshes on its own after renaming, saving or rendering — no F5 needed."
+      ],
+      es: [
+        "IMÁN: un módulo o panel suelto en el piso ahora se acerca y se encaja con el vecino — toca lado con lado y alinea frente, fondo y puntas. Nuevo botón Imán en la barra (al lado de Colisión) activa y desactiva todos los imanes.",
+        "Copiar y pegar un GRUPO: con el grupo (o varios módulos) seleccionado, Ctrl+C y Ctrl+V pegan el conjunto entero donde está el mouse, manteniendo la posición de cada pieza. Un grupo guardado se vuelve un grupo nuevo \"(copia)\".",
+        "Grupo editable como composición de fábrica: el grupo seleccionado tiene flechas para estirar ancho, alto y profundidad del conjunto entero. Las piezas de medida fija (ej.: panel de 19 mm) quedan iguales, el resto se estira, siempre dentro del mínimo y máximo de cada pieza. Vale para grupos de Favoritos.",
+        "Medidas del grupo en el panel derecho: ancho, alto y profundidad del conjunto, con el rango posible debajo. Escribe un valor (acepta fracciones y cuentas, ej.: +10) y el grupo se ajusta.",
+        "Decoración en 3D: 148 objetos nuevos en la familia Decoration — electrodomésticos, baño, lavandería, sala, comedor, dormitorio, oficina, alfombras, lámparas, accesorios y plantas. Sofás y sillones en tela beige o gris; electrodomésticos en inox, negro mate o blanco.",
+        "La decoración nunca entra en el pedido, el presupuesto, la propuesta ni el plano técnico — sirve solo para presentar el ambiente.",
+        "Render con IA: una caja para pedir un cambio (ej.: \"cambia el piso por madera clara\") y rehacer solo eso. La puerta lisa sigue lisa y el vidrio sigue siendo vidrio.",
+        "Foto realista: paredes con su propia altura, puertas y ventanas recortadas, piso con la textura elegida, Geometría y LED más fuerte.",
+        "Encimera: las flechas de la piedra ahora se agarran en cualquier punto de la flecha, y el backsplash sigue siempre el ancho de la piedra, con flechas propias para estirarlo y cambiar su altura.",
+        "Cambiar la caja de EGGER a plywood ya no hace crecer la puerta o el frente: las holguras entre puertas siguen iguales.",
+        "Cambiar el lado de la bisagra lleva el tirador al lado correcto (en el 3D y en la perforación).",
+        "La Central de Pedidos se actualiza sola después de renombrar, guardar o generar un render — sin F5."
+      ]
+    }
+  },
+  {
     version: '1.011',
     date: '2026-11-28',
     items: {
