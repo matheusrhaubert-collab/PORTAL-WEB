@@ -57,7 +57,11 @@ function ptSleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function ptSlotById(id) { return (projectSlots || []).find((s) => s.id === id) || null; }
 function ptIsDecor(slot) { return !!(slot && slot.module && slot.module.is_decoration); }
-function ptIsVisualOnly(slot) { return !!(slot && slot.module && slot.module.visual_only); }
+// DECORAÇÃO FORA DO PLANO TÉCNICO (28/11, Matt: "nenhuma decoração entra no
+// plano técnico"): decoração (geladeira, pia solta, sofá…) conta como só visual —
+// some das vistas, da planta, das perspectivas, das cotas e da lista. Estrutura
+// de parede (tomada, cano…) continua desenhada (ptIsDrawnStructure).
+function ptIsVisualOnly(slot) { return !!(slot && slot.module && (slot.module.visual_only || slot.module.is_decoration)); }
 // Estrutura de parede (tomada, cano... migration 200) é visual_only (fora do
 // pedido) mas TEM que aparecer no desenho — é o que o eletricista/encanador
 // usa. Só a visibilidade nas vistas muda; cotas de conjunto continuam
@@ -694,7 +698,12 @@ function ptInteriorViews(scene, walls) {
       scene.children.forEach((top) => {
         if (top.isLight) return;
         const ud = top.userData || {};
-        if (ud.slotId != null || ud.isMergedBaseboard) return;   // móveis/rodapé: como estão na tela
+        if (ud.slotId != null) {   // móveis: como estão na tela, menos decoração (28/11)
+          const sl = ptSlotById(ud.slotId);
+          if (sl && sl.module && sl.module.is_decoration && !ptIsDrawnStructure(sl)) top.visible = false;
+          return;
+        }
+        if (ud.isMergedBaseboard) return;   // rodapé: como está na tela
         let ambiente = false;
         top.traverse((o) => { if (o.userData && o.userData.isRoomSurface) ambiente = true; });
         if (ambiente) { top.visible = true; top.traverse((o) => { if (o.userData && o.userData.isRoomSurface) o.visible = true; }); return; }

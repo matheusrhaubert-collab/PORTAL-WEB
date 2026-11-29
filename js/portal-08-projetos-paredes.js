@@ -5672,7 +5672,7 @@ async function sendProjectToOrder(opts) {
     if (typeof ensureAccessoryCatalog === 'function') await ensureAccessoryCatalog();
     const semPreco = [];
     projectSlots.forEach((slot) => {
-      if (slot.module && slot.module.visual_only) return;
+      if (slot.module && (slot.module.visual_only || slot.module.is_decoration)) return;
       try { recomputeProjectSlotPricing(slot); }
       catch (e) { semPreco.push((slot.module && slot.module.name || '?') + ' — ' + (e && e.message || e)); }
       const L = slot.layout;
@@ -5801,6 +5801,9 @@ async function sendProjectToOrder(opts) {
       // furação/proposta do pedido nunca chegam a ver este slot, porque eles
       // partem de order_items, não de projectSlots direto.
       if (slot.module && slot.module.visual_only) continue;
+      // DECORAÇÃO NUNCA VIRA ITEM DE PEDIDO (28/11, Matt: "nem listagem dos itens
+      // dos pedidos"): geladeira, pia solta, sofá… são só ambientação.
+      if (slot.module && slot.module.is_decoration) continue;
       const thumb = await renderProjectSlotThumbnailFallback(slot, true);
       payloads.push({
         order_id: order.id,
@@ -5975,7 +5978,9 @@ function projectBreakdownPecasFabricadas(bd) {
 // Só bate com um pedido já enviado se o projeto não mudou depois dele.
 function projectSlotsOrderSequence() {
   return (projectSlots || [])
-    .filter((slot) => slot.module && !slot.module.visual_only)
+    // decoração fora (28/11) — mesma regra do envio do pedido, senão o número
+    // da etiqueta/plano técnico desencontra
+    .filter((slot) => slot.module && !slot.module.visual_only && !slot.module.is_decoration)
     .map((slot, i) => ({ slot, i, peca: projectBreakdownPecasFabricadas(slot.result && slot.result.breakdown) < 2 ? 1 : 0 }))
     .sort((x, y) => (x.peca - y.peca) || (x.i - y.i))
     .map((x, idx) => ({ slot: x.slot, numero: idx + 1 }));
