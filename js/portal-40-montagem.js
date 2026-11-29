@@ -459,6 +459,7 @@
       const modo = passo.mostra(c);
       if (!modo) return;
       const gc = new THREE.Group();
+      gc.userData.chave = c.chave;   // manual (28/11): número da chapa no desenho
       const geo = new THREE.BoxGeometry(c.sx / 1000, c.sy / 1000, c.sz / 1000);
       const m = new THREE.Mesh(geo, MAT[modo]());
       m.position.copy(pos(c.x0 + c.sx / 2, c.y0 + c.sy / 2, c.z0 + c.sz / 2));
@@ -675,7 +676,9 @@
   }
   let estado = null;   // { dados, i } — i = 0 é a página de peças, i ≥ 1 é o passo i
   function teclas(ev) {
-    if (ev.key === 'Escape') fecha();
+    if (ev.key === 'Escape') { fecha(); return; }
+    const wm = document.querySelector('#po-mont-modal .mnt-wrap');
+    if (wm && wm.style.display === 'block') return;   // manual: rola a página, setas não trocam passo
     else if (estado && ev.key === 'ArrowRight') vai(estado.i + 1);
     else if (estado && ev.key === 'ArrowLeft') vai(estado.i - 1);
     else if (estado && ev.key === ' ' && cena && cena.anim && estado.i > 0) { ev.preventDefault(); alternaPlay(); }
@@ -750,7 +753,7 @@
     }
     if (!document.getElementById('po-mont-modal')) return;   // fechou enquanto carregava
     if (!dados.caixas.length || !dados.furos.some((h) => h.kind)) { corpo.innerHTML = `<div class="po-mont-msg">${T('vazio')}</div>`; return; }
-    corpo.innerHTML = `<div class="po-mont-pecas-wrap" style="display:none;flex:1;min-height:0;flex-direction:column"><div class="po-mont-txt" style="padding-bottom:0"><div class="po-mont-t">${T('pecas_t')}</div></div>${htmlPecas(dados)}</div>
+    corpo.innerHTML = `<div class="mnt-wrap" style="display:none"></div><div class="po-mont-pecas-wrap" style="display:none;flex:1;min-height:0;flex-direction:column"><div class="po-mont-txt" style="padding-bottom:0"><div class="po-mont-t">${T('pecas_t')}</div></div>${htmlPecas(dados)}</div>
       <div class="po-mont-3d"><span class="po-mont-dica">${T('gire')}</span>
         <div class="po-mont-ctl"><button type="button" class="po-mont-play">${T('pause')}</button><button type="button" class="po-mont-replay">${T('replay')}</button><button type="button" class="po-mont-perto">${T('perto')}</button><button type="button" class="po-mont-video">${T('video')}</button></div></div>
       <div class="po-mont-txt po-mont-passo"><div class="po-mont-n"></div><div class="po-mont-t"></div><p class="po-mont-d"></p><div class="po-mont-detwrap"></div><div class="po-mont-chips"></div><div class="po-mont-tools"></div><p class="po-mont-tip"></p></div>
@@ -773,8 +776,40 @@
       dePerto(estado.perto);
     });
     corpo.querySelector('.po-mont-video').addEventListener('click', (ev) => gravaVideo(ev.currentTarget));
-    vai(0);
-    setTimeout(() => { if (cena) cena.medir(); }, 60);
+    // ---- Manual (padrão) x 3D (28/11) ----
+    estilosManual();
+    const modal = document.getElementById('po-mont-modal');
+    const head = modal.querySelector('.po-mont-head');
+    const bar = document.createElement('div'); bar.className = 'mnt-bar';
+    bar.innerHTML = `<button type="button" data-mnt="manual">${TM('manual')}</button><button type="button" data-mnt="3d">${TM('tres')}</button><button type="button" data-mnt="print">${TM('imprimir')}</button>`;
+    head.insertBefore(bar, head.querySelector('.po-mont-x'));
+    const wrap = corpo.querySelector('.mnt-wrap');
+    const partes3d = ['.po-mont-pecas-wrap', '.po-mont-3d', '.po-mont-passo', '.po-mont-pontos', '.po-mont-nav'];
+    let feito = false;
+    const modo = async (m, i) => {
+      bar.querySelectorAll('[data-mnt]').forEach((b) => b.classList.toggle('on', b.dataset.mnt === m));
+      const btnPrint = bar.querySelector('[data-mnt="print"]');
+      btnPrint.style.display = m === 'manual' ? '' : 'none';
+      if (m === 'manual') {
+        partes3d.forEach((sel) => { const el = corpo.querySelector(sel); if (el) el.style.display = 'none'; });
+        wrap.style.display = 'block';
+        if (cena) cena.anim = null;
+        if (!feito) { feito = true; await montaManual(wrap, dados, nomeDoSlot(slot)); }
+        return;
+      }
+      wrap.style.display = 'none';
+      corpo.querySelector('.po-mont-pontos').style.display = '';
+      corpo.querySelector('.po-mont-nav').style.display = '';
+      vai(i || 0);
+      setTimeout(() => { if (cena) cena.medir(); }, 30);
+    };
+    bar.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-mnt]'); if (!b) return;
+      if (b.dataset.mnt === 'print') { if (feito) window.print(); return; }
+      modo(b.dataset.mnt, estado ? Math.max(estado.i, 0) : 0);
+    });
+    wrap.addEventListener('click', (ev) => { const b = ev.target.closest('[data-mnt-3d]'); if (b) modo('3d', Number(b.dataset.mnt3d) || 1); });
+    modo('manual');
   }
   function escolhe() {
     const slots = (typeof projectSlots !== 'undefined' && projectSlots) ? projectSlots.filter((s) => s && s.module) : [];
@@ -790,6 +825,248 @@
     });
     corpo.appendChild(lista);
   }
+  // ==========================================================================
+  // MANUAL EM PÁGINAS (28/11, Matt: "encontrei esse manual e achei que nosso
+  // 'como montar' poderia ficar mais didático dessa forma" — referência: manual
+  // impresso, página por passo, desenho de linha, peças numeradas ①②③,
+  // ferragens com quantidade e quadrinho de detalhe). Escolhas dele: manual +
+  // 3D (o 3D continua no botão "Ver em 3D" de cada página) e piloto em 1
+  // módulo simples. Os desenhos saem da MESMA cena de cada passo
+  // (desenhaPasso), parada no começo da animação = vista explodida, com
+  // material de traço (chapa branca + contorno) e setas de montagem.
+  // ==========================================================================
+  const TXM = {
+    pt: { manual: '📖 Manual', tres: '🧊 3D', ver3d: 'Ver em 3D', imprimir: '🖨 Imprimir / PDF', guia: 'Guia de montagem', pecas: 'Peças', ferr: 'Ferragens', ferramentas: 'Ferramentas',
+      rodape: 'Siga a sequência. Confira todas as peças antes de apertar.', pag: '{{n}} / {{t}}', gerando: 'Desenhando as páginas…', det: 'Detalhe', capa_d: 'Confira as peças e as ferragens antes de começar.', neste: 'Neste passo', vista: 'Montado' },
+    en: { manual: '📖 Manual', tres: '🧊 3D', ver3d: 'View in 3D', imprimir: '🖨 Print / PDF', guia: 'Assembly guide', pecas: 'Parts', ferr: 'Hardware', ferramentas: 'Tools',
+      rodape: 'Follow the sequence. Check all parts before tightening.', pag: '{{n}} / {{t}}', gerando: 'Drawing the pages…', det: 'Detail', capa_d: 'Check the parts and hardware before you start.', neste: 'In this step', vista: 'Assembled' },
+    es: { manual: '📖 Manual', tres: '🧊 3D', ver3d: 'Ver en 3D', imprimir: '🖨 Imprimir / PDF', guia: 'Guía de armado', pecas: 'Piezas', ferr: 'Herrajes', ferramentas: 'Herramientas',
+      rodape: 'Siga la secuencia. Revise todas las piezas antes de apretar.', pag: '{{n}} / {{t}}', gerando: 'Dibujando las páginas…', det: 'Detalle', capa_d: 'Revise las piezas y los herrajes antes de empezar.', neste: 'En este paso', vista: 'Armado' }
+  };
+  function TM(k, vars) {
+    let lang = 'en';
+    try { lang = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en'; } catch (e) { /* en */ }
+    let s = (TXM[lang] || TXM.en)[k] || TXM.en[k] || k;
+    Object.keys(vars || {}).forEach((v) => { s = s.replace('{{' + v + '}}', vars[v]); });
+    return s;
+  }
+  const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+  // numeração das chapas (mesma do quadro de peças): grupo = nome + medidas
+  function numeraChapas(dados) {
+    const grupos = [], num = {};
+    dados.caixas.forEach((c) => {
+      const med = [c.sx, c.sy, c.sz].map((n) => Math.round(n)).sort((a, b) => b - a);
+      const k = c.nome + '|' + med.join('x');
+      let g = grupos.find((x) => x.k === k);
+      if (!g) { g = { k, c, med, n: 0, num: grupos.length + 1 }; grupos.push(g); }
+      g.n++; num[c.chave] = g.num;
+    });
+    return { grupos, num };
+  }
+  // desenho de traço de um passo: devolve { url, w, h, rotulos:[{x,y,n}], setas:[{x1,y1,x2,y2}] }
+  function desenhoDoPasso(dados, passo, num, final) {
+    const W = 1400, H = 860;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setClearColor(0xffffff, 0);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const sol = new THREE.DirectionalLight(0xffffff, 0.5); sol.position.set(2, 4, 3); scene.add(sol);
+    const camera = new THREE.PerspectiveCamera(24, W / H, 0.01, 50);
+    const temp = { renderer, scene, camera, controls: { target: new THREE.Vector3(), update() {} }, grupo: null, anim: null };
+    const antes = cena;
+    cena = temp;
+    let out = null;
+    try {
+      desenhaPasso(dados, passo);
+      if (final && temp.anim) temp.anim.aplica(temp.anim.dur);
+      const g = temp.grupo;
+      // enquadra o desenho inteiro (chapas de apoio também), na posição desenhada
+      const caixaG = new THREE.Box3().setFromObject(g);
+      if (!caixaG.isEmpty()) {
+        const centro = caixaG.getCenter(new THREE.Vector3());
+        const raio = caixaG.getSize(new THREE.Vector3()).length() / 2;
+        const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+        const dist = raio / Math.sin(Math.min(vf, hf) / 2) * 1.04;
+        temp.controls.target.copy(centro);
+        camera.position.copy(centro).add(new THREE.Vector3(0.75, 0.55, 1).normalize().multiplyScalar(dist));
+        camera.near = dist / 100; camera.far = dist * 20; camera.updateProjectionMatrix();
+      }
+      camera.lookAt(temp.controls.target);
+      // traço: chapa branca opaca + contorno escuro; chapa de fundo só no contorno claro
+      g.traverse((o) => {
+        if (o.isMesh && o.material && o.material.transparent && o.material.opacity < 0.6) {
+          const forte = o.material.opacity > 0.3;
+          o.material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: !forte, opacity: forte ? 1 : 0.0, depthWrite: forte, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+        } else if (o.isLineSegments) {
+          const forte = o.material.color.getHex() === 0x3a3a3a;
+          o.material = new THREE.LineBasicMaterial({ color: forte ? 0x2b2621 : 0xcdc4b6 });
+        }
+      });
+      renderer.render(scene, camera);
+      const proj = (v) => { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H }; };
+      // números nas chapas destacadas (centro da chapa na posição desenhada)
+      const rotulos = [], vistos = {};
+      g.children.forEach((gc) => {
+        const mesh = gc.children.find((o) => o.isMesh);
+        if (!mesh || !mesh.material || mesh.material.opacity < 1) return;
+        const chave = Object.keys(gc.userData || {}).length ? gc.userData.chave : null;
+        const c = chave ? dados.caixas.find((x) => x.chave === chave) : null;
+        const n = c ? num[c.chave] : null;
+        if (!n) return;
+        const centro = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+        const p = proj(centro);
+        const k = n + ':' + Math.round(p.x / 60) + ':' + Math.round(p.y / 60);
+        if (vistos[k]) return; vistos[k] = 1;
+        rotulos.push({ x: p.x, y: p.y, n });
+      });
+      // setas: de onde a peça está (desenhada afastada) até onde ela entra
+      const setas = [];
+      if (!final && temp.anim) {
+        const itens = temp.anim.itens.filter((i) => i.de && i.de.length() > 0.03);
+        const chapas = itens.filter((i) => i.obj.children.some((o) => o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry'));
+        const ferr = itens.filter((i) => chapas.indexOf(i) === -1).slice(0, 10);
+        chapas.concat(ferr).forEach((i) => {
+          const c0 = new THREE.Box3().setFromObject(i.obj).getCenter(new THREE.Vector3());
+          const c1 = c0.clone().sub(i.de);
+          const a = proj(c0), b = proj(c1);
+          const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+          if (L < 18) return;
+          const enc = chapas.indexOf(i) !== -1 ? 0.22 : 0.15;
+          setas.push({ x1: a.x + dx * enc, y1: a.y + dy * enc, x2: b.x - dx * enc, y2: b.y - dy * enc, chapa: chapas.indexOf(i) !== -1 });
+        });
+      }
+      out = { url: renderer.domElement.toDataURL('image/png'), w: W, h: H, rotulos, setas };
+    } finally {
+      cena = antes;
+      try { renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); } catch (e) { /* ok */ }
+    }
+    return out;
+  }
+  // SVG por cima do desenho: setas e números com linha de chamada
+  function sobreposicao(d) {
+    const cx = d.w / 2, cy = d.h / 2, usados = [];
+    const setas = d.setas.map((s) => `<line x1="${s.x1.toFixed(0)}" y1="${s.y1.toFixed(0)}" x2="${s.x2.toFixed(0)}" y2="${s.y2.toFixed(0)}" stroke="${s.chapa ? '#2b2621' : '#e8590c'}" stroke-width="${s.chapa ? 3 : 2.4}" stroke-dasharray="${s.chapa ? '10 7' : '6 5'}" marker-end="url(#mnt-${s.chapa ? 'ac' : 'af'})"/>`).join('');
+    const rot = d.rotulos.map((r) => {
+      let vx = r.x - cx, vy = r.y - cy; const L = Math.hypot(vx, vy) || 1; vx /= L; vy /= L;
+      let lx = r.x + vx * 70, ly = r.y + vy * 70;
+      lx = Math.max(30, Math.min(d.w - 30, lx)); ly = Math.max(30, Math.min(d.h - 30, ly));
+      for (let k = 0; k < 8 && usados.some((u) => Math.hypot(u.x - lx, u.y - ly) < 52); k++) ly += 52;
+      usados.push({ x: lx, y: ly });
+      return `<line x1="${r.x.toFixed(0)}" y1="${r.y.toFixed(0)}" x2="${lx.toFixed(0)}" y2="${ly.toFixed(0)}" stroke="#2b2621" stroke-width="1.6"/><circle cx="${r.x.toFixed(0)}" cy="${r.y.toFixed(0)}" r="4" fill="#2b2621"/>`
+        + `<circle cx="${lx.toFixed(0)}" cy="${ly.toFixed(0)}" r="22" fill="#fff" stroke="#2b2621" stroke-width="2.2"/><text x="${lx.toFixed(0)}" y="${(ly + 8).toFixed(0)}" text-anchor="middle" font-size="23" font-weight="700" fill="#2b2621" font-family="Arial,sans-serif">${r.n}</text>`;
+    }).join('');
+    return `<svg class="mnt-ov" viewBox="0 0 ${d.w} ${d.h}" preserveAspectRatio="xMidYMid meet"><defs>
+      <marker id="mnt-ac" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L9,5 L0,10 z" fill="#2b2621"/></marker>
+      <marker id="mnt-af" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L9,5 L0,10 z" fill="#e8590c"/></marker></defs>${setas}${rot}</svg>`;
+  }
+  function estilosManual() {
+    if (document.getElementById('po-mnt-css')) return;
+    const st = document.createElement('style'); st.id = 'po-mnt-css';
+    st.textContent = `
+#po-mont-modal .mnt-wrap{flex:1;min-height:0;overflow:auto;background:#e9e4dc;padding:18px 12px}
+#po-mont-modal .mnt-bar{display:flex;gap:8px;align-items:center}
+#po-mont-modal .mnt-bar button{border:1px solid #d6d0c6;background:#fff;color:#2b2621;border-radius:8px;padding:6px 11px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+#po-mont-modal .mnt-bar button.on{background:#2b2621;color:#fff;border-color:#2b2621}
+.mnt-pg{background:#fbf8f2;width:min(860px,100%);margin:0 auto 18px;box-shadow:0 4px 18px rgba(40,30,20,.14);border-radius:4px;padding:26px 30px 18px;box-sizing:border-box;color:#2b2621;font-family:inherit;display:flex;flex-direction:column}
+.mnt-top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5px solid #a0643a;padding-bottom:6px;font-size:11px;color:#8a7d6c;letter-spacing:.03em}
+.mnt-top b{display:block;color:#2b2621;font-size:12px}
+.mnt-h{display:flex;align-items:center;gap:16px;margin:16px 0 10px}
+.mnt-num{font-size:54px;font-weight:800;color:#a0643a;line-height:1;min-width:44px}
+.mnt-kick{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#a0643a;font-weight:700}
+.mnt-tit{font-size:22px;font-weight:800;line-height:1.15}
+.mnt-strip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:#f3ece0;border-radius:6px;padding:8px 12px;font-size:12.5px}
+.mnt-strip .mnt-p{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.mnt-strip .mnt-c{width:22px;height:22px;border-radius:50%;border:1.6px solid #2b2621;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;background:#fff}
+.mnt-strip .mnt-h2{display:inline-flex;align-items:center;gap:5px;color:#b8430a;font-weight:700}
+.mnt-strip .mnt-h2 svg,.mnt-strip .mnt-t svg{width:20px;height:20px}
+.mnt-strip .mnt-t{display:inline-flex;align-items:center;gap:5px;color:#5c564d}
+.mnt-strip .mnt-sep{width:1px;height:18px;background:#d8cdbb}
+.mnt-fig{position:relative;margin:10px 0 6px}
+.mnt-fig img{width:100%;height:auto;display:block}
+.mnt-fig .mnt-ov{position:absolute;inset:0;width:100%;height:100%}
+.mnt-baixo{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:start}
+.mnt-d{font-size:13.5px;line-height:1.45;margin:0}
+.mnt-dica{font-size:12.5px;color:#5c564d;margin:6px 0 0;padding-left:9px;border-left:3px solid #e8590c}
+.mnt-det{border:1.4px solid #cfc3b0;border-radius:6px;padding:6px 8px;background:#fff;width:270px}
+.mnt-det .mnt-dl{font-size:11px;font-weight:700;display:flex;gap:6px;align-items:center;margin-bottom:2px}
+.mnt-det .mnt-dl i{font-style:normal;width:18px;height:18px;border-radius:50%;border:1.5px solid #2b2621;display:inline-flex;align-items:center;justify-content:center;font-size:10px}
+.mnt-det svg{width:100%;height:auto;display:block}
+.mnt-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:6px;border-top:1px solid #e3d9c9;font-size:10.5px;color:#9a8e7d}
+.mnt-foot button{border:1px solid #d6d0c6;background:#fff;color:#2b2621;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.mnt-capa .mnt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0 4px}
+.mnt-capa .mnt-pc{border:1px solid #e0d6c6;border-radius:6px;padding:6px;background:#fff;text-align:center;position:relative}
+.mnt-capa .mnt-pc .mnt-c{position:absolute;left:6px;top:6px;width:24px;height:24px;border-radius:50%;border:1.6px solid #2b2621;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:#fff}
+.mnt-capa .mnt-pc b{display:block;font-size:12px}
+.mnt-capa .mnt-pc small{font-size:10.5px;color:#8a7d6c}
+.mnt-capa h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#a0643a;margin:14px 0 4px}
+.mnt-capa .mnt-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mnt-capa .mnt-chip{display:inline-flex;align-items:center;gap:5px;background:#fff1e8;color:#b8430a;border:1px solid #f6c9ad;border-radius:999px;padding:3px 10px 3px 6px;font-size:12.5px;font-weight:600}
+.mnt-capa .mnt-chip svg,.mnt-capa .mnt-tl svg{width:18px;height:18px}
+.mnt-capa .mnt-tl{display:inline-flex;align-items:center;gap:5px;background:#f1ece4;border-radius:7px;padding:4px 9px;font-size:12.5px}
+@media (max-width:640px){.mnt-pg{padding:16px 14px}.mnt-num{font-size:40px}.mnt-tit{font-size:18px}.mnt-baixo{grid-template-columns:1fr}.mnt-det{width:auto}}
+@media print{
+  @page{size:A4 portrait;margin:10mm}
+  body>*:not(#po-mont-modal){display:none!important}
+  #po-mont-modal{position:static!important;background:none!important;display:block!important}
+  #po-mont-modal .po-mont-card{width:auto!important;height:auto!important;box-shadow:none!important;border-radius:0!important;display:block!important}
+  #po-mont-modal .po-mont-head,#po-mont-modal .mnt-foot button,#po-mont-modal .po-mont-3d,#po-mont-modal .po-mont-txt,#po-mont-modal .po-mont-nav,#po-mont-modal .po-mont-pontos,#po-mont-modal .po-mont-pecas-wrap{display:none!important}
+  #po-mont-modal .po-mont-corpo,#po-mont-modal .mnt-wrap{display:block!important;overflow:visible!important;background:none!important;padding:0!important}
+  .mnt-pg{box-shadow:none;margin:0;width:100%;border-radius:0;page-break-after:always;break-after:page;background:#fff}
+}`;
+    document.head.appendChild(st);
+  }
+  function stripDoPasso(dados, p, num) {
+    const nums = {};
+    dados.caixas.forEach((c) => { if (p.mostra(c) === 'forte' && num[c.chave]) nums[num[c.chave]] = (nums[num[c.chave]] || 0) + 1; });
+    const pecas = Object.keys(nums).sort((a, b) => a - b).map((n) => `<span class="mnt-p"><span class="mnt-c">${n}</span>× ${nums[n]}</span>`).join('');
+    const semFerr = p.id === 's4' || (p.id === 's7' && p.semFrente);
+    const ferr = semFerr ? '' : Object.keys(p.conta).map((k) => `<span class="mnt-h2">${ICONE_FERRAGEM[k] || ''}${p.conta[k]} × ${T('n_' + k)}</span>`).join('');
+    const tools = (FERRAMENTAS_DO_PASSO[p.id] || []).map((f) => `<span class="mnt-t">${ICONE_FERRAMENTA[f]}${T('t_' + f)}</span>`).join('');
+    return `<div class="mnt-strip">${pecas}${ferr ? '<span class="mnt-sep"></span>' + ferr : ''}${tools ? '<span class="mnt-sep"></span>' + tools : ''}</div>`;
+  }
+  async function montaManual(alvo, dados, titulo) {
+    estilosManual();
+    alvo.innerHTML = `<div class="po-mont-msg">${TM('gerando')}</div>`;
+    await new Promise((r) => setTimeout(r, 30));
+    const { grupos, num } = numeraChapas(dados);
+    const total = dados.passos.length + 1;
+    const topo = (n) => `<div class="mnt-top"><span><b>${nmEscM(TM('guia'))}</b>${nmEscM(titulo)}</span><span>${TM('pag', { n, t: total })}</span></div>`;
+    const pe = (i) => `<div class="mnt-foot"><span>${nmEscM(TM('rodape'))}</span>${i ? `<button type="button" data-mnt-3d="${i}">${nmEscM(TM('ver3d'))}</button>` : ''}</div>`;
+    const paginas = [];
+    // capa: módulo montado + peças numeradas + ferragens + ferramentas
+    let capa = null;
+    try { capa = desenhoDoPasso(dados, { id: 'capa', kinds: [], mostra: () => 'forte', conta: {} }, num, true); } catch (e) { console.warn('[manual] capa', e); }
+    const conta = {};
+    dados.furos.forEach((h) => { if (h.kind) conta[h.kind] = (conta[h.kind] || 0) + 1; });
+    const usadas = [];
+    dados.passos.forEach((p) => (FERRAMENTAS_DO_PASSO[p.id] || []).forEach((f) => { if (usadas.indexOf(f) === -1) usadas.push(f); }));
+    paginas.push(`<section class="mnt-pg mnt-capa">${topo(1)}
+      <div class="mnt-h"><div><div class="mnt-kick">${nmEscM(TM('guia'))}</div><div class="mnt-tit">${nmEscM(titulo)}</div></div></div>
+      ${capa ? `<div class="mnt-fig" style="max-width:520px;margin:0 auto"><img src="${capa.url}" alt=""></div>` : ''}
+      <p class="mnt-d">${nmEscM(TM('capa_d'))}</p>
+      <h4>${nmEscM(TM('pecas'))}</h4><div class="mnt-grid">${grupos.map((g) => `<div class="mnt-pc"><span class="mnt-c">${g.num}</span>${desenhoChapa(g.c, dados.furos)}<b>${g.n > 1 ? g.n + ' × ' : ''}${nmEscM(g.c.nome || '—')}</b><small>${g.med.join(' × ')} mm</small></div>`).join('')}</div>
+      <h4>${nmEscM(TM('ferr'))}</h4><div class="mnt-chips">${Object.keys(conta).map((k) => `<span class="mnt-chip">${ICONE_FERRAGEM[k] || ''}${conta[k]} × ${T('n_' + k)}</span>`).join('')}</div>
+      <h4>${nmEscM(TM('ferramentas'))}</h4><div class="mnt-chips">${usadas.map((f) => `<span class="mnt-tl">${ICONE_FERRAMENTA[f]}${T('t_' + f)}</span>`).join('')}</div>
+      ${pe(0)}</section>`);
+    for (let i = 0; i < dados.passos.length; i++) {
+      const p = dados.passos[i];
+      let d = null;
+      try { d = desenhoDoPasso(dados, p, num, false); } catch (e) { console.warn('[manual] passo', p.id, e); }
+      const det = detalhe(p.id);
+      const desc = T(p.id === 's7' && p.semFrente ? 's7_d_sem' : p.id + '_d');
+      const dica = (p.id === 's7' && p.semFrente) ? '' : T('dica_' + p.id);
+      paginas.push(`<section class="mnt-pg">${topo(i + 2)}
+        <div class="mnt-h"><div class="mnt-num">${i + 1}</div><div><div class="mnt-kick">${nmEscM(TM('neste'))}</div><div class="mnt-tit">${nmEscM(T(p.id + '_t'))}</div></div></div>
+        ${stripDoPasso(dados, p, num)}
+        ${d ? `<div class="mnt-fig"><img src="${d.url}" alt="">${sobreposicao(d)}</div>` : ''}
+        <div class="mnt-baixo"><div><p class="mnt-d">${nmEscM(desc)}</p>${dica ? `<p class="mnt-dica">${nmEscM(dica)}</p>` : ''}</div>
+        ${det ? `<div class="mnt-det"><div class="mnt-dl"><i>A</i>${nmEscM(TM('det'))}</div>${det}</div>` : ''}</div>
+        ${pe(i + 1)}</section>`);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    alvo.innerHTML = paginas.join('');
+  }
+
   // Abre o passo a passo: do módulo passado, do módulo localizado pelo QR
   // (view3DWallSlot, portal-09) ou, sem nenhum, a lista pra escolher.
   function abrirMontagem(slot) {
@@ -798,6 +1075,7 @@
     if (alvo && alvo.module) abre(alvo); else escolhe();
   }
   window.LegnoMontagem.abrir = abrirMontagem;
+  window.LegnoMontagem._manual = (el, dados, titulo) => montaManual(el, dados, titulo);   // bancada
   window.LegnoMontagem._htmlPecas = htmlPecas;   // bancada
 
   // ---- botão no cabeçalho do visitante (3D do QR) -------------------------

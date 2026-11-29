@@ -527,9 +527,11 @@
   //     porta_dupla, ou qualquer front cadastrado antes desta migration) —
   //     cai no comportamento de sempre (folgas_mm simétrico via params),
   //     retrocompatível, zero mudança.
-  var PORTA_EXTERNA_LARGURA_FOLGA_MM = 17;
-  var PORTA_EXTERNA_ALTURA_BAIXO_MM = 17.5;
-  var PORTA_EXTERNA_ALTURA_CIMA_MM = 15.5;
+  // Valores pra casco de 19,5. Dentro de build() viram a sobreposição real
+  // pela espessura do casco (ver ajCasco lá).
+  var PORTA_EXTERNA_LARGURA_FOLGA_MM_BASE = 17;
+  var PORTA_EXTERNA_ALTURA_BAIXO_MM_BASE = 17.5;
+  var PORTA_EXTERNA_ALTURA_CIMA_MM_BASE = 15.5;
   var PORTA_INTERNA_LARGURA_FOLGA_MM = 4;
   var PORTA_INTERNA_ALTURA_FOLGA_MM = 3;
 
@@ -660,7 +662,7 @@
   //   em cima, e recebe as duas reduções independentes (uma por par).
   //
   // Confirmado ao vivo no navegador do Matt (Porta Giro Externa, X).
-  var LATERAL_COMPARTILHADA_REDUCAO_MM = 19.5;
+  var LATERAL_COMPARTILHADA_REDUCAO_MM_BASE = 19.5;   // casco 19,5; dentro de build() segue a chapa (ajCasco)
   var LATERAL_COMPARTILHADA_FILLER_MM = 76;
   var LATERAL_COMPARTILHADA_FILLER_ACCKEY = '_filler_lateral_porta';
   var GAP_ENTRE_PORTAS_EMPILHADAS_MM = 4;
@@ -730,6 +732,23 @@
     // segue nada; só quem tem 'E' (espessura: null no catálogo) cai aqui.
     // Sem opts.espessuraCasco (ERP, projeto sem cor): igual a antes (esp).
     var espCasco = num(opts.espessuraCasco) || esp;
+    // SOBREPOSIÇÃO DA PORTA/FRENTE EXTERNA SEGUE A CHAPA DO CASCO (2026-11-28,
+    // Matt: "coloco uma porta numa caixa de 19.5 EGGER e troco a caixa pra
+    // plywood 18mm, a porta aumenta... o espaço entre as portas fica
+    // comprometido"). As sobreposições 17 / 17,5 / 15,5 foram medidas pra
+    // lateral de 19,5 (sobram 2,5 / 2 / 4 mm até a borda do casco). Com
+    // plywood o vão cresce 1,5 mm de cada lado e a porta crescia junto. Agora
+    // a sobreposição desconta a diferença, então a porta fica do MESMO
+    // tamanho e com as mesmas folgas em qualquer chapa. Só quando o portal
+    // manda opts.espessuraCasco (ERP e quem não manda: igual antes).
+    var ajCasco = num(opts.espessuraCasco) > 0 ? num(opts.espessuraCasco) - 19.5 : 0;
+    if (Math.abs(ajCasco) > 5) ajCasco = 0;
+    var PORTA_EXTERNA_LARGURA_FOLGA_MM = PORTA_EXTERNA_LARGURA_FOLGA_MM_BASE + ajCasco;
+    var PORTA_EXTERNA_ALTURA_BAIXO_MM = PORTA_EXTERNA_ALTURA_BAIXO_MM_BASE + ajCasco;
+    var PORTA_EXTERNA_ALTURA_CIMA_MM = PORTA_EXTERNA_ALTURA_CIMA_MM_BASE + ajCasco;
+    // Porta da direita de um par lado a lado: recua a espessura da divisória
+    // (e a vista de preenchimento tem essa largura) — mantém os 5 mm entre elas.
+    var LATERAL_COMPARTILHADA_REDUCAO_MM = LATERAL_COMPARTILHADA_REDUCAO_MM_BASE + ajCasco;
     var folgaDob = num(opts.folgaDobradica) || 2;
     var folgaFundo = FOLGA_CAIXOTE_MECANISMO_MM + (opts.temFundo ? FOLGA_CAIXOTE_FUNDO_MM : 0);
 
