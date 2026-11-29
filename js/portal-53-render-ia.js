@@ -107,6 +107,12 @@
       rec: 'Término del Render con IA', img: 'Imagen', proj: 'Proyecto'
     }
   };
+  // PEDIR MUDANÇA (28/11, Matt: "tem como colocar um refazer imagem IA, ou alguma
+  // caixa pra pedir uma mudança" — ex.: "quero as portas de cima flat").
+  Object.assign(TXT.pt, { chg_lbl: 'Quer mudar algo na imagem? Escreva aqui:', chg_ph: 'Ex.: portas de cima flat (lisas, sem moldura) · tira a planta · piso mais escuro', chg_btn: 'Refazer com a mudança', chg_step: 'A IA está aplicando a sua mudança… pode levar até 1 minuto.', chg_need: 'Escreva o que quer mudar.' });
+  Object.assign(TXT.en, { chg_lbl: 'Want to change something in the image? Type it here:', chg_ph: 'E.g.: upper doors flat (plain slab, no frame) · remove the plant · darker floor', chg_btn: 'Redo with this change', chg_step: 'The AI is applying your change… it can take up to 1 minute.', chg_need: 'Type what you want to change.' });
+  Object.assign(TXT.es, { chg_lbl: '¿Quieres cambiar algo en la imagen? Escríbelo aquí:', chg_ph: 'Ej.: puertas de arriba lisas (sin marco) · quita la planta · piso más oscuro', chg_btn: 'Rehacer con el cambio', chg_step: 'La IA está aplicando tu cambio… puede tardar hasta 1 minuto.', chg_need: 'Escribe lo que quieres cambiar.' });
+
   function lang() {
     try { const l = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'pt'; return TXT[l] ? l : 'pt'; } catch (e) { return 'pt'; }
   }
@@ -173,6 +179,13 @@
         </div>
         <div id="po-aiR-pre" style="display:none;margin-top:14px;gap:8px;flex-wrap:wrap;align-items:center;">
           <div id="po-aiR-warn0" style="flex-basis:100%;font-size:12.5px;color:#8a3b2e;margin-bottom:6px;"></div>
+          <div style="flex-basis:100%;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">
+            <label id="po-aiR-chg-lbl" for="po-aiR-chg" style="font-size:12.5px;font-weight:600;color:#3d3833;"></label>
+            <div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;">
+              <textarea id="po-aiR-chg" rows="2" maxlength="500" style="flex:1 1 380px;min-width:0;font:inherit;font-size:13px;padding:8px 10px;border:1px solid #d9d3c9;border-radius:8px;resize:vertical;color:#2b2621;"></textarea>
+              <button type="button" id="po-aiR-chg-btn" class="po-btn-secondary" style="padding:10px 16px;"></button>
+            </div>
+          </div>
           <button type="button" id="po-aiR-want" class="po-btn-primary" style="padding:10px 16px;"></button>
           <button type="button" id="po-aiR-retry0" class="po-btn-secondary" style="padding:10px 16px;"></button>
           <button type="button" id="po-aiR-discard0" class="po-btn-secondary" style="padding:10px 16px;"></button>
@@ -221,6 +234,14 @@
     m.querySelector('#po-aiR-discard').addEventListener('click', () => { q('po-aiR-terms-wrap').style.display = 'none'; q('po-aiR-pre').style.display = 'flex'; });
     m.querySelector('#po-aiR-discard0').addEventListener('click', closeModal);
     m.querySelector('#po-aiR-retry0').addEventListener('click', () => { if (state && state.baseUrl) runAi(state.baseUrl, state.camera); });
+    m.querySelector('#po-aiR-chg-btn').addEventListener('click', () => {
+      const pedido = (q('po-aiR-chg').value || '').trim();
+      if (!pedido) { setStatus(t('chg_need'), '#8a3b2e'); q('po-aiR-chg').focus(); return; }
+      if (state && state.baseUrl) runAi(state.baseUrl, state.camera, pedido);
+    });
+    m.querySelector('#po-aiR-chg').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); m.querySelector('#po-aiR-chg-btn').click(); }
+    });
     m.querySelector('#po-aiR-want').addEventListener('click', () => {
       q('po-aiR-pre').style.display = 'none';
       const w = q('po-aiR-terms-wrap');
@@ -272,6 +293,9 @@
     q('po-aiR-discard').textContent = t('back');
     q('po-aiR-discard0').textContent = t('discard');
     q('po-aiR-retry0').textContent = t('retry');
+    q('po-aiR-chg-lbl').textContent = t('chg_lbl');
+    q('po-aiR-chg').placeholder = t('chg_ph');
+    q('po-aiR-chg-btn').textContent = t('chg_btn');
     q('po-aiR-want').textContent = t('download');
     q('po-aiR-warn0').textContent = t('warn');
     q('po-aiR-signhead').textContent = t('signHead');
@@ -365,13 +389,17 @@
       return cv.toDataURL('image/jpeg', 0.92);
     } catch (e) { console.warn('Render com IA: carimbo', e); return dataUrl; }
   }
-  async function runAi(baseUrl, cam) {
+  async function runAi(baseUrl, cam, pedido) {
+    // a foto anterior da IA (SEM a faixa do aviso) é a base da mudança pedida
+    const anterior = pedido && state ? state.aiRaw : null;
     openModal();
     resetView();
-    state = { baseUrl, camera: cam, aiDataUrl: null };
+    state = { baseUrl, camera: cam, aiDataUrl: null, aiRaw: null };
     const baseImg = q('po-aiR-base');
     baseImg.src = baseUrl; baseImg.style.display = 'block';
-    setStatus(t('step2'));
+    setStatus(anterior ? t('chg_step') : t('step2'));
+    // a imagem anterior fica na tela enquanto a nova não chega
+    if (anterior) { const ai0 = q('po-aiR-ai'); ai0.src = anterior; ai0.style.display = 'block'; ai0.style.opacity = '0.45'; }
     try {
       const baseDataUrl = baseUrl.startsWith('data:') ? baseUrl : await blobToDataUrl(await (await fetch(baseUrl, { cache: 'no-store' })).blob());
       let aspectRatio = null;
@@ -392,16 +420,19 @@
         colorRefImages = colorRefs || [];
       } catch (e) { console.warn('Render com IA: referências de cor/módulo indisponíveis', e); }
       const { data, error } = await supabaseClient.functions.invoke('generate-gallery-render', {
-        body: { mode: 'enhance', imageDataUrl: baseDataUrl, aspectRatio, colorLabel, colorRefImages, moduleRefImages, hasLed: projetoTemLed() }
+        body: Object.assign({ mode: 'enhance', imageDataUrl: baseDataUrl, aspectRatio, colorLabel, colorRefImages, moduleRefImages, hasLed: projetoTemLed() },
+          anterior ? { changeRequest: pedido, prevImageDataUrl: anterior } : {})
       });
       if (error || !data || !data.imageDataUrl) {
         let msg = (data && data.error) || (error && error.message) || 'erro';
         try { if (error && error.context && typeof error.context.json === 'function') { const b = await error.context.json(); if (b && b.error) msg = b.error; } } catch (e) { /* mantém */ }
         throw new Error(msg);
       }
+      state.aiRaw = data.imageDataUrl;
+      if (anterior) q('po-aiR-chg').value = '';
       state.aiDataUrl = await carimbaIA(data.imageDataUrl, lang());
       const ai = q('po-aiR-ai');
-      ai.src = state.aiDataUrl; ai.style.display = 'block';
+      ai.src = state.aiDataUrl; ai.style.display = 'block'; ai.style.opacity = '';
       setStatus('');
       // termo no fim, no idioma da tela
       state.lang = lang();
@@ -413,6 +444,17 @@
     } catch (err) {
       console.error('Render com IA falhou:', err);
       setStatus(t('fail') + (err && err.message ? err.message : err), '#8a3b2e');
+      if (anterior) {
+        // a mudança falhou: volta a imagem de antes, com a caixa pra tentar de novo
+        state.aiRaw = anterior;
+        try { state.aiDataUrl = await carimbaIA(anterior, lang()); } catch (e) { state.aiDataUrl = anterior; }
+        const ai = q('po-aiR-ai'); ai.src = state.aiDataUrl; ai.style.display = 'block'; ai.style.opacity = '';
+        state.lang = lang(); state.termsText = TERMS[state.lang] || TERMS.pt;
+        q('po-aiR-terms').textContent = state.termsText;
+        q('po-aiR-chg').value = pedido || '';
+        q('po-aiR-pre').style.display = 'flex';
+        return;
+      }
       q('po-aiR-after').style.display = 'flex';
       q('po-aiR-dl').style.display = 'none';
     }

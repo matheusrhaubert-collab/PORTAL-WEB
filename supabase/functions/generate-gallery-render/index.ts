@@ -405,9 +405,19 @@ function buildEnhancePrompt(colorLabel: string | null, _colorRefCount: number, _
   // composição ou cores. só deixa ela ambientada e realista") e saiu muito
   // melhor que as listas longas de proibições (v1–v3). Prompt curto, só a
   // imagem do render (sem swatches/referências), modelo de imagem mais novo.
-  return `Make this kitchen (or room) photorealistic, like a real professional interior photograph, keeping exactly the same furniture design. Do not change the cabinets, their composition, layout, proportions, handles or colors${colorLabel ? ` (finishes: ${colorLabel})` : ''}. Just stage it and make it real: a complete finished room with real floor, walls, ceiling with recessed lights, natural daylight, realistic materials, reflections and shadows, and a few tasteful decorative items. Keep the same camera angle and framing. ${hasLed
+  return `Make this kitchen (or room) photorealistic, like a real professional interior photograph, keeping exactly the same furniture design. Do not change the cabinets, their composition, layout, proportions, handles or colors${colorLabel ? ` (finishes: ${colorLabel})` : ''}. Just stage it and make it real: a complete finished room with real floor, walls, ceiling with recessed lights, natural daylight, realistic materials, reflections and shadows, and a few tasteful decorative items. Keep every door and drawer front exactly as drawn: a flat slab front (plain, no frame, no panel, no grooves) must stay a flat slab — never turn it into a shaker, framed, raised-panel or grooved door; glass stays glass. Keep the same camera angle and framing. ${hasLed
     ? 'The project has built-in LED lighting: keep the LED strips exactly where they glow in the reference image (warm light), and do not add LED anywhere else.'
     : 'The project has NO LED lighting: do not add any LED strip, under-cabinet light, light inside shelves or cabinets, or any glow on the furniture — light only from the window and the ceiling.'} No people, no text, no logos.`;
+}
+
+// MUDANÇA PEDIDA (28/11, Matt: "tem como colocar um refazer imagem IA, ou
+// alguma caixa pra pedir uma mudança" — ex.: "quero as portas de cima flat").
+// Imagem 1 = render do projeto (a verdade da marcenaria), imagem 2 = a foto
+// que a IA já gerou. A IA edita a 2 aplicando SÓ o pedido.
+function buildChangePrompt(pedido: string, hasLed = false): string {
+  return `You are editing a photorealistic interior photo. The FIRST image is the project render: it is the ground truth for the furniture (cabinets, doors, drawers, handles, colors, layout). The SECOND image is the photorealistic version made from it. Edit the SECOND image applying ONLY this change requested by the user: "${pedido}". Keep everything else in the second image identical: same camera, framing, lighting, room, decoration and furniture, except where the request says otherwise. The furniture must keep matching the first image (flat slab fronts stay flat). ${hasLed
+    ? 'Keep the LED lighting only where it already glows.'
+    : 'Do not add any LED or glow on the furniture.'} No people, no text, no logos. Return only the edited image.`;
 }
 
 async function generateDecoratedImage(params: {
@@ -419,18 +429,24 @@ async function generateDecoratedImage(params: {
   moduleRefImages: { mimeType: string; data: string; label: string | null }[];
   enhance?: boolean;
   hasLed?: boolean;
+  changeRequest?: string | null;
+  prevImage?: { mimeType: string; data: string } | null;
 }): Promise<{ imageDataUrl?: string; error?: string; status?: number }> {
   const apiKey = Deno.env.get('GEMINI_API_KEY');
   if (!apiKey) {
     return { error: 'GEMINI_API_KEY não configurada neste projeto (rode: supabase secrets set GEMINI_API_KEY=...).', status: 500 };
   }
   const { mainImage, familyBrief, aspectRatio, colorLabel, colorRefImages, moduleRefImages } = params;
+  const mudanca = !!(params.enhance && params.changeRequest && params.prevImage);
   const parts: Record<string, unknown>[] = [
-    { text: params.enhance
+    { text: mudanca
+        ? buildChangePrompt(String(params.changeRequest), !!params.hasLed)
+        : params.enhance
         ? buildEnhancePrompt(colorLabel, colorRefImages.length, moduleRefImages.length, !!params.hasLed)
         : buildDecoratePrompt(familyBrief, colorLabel, colorRefImages.length, moduleRefImages.length) },
     { inline_data: { mime_type: mainImage.mimeType, data: mainImage.data } }
   ];
+  if (mudanca && params.prevImage) parts.push({ inline_data: { mime_type: params.prevImage.mimeType, data: params.prevImage.data } });
   if (!params.enhance) {
     colorRefImages.forEach((img) => {
       parts.push({ text: `Real swatch/finish photo — color reference for "${img.label || 'finish'}":` });
@@ -647,7 +663,12 @@ Deno.serve(async (req: Request) => {
       : mode === 'decorate'
       ? await generateDecoratedImage({ mainImage, familyBrief, aspectRatio, colorLabel, colorRefImages, moduleRefImages })
       : mode === 'enhance'
-      ? await generateDecoratedImage({ mainImage, familyBrief: null, aspectRatio, colorLabel, colorRefImages, moduleRefImages, enhance: true, hasLed: !!(body && body.hasLed) })
+      ? await generateDecoratedImage({
+          mainImage, familyBrief: null, aspectRatio, colorLabel, colorRefImages, moduleRefImages, enhance: true, hasLed: !!(body && body.hasLed),
+          // pedido de mudança (texto livre, até 500) + a foto da IA anterior
+          changeRequest: (body && typeof body.changeRequest === 'string' && body.changeRequest.trim()) ? body.changeRequest.trim().slice(0, 500).replace(/"/g, "'") : null,
+          prevImage: (body && typeof body.prevImageDataUrl === 'string') ? parseDataUrl(body.prevImageDataUrl) : null
+        })
       : await generateGalleryImage({ mainImage, moduleRefImages, colorRefImages, angleRefImages, roomLabel, colorLabel, aspectRatio });
 
     if (result.error) {
