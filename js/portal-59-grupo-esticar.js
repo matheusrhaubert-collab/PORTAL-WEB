@@ -290,5 +290,81 @@
   document.addEventListener('pointerup', fim, true);
   document.addEventListener('pointercancel', fim, true);
 
+
+  // ---- medidas do grupo no painel da direita (igual módulo normal) ----
+  // Largura / Altura / Profundidade do conjunto. Digitar = mesma conta das
+  // setas, ancorado na esquerda / embaixo / atrás. Aceita conta (+10, -3/4).
+  function aplicaMedida(e, alvoMm) {
+    const membros = projectLockedGroupMembers();
+    const q = montaQuadro(membros);
+    if (!q) return;
+    const atual = q[e].hi - q[e].lo;
+    if (Math.abs(alvoMm - atual) < 0.05) { renderProjectConfigPanel(); return; }
+    pushProjectUndoState();
+    aplica(q, e, alvoMm - atual, true);
+    q.itens.forEach((it) => { try { recomputeProjectSlotPricing(it.slot); } catch (er) { /* ok */ } });
+    renderProjectCanvas();
+    if (typeof refreshProject3DMultiHighlight === 'function') refreshProject3DMultiHighlight();
+    markProjectDirty();
+    renderProjectConfigPanel();
+    refreshProject3DResizeArrows();
+  }
+  const origPainel = renderProjectConfigPanel;
+  // eslint-disable-next-line no-global-assign
+  renderProjectConfigPanel = function () {
+    const r = origPainel.apply(this, arguments);
+    try {
+      const membros = projectLockedGroupMembers();
+      const panel = document.getElementById('po-proj-config-panel');
+      const box = panel && panel.querySelector('.po-group-panel');
+      if (!membros || !box) return r;
+      const q = montaQuadro(membros);
+      const unit = (document.getElementById('po-unit-select') || {}).value || 'mm';
+      const fmtN = (mm) => (typeof formatDimensionNumber === 'function') ? formatDimensionNumber(mm, unit) : String(Math.round(mm));
+      const fmt = (mm) => (typeof formatDimension === 'function') ? formatDimension(mm, unit) : Math.round(mm) + ' mm';
+      const abv = (typeof unitAbbrev === 'function') ? unitAbbrev(unit) : unit;
+      const linha = (e, rot) => {
+        if (!q) return '';
+        const len = q[e].hi - q[e].lo;
+        const pl = q[e].plano;
+        const muda = pl.somaEl > 0;
+        const faixa = muda ? `<div class="po-grp-faixa">${fmt(len + pl.dMin)} – ${fmt(len + pl.dMax)}</div>` : '';
+        return `<div class="po-proj-config-dim-row">
+          <label>${rot}</label>
+          <span class="po-proj-dim-value-wrap">
+            <input type="text" inputmode="decimal" class="po-proj-dim-input po-grp-dim" data-eixo="${e}" value="${fmtN(len)}"${muda ? '' : ' disabled title="—"'} />
+            <span class="po-proj-dim-unit">${abv}</span>
+          </span>${faixa}
+        </div>`;
+      };
+      const div = document.createElement('div');
+      div.className = 'po-proj-config-medidas po-grp-medidas';
+      div.innerHTML = q
+        ? `<div class="po-proj-config-dims">${linha('u', I18n.t('step1.filter_width'))}${linha('y', I18n.t('step1.filter_height'))}${linha('v', I18n.t('step1.filter_depth'))}</div>`
+        : '';
+      if (!q) return r;
+      const total = box.querySelector('.po-group-panel-total');
+      box.insertBefore(div, total || box.children[2] || null);
+      if (!document.getElementById('po-grp-dim-css')) {
+        const st = document.createElement('style');
+        st.id = 'po-grp-dim-css';
+        st.textContent = '.po-grp-medidas{margin:6px 0 10px}.po-grp-medidas .po-proj-config-dim-row{flex-wrap:wrap}'
+          + '.po-grp-faixa{width:100%;font-size:11px;color:#8a8174;margin:-2px 0 4px}'
+          + '.po-grp-dim[disabled]{background:#f3f1ec;color:#8a8174}';
+        document.head.appendChild(st);
+      }
+      div.querySelectorAll('.po-grp-dim').forEach((inp) => {
+        inp.addEventListener('change', () => {
+          const u2 = (document.getElementById('po-unit-select') || {}).value || 'mm';
+          const mm = (typeof projectDimInputMm === 'function') ? projectDimInputMm(inp, u2) : parseFloat(inp.value);
+          if (mm != null && isFinite(mm) && mm > 0) aplicaMedida(inp.dataset.eixo, mm);
+          else renderProjectConfigPanel();
+        });
+        inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); } });
+      });
+    } catch (er) { /* painel do grupo fica como estava */ }
+    return r;
+  };
+
   window.LegnoGrupoEsticar = { montaQuadro, aplica };
 })();
