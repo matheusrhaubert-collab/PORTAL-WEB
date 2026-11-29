@@ -2,7 +2,7 @@
 // EIXOS VISÍVEIS NA PEÇA (2026-11-29) — Matt: "uma peça rotacionada ele
 // rotaciona o eixo que devo clicar, então nunca sei se clico no X ou Y. O
 // legal era colocar uma linha mostrando onde o eixo está passando".
-// Peça selecionada (ou sendo arrastada) ganha um indicador na base:
+// Segurando X / Y / Z, a peça selecionada (ou sendo arrastada) mostra o indicador na base:
 //   X vermelho = largura (ao longo da parede / da própria peça girada)
 //   Y verde    = altura
 //   Z azul     = profundidade (aponta pra FRENTE da peça)
@@ -86,7 +86,9 @@
     if (!raiz) monta();
     if (raiz.parent !== scene) scene.add(raiz);
     const aba = document.getElementById('po-tab-projects');
-    const slot = (aba && aba.style.display !== 'none' && !escondido) ? alvo() : null;
+    // só aparece enquanto X / Y / Z está apertada (29/11, Matt: "quando clico
+    // em qualquer tecla dos eixos isso aparecer seria legal")
+    const slot = (aba && aba.style.display !== 'none' && !escondido && window.projectEixoTravado) ? alvo() : null;
     const b = slot && typeof projectSlotWorldBox3D === 'function' ? projectSlotWorldBox3D(slot) : null;
     if (!b) { raiz.visible = false; return; }
     raiz.visible = true;

@@ -1,3 +1,3 @@
-﻿data: 2026-11-29 12:18:23
-cache: 202611291218
+﻿data: 2026-11-29 12:25:32
+cache: 202611291225
 mensagem: Eixos X/Y/Z desenhados na peca selecionada + linha do eixo travado
