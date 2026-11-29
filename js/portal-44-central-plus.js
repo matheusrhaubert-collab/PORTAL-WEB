@@ -1019,7 +1019,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + grupo((podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
       + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
       + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
-      + ((meus || adm) && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
+      + ((meus || adm) && !cxSeller() && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
       + it('rename', T('fav.folder_rename_btn'))
@@ -1313,7 +1313,7 @@ function cxCartaoEtapas(o) {
     if (ehProj) {
       acoes = grp(L[0], window.LegnoPropostaCliente ? it('send', MN.t('prop'), 'data-cx="cprop" data-id="' + id + '"') : '')
         + grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d'))
-          + (window.LegnoAtualizaPrecos && (dono || cxAdmin()) ? it('pay', window.LegnoAtualizaPrecos.t('menu_proj'), 'data-atp="' + cEsc(o._pid) + '"') : ''))
+          + (window.LegnoAtualizaPrecos && (dono || cxAdmin()) && !cxSeller() ? it('pay', window.LegnoAtualizaPrecos.t('menu_proj'), 'data-atp="' + cEsc(o._pid) + '"') : ''))
         + grp(L[2], it('rename', T('fav.rename_btn'), pjA('rename')) + it('dup', T('fav.duplicate_btn'), pjA('dup')) + it('folder', T('fav.folder_btn'), pjA('folder')) + it('share', T('project.share_btn'), pjA('share')))
         + grp('', (window.LegnoMinhaEmpresa && dono ? it('lost', lcT('perdido'), 'data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '"', 'is-danger', '#a3352b') : '')
           + (dono ? it('trash', T('fav.delete_btn'), pjA('del'), 'is-danger', '#a3352b') : ''));

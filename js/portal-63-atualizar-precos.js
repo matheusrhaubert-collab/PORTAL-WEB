@@ -96,6 +96,8 @@
   }
 
   async function abrir(lista, nomePasta) {
+    // vendedor não usa (a tabela do resultado mostra valor de tabela); o preço dele já segue a margem sozinho
+    if (typeof isSellerAccount === 'function' && isSellerAccount()) return;
     if (st.rodando) { alert(t('ocupado')); return; }
     css();
     const todos = (lista || []).filter(Boolean);

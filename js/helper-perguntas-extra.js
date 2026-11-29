@@ -1,4 +1,4 @@
-// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11, lote 5 = 11 novas + 5 revistas em 28/11, lote 6 = 12 em 29/11); cada item tem resposta escrita (resp) em pt/en/es.
+// Banco extra de perguntas do Tutorial (Help). Gerado em lotes (lote 1 = 156, lote 2 = 79, lote 3 = 30 em 15/11, lote 4 = 22 em 24/11, lote 5 = 11 novas + 5 revistas em 28/11, lote 6 = 12 em 29/11, +1 proposta da pasta 29/11); cada item tem resposta escrita (resp) em pt/en/es.
 // Formato: {id, cat, alvo, kw, pt, en, es, resp:{pt,en,es}}. Carregado antes do portal-24, que funde em HELPER_PERGUNTAS.
 window.HELPER_PERGUNTAS_EXTRA = [
  {
@@ -4339,6 +4339,20 @@ window.HELPER_PERGUNTAS_EXTRA = [
    "pt": "Não. A chapa de plywood (18 mm) é mais fina que a EGGER (19,5 mm), mas a porta e as frentes de gaveta mantêm as mesmas folgas entre si e com as bordas.",
    "en": "No. Plywood (18 mm) is thinner than EGGER (19.5 mm), but the door and drawer fronts keep the same gaps between them and to the edges.",
    "es": "No. El plywood (18 mm) es más delgado que el EGGER (19,5 mm), pero la puerta y los frentes de cajón mantienen las mismas holguras entre sí y con los bordes."
+  }
+ },
+ {
+  "id": "x-pedidos-proposta-pasta",
+  "cat": "pedidos",
+  "alvo": null,
+  "kw": "proposta pasta toda de uma vez todos os projetos cliente inteiro varios ambientes folder proposal all projects at once whole client propuesta carpeta todos los proyectos",
+  "pt": "Como gero a proposta da pasta de um cliente toda de uma vez?",
+  "en": "How do I make one proposal for a client's whole folder at once?",
+  "es": "¿Cómo genero la propuesta de toda la carpeta de un cliente de una vez?",
+  "resp": {
+   "pt": "Na Central de Pedidos, na linha da pasta do cliente, clique no ⋯ (à direita) › Proposta do cliente. Abre uma janela só com todos os projetos em construção da pasta: confira o valor sugerido de cada um (ou digite um valor manual), os dados do cliente, o vendedor, o idioma e a validade. Depois clique em Gerar proposta (PDF) pra baixar um PDF único com todos os ambientes, ou em Enviar pro cliente pra criar o link de aprovação (copiar, WhatsApp ou e-mail). Projeto já enviado pra fábrica fica de fora.",
+   "en": "In the Order Center, on the client's folder row, click ⋯ (on the right) › Client proposal. One window opens with every in-design project of the folder: check each suggested price (or type a manual one), the client details, salesperson, language and validity. Then click Generate proposal (PDF) to download one PDF with all rooms, or Send to client to create the approval link (copy, WhatsApp or email). Projects already sent to the factory are left out.",
+   "es": "En la Central de Pedidos, en la fila de la carpeta del cliente, haz clic en ⋯ (a la derecha) › Propuesta del cliente. Se abre una sola ventana con todos los proyectos en diseño de la carpeta: revisa el precio sugerido de cada uno (o escribe uno manual), los datos del cliente, el vendedor, el idioma y la validez. Luego haz clic en Generar propuesta (PDF) para descargar un solo PDF con todos los ambientes, o en Enviar al cliente para crear el enlace de aprobación (copiar, WhatsApp o correo). Los proyectos ya enviados a la fábrica quedan fuera."
   }
  }
 ];
