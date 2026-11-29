@@ -1582,7 +1582,7 @@ async function cxDeleteOrders(ids) {
   if (!s || !me || !ids.length) return;
   const lista = s.orders.filter((o) => ids.includes(o.id) && cxPodeExcluir(o));
   if (!lista.length) return alert(odT('del_none'));
-  const valor = (o) => Number(o._it != null ? o._it : o._n != null ? o._n : o._v != null ? o._v : 0) || 0;
+  const valor = (o) => Number(cxSeller() ? (o._v || 0) : o._it != null ? o._it : o._n != null ? o._n : o._v != null ? o._v : 0) || 0;   // vendedor: só a venda ao cliente
   const total = cMoney(lista.reduce((t, o) => t + valor(o), 0));
   if (lista.length === 1) {
     const o = lista[0]; const no = cxNumVal(o);
@@ -2021,7 +2021,11 @@ function cxRenderNet(p) {
     + (!rows.length && (s.err || !(s.orders || []).length) ? '<p class="hint">' + cEsc(s.err || cT('net_none')) + '</p>'
       : (cxState.netLayout === 'pastas' && f.etapa !== '_orders' ? cxGroupTable(rows) : '<div class="mp-table-wrap cx-wrap">' + cxFlatTable(rows, true) + '</div>'))
     + cxSelBar()
-    + '<div class="cx-foot"><span class="hint">' + cEsc(cT('totals', { n: rows.length, l: cMoney(totL), v: cMoney(totN) })) + '</span>'
+    // 29/11 (Matt: "o Mr. Manatee não enxerga o desconto de fábrica, né?"): o rodapé mostrava
+    // tabela e valor com desconto pra TODO mundo — vendedor vê só a venda ao cliente.
+    + '<div class="cx-foot"><span class="hint">' + (cxSeller()
+      ? cEsc(rows.length + ' · ' + cT('sale') + ' ' + cMoney(rows.reduce((a, o) => a + (Number(o._v) || 0), 0)))
+      : cEsc(cT('totals', { n: rows.length, l: cMoney(totL), v: cMoney(totN) }))) + '</span>'
     + (filtrando ? '<button type="button" class="cx-link" data-cx="fclear">' + cEsc(cT('fl_clear')) + '</button>' : '')
     + (f.etapa === '_orders' ? '' : '<button type="button" class="cx-link" data-cx="layout">' + cEsc(cT(cxState.netLayout === 'pastas' ? 'lay_lista' : 'lay_pastas')) + '</button>')
     + (cxAdmin() ? '' : '<button type="button" class="cx-link" data-cx="folders">' + cEsc(cT('back_folders')) + '</button>')
