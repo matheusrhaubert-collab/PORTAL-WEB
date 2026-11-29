@@ -229,5 +229,18 @@ ok('linha comprada do puxador de borda (1 por frente)', eb.filter((x) => x._hand
 m = marcasDe(g.applyHandleConfigDeep(lista, Object.assign({}, bd, { door_pos: 'middle', drawer_pos: 'center' })));
 ok('.ban: 2 marcas na porta + 2 na frente', m.out.length === 4, m.out.length);
 ok('puxador comum NÃO encolhe a porta', Math.abs(g.resolvePiecesForViewer(comB, { W: 600, H: 720, D: 580 }, cores, {}, {}, {}).find((x) => x.reference === 'Porta').width_mm - 400) < 0.01);
+console.log('\n— puxador acompanha a troca de lado da dobradiça (28/11)');
+{
+  const cfgB = Object.assign({}, barra, { door_pos: 'middle', door_orient: 'vertical' });
+  const ajuste = { p1: { hinge: 'right' } };   // porta nasce com dobradiça à esquerda; troca pra direita
+  const antigo = g.applyPieceAdjustmentsDeep(g.applyHandleConfigDeep([porta], cfgB), ajuste)[0];
+  const novo = g.applyPieceAdjustmentsDeep(g.applyHandleConfigDeep(g.applyHingeAdjustmentsDeep([porta], ajuste), cfgB), ajuste)[0];
+  ok('ordem antiga: puxador ficava com o lado velho', antigo.handle && antigo.handle.hinge === 'left', antigo.handle && antigo.handle.hinge);
+  ok('ordem nova: puxador segue a dobradiça nova', novo.handle && novo.handle.hinge === 'right' && novo.hinge_side === 'right', novo.handle && novo.handle.hinge);
+  const pl = g.handlePlacement(novo.handle, 400, 700), plA = g.handlePlacement(antigo.handle, 400, 700);
+  ok('puxador vai pro lado ESQUERDO da porta (oposto à dobradiça da direita)', pl && pl.cu < 200 && plA.cu > 200, (pl && pl.cu) + ' x antes ' + (plA && plA.cu));
+  ok('sem ajuste de dobradiça = mesmo array', g.applyHingeAdjustmentsDeep([porta], { p1: { dw: 2 } })[0] === porta);
+}
+
 console.log(falhas ? '\n' + falhas + ' FALHA(S)' : '\nTudo OK');
 process.exit(falhas ? 1 : 0);

@@ -98,10 +98,16 @@
   // cor. Outras cores (Decor Branco…): o modelo fica com as cores dele.
   function tomTecido(part) {
     const c = part && part.color;
-    if (!c || !c.swatch_hex || !/^(tecido|fabric)/i.test(String(c.name || ''))) return null;
+    // ELETRODOMÉSTICO (28/11, Matt: "essa geladeira nova tá muito branca, pode
+    // ser mais cinza"): "Inox"/"Stainless" tinge com acabamento metálico;
+    // "Preto Fosco" fosco. Mesma conta do tecido, só muda o brilho.
+    const nome = String(c && c.name || '');
+    if (!c || !c.swatch_hex || !/^(tecido|fabric|inox|stainless|preto fosco|matte black)/i.test(nome)) return null;
     const h = String(c.swatch_hex).replace('#', '');
     if (!/^[0-9a-f]{6}$/i.test(h)) return null;
-    return { hex: '#' + h.toLowerCase(), r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4, 6), 16) / 255 };
+    const metal = /^(inox|stainless)/i.test(nome);
+    return { hex: '#' + h.toLowerCase(), r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4, 6), 16) / 255,
+      rough: metal ? 0.35 : (/^preto/i.test(nome) || /^matte/i.test(nome) ? 0.6 : 0.85), metal: metal ? 0.55 : 0 };
   }
   // r,g,b 0..1 -> r,g,b 0..1 no tom do tecido
   function tinge(r, g, b, tom) {
@@ -152,8 +158,8 @@
         m2.map = nt;
       }
     }
-    if ('roughness' in m2) m2.roughness = Math.max(m2.roughness || 0, 0.85);  // tecido: fosco
-    if ('metalness' in m2) m2.metalness = 0;
+    if ('roughness' in m2) m2.roughness = tom.rough;   // tecido fosco / inox com brilho
+    if ('metalness' in m2) m2.metalness = tom.metal;
     return m2;
   }
 
@@ -238,8 +244,8 @@
         return new T.MeshStandardMaterial({
           color: cor,
           map: mapa,
-          roughness: tom ? 0.9 : (mt.roughness != null ? Math.max(0.3, mt.roughness) : 0.6),
-          metalness: tom ? 0 : (mt.metalness != null ? mt.metalness : 0),
+          roughness: tom ? tom.rough : (mt.roughness != null ? Math.max(0.3, mt.roughness) : 0.6),
+          metalness: tom ? tom.metal : (mt.metalness != null ? mt.metalness : 0),
           vertexColors: !!(src.attributes.color),
           transparent: op < 1, opacity: op
         });

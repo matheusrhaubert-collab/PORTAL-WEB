@@ -2903,6 +2903,8 @@ function projectSlotEffectivePiecesWithLeds(slot, ledConfigs) {
   if (removidas && removidas.length) base = filterRemovedPiecesDeep(base, removidas); // recursivo: porta/prateleira aninhada (29/09)
   // PUXADOR (2026-11-13, portal-07 applySlotHandle): depois da remoção
   // (porta removida não leva puxador). Sem puxador = o mesmo array.
+  // lado da dobradiça ANTES do puxador (28/11 — puxador do lado oposto certo)
+  if (typeof applyHingeAdjustmentsDeep === 'function') base = applyHingeAdjustmentsDeep(base, slot.pieceAdjustments);
   if (typeof applySlotHandle === 'function') base = applySlotHandle(slot, base);
   base = applyLedConfigsDeep(base, ledConfigs);
   // Ajuste manual de peça (duplo clique na peça, 2026-10-02) — ver

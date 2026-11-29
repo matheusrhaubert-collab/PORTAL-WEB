@@ -83,7 +83,7 @@ PECA3D.load = async function (p) {
     const hc = await supabaseClient.from('order_items').select('handle_config').eq('id', orderItem.id).maybeSingle();
     if (!hc.error && hc.data) handleCfgDoItem = hc.data.handle_config || null;
   } catch (e) { /* sem puxador */ }
-  const comPuxadorDoItem = function (lista) { return (typeof applyOrderItemHandle === 'function') ? applyOrderItemHandle(lista, { handle_config: handleCfgDoItem }) : lista; };
+  const comPuxadorDoItem = function (lista) { if (typeof applyHingeAdjustmentsDeep === 'function') lista = applyHingeAdjustmentsDeep(lista, orderItem.piece_adjustments || null); return (typeof applyOrderItemHandle === 'function') ? applyOrderItemHandle(lista, { handle_config: handleCfgDoItem }) : lista; }; // dobradiça antes do puxador (28/11)
   const selectedOptionalIds = orderItem.selected_optional_component_ids || [];
   const removedIds = orderItem.removed_piece_ids || [];
   /* + LED embutido (migration 183): a peça aparece com o LED no 3D da etiqueta */

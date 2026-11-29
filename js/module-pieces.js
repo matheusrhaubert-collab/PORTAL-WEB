@@ -428,6 +428,23 @@ function adjustFormula(f, deltaMm) {
   const base = (f == null || f === '') ? '0' : String(f);
   return '(' + base + ')+(' + (Math.round(n * 10) / 10) + ')';
 }
+// PUXADOR ACOMPANHA A DOBRADIÇA (2026-11-28, Matt: "quando muda dobradiça,
+// mudar o puxador também"). O puxador é posto ANTES dos ajustes de peça (em
+// todo lugar: portal, .ban por pedido/lote, 3D da peça) e lê o lado da
+// dobradiça na hora — a troca de lado (a.hinge) vinha depois e o puxador
+// ficava do lado antigo. Quem põe puxador passa antes por esta: aplica SÓ o
+// lado da dobradiça; os outros ajustes continuam depois, como sempre (aplicar
+// a.hinge de novo não muda nada).
+function applyHingeAdjustmentsDeep(piecesList, adjustments) {
+  if (!adjustments || typeof adjustments !== 'object') return piecesList;
+  const so = {};
+  Object.keys(adjustments).forEach((k) => {
+    const a = adjustments[k];
+    if (a && (a.hinge === 'left' || a.hinge === 'right')) so[k] = { hinge: a.hinge };
+  });
+  return Object.keys(so).length ? applyPieceAdjustmentsDeep(piecesList, so) : piecesList;
+}
+
 function applyPieceAdjustmentsDeep(piecesList, adjustments) {
   if (!Array.isArray(piecesList)) return piecesList;
   if (!adjustments || typeof adjustments !== 'object' || !Object.keys(adjustments).length) return piecesList;

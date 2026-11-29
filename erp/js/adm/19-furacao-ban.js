@@ -117,7 +117,7 @@ document.getElementById('order-drilling-zip-btn').addEventListener('click', asyn
       }
 
       // PUXADOR (migration 289): marcação atrás da porta/frente no .ban.
-      const comPuxadorDoItem = (lista) => (typeof applyOrderItemHandle === 'function') ? applyOrderItemHandle(lista, item) : lista;
+      const comPuxadorDoItem = (lista) => { if (typeof applyHingeAdjustmentsDeep === 'function') lista = applyHingeAdjustmentsDeep(lista, item.piece_adjustments || null); return (typeof applyOrderItemHandle === 'function') ? applyOrderItemHandle(lista, item) : lista; }; // dobradiça antes do puxador (28/11)
       const selectedIds = item.selected_optional_component_ids || [];
       // removed_piece_ids (migration 134): peça removida manualmente pelo
       // cliente no modal "Peças do móvel" não pode ser cortada/furada aqui.
