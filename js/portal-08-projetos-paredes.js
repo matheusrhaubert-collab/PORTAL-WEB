@@ -602,6 +602,56 @@ function computeModuleFaceAttachmentTransform(targetFrame, faceKey, childWidthMm
   };
 }
 
+// PEÇA CONECTADA QUE ESTICA (29/11, Matt: "quando quero esticar esse tampo
+// pra esquerda e escolho a seta da esquerda, o painel estica na direita").
+// A posição de quem está conectado na face de outro módulo é recalculada a
+// cada render a partir do canto da face + deslize, e o deslize ficava preso
+// entre 0 e (face − largura): tampo mais largo que os gabinetes = deslize 0 =
+// sempre preso no canto esquerdo, então crescia pra direita. Aqui o deslize é
+// recalculado pra reproduzir a posição que o esticar pediu (floor_x/z e
+// altura já gravados no slot) e a peça passa a deslize livre — pode passar
+// da borda do módulo de baixo, como um tampo com balanço.
+function projectAnexadoSegueChao(slot) {
+  if (!slot || slot.attached_to_slot_id == null || !slot.attached_face) return;
+  const target = projectSlots.find((s) => s.id === slot.attached_to_slot_id);
+  if (!target) return;
+  const frame = getSlotWorldFrame(target);
+  const g = frame ? getModuleFaceGeometry(frame, slot.attached_face) : null;
+  if (!g) return;
+  const res = computeModuleFaceAttachmentTransform(
+    frame, slot.attached_face,
+    Number(slot.width_mm || 0), Number(slot.height_mm || 0), Number(slot.depth_mm || 0),
+    Number(slot.attached_slide_right_mm || 0) / 1000, Number(slot.attached_slide_up_mm || 0) / 1000,
+    Number(slot.attached_slide_normal_mm || 0) / 1000, Number(slot.attached_rotation_offset_deg || 0), true);
+  if (!res) return;
+  const d = {
+    x: Number(slot.floor_x_mm || 0) - res.xMm,
+    y: Number(slot.floor_height_mm || 0) - res.floorHeightMm,
+    z: Number(slot.floor_z_mm || 0) - res.zMm
+  };
+  const dot = (v) => d.x * v.x + d.y * v.y + d.z * v.z;
+  slot.attached_slide_right_mm = Number(slot.attached_slide_right_mm || 0) + dot(g.right);
+  slot.attached_slide_up_mm = Number(slot.attached_slide_up_mm || 0) + dot(g.up);
+  slot.attached_slide_normal_mm = Number(slot.attached_slide_normal_mm || 0) + dot(g.normal);
+  slot.attached_free_position = true;
+}
+(function () {
+  // Todo esticar passa por updateProjectSlotDimension DEPOIS de gravar a
+  // posição pedida (ilha: floor_x/z; seta de baixo: floor_height) — é o
+  // ponto certo pra traduzir isso pro deslize da peça conectada.
+  if (typeof updateProjectSlotDimension !== 'function') return;
+  const orig = updateProjectSlotDimension;
+  // eslint-disable-next-line no-global-assign
+  updateProjectSlotDimension = function (slot, axis, mm) {
+    if (slot && slot.attached_to_slot_id != null && typeof projectDrag3DState !== 'undefined'
+      && projectDrag3DState && projectDrag3DState.dragMode === 'resize') {
+      slot[axis + '_mm'] = projectSlotClampedDimensionMm(slot, axis, mm);
+      projectAnexadoSegueChao(slot);
+    }
+    return orig.apply(this, arguments);
+  };
+})();
+
 // Chamada no TOPO de renderProjectCanvas (ver portal-06c), antes de qualquer
 // coisa ser desenhada: recalcula a posição de TODO módulo anexado a outro
 // módulo, a partir da posição ATUAL do alvo — é o que faz o filho "seguir o

@@ -97,7 +97,9 @@
         },
         inicio: {
           width_mm: s.width_mm, height_mm: s.height_mm, depth_mm: s.depth_mm, x_mm: s.x_mm,
-          floor_x_mm: s.floor_x_mm, floor_z_mm: s.floor_z_mm, floor_height_mm: s.floor_height_mm
+          floor_x_mm: s.floor_x_mm, floor_z_mm: s.floor_z_mm, floor_height_mm: s.floor_height_mm,
+          attached_slide_right_mm: s.attached_slide_right_mm, attached_slide_up_mm: s.attached_slide_up_mm,
+          attached_slide_normal_mm: s.attached_slide_normal_mm, attached_free_position: s.attached_free_position
         }
       });
     }
@@ -186,6 +188,11 @@
       }
       // parede no eixo v: encostada na parede, só a profundidade muda
     });
+    // peça conectada na face de outro módulo: traduz a posição pro deslize
+    // (29/11, ver projectAnexadoSegueChao em portal-08)
+    if (typeof projectAnexadoSegueChao === 'function') {
+      quadro.itens.forEach((it) => { if (it.slot.attached_to_slot_id != null) projectAnexadoSegueChao(it.slot); });
+    }
     return D;
   }
 

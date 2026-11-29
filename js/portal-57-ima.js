@@ -218,6 +218,74 @@
   }
   window.projectMagnetLine = projectMagnetLine;
 
+  // ---- COLISÃO AO ESTICAR (2026-11-29, Matt: "não está colidindo com o
+  // outro painel") ----
+  // Só o ARRASTAR conferia colisão; esticar pela seta atravessava qualquer
+  // peça. Com o botão Colisão ligado, depois de cada passo do esticar confere
+  // a caixa nova contra as outras peças e paredes (as que já se cruzavam no
+  // começo do esticar não contam) e, se entrou em alguma, volta até o ponto
+  // em que só encosta.
+  // Vale também pro ARRASTAR de peça conectada na face de outro módulo
+  // (prateleira presa no painel, tampo em cima do gabinete): esse arraste
+  // desliza pela face e também nunca conferia colisão.
+  function protegeColisao(nome, depoisDeMexer) {
+    if (typeof window[nome] !== 'function') return;
+    const CAMPOS = ['width_mm', 'height_mm', 'depth_mm', 'x_mm', 'floor_x_mm', 'floor_z_mm', 'floor_height_mm',
+      'attached_slide_right_mm', 'attached_slide_up_mm', 'attached_slide_normal_mm'];
+    const foto = (s) => { const o = {}; CAMPOS.forEach((k) => { o[k] = s[k]; }); return o; };
+    const mistura = (s, a, b, t) => CAMPOS.forEach((k) => {
+      const va = Number(a[k]), vb = Number(b[k]);
+      if (a[k] == null && b[k] == null) return;
+      s[k] = (isFinite(va) && isFinite(vb)) ? va + (vb - va) * t : (t < 1 ? a[k] : b[k]);
+    });
+    const orig = window[nome];
+    window[nome] = function (state, slot, ev) {
+      const ligada = (typeof projectCollisionEnabled !== 'undefined') && projectCollisionEnabled
+        && typeof projectAllOtherSlotWorldBoxes === 'function' && typeof slotsOverlap3D === 'function';
+      if (!ligada || !slot) return orig.apply(this, arguments);
+      const eps = (typeof PROJECT_COLLISION_EPS_MM !== 'undefined') ? PROJECT_COLLISION_EPS_MM : 0.5;
+      const caixa = () => {
+        if (slot.attached_to_slot_id != null && typeof resolveModuleFaceAttachments === 'function') resolveModuleFaceAttachments();
+        return projectSlotCollisionBox3D(slot);
+      };
+      if (!state.colObst) {
+        const b0 = caixa();
+        const pai = slot.attached_to_slot_id != null ? projectSlots.find((x) => x.id === slot.attached_to_slot_id) : null;
+        const bPai = pai ? projectSlotCollisionBox3D(pai) : null;
+        state.colObst = projectAllOtherSlotWorldBoxes(slot)
+          .filter((o) => !slotsOverlap3D(b0, o, eps))
+          .filter((o) => !bPai || !(o.cx === bPai.cx && o.cz === bPai.cz && o.yMin === bPai.yMin)); // a peça onde está presa não é obstáculo
+      }
+      const antes = foto(slot);
+      const r = orig.apply(this, arguments);
+      const depois = foto(slot);
+      const bate = () => { const b = caixa(); return !!b && state.colObst.some((o) => slotsOverlap3D(b, o, eps)); };
+      if (!bate()) return r;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 22; i++) {
+        const mid = (lo + hi) / 2;
+        mistura(slot, antes, depois, mid);
+        if (bate()) hi = mid; else lo = mid;
+      }
+      mistura(slot, antes, depois, lo);
+      caixa();
+      depoisDeMexer(state, slot);
+      return r;
+    };
+  }
+  protegeColisao('handleProject3DResizeMove', (state, slot) => {
+    try { recomputeProjectSlotPricing(slot); } catch (e) { /* ok */ }
+    renderProjectCanvas();
+    if (typeof refreshProject3DResizeArrows === 'function') refreshProject3DResizeArrows();
+  });
+  protegeColisao('handleProjectAttachedFaceMove', (state, slot) => {
+    if (state.group) {
+      state.group.position.set(Number(slot.floor_x_mm || 0) / 1000, Number(slot.floor_height_mm || 0) / 1000, Number(slot.floor_z_mm || 0) / 1000);
+      if (ViewerProjectEdit.updateHoverHighlight) ViewerProjectEdit.updateHoverHighlight();
+    }
+  });
+
+
   // ---- TRAVA DE EIXO segurando X / Y / Z (2026-11-29) ----
   // Matt: "criar um atalho x, y e z que ao pressionar essas teclas e
   // movimentar qualquer objeto na cena ele só vai correr no eixo selecionado,
