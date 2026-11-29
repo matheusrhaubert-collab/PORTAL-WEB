@@ -492,7 +492,9 @@ async function cxLoadScope(force) {
         const m = s.team[p.client_user_id];
         s.orders.push({
           _lost: p.lost_at ? { at: p.lost_at, reason: p.lost_reason || '', note: p.lost_note || '' } : null,
-          _proj: true, _folder: p.client_folder || '', _pname: p.name || '', id: 'proj:' + p.id, client_user_id: p.client_user_id, account_id: p.account_id || (m ? m.account_id : null), _pid: p.id, _po: p.po_name || '', project_number: p.project_number || null, status: 'project',
+          _proj: true, _folder: p.client_folder || '', _pname: p.name || '', id: 'proj:' + p.id,
+          // "PREÇO DE" do projeto (portal-47, client_info.price_user_id): o preço da linha segue essa pessoa (29/11)
+          _pu: (p.client_info && p.client_info.price_user_id) || null, client_user_id: p.client_user_id, account_id: p.account_id || (m ? m.account_id : null), _pid: p.id, _po: p.po_name || '', project_number: p.project_number || null, status: 'project',
           po_name: p.name, client_name: (p.client_info && p.client_info.name) || p.client_folder || '', room_name: '',
           delivery_address: (p.client_info && p.client_info.address) || '', jobsite_lat: null, jobsite_lng: null,
           submitted_at: p.updated_at, _l: Number(p.cached_value_usd) || 0, _d: null, _n: null, _s: 'build',
@@ -817,7 +819,7 @@ async function cxLoadPricing(s, descConta) {
       (data || []).forEach((r) => { prof[r.user_id] = r; });
     }
   };
-  await busca(Array.from(new Set(s.orders.map((o) => o.client_user_id))));
+  await busca(Array.from(new Set(s.orders.map((o) => o.client_user_id).concat(s.orders.map((o) => o._pu).filter(Boolean)))));
   await busca(Array.from(new Set(Object.values(prof).map((r) => r.parent_dealer_user_id).filter(Boolean))));
   const dono = (uid) => { const r = prof[uid]; return r && r.role === 'vendedor' && r.parent_dealer_user_id ? r.parent_dealer_user_id : uid; };
   const donos = Array.from(new Set(s.orders.map((o) => dono(o.client_user_id)).filter(Boolean)));
@@ -846,9 +848,13 @@ async function cxLoadPricing(s, descConta) {
       return;
     }
     const tab = Number(o._l) || 0;
-    const d = dono(o.client_user_id);
-    const meu = meuId && (d === meuId || o.client_user_id === meuId);
-    const mvP = o.client_user_id === meuId ? null : mgVend(o.client_user_id);
+    // ATUALIZAR PREÇOS (29/11, Matt: "mudei a margem em Pessoas pra esse dealer e
+    // preciso que o preço seja atualizado"): projeto com "Preço de" usa a config
+    // DESSA pessoa (vendedor = desconto do dealer pai + margem dele), não a do dono.
+    const quem = o._pu && o._pu !== meuId && prof[o._pu] ? o._pu : o.client_user_id;
+    const d = dono(quem);
+    const meu = meuId && quem === o.client_user_id && (d === meuId || o.client_user_id === meuId);
+    const mvP = quem === meuId ? null : mgVend(quem);
     if (meu && typeof computeCustoBase === 'function' && typeof getDisplayPrice === 'function') {
       o._n = r2(computeCustoBase(tab));
       o._v = mvP != null && typeof resolveDealerPricingExtras === 'function'
@@ -1012,7 +1018,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     // documentos
     + grupo((podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
       + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
-      + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : ''))
+      + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
+      + ((meus || adm) && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
       + it('rename', T('fav.folder_rename_btn'))
@@ -1166,6 +1173,7 @@ async function cxFolderAction(v, k) {
   try { lista = await cxFolderProjects(itens); } catch (e) { alert((e && e.message) || String(e)); return; }
   if (v === 'rename') { await renameProjectFolder(nome, lista); cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); return; }
   if (v === 'delete') return deleteProjectFolder(nome, lista);
+  if (v === 'prices') { if (window.LegnoAtualizaPrecos) window.LegnoAtualizaPrecos.abrir(lista, nome); return; }
   if (v === 'proposal') {
     const pend = lista.filter((p) => !p.frozen_order_id);
     if (window.LegnoPropostaCliente && pend.length) {
@@ -1304,7 +1312,8 @@ function cxCartaoEtapas(o) {
     let acoes = '';
     if (ehProj) {
       acoes = grp(L[0], window.LegnoPropostaCliente ? it('send', MN.t('prop'), 'data-cx="cprop" data-id="' + id + '"') : '')
-        + grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d')))
+        + grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d'))
+          + (window.LegnoAtualizaPrecos && (dono || cxAdmin()) ? it('pay', window.LegnoAtualizaPrecos.t('menu_proj'), 'data-atp="' + cEsc(o._pid) + '"') : ''))
         + grp(L[2], it('rename', T('fav.rename_btn'), pjA('rename')) + it('dup', T('fav.duplicate_btn'), pjA('dup')) + it('folder', T('fav.folder_btn'), pjA('folder')) + it('share', T('project.share_btn'), pjA('share')))
         + grp('', (window.LegnoMinhaEmpresa && dono ? it('lost', lcT('perdido'), 'data-cx="lost" data-ids="' + cEsc(o._pid) + '" data-nome="' + cEsc(nome) + '"', 'is-danger', '#a3352b') : '')
           + (dono ? it('trash', T('fav.delete_btn'), pjA('del'), 'is-danger', '#a3352b') : ''));
