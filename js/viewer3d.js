@@ -3729,6 +3729,10 @@ const Viewer3D = (function () {
     decor_cano: buildDecorCano,
     decor_cano_saida: buildDecorCanoSaida,
     decor_abertura: buildDecorAbertura,
+    // Modelo 3D pronto (.glb, 28/11) — js/decor-glb.js; recebe a peça (model_path)
+    decor_glb: (w, h, d, mats, part) => (window.LegnoDecorGLB
+      ? window.LegnoDecorGLB.build(w, h, d, part)
+      : new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), new THREE.MeshStandardMaterial({ color: 0xb8b8b8 }))),
   };
 
   function placePieceInBox(part, W, H, D, index, count, bounds, emitRaw) {
@@ -4029,7 +4033,7 @@ const Viewer3D = (function () {
       const x = -W / 2 + fw / 2 + offX;
       const y = offY + legH;
       const z = -D / 2 + fd / 2 + offZ;
-      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color));
+      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
       if (rotYDeg) decorContent.rotation.y = rotYDeg * Math.PI / 180;
       // Abertura (2026-08-27, Matt: "a lixeira e como uma gaveta e preciso
       // colocar um aabertura de gaveta nela. assim como na frente de gaveta

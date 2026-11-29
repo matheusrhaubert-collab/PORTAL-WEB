@@ -1,3 +1,3 @@
-﻿data: 2026-11-28 21:34:32
-cache: 202611282134
-mensagem: Portal: ajustes de 2026-11-28 21:34:32
+﻿data: 2026-11-28 22:03:30
+cache: 202611282203
+mensagem: decoracoes 3D (.glb): 148 modelos CC0 com tecido bege/cinza nos sofas + porta no plywood + LED + setas da bancada

@@ -2059,6 +2059,8 @@ const Photoreal = (() => {
     decor_cano: buildDecorCano,
     decor_cano_saida: buildDecorCanoSaida,
     decor_abertura: buildDecorAbertura,
+    // Modelo 3D pronto (.glb, 28/11): converte o que o editor já carregou (js/decor-glb.js)
+    decor_glb: (w, h, d, mats, part) => (window.LegnoDecorGLB ? window.LegnoDecorGLB.buildPh(T, w, h, d, part) : new T.Group()),
   };
 
   function placePieceInBox(part, parentGroup, W, H, D, index, count, bounds) {
@@ -2153,7 +2155,7 @@ const Photoreal = (() => {
       // Itens de decoração com geometria própria (migration 141) — cópia
       // fiel do dispatch por shape_type em js/viewer3d.js (ver comentário
       // lá), pra não sair diferente na foto realista.
-      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color));
+      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
       const rotYd = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
       if (rotYd) decorContent.rotation.y = rotYd * Math.PI / 180; // igual viewer3d
       const swapD = rotYd === 90 || rotYd === 270;

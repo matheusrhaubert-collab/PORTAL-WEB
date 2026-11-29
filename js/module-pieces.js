@@ -788,6 +788,7 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
         reference: piece.reference || piece.module_name || null,
         position_role: piece.position_role,
         shape_type: piece.shape_type, // migration 062 — desenho 3D (caixa/cabide tubular oval)
+        model_path: piece.model_path || null, // decor_glb (28/11): arquivo .glb do modelo pronto
         chanfro_corte_mm: piece.chanfro_corte_mm || null, // canto 45°: perna do corte (null = 304)
         tilt_angle_deg: piece.tilt_angle_deg || 0, // migration 065 — inclinação (só 'shelf')
         rotation_y_deg: piece.rotation_y_deg || 0, // migration 067 — giro de canto (só 'free')

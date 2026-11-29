@@ -1,0 +1,10 @@
+Modelos 3D: Kenney "Furniture Kit" (kenney.nl/assets/furniture-kit)
+Licença: Creative Commons CC0 1.0 (domínio público) — uso comercial liberado,
+pode modificar e redistribuir, sem obrigação de dar crédito.
+Baixados em 28/11/2026 da cópia github.com/Hidencod/tge-assets (packs/furniture-kit).
+Estilo low-poly (formas simples, cores lisas).
+
+Arquivos kk_*: KayKit "Furniture Bits 1.0" — Kay Lousberg (kaylousberg.com), CC0 1.0.
+  Fonte: github.com/KayKit-Game-Assets/KayKit-Furniture-Bits-1.0 (convertidos de .gltf pra .glb).
+Arquivos vu_*: Vuena "Free Apartment Props" (amostra de 14), CC0 1.0.
+  Fonte: github.com/Vuena/free-apartment-props-cc0. Texturas de madeira baseadas em Poly Haven (CC0).
