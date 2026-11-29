@@ -272,6 +272,19 @@
     if (!st.undo) { pushProjectUndoState(); st.undo = true; }
     st.moved = true;
     st.D = ((mx * sv.x + my * sv.y) / n2) * 1000;   // mm que a seta andou pra fora
+    // ímã ao esticar (29/11, ver projectMagnetLine em portal-57)
+    if (typeof projectMagnetLine === 'function') {
+      const q = st.q, e = st.e;
+      const ids = new Set(q.itens.map((it) => it.slot.id));
+      const borda0 = st.ladoMais ? q[e].hi : q[e].lo;
+      const raw = st.ladoMais ? borda0 + st.D : borda0 - st.D;
+      const cu = (q.u.lo + q.u.hi) / 2, cv = (q.v.lo + q.v.hi) / 2;
+      const perto = { cx: q.dirU.x * cu + q.dirV.x * cv, cz: q.dirU.z * cu + q.dirV.z * cv,
+        meia: (e === 'u' ? (q.v.hi - q.v.lo) : (q.u.hi - q.u.lo)) / 2 };
+      const eixo = e === 'y' ? 'y' : (e === 'u' ? q.dirU : q.dirV);
+      const sn = projectMagnetLine(ids, eixo, raw, perto);
+      st.D = st.ladoMais ? sn - borda0 : borda0 - sn;
+    }
     ev.stopImmediatePropagation();
     if (!st.raf) st.raf = requestAnimationFrame(desenha);
   }, true);

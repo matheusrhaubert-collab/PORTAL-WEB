@@ -165,4 +165,57 @@
     return nada;
   }
   window.projectFloorMagnetSnap = projectFloorMagnetSnap;
+
+  // ---- ímã ao ESTICAR (2026-11-29, Matt: "quando estou esticando também quero
+  // que deixe o ímã ligado pra chegar mais próximo da próxima linha onde o
+  // mouse apontar") ----
+  // projectMagnetLine(excluir, eixo, valor, perto):
+  //  · excluir: Set de ids que não contam (a própria peça / o grupo);
+  //  · eixo: {x,z} (direção no chão) ou 'y' (altura);
+  //  · valor: posição da BORDA que está sendo puxada, em mm, medida nesse eixo
+  //    (x*eixo.x + z*eixo.z; ou altura do chão);
+  //  · perto: { cx, cz, meia } — centro da peça no chão e meia-largura no
+  //    sentido perpendicular, pra só valer linha de peça que está perto.
+  // Devolve o valor grudado na borda/face mais próxima (≤ IMA_ESTICA_MM) de
+  // outro módulo ou parede, ou o valor como veio.
+  const IMA_ESTICA_MM = 50;
+  const IMA_ESTICA_PERTO_MM = 1500;
+  function projectMagnetLine(excluir, eixo, valor, perto) {
+    if (!ligado || typeof projectSlotWorldBox3D !== 'function') return valor;
+    const alvos = [];
+    (projectSlots || []).forEach((s) => {
+      if (s.oculto || (excluir && excluir.has && excluir.has(s.id))) return;
+      const b = projectSlotWorldBox3D(s);
+      if (b) alvos.push(b);
+    });
+    if (eixo !== 'y' && typeof projectWallSegmentWorldBoxes === 'function') projectWallSegmentWorldBoxes(null).forEach((b) => alvos.push(b));
+    let melhor = valor, dist = IMA_ESTICA_MM;
+    const testa = (c) => { const d = Math.abs(c - valor); if (d <= dist) { dist = d; melhor = c; } };
+    alvos.forEach((b) => {
+      if (eixo === 'y') {
+        if (perto && Math.hypot(b.cx - perto.cx, b.cz - perto.cz) > IMA_ESTICA_PERTO_MM + Math.max(b.halfAlongMm, b.halfIntoMm)) return;
+        testa(b.yMin); testa(b.yMax);
+        return;
+      }
+      if (!paralelo(Math.atan2(eixo.z, eixo.x), b.angleRad)) return;
+      const px = -eixo.z, pz = eixo.x;
+      const bu = { x: Math.cos(b.angleRad), z: Math.sin(b.angleRad) }, bv = { x: -Math.sin(b.angleRad), z: Math.cos(b.angleRad) };
+      let aMin = Infinity, aMax = -Infinity, pMin = Infinity, pMax = -Infinity;
+      [-1, 1].forEach((sa) => [-1, 1].forEach((si) => {
+        const qx = b.cx + bu.x * b.halfAlongMm * sa + bv.x * b.halfIntoMm * si;
+        const qz = b.cz + bu.z * b.halfAlongMm * sa + bv.z * b.halfIntoMm * si;
+        const a = qx * eixo.x + qz * eixo.z, pp = qx * px + qz * pz;
+        aMin = Math.min(aMin, a); aMax = Math.max(aMax, a); pMin = Math.min(pMin, pp); pMax = Math.max(pMax, pp);
+      }));
+      if (perto) {
+        const pc = perto.cx * px + perto.cz * pz, m = perto.meia || 0;
+        const gap = Math.max(0, pMin - (pc + m), (pc - m) - pMax);
+        if (gap > IMA_ESTICA_PERTO_MM) return;
+      }
+      testa(aMin); testa(aMax);
+    });
+    return melhor;
+  }
+  window.projectMagnetLine = projectMagnetLine;
+
 })();

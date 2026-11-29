@@ -3100,8 +3100,14 @@ function handleProject3DResizeMove(state, slot, ev) {
         ev.clientX, ev.clientY, { x: cx, y: 0, z: cz }, { x: axX, y: 0, z: axZ }
       );
       if (!p) return;
-      if (state.resizeAxis === 'height-bottom') { projectResizeSlotFromBottom(state, slot, p.y * 1000); return; }
-      updateProjectSlotDimension(slot, 'height', p.y * 1000 - Number(slot.floor_height_mm || 0));
+      // ímã ao esticar (29/11, ver projectMagnetLine em portal-57)
+      let yMmIma = p.y * 1000;
+      if (typeof projectMagnetLine === 'function') {
+        yMmIma = projectMagnetLine(new Set([slot.id]), 'y', yMmIma,
+          { cx: Number(slot.floor_x_mm || 0), cz: Number(slot.floor_z_mm || 0), meia: Number(slot.width_mm || 0) / 2 });
+      }
+      if (state.resizeAxis === 'height-bottom') { projectResizeSlotFromBottom(state, slot, yMmIma); return; }
+      updateProjectSlotDimension(slot, 'height', yMmIma - Number(slot.floor_height_mm || 0));
       return;
     }
     // Arraste pela SETA: plano na altura da seta + deslocamento desde o
@@ -3136,9 +3142,17 @@ function handleProject3DResizeMove(state, slot, ev) {
     const startSizeMm = (axisName === 'depth') ? state.startDepthMm : state.startWidthMm;
     const anchorXMm = state.startFloorXMm - dir.x * (startSizeMm / 2);
     const anchorZMm = state.startFloorZMm - dir.z * (startSizeMm / 2);
-    const rawSizeMm = pIlha
+    let rawSizeMm = pIlha
       ? startSizeMm + ((pIlha.x - state.ilhaP0.x) * dir.x + (pIlha.z - state.ilhaP0.z) * dir.z) * 1000
       : (fp.xMm - anchorXMm) * dir.x + (fp.zMm - anchorZMm) * dir.z;
+    // ímã ao esticar (29/11): a borda puxada gruda na linha mais perto
+    if (typeof projectMagnetLine === 'function') {
+      const base = anchorXMm * dir.x + anchorZMm * dir.z;
+      const outro = (axisName === 'depth') ? state.startWidthMm : state.startDepthMm;
+      const borda = projectMagnetLine(new Set([slot.id]), { x: dir.x, z: dir.z }, base + rawSizeMm,
+        { cx: state.startFloorXMm, cz: state.startFloorZMm, meia: Number(outro || 0) / 2 });
+      rawSizeMm = borda - base;
+    }
     const newSizeMm = projectSlotClampedDimensionMm(slot, axisName, rawSizeMm);
     slot.floor_x_mm = anchorXMm + dir.x * (newSizeMm / 2);
     slot.floor_z_mm = anchorZMm + dir.z * (newSizeMm / 2);
@@ -3161,7 +3175,15 @@ function handleProject3DResizeMove(state, slot, ev) {
       ev.clientX, ev.clientY, { x: 0, y: yMeioM, z: 0 }, { x: 0, y: 1, z: 0 }
     );
     if (!p) return;
-    const distMm = ((p.x - wallGeo.originX) * wallGeo.intoDirX + (p.z - wallGeo.originZ) * wallGeo.intoDirZ) * 1000;
+    let distMm = ((p.x - wallGeo.originX) * wallGeo.intoDirX + (p.z - wallGeo.originZ) * wallGeo.intoDirZ) * 1000;
+    // ímã ao esticar (29/11): frente gruda na frente/face de quem está perto
+    if (typeof projectMagnetLine === 'function') {
+      const base = (wallGeo.originX * wallGeo.intoDirX + wallGeo.originZ * wallGeo.intoDirZ) * 1000;
+      const meioAlong = Number(slot.x_mm || 0) + Number(slot.width_mm || 0) / 2;
+      const cx = wallGeo.originX * 1000 + wallGeo.alongDirX * meioAlong, cz = wallGeo.originZ * 1000 + wallGeo.alongDirZ * meioAlong;
+      distMm = projectMagnetLine(new Set([slot.id]), { x: wallGeo.intoDirX, z: wallGeo.intoDirZ }, base + distMm,
+        { cx, cz, meia: Number(slot.width_mm || 0) / 2 }) - base;
+    }
     updateProjectSlotDimension(slot, 'depth', distMm);
     return;
   }
@@ -3176,21 +3198,37 @@ function handleProject3DResizeMove(state, slot, ev) {
   const alongMm = ((hitPoint.x - wallGeo.originX) * wallGeo.alongDirX + (hitPoint.z - wallGeo.originZ) * wallGeo.alongDirZ) * 1000;
   const heightMm = hitPoint.y * 1000;
   const others = projectSlotsSameWallExcluding(slot).concat(projectGhostSnapTargets(wallGeo.wallIndex));
+  // ímã ao esticar (29/11): além dos vizinhos da MESMA parede (snapProjectEdge),
+  // gruda em borda de ilha / peça de outra parede que esteja perto.
+  const imaFora = (bordaMm, ehLargura) => {
+    if (typeof projectMagnetLine !== 'function') return bordaMm;
+    const meioAlong = Number(slot.x_mm || 0) + Number(slot.width_mm || 0) / 2;
+    const cx = wallGeo.originX * 1000 + wallGeo.alongDirX * meioAlong + wallGeo.intoDirX * Number(slot.depth_mm || 0) / 2;
+    const cz = wallGeo.originZ * 1000 + wallGeo.alongDirZ * meioAlong + wallGeo.intoDirZ * Number(slot.depth_mm || 0) / 2;
+    if (!ehLargura) return projectMagnetLine(new Set([slot.id]), 'y', bordaMm, { cx, cz, meia: Number(slot.width_mm || 0) / 2 });
+    const base = (wallGeo.originX * wallGeo.alongDirX + wallGeo.originZ * wallGeo.alongDirZ) * 1000;
+    return projectMagnetLine(new Set([slot.id]), { x: wallGeo.alongDirX, z: wallGeo.alongDirZ }, base + bordaMm,
+      { cx, cz, meia: Number(slot.depth_mm || 0) / 2 }) - base;
+  };
+  const snapEsticar = (bruto, ehLargura) => {
+    const v = snapProjectEdge(bruto, ehLargura, others, PROJECT_SNAP_3D_MM);
+    return (Math.abs(v - bruto) > 0.01) ? v : imaFora(bruto, ehLargura);
+  };
 
   if (state.resizeAxis === 'width-right') {
     const rawRightEdge = alongMm - state.grabOffsetEdgeMm;
-    const snappedRightEdge = snapProjectEdge(rawRightEdge, true, others, PROJECT_SNAP_3D_MM);
+    const snappedRightEdge = snapEsticar(rawRightEdge, true);
     updateProjectSlotDimensionAncorada(slot, 'width', snappedRightEdge - Number(slot.x_mm || 0));
   } else if (state.resizeAxis === 'width-left') {
     const rawLeftEdge = alongMm - state.grabOffsetEdgeMm;
-    const snappedLeftEdge = snapProjectEdge(rawLeftEdge, true, others, PROJECT_SNAP_3D_MM);
+    const snappedLeftEdge = snapEsticar(rawLeftEdge, true);
     updateProjectSlotWidthFromLeft(slot, (state.startXMm + state.startWidthMm) - snappedLeftEdge);
   } else if (state.resizeAxis === 'height-bottom') {
     const rawBottomEdge = heightMm - state.grabOffsetEdgeMm;
-    projectResizeSlotFromBottom(state, slot, snapProjectEdge(rawBottomEdge, false, others, PROJECT_SNAP_3D_MM));
+    projectResizeSlotFromBottom(state, slot, snapEsticar(rawBottomEdge, false));
   } else if (state.resizeAxis === 'height-top') {
     const rawTopEdge = heightMm - state.grabOffsetEdgeMm;
-    const snappedTopEdge = snapProjectEdge(rawTopEdge, false, others, PROJECT_SNAP_3D_MM);
+    const snappedTopEdge = snapEsticar(rawTopEdge, false);
     updateProjectSlotDimensionAncorada(slot, 'height', snappedTopEdge - Number(slot.floor_height_mm || 0));
   }
 }
