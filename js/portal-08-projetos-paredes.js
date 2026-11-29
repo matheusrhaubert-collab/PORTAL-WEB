@@ -5577,7 +5577,7 @@ if (projPhotorealBtn) {
       extras: (T, carregaTextura) => {
         const g = new T.Group();
         try { const b = (typeof bancadaParaFoto === 'function') ? bancadaParaFoto(T, carregaTextura) : null; if (b) g.add(b); } catch (e) { console.warn('foto: bancada', e); }
-        try { const geo = (typeof geometriaMontar === 'function') ? geometriaMontar(T, { wallColor: 0xf5f3f0, wallThicknessM: 0.05 }) : null; if (geo) g.add(geo); } catch (e) { console.warn('foto: geometria', e); }
+        try { const geo = (typeof geometriaMontar === 'function') ? geometriaMontar(T, { wallColor: 0xf5f3f0, wallThicknessM: 0.05, foto: true, carregaTextura }) : null; if (geo) g.add(geo); } catch (e) { console.warn('foto: geometria', e); }
         return g.children.length ? g : null;
       },
       floorTex: (typeof pisoCfg === 'function' && typeof projectFloor !== 'undefined') ? pisoCfg(projectFloor) : null

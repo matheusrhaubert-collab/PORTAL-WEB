@@ -35,7 +35,8 @@ const GEO_TXT = {
     top: 'Topo', top_arch: 'Em arco', top_flat: 'Reto', goes_up: 'Sobe para', right: 'Direita', left: 'Esquerda',
     dup: 'Duplicar', del: 'Remover', steps: 'degraus', floor: 'Chão (solto)', rot: 'Giro', wall_n: 'Parede {n}',
     t_pilar: 'Pilar', t_coluna_redonda: 'Coluna redonda', t_viga: 'Viga', t_sanca: 'Sanca / rebaixo', t_chase: 'Caixa de tubulação',
-    t_mureta: 'Mureta', t_arco: 'Arco de passagem', t_nicho: 'Nicho', t_escada_reta: 'Escada reta', t_corrimao: 'Corrimão', t_lareira: 'Lareira'
+    t_mureta: 'Mureta', t_arco: 'Arco de passagem', t_nicho: 'Nicho', t_escada_reta: 'Escada reta', t_corrimao: 'Corrimão', t_lareira: 'Lareira',
+    t_bancada: 'Bancada (pedra)', stone: 'Pedra (cor do box inteiro)', thick: 'Altura / espessura'
   },
   en: {
     btn: 'Geometry', title: 'Wall geometry', subtitle: 'Building elements — same color as the wall, not in the quote. Pick one to add on the active wall. In 3D: click to select, drag to move (onto another wall or freestanding on the floor), red arrows stretch, Delete removes.',
@@ -45,7 +46,8 @@ const GEO_TXT = {
     top: 'Top', top_arch: 'Arched', top_flat: 'Flat', goes_up: 'Goes up to the', right: 'Right', left: 'Left',
     dup: 'Duplicate', del: 'Remove', steps: 'steps', floor: 'Floor (freestanding)', rot: 'Rotation', wall_n: 'Wall {n}',
     t_pilar: 'Pillar', t_coluna_redonda: 'Round column', t_viga: 'Beam', t_sanca: 'Soffit / bulkhead', t_chase: 'Pipe chase',
-    t_mureta: 'Half wall', t_arco: 'Archway', t_nicho: 'Niche', t_escada_reta: 'Straight stairs', t_corrimao: 'Handrail', t_lareira: 'Fireplace'
+    t_mureta: 'Half wall', t_arco: 'Archway', t_nicho: 'Niche', t_escada_reta: 'Straight stairs', t_corrimao: 'Handrail', t_lareira: 'Fireplace',
+    t_bancada: 'Countertop (stone)', stone: 'Stone (color of the whole box)', thick: 'Height / thickness'
   },
   es: {
     btn: 'Geometría', title: 'Geometría de la pared', subtitle: 'Elementos de la construcción — mismo color de la pared, fuera del presupuesto. Elige uno para agregar en la pared activa. En el 3D: clic para seleccionar, arrastra para mover (a otra pared o suelto en el piso), las flechas rojas estiran, Supr elimina.',
@@ -55,7 +57,8 @@ const GEO_TXT = {
     top: 'Remate', top_arch: 'En arco', top_flat: 'Recto', goes_up: 'Sube hacia la', right: 'Derecha', left: 'Izquierda',
     dup: 'Duplicar', del: 'Quitar', steps: 'escalones', floor: 'Piso (suelto)', rot: 'Giro', wall_n: 'Pared {n}',
     t_pilar: 'Pilar', t_coluna_redonda: 'Columna redonda', t_viga: 'Viga', t_sanca: 'Plafón / bajada', t_chase: 'Caja de tuberías',
-    t_mureta: 'Muro bajo', t_arco: 'Arco de paso', t_nicho: 'Nicho', t_escada_reta: 'Escalera recta', t_corrimao: 'Pasamanos', t_lareira: 'Chimenea'
+    t_mureta: 'Muro bajo', t_arco: 'Arco de paso', t_nicho: 'Nicho', t_escada_reta: 'Escalera recta', t_corrimao: 'Pasamanos', t_lareira: 'Chimenea',
+    t_bancada: 'Encimera (piedra)', stone: 'Piedra (color de todo el bloque)', thick: 'Alto / espesor'
   }
 };
 function geoT(k, vars) {
@@ -81,7 +84,8 @@ const GEO_ICONES = {
   nicho: '<rect x="3" y="3" width="18" height="18" rx="0.5"/><rect x="8" y="7" width="8" height="10"/><path d="M8 7l2 2h4l2-2M10 9v8M14 9v8"/>',
   escada_reta: '<path d="M3 21h4v-4h4v-4h4V9h4V5h2"/>',
   corrimao: '<path d="M3 9h18"/><path d="M6 9v4M18 9v4M12 9v4"/><path d="M3 21h18"/>',
-  lareira: '<path d="M5 21V8h14v13"/><path d="M3 8h18"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/>'
+  lareira: '<path d="M5 21V8h14v13"/><path d="M3 8h18"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/>',
+  bancada: '<path d="M3 8l3-3h15l-3 3z"/><path d="M3 8h15v4H3z"/><path d="M18 8l3-3v4l-3 3"/>'
 };
 
 // Campos de cada tipo: [chave do elemento, rótulo]. 'y' só onde faz sentido.
@@ -96,9 +100,45 @@ const GEO_TIPOS = {
   nicho:          { campos: [['w', 'w'], ['h', 'h'], ['d', 'depth_niche'], ['y', 'y']], abertura: 'nicho', def: () => ({ w: 600, h: 600, d: 100, y: 1200 }) },
   escada_reta:    { campos: [['w', 'length'], ['h', 'total_h'], ['d', 'stair_w']], extra: 'sobe', def: () => ({ w: 3048, h: Math.min(geoTeto(), 2743), d: 914, y: 0, p: { sobe: 'direita' } }) },
   corrimao:       { campos: [['w', 'length'], ['h', 'rail_h'], ['d', 'rail_off'], ['y', 'y'], ['p.subida', 'rise']], def: () => ({ w: 3000, h: 914, d: 75, y: 0, p: { subida: 0 } }) },
-  lareira:        { campos: [['w', 'w'], ['d', 'd'], ['h', 'h']], def: () => ({ w: 1524, d: 400, h: geoTeto(), y: 0 }) }
+  lareira:        { campos: [['w', 'w'], ['d', 'd'], ['h', 'h']], def: () => ({ w: 1524, d: 400, h: geoTeto(), y: 0 }) },
+  // BANCADA / COUNTERTOP (29/11, Matt: "preciso de uma geometria countertop, um box editável
+  // largura, altura e profundidade, com as mesmas cores do countertop, escolher a cor pro box
+  // todo"). Pedras = BANCADA_CATALOGO do portal-30; padrão = a pedra da bancada do projeto.
+  bancada:        { campos: [['w', 'length'], ['d', 'd'], ['h', 'thick'], ['y', 'y']], extra: 'pedra',
+    def: () => ({ w: 1500, d: 635, h: 30, y: 884, p: { pedra: (typeof projectBancada !== 'undefined' && projectBancada && projectBancada.pedra) || null } }) }
 };
-const GEO_ORDEM = ['pilar', 'coluna_redonda', 'viga', 'sanca', 'chase', 'mureta', 'arco', 'nicho', 'escada_reta', 'corrimao', 'lareira'];
+const GEO_ORDEM = ['pilar', 'coluna_redonda', 'viga', 'sanca', 'chase', 'mureta', 'arco', 'nicho', 'escada_reta', 'corrimao', 'lareira', 'bancada'];
+let geoPedraAba = null;   // aba de pedras aberta no painel da bancada
+
+// Material de pedra do box (mesma textura da bancada): na vista 3D usa o cache do
+// portal-30 (redesenha quando a imagem chega); no render realista usa o carregador
+// do photoreal (ctx.carregaTextura — o THREE de lá é outro).
+function geoMatPedra(THREE, ctx, el) {
+  if (typeof bancadaPedra !== 'function') return null;
+  const pedra = bancadaPedra(el.p && el.p.pedra);
+  let mapa = null;
+  try {
+    if (ctx && ctx.carregaTextura) {
+      mapa = ctx.carregaTextura('assets/stones/' + pedra.id + '.jpg?v=1');
+      if (mapa) { const tile = (Number(pedra.t) || 1500) / 1000; mapa.wrapS = mapa.wrapT = THREE.RepeatWrapping; mapa.repeat.set(1 / tile, 1 / tile); }
+    } else if (!(ctx && ctx.foto) && typeof bancadaTextura === 'function') {
+      mapa = bancadaTextura(THREE, pedra, ctx && ctx.renderer);
+    }
+  } catch (e) { mapa = null; }
+  return new THREE.MeshStandardMaterial({ map: mapa, color: 0xffffff, roughness: Math.max(0.35, Number(pedra.r) || 0.4), metalness: 0 });
+}
+// UV em METROS em cada face (a textura tem repeat = 1/tamanho do ladrilho): a pedra
+// sai na escala real em qualquer medida, sem esticar.
+function geoUvMetros(geo, w, h, d) {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  const tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // px nx py ny pz nz
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+    const i = f * 4 + k;
+    uv.setXY(i, uv.getX(i) * tam[f][0], uv.getY(i) * tam[f][1]);
+  }
+  uv.needsUpdate = true;
+}
 
 function geoNovoId() { return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
@@ -308,6 +348,15 @@ function geometriaMontar(THREE, ctx) {
         }
         break;
       }
+      case 'bancada': {
+        if (!(w > 0.0005 && h > 0.0005 && d > 0.0005)) break;
+        const geo = new THREE.BoxGeometry(w, h, d);
+        geoUvMetros(geo, w, h, d);
+        const m = new THREE.Mesh(geo, geoMatPedra(THREE, ctx, el) || matParede);
+        m.position.set(w / 2, h / 2, d / 2);
+        g.add(ctx && ctx.foto ? m : comContorno(m));
+        break;
+      }
       case 'lareira': {
         const fw = Math.min(0.9, w * 0.6), fh = Math.min(0.78, h * 0.35);
         const rec = Math.min(0.32, Math.max(d - 0.06, 0.05));
@@ -463,6 +512,14 @@ function renderJanelaGeometria() {
       let extra = el.piso ? '<label>' + esc(geoT('rot')) + '<span class="po-geo-inp"><input type="number" step="15" data-rot value="' + (Number(el.rot_deg) || 0) + '"><em>°</em></span></label>' : '';
       if (T.extra === 'topo') {
         extra = '<label>' + esc(geoT('top')) + '<select data-p="topo"><option value="arco"' + (el.p.topo !== 'reto' ? ' selected' : '') + '>' + esc(geoT('top_arch')) + '</option><option value="reto"' + (el.p.topo === 'reto' ? ' selected' : '') + '>' + esc(geoT('top_flat')) + '</option></select></label>';
+      } else if (T.extra === 'pedra' && typeof BANCADA_CATALOGO !== 'undefined') {
+        const atual = typeof bancadaPedra === 'function' ? bancadaPedra(el.p && el.p.pedra) : null;
+        if (!geoPedraAba) geoPedraAba = (atual && atual.g) || (typeof BANCADA_GRUPOS !== 'undefined' ? BANCADA_GRUPOS[0] : 'quartz');
+        const grupos = typeof BANCADA_GRUPOS !== 'undefined' ? BANCADA_GRUPOS : [];
+        const nome = (q) => (typeof bancadaNome === 'function' ? bancadaNome(q) : q.id);
+        extra = '<div class="po-geo-pedras"><div class="po-geo-pedras-tit">' + esc(geoT('stone')) + (atual ? ': <b>' + esc(nome(atual)) + '</b>' : '') + '</div>'
+          + '<div class="po-geo-pedras-abas">' + grupos.map((gq) => '<button type="button" data-gaba="' + gq + '"' + (geoPedraAba === gq ? ' class="ativo"' : '') + '>' + esc(typeof banT === 'function' ? banT('g_' + gq) : gq) + '</button>').join('') + '</div>'
+          + '<div class="po-geo-pedras-grid">' + BANCADA_CATALOGO.filter((q) => q.g === geoPedraAba).map((q) => '<button type="button" data-gpedra="' + q.id + '" title="' + esc(nome(q)) + '"' + (atual && atual.id === q.id ? ' class="sel"' : '') + '><img src="assets/stones/' + q.id + '_thumb.jpg?v=1" alt="" loading="lazy"><span>' + esc(nome(q)) + '</span></button>').join('') + '</div></div>';
       } else if (T.extra === 'sobe') {
         const n = Math.max(2, Math.round((Number(el.h_mm) || 0) / 190));
         extra = '<label>' + esc(geoT('goes_up')) + '<select data-p="sobe"><option value="direita"' + (el.p.sobe !== 'esquerda' ? ' selected' : '') + '>' + esc(geoT('right')) + '</option><option value="esquerda"' + (el.p.sobe === 'esquerda' ? ' selected' : '') + '>' + esc(geoT('left')) + '</option></select></label>'
@@ -510,7 +567,15 @@ function abrirJanelaGeometria(compacto) {
     m.addEventListener('click', (ev) => {
       if (ev.target.closest('.po-geo-fechar')) { fechar(); return; }
       const add = ev.target.closest('[data-add]');
-      if (add) { adicionarGeometria(add.dataset.add); renderJanelaGeometria(); return; }
+      if (add) { if (add.dataset.add === 'bancada') geoPedraAba = null; adicionarGeometria(add.dataset.add); renderJanelaGeometria(); return; }
+      const aba = ev.target.closest('[data-gaba]');
+      if (aba) { geoPedraAba = aba.dataset.gaba; renderJanelaGeometria(); return; }
+      const gp = ev.target.closest('[data-gpedra]');
+      if (gp) {
+        const it = gp.closest('.po-geo-item'); const el = it && achar(it.dataset.id);
+        if (el) { el.p = el.p || {}; el.p.pedra = gp.dataset.gpedra; geometriaMudou(); renderJanelaGeometria(); }
+        return;
+      }
       const sel = ev.target.closest('[data-sel]');
       if (sel) { geoSelecionar(geometriaSelId === sel.dataset.sel ? null : sel.dataset.sel, false); return; }
       const dup = ev.target.closest('[data-dup]');
@@ -568,6 +633,17 @@ function abrirJanelaGeometria(compacto) {
       if (ev.key === 'Enter' && ev.target.matches('input[data-campo]')) { ev.preventDefault(); ev.target.blur(); }
     });
     document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && m.classList.contains('open')) fechar(); });
+  }
+  if (!document.getElementById('po-geo-pedras-css')) {
+    const st = document.createElement('style'); st.id = 'po-geo-pedras-css';
+    st.textContent = '.po-geo-pedras{grid-column:1/-1;margin-top:6px}.po-geo-pedras-tit{font-size:12px;color:#5c564d;margin-bottom:6px}'
+      + '.po-geo-pedras-abas{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}.po-geo-pedras-abas button{padding:3px 8px;font-size:11px;border-radius:12px;border:1px solid #d8d0c4;background:#fff;color:#5c564d;cursor:pointer}'
+      + '.po-geo-pedras-abas button.ativo{background:#6e4527;border-color:#6e4527;color:#fff}'
+      + '.po-geo-pedras-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-height:210px;overflow:auto}'
+      + '.po-geo-pedras-grid button{display:flex;flex-direction:column;gap:2px;padding:3px;border:2px solid transparent;border-radius:8px;background:#f7f4ef;cursor:pointer;color:#2b2621}'
+      + '.po-geo-pedras-grid button.sel{border-color:#6e4527}.po-geo-pedras-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:5px;display:block}'
+      + '.po-geo-pedras-grid span{font-size:9.5px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+    document.head.appendChild(st);
   }
   m.querySelector('h2').textContent = geoT('title');
   m.querySelector('.po-geo-sub').textContent = geoT('subtitle');
