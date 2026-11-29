@@ -2255,7 +2255,31 @@ function attachProject3DEditDrag() {
       const girado = projectSlots.find((s) => s.id === state.slotId);
       // Grupo girado: NÃO clampa membro por membro (empurrar um só pra dentro
       // da sala desmontaria o desenho do grupo).
-      if (girado && isFloorSlot(girado) && !state.groupRotate) clampFloorSlotIntoRoom(girado);
+      if (girado && isFloorSlot(girado) && !state.groupRotate && girado.attached_to_slot_id == null) clampFloorSlotIntoRoom(girado);
+      // PEÇA CONECTADA GIRADA (29/11, Matt: "tô girando uma decoração mas ela
+      // volta pra posição original"): o render recalcula a conectada a partir
+      // da face do módulo de baixo e jogava o giro fora. Grava o giro novo
+      // como giro da conexão (face de cima/baixo aceita giro); nas faces de
+      // lado, que não giram, a peça passa a ficar solta, no lugar e ângulo novos.
+      const girados = state.groupRotate
+        ? state.groupRotate.membros.map((m) => projectSlots.find((x) => x.id === m.id)).filter(Boolean)
+        : (girado ? [girado] : []);
+      girados.forEach((gs) => {
+        if (gs.attached_to_slot_id == null || !gs.attached_face) return;
+        const face = gs.attached_face;
+        if (face === 'py' || face === 'ny') {
+          const alvo = projectSlots.find((x) => x.id === gs.attached_to_slot_id);
+          const fr = alvo ? getSlotWorldFrame(alvo) : null;
+          if (fr) {
+            const baseDeg = (fr.rotY * 180) / Math.PI;
+            gs.attached_rotation_offset_deg = ((((Number(gs.floor_rotation_deg || 0) - baseDeg) % 360) + 360) % 360);
+            projectAnexadoSegueChao(gs);
+            return;
+          }
+        }
+        gs.attached_to_slot_id = null;
+        gs.attached_face = null;
+      });
       const idsGrupo = state.groupRotate ? new Set(state.groupRotate.membros.map((m) => m.id)) : null;
       renderProjectCanvas();
       if (idsGrupo) {
