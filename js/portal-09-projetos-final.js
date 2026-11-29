@@ -4309,6 +4309,10 @@ async function mpFolderBudget(f, stEl) {
   const lista = f.lista.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
   const linhas = [];
   const falhas = [];
+  // 29/11 (Matt: "quero os valores com desconto, valor pro cliente e quanto a loja fica
+  // de margem"): config de preço de quem é o projeto ("Preço de" ou o dono), mesma regra
+  // da Central/portal-47 — perfis carregados uma vez.
+  try { if (typeof pdCarregaPerfis === 'function') await pdCarregaPerfis(); } catch (e) { /* sem perfis: usa a minha */ }
   try {
     for (let i = 0; i < lista.length; i++) {
       const row = lista[i];
@@ -4337,7 +4341,8 @@ async function mpFolderBudget(f, stEl) {
           mo: Object.keys(rel.labor).reduce((a, k) => a + (Number(rel.labor[k]) || 0), 0),
           custo: rel.totalCusto,
           venda: rel.totalVenda,
-          faltou: r.skipped || 0
+          faltou: r.skipped || 0,
+          preco: await mpBudgetPreco(row, rel.totalVenda)
         });
       } catch (err) {
         falhas.push((row.name || row.id) + ' — ' + ((err && err.message) || String(err)));
@@ -4359,41 +4364,107 @@ async function mpFolderBudget(f, stEl) {
   mpBudgetModal(f.nome || I18n.t('fav.folder_none'), linhas, falhas);
 }
 
+// Venda do projeto pra quem ele é: tabela → (−desconto da loja, extras de custo) =
+// o que a fábrica recebe → (+margem, extras de margem) = venda ao cliente. Valor
+// manual da proposta (user_projects.client_price, migration 356) vence a conta.
+async function mpBudgetPreco(row, tabela) {
+  const me = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null;
+  const uid = (row.client_info && row.client_info.price_user_id) || row.client_user_id || me;
+  let cfg = null;
+  if (typeof pdCfgDe === 'function') {
+    try { if (typeof pdCarregaExtras === 'function' && typeof pdDono === 'function') await pdCarregaExtras(pdDono(uid)); } catch (e) { /* sem extras */ }
+    cfg = pdCfgDe(uid);
+  }
+  if (!cfg) {
+    cfg = { desc: typeof getFactoryDiscountPct === 'function' ? Number(getFactoryDiscountPct()) || 0 : 0,
+      mg: typeof getResaleMarginPct === 'function' ? Number(getResaleMarginPct()) || 0 : 0,
+      extras: typeof resolveDealerPricingExtras === 'function' ? resolveDealerPricingExtras('custo').concat(resolveDealerPricingExtras('margem')) : [] };
+  }
+  const ex = cfg.extras || [];
+  const ap = (v, side) => (typeof applyPricingExtras === 'function' ? applyPricingExtras(v, tabela, ex.filter((x) => x.side === side)) : v);
+  const net = ap(tabela * (1 - (cfg.desc || 0) / 100), 'custo');
+  const calc = ap(cfg.mg > 0 ? net * (1 + cfg.mg / 100) : net, 'margem');
+  const manual = Number(row.client_price) > 0 ? Number(row.client_price) : null;
+  let quem = '';
+  try {
+    const P = (typeof pdState !== 'undefined' && pdState.perfis) || {};
+    const p = P[uid]; const loja = p && p.role === 'vendedor' && p.parent_dealer_user_id ? P[p.parent_dealer_user_id] : p;
+    quem = [p && String(p.email || '').split('@')[0], loja && loja.store_name].filter(Boolean).join(' · ');
+  } catch (e) { /* sem nome */ }
+  return { uid, quem, desc: cfg.desc || 0, mg: cfg.mg || 0, net, cliente: manual != null ? manual : calc, manual: manual != null };
+}
+
 function mpBudgetModal(pasta, linhas, falhas) {
   const old = document.getElementById('po-mp-budget');
   if (old) old.remove();
-  const tot = linhas.reduce((a, l) => ({ modulos: a.modulos + l.modulos, pecas: a.pecas + l.pecas, materia: a.materia + l.materia, mo: a.mo + l.mo, custo: a.custo + l.custo, venda: a.venda + l.venda }), { modulos: 0, pecas: 0, materia: 0, mo: 0, custo: 0, venda: 0 });
+  const L = ({
+    pt: { tit: 'Orçamento — {p}', fab: 'Fábrica', loja: 'Loja', cli: 'Cliente', custo: 'Custo de produção', recebe: 'Fábrica recebe', mfab: 'Margem da fábrica', vende: 'Venda ao cliente', mloja: 'Margem da loja', tab: 'Tabela', desc: 'desconto', mat: 'matéria-prima', mo: 'mão de obra', mods: 'mód.', pcs: 'peças', proj: 'Projeto', total: 'Total da pasta', manual: 'valor manual da proposta', de: 'Preço de', barra: 'Pra onde vai o dinheiro do cliente', sobre_rec: 'do que recebe', sobre_cli: 'da venda',
+      nota: 'Custo = mesmo cálculo da aba $ Fábrica (matéria-prima inclui chapa, fita, ferragem e itens comprados). Fábrica recebe = tabela − desconto da loja (+ extras de custo). Venda ao cliente = o que a loja paga + margem dela (+ extras de margem), ou o valor manual da proposta. Tabela é só referência.' },
+    en: { tit: 'Budget — {p}', fab: 'Factory', loja: 'Store', cli: 'Client', custo: 'Production cost', recebe: 'Factory receives', mfab: 'Factory margin', vende: 'Client price', mloja: 'Store margin', tab: 'List', desc: 'discount', mat: 'materials', mo: 'labor', mods: 'mod.', pcs: 'pcs', proj: 'Project', total: 'Folder total', manual: 'manual proposal price', de: 'Pricing for', barra: "Where the client's money goes", sobre_rec: 'of what it receives', sobre_cli: 'of the sale',
+      nota: 'Cost = same as the $ Factory tab (materials include board, edge band, hardware and purchased items). Factory receives = list − store discount (+ cost extras). Client price = what the store pays + its margin (+ margin extras), or the manual proposal price. List is reference only.' },
+    es: { tit: 'Presupuesto — {p}', fab: 'Fábrica', loja: 'Tienda', cli: 'Cliente', custo: 'Costo de producción', recebe: 'Fábrica recibe', mfab: 'Margen de la fábrica', vende: 'Venta al cliente', mloja: 'Margen de la tienda', tab: 'Lista', desc: 'descuento', mat: 'materia prima', mo: 'mano de obra', mods: 'mód.', pcs: 'piezas', proj: 'Proyecto', total: 'Total de la carpeta', manual: 'valor manual de la propuesta', de: 'Precio de', barra: 'A dónde va el dinero del cliente', sobre_rec: 'de lo que recibe', sobre_cli: 'de la venta',
+      nota: 'Costo = mismo cálculo de la pestaña $ Fábrica. Fábrica recibe = lista − descuento de la tienda (+ extras de costo). Venta al cliente = lo que paga la tienda + su margen (+ extras de margen), o el valor manual de la propuesta. La lista es solo referencia.' }
+  })[(typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'pt'] || null;
+  const T = L || ({}).pt;
   const money = (v) => (typeof formatMoney === 'function' ? formatMoney(v) : '$' + Number(v || 0).toFixed(2));
-  const td = 'padding:6px 10px;border-bottom:1px solid #eee;';
+  const pct = (a, b) => (b > 0 ? ((a / b) * 100).toFixed(1) + '%' : '—');
+  const C = { custo: '#6b7280', fab: '#8a5a2b', cli: '#15803d', loja: '#1d4ed8' };
+  const BG = { custo: '#f3f4f6', fab: '#f6ede3', cli: '#e8f5ec', loja: '#e8eefc' };
+  const ls = linhas.map((l) => {
+    const p = l.preco || { net: l.venda, cliente: l.venda, desc: 0, mg: 0 };
+    return Object.assign({}, l, { net: p.net, cli: p.cliente, mfab: p.net - l.custo, mloja: p.cliente - p.net, p });
+  });
+  const tot = ls.reduce((a, l) => ({ modulos: a.modulos + l.modulos, pecas: a.pecas + l.pecas, materia: a.materia + l.materia, mo: a.mo + l.mo, custo: a.custo + l.custo, venda: a.venda + l.venda, net: a.net + l.net, cli: a.cli + l.cli, mfab: a.mfab + l.mfab, mloja: a.mloja + l.mloja }),
+    { modulos: 0, pecas: 0, materia: 0, mo: 0, custo: 0, venda: 0, net: 0, cli: 0, mfab: 0, mloja: 0 });
+  const quems = Array.from(new Set(ls.map((l) => (l.p.quem || '') + ' (−' + l.p.desc + '% · +' + l.p.mg + '%)')));
+  const card = (cor, bg, tit, big, sub) => '<div style="flex:1;min-width:150px;background:' + bg + ';border-left:4px solid ' + cor + ';border-radius:10px;padding:10px 14px;">'
+    + '<div style="font-size:11.5px;font-weight:600;color:' + cor + ';text-transform:uppercase;letter-spacing:.03em;">' + mpEsc(tit) + '</div>'
+    + '<div style="font-size:22px;font-weight:800;color:#1f1b16;margin-top:2px;">' + big + '</div>'
+    + (sub ? '<div style="font-size:11.5px;color:#7a7268;margin-top:2px;">' + sub + '</div>' : '') + '</div>';
+  const seta = '<div style="align-self:center;color:#b8afa3;font-size:20px;">→</div>';
+  const cards = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;margin-bottom:12px;">'
+    + card(C.custo, BG.custo, T.custo, mpEsc(money(tot.custo)), mpEsc(money(tot.materia) + ' ' + T.mat + ' · ' + money(tot.mo) + ' ' + T.mo))
+    + seta + card(C.fab, BG.fab, T.recebe, mpEsc(money(tot.net)), '<b style="color:' + C.fab + '">+' + mpEsc(money(tot.mfab)) + '</b> ' + mpEsc(T.mfab.toLowerCase()) + ' · ' + mpEsc(pct(tot.mfab, tot.net) + ' ' + T.sobre_rec))
+    + seta + card(C.cli, BG.cli, T.vende, mpEsc(money(tot.cli)), '<b style="color:' + C.loja + '">+' + mpEsc(money(tot.mloja)) + '</b> ' + mpEsc(T.mloja.toLowerCase()) + ' · ' + mpEsc(pct(tot.mloja, tot.cli) + ' ' + T.sobre_cli))
+    + '</div>';
+  // barra: o dinheiro do cliente dividido em custo / margem fábrica / margem loja
+  const w = (v) => (tot.cli > 0 ? Math.max(0, v / tot.cli * 100) : 0);
+  const seg = (v, cor, rot) => '<div title="' + mpEsc(rot + ' ' + money(v)) + '" style="width:' + w(v).toFixed(2) + '%;background:' + cor + ';color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;">' + (w(v) > 9 ? mpEsc(rot + ' ' + pct(v, tot.cli)) : '') + '</div>';
+  const barra = '<div style="font-size:11.5px;color:#7a7268;margin:2px 0 4px;">' + mpEsc(T.barra) + '</div>'
+    + '<div style="display:flex;height:22px;border-radius:6px;overflow:hidden;margin-bottom:6px;">'
+    + seg(tot.custo, C.custo, T.custo) + seg(tot.mfab, C.fab, T.mfab) + seg(tot.mloja, C.loja, T.mloja) + '</div>'
+    + '<div style="font-size:11.5px;color:#9a9083;margin-bottom:14px;">' + mpEsc(T.de) + ': ' + mpEsc(quems.join(' / ')) + ' · <span>' + mpEsc(T.tab) + ' ' + mpEsc(money(tot.venda)) + ' (−' + mpEsc(pct(tot.venda - tot.net, tot.venda)) + ' ' + mpEsc(T.desc) + ')</span></div>';
+  const td = 'padding:7px 10px;border-bottom:1px solid #eee;';
   const num = td + 'text-align:right;white-space:nowrap;';
-  const corpo = linhas.map((l) => '<tr><td style="' + td + '">' + mpEsc(l.nome)
-    + (l.enviado ? ' <span style="color:#15803d;font-size:11px;">' + mpEsc(mpT('budget_sent')) + '</span>' : '')
-    + (l.faltou ? ' <span style="color:#b45309;font-size:11px;">⚠ ' + mpEsc(mpT('budget_missing', { n: l.faltou })) + '</span>' : '')
-    + '</td><td style="' + num + '">' + l.modulos + '</td><td style="' + num + '">' + l.pecas
-    + '</td><td style="' + num + '">' + money(l.materia) + '</td><td style="' + num + '">' + money(l.mo)
-    + '</td><td style="' + num + '">' + money(l.custo) + '</td><td style="' + num + '">' + money(l.venda)
-    + '</td><td style="' + num + '">' + (l.venda > 0 ? (((l.venda - l.custo) / l.venda) * 100).toFixed(1) + '%' : '—') + '</td></tr>').join('');
-  const th = 'padding:6px 10px;border-bottom:2px solid #ddd;text-align:right;font-weight:600;';
+  const pq = 'display:block;font-size:11px;font-weight:500;';
+  const col = (v, cor, sub, forte) => '<td style="' + num + (forte ? 'font-weight:700;' : '') + 'color:' + cor + ';">' + mpEsc(money(v)) + (sub ? '<span style="' + pq + 'color:#9a9083;">' + sub + '</span>' : '') + '</td>';
+  const linha = (l, total) => '<tr style="' + (total ? 'font-weight:700;background:#faf7f2;' : '') + '"><td style="' + td + '">' + mpEsc(total ? T.total : l.nome)
+    + (!total && l.enviado ? ' <span style="color:#15803d;font-size:11px;">' + mpEsc(mpT('budget_sent')) + '</span>' : '')
+    + (!total && l.faltou ? ' <span style="color:#b45309;font-size:11px;">⚠ ' + mpEsc(mpT('budget_missing', { n: l.faltou })) + '</span>' : '')
+    + '<span style="' + pq + 'color:#9a9083;">' + l.modulos + ' ' + mpEsc(T.mods) + ' · ' + l.pecas + ' ' + mpEsc(T.pcs) + '</span></td>'
+    + col(l.custo, C.custo, mpEsc(money(l.materia) + ' + ' + money(l.mo)))
+    + col(l.net, C.fab, mpEsc(T.tab + ' ' + money(l.venda)), true)
+    + col(l.mfab, C.fab, mpEsc(pct(l.mfab, l.net)))
+    + col(l.cli, C.cli, !total && l.p && l.p.manual ? mpEsc('✎ ' + T.manual) : '', true)
+    + col(l.mloja, C.loja, mpEsc(pct(l.mloja, l.cli)))
+    + '</tr>';
+  const th = (txt, cor) => '<th style="padding:7px 10px;border-bottom:2px solid ' + (cor || '#ddd') + ';text-align:right;font-weight:700;color:' + (cor || '#444') + ';font-size:12.5px;">' + mpEsc(txt) + '</th>';
   const ov = document.createElement('div');
   ov.id = 'po-mp-budget';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1500;display:flex;align-items:center;justify-content:center;';
-  ov.innerHTML = '<div style="background:#fff;border-radius:10px;max-width:1100px;width:94%;max-height:86vh;overflow:auto;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;">'
-    + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">'
-    + '<h3 style="margin:0;">' + mpEsc(mpT('budget_title', { folder: pasta })) + '</h3>'
+  ov.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:1150px;width:95%;max-height:88vh;overflow:auto;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;">'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">'
+    + '<h3 style="margin:0;">' + mpEsc(T.tit.replace('{p}', pasta)) + ' <small style="font-weight:500;color:#9a9083;font-size:13px;">· ' + ls.length + ' ' + mpEsc(mpT('budget_projects').toLowerCase()) + '</small></h3>'
     + '<button type="button" class="secondary" data-x="1">✕</button></div>'
-    + '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;">'
-    + [['budget_projects', linhas.length], ['budget_modules', tot.modulos], ['budget_pieces', tot.pecas], ['budget_material', money(tot.materia)], ['budget_labor', money(tot.mo)], ['budget_cost', money(tot.custo)], ['budget_price', money(tot.venda)]]
-      .map(([k, v]) => '<div style="flex:1;min-width:110px;background:#f7f4ef;border-radius:8px;padding:10px 12px;"><div style="font-size:12px;color:#666;">' + mpEsc(mpT(k)) + '</div><div style="font-size:20px;font-weight:700;">' + mpEsc(String(v)) + '</div></div>').join('')
-    + '</div>'
+    + cards + barra
     + '<table style="width:100%;border-collapse:collapse;"><thead><tr>'
-    + '<th style="' + th + 'text-align:left;">' + mpEsc(mpT('budget_col_project')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_modules')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_pieces')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_material')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_labor')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_cost')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_price')) + '</th><th style="' + th + '">' + mpEsc(mpT('budget_margin')) + '</th>'
-    + '</tr></thead><tbody>' + corpo
-    + '<tr style="font-weight:700;"><td style="' + td + '">' + mpEsc(mpT('budget_total')) + '</td><td style="' + num + '">' + tot.modulos + '</td><td style="' + num + '">' + tot.pecas + '</td><td style="' + num + '">' + money(tot.materia) + '</td><td style="' + num + '">' + money(tot.mo) + '</td><td style="' + num + '">' + money(tot.custo) + '</td><td style="' + num + '">' + money(tot.venda) + '</td><td style="' + num + '">' + (tot.venda > 0 ? (((tot.venda - tot.custo) / tot.venda) * 100).toFixed(1) + '%' : '—') + '</td></tr>'
-    + '</tbody></table>'
-    + '<p class="hint" style="margin-top:10px;">' + mpEsc(mpT('budget_note')) + '</p>'
+    + '<th style="padding:7px 10px;border-bottom:2px solid #ddd;text-align:left;font-size:12.5px;">' + mpEsc(T.proj) + '</th>'
+    + th(T.custo, C.custo) + th(T.recebe, C.fab) + th(T.mfab, C.fab) + th(T.vende, C.cli) + th(T.mloja, C.loja)
+    + '</tr></thead><tbody>' + ls.map((l) => linha(l, false)).join('') + linha(tot, true) + '</tbody></table>'
+    + '<p class="hint" style="margin-top:10px;font-size:11.5px;">' + mpEsc(T.nota) + '</p>'
     + (falhas.length ? '<p class="error" style="white-space:pre-line;">' + mpEsc(mpT('budget_failed') + '\n• ' + falhas.join('\n• ')) + '</p>' : '')
     + '</div>';
-  ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target.closest('[data-x]')) ov.remove(); });
+  ov.addEventListener('click', (ev) => { if (ev.target.closest('[data-x]')) ov.remove(); });
   document.body.appendChild(ov);
 }
 
