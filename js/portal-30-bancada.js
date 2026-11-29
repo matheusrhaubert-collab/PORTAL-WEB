@@ -749,6 +749,16 @@ function banSetasDo(r) {
   if (!r.aparadoE) l.push(['esq', r.uE, vm, -1, 0]);
   if (!r.aparadoD) l.push(['dir', r.uD, vm, 1, 0]);
   if (r.ilha) l.push(['tras', um, vb, 0, -1]);
+  // BACKSPLASH (28/11, Matt: "quero setas no backsplash também"): 6º campo =
+  // altura da seta, 7º = 1 quando aponta pra cima. Laterais esticam a pedra
+  // junto (o espelho tem sempre a largura dela); a de cima muda a altura.
+  const sp = r._sp;
+  if (sp && !r.ilha) {
+    const vS = BANCADA_SPLASH_ESP_M + 0.004;
+    l.push(['sp_esq', sp.uS, vS, -1, 0, sp.yMid]);
+    l.push(['sp_dir', sp.uF, vS, 1, 0, sp.yMid]);
+    l.push(['sp_cima', (sp.uS + sp.uF) / 2, vS, 0, 0, sp.yTop, 1]);
+  }
   return l;
 }
 
@@ -864,14 +874,14 @@ function bancadaMontar(THREE, ctx) {
     // ---- setas de esticar (só no selecionado)
     if (!foto && r.id === banSelId) {
       const yS = r.topo + r.esp + 0.012;
-      banSetasDo(r).forEach(([nome, u, v, du, dv]) => {
+      banSetasDo(r).forEach(([nome, u, v, du, dv, yA, cima]) => {
         const cone = new THREE.ConeGeometry(0.035, 0.1, 18);
         cone.translate(0, 0.05, 0);
         const seta = new THREE.Mesh(cone, matSeta);
-        const dir = new THREE.Vector3(r.U.x * du + r.N.x * dv, 0, r.U.z * du + r.N.z * dv).normalize();
+        const dir = cima ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(r.U.x * du + r.N.x * dv, 0, r.U.z * du + r.N.z * dv).normalize();
         seta.quaternion.setFromUnitVectors(Y, dir);
         const p = banMundo(r, u, v);
-        seta.position.set(p.x + dir.x * 0.03, yS, p.z + dir.z * 0.03);
+        seta.position.set(p.x + dir.x * 0.03, (yA != null ? yA : yS) + dir.y * 0.03, p.z + dir.z * 0.03);
         seta.renderOrder = 21;
         raiz.add(semClique(seta));
       });
@@ -902,7 +912,9 @@ function bancadaParaFoto(T, carregaTextura) {
 function bancadaSplash(r, cfg, paredes, runs, placa) {
   const topoPedra = r.topo + r.esp;
   const w = paredes.find((p) => p.wallIndex === r.wallIndex);
-  let uS = Math.max(r.u0, r.uE), uF = Math.min(r.u1, r.uD); // só sobre os módulos (não sobre o balanço da ponta)
+  // MESMA LARGURA DA PEDRA (28/11, Matt: "quero que o backsplash acompanhe
+  // mesma largura da bancada sempre") — antes parava no fim dos módulos.
+  let uS = r.uE, uF = r.uD;
   // canto em L: o espelho corre até o canto, encostando no espelho da outra parede
   const outros = runs.filter((s) => s !== r && !s.ilha);
   const noOutro = (u) => outros.some((s) => banDentro(banMundo(r, u, 0.005), s.poli.map(([a, b]) => banMundo(s, a, b))));
@@ -915,7 +927,10 @@ function bancadaSplash(r, cfg, paredes, runs, placa) {
     const lo = Math.min(a, b), hi = Math.max(a, b);
     if (noOutro(uS - 0.01)) uS = lo + BANCADA_SPLASH_ESP_M;
     if (noOutro(uF + 0.01)) uF = hi - BANCADA_SPLASH_ESP_M;
+    // não sai da parede (pedra esticada além do fim dela fica sem espelho no ar)
+    uS = Math.max(uS, lo); uF = Math.min(uF, hi);
   }
+  r._sp = null;
   if (uF - uS < 0.02) return;
   // altura em cada ponto: espelho fixo, ou "alto" até o aéreo de cima
   const aereos = [];
@@ -966,6 +981,8 @@ function bancadaSplash(r, cfg, paredes, runs, placa) {
   };
   segs.forEach((s) => { if (s.h > 0) corrente.push(s); else fecha(); });
   fecha();
+  const hMax = Math.max(0, ...segs.map((s) => s.h));
+  if (hMax > 0) r._sp = { uS, uF, yTop: topoPedra + hMax, yMid: topoPedra + hMax / 2 };
 }
 
 // área aproximada (m²): tampo + waterfall + backsplash simplificado
@@ -1296,7 +1313,7 @@ function banSelecionar(id) {
 (function ligaMouseBancada() {
   if (window.PO_VIEW3D_READONLY) return;
   let arr = null;
-  const CURSOR = { esq: 'ew-resize', dir: 'ew-resize', frente: 'ns-resize', tras: 'ns-resize' };
+  const CURSOR = { esq: 'ew-resize', dir: 'ew-resize', frente: 'ns-resize', tras: 'ns-resize', sp_esq: 'ew-resize', sp_dir: 'ew-resize', sp_cima: 'ns-resize' };
   const ehCanvas = (ev) => {
     const v = banViewer();
     const dom = v && v.getDomElement && v.getDomElement();
@@ -1308,12 +1325,24 @@ function banSelecionar(id) {
     const r = runDoId(banSelId);
     if (!r) return null;
     const y = r.topo + r.esp + 0.012;
-    let melhor = null, dMin = 18;
-    banSetasDo(r).forEach(([nome, u, vv]) => {
-      const p = banMundo(r, u, vv);
-      const sc = v.worldToClient(new THREE.Vector3(p.x, y, p.z));
-      if (!sc) return;
-      const d = Math.hypot(sc.x - cx, sc.y - cy);
+    // CLIQUE NA SETA INTEIRA (28/11, Matt: "a seta da direita não consigo
+    // reduzir nem aumentar"): antes só valia a 18 px de um ponto na BASE da
+    // seta, mas ela é desenhada de 3 a 13 cm pra fora desse ponto — segurar
+    // no meio ou na ponta soltava a pedra. Agora mede a distância até o
+    // segmento da seta na tela (base → ponta), com 20 px de folga.
+    const distSeg = (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+      const t = L2 > 0 ? Math.max(0, Math.min(1, ((cx - a.x) * dx + (cy - a.y) * dy) / L2)) : 0;
+      return Math.hypot(cx - (a.x + dx * t), cy - (a.y + dy * t));
+    };
+    let melhor = null, dMin = 20;
+    banSetasDo(r).forEach(([nome, u, vv, du, dv, yA, cima]) => {
+      const p = banMundo(r, u, vv), yy = yA != null ? yA : y;
+      const dx = cima ? 0 : r.U.x * du + r.N.x * dv, dz = cima ? 0 : r.U.z * du + r.N.z * dv, dy = cima ? 1 : 0;
+      const a = v.worldToClient(new THREE.Vector3(p.x, yy, p.z));
+      const b = v.worldToClient(new THREE.Vector3(p.x + dx * 0.13, yy + dy * 0.13, p.z + dz * 0.13));
+      if (!a || !b) return;
+      const d = distSeg(a, b);
       if (d < dMin) { dMin = d; melhor = nome; }
     });
     return melhor;
@@ -1354,19 +1383,33 @@ function banSelecionar(id) {
     const r = runDoId(arr.id);
     const cfg = bancadaCfg();
     if (!r || !cfg) return;
-    const pt = v.intersectPlaneAtClient(ev.clientX, ev.clientY, { x: 0, y: r.topo + r.esp, z: 0 }, { x: 0, y: 1, z: 0 });
+    const ehSp = arr.seta.indexOf('sp_') === 0;
+    // setas do backsplash: plano da face do espelho (em pé, encostado na parede)
+    const pBase = ehSp ? banMundo(r, 0, BANCADA_SPLASH_ESP_M) : null;
+    const pt = ehSp
+      ? v.intersectPlaneAtClient(ev.clientX, ev.clientY, { x: pBase.x, y: 0, z: pBase.z }, { x: r.N.x, y: 0, z: r.N.z })
+      : v.intersectPlaneAtClient(ev.clientX, ev.clientY, { x: 0, y: r.topo + r.esp, z: 0 }, { x: 0, y: 1, z: 0 });
     if (!pt) return;
+    const seta = arr.seta === 'sp_esq' ? 'esq' : (arr.seta === 'sp_dir' ? 'dir' : arr.seta);
+    if (seta === 'sp_cima') {
+      // altura do espelho: vira "espelho" com a altura arrastada (vale pro projeto)
+      const h = Math.round((pt.y - (r.topo + r.esp)) * 1000);
+      cfg.splash = 'espelho';
+      cfg.splash_mm = Math.max(30, Math.min(1500, h));
+      bancadaRedesenhaSoPedra();
+      return;
+    }
     const [u, vv] = banLocal(r, pt);
     const mm = (m) => { const x = Math.round(m * 1000); return Math.abs(x) < 6 ? 0 : x; };
     const ini = r.membros[0].slot.id, fim = r.membros[r.membros.length - 1].slot.id;
-    if (arr.seta === 'esq') cfg.pontas[ini + '|E'] = Object.assign({}, cfg.pontas[ini + '|E'] || {}, { ext_mm: mm(r.u0 - u) });
-    else if (arr.seta === 'dir') cfg.pontas[fim + '|D'] = Object.assign({}, cfg.pontas[fim + '|D'] || {}, { ext_mm: mm(u - r.u1) });
-    else if (arr.seta === 'frente') {
+    if (seta === 'esq') cfg.pontas[ini + '|E'] = Object.assign({}, cfg.pontas[ini + '|E'] || {}, { ext_mm: mm(r.u0 - u) });
+    else if (seta === 'dir') cfg.pontas[fim + '|D'] = Object.assign({}, cfg.pontas[fim + '|D'] || {}, { ext_mm: mm(u - r.u1) });
+    else if (seta === 'frente') {
       const atual = (Number((cfg.frente_ext || {})[ini]) || 0) / 1000;
       const semExtra = Math.max(...r.membros.map((m) => m.frente)) - atual;
       cfg.frente_ext = cfg.frente_ext || {};
       cfg.frente_ext[ini] = Math.max(-(semExtra - 0.15) * 1000, mm(vv - semExtra));
-    } else if (arr.seta === 'tras') {
+    } else if (seta === 'tras') {
       const t = Math.max(0, mm(-vv));
       r.membros.forEach((m) => { cfg.ilha_tras[m.slot.id] = t; });
     }

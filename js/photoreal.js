@@ -2181,6 +2181,9 @@ const Photoreal = (() => {
   // por lá) usando ledPecaAtualPh, publicada por placePieceInBox/
   // placeFrontGroup em volta da emissão de cada peça.
   let ledPecaAtualPh = null;
+  // Intensidade da luz do LED na foto realista (28/11, Matt: "dobrar a
+  // iluminação do led" — era 6). Mais = LED ilumina mais a peça vizinha.
+  const LED_LUZ_FOTO = 12;
   function ledMeshesPh(mesh, geometry, part) {
     if (!part || !part.led || part.tilt_angle_deg || !geometry || !geometry.isBufferGeometry) return;
     const P = (typeof Pricing !== 'undefined') ? Pricing : null;
@@ -2211,7 +2214,7 @@ const Photoreal = (() => {
     };
     mesh.add(mk(0.0006, 0, 0, 0.0003, new T.MeshStandardMaterial({ color: 0xb9bcc0, metalness: 0.6, roughness: 0.35 })));
     mesh.add(mk(0.0004, 0.002, 0.005, 0.0008,
-      new T.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffe2b0, emissiveIntensity: 6, roughness: 0.9 })));
+      new T.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffe2b0, emissiveIntensity: LED_LUZ_FOTO, roughness: 0.9 })));
     });
   }
 
