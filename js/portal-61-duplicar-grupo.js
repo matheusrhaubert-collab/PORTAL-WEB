@@ -175,5 +175,35 @@
       try { return origPrevia.apply(this, arguments); } finally { anc.width_mm = guarda.w; anc.height_mm = guarda.h; anc.depth_mm = guarda.d; }
     };
   }
+
+  // ---- DUPLICAR PEÇA CONECTADA (29/11, Matt: "esse duplicar não duplica pra
+  // direita, fica no mesmo lugar do original") ----
+  // O tampo estava conectado na face de cima dos gabinetes: a cópia nascia
+  // conectada também e o redesenho (resolveModuleFaceAttachments) a puxava de
+  // volta pro lugar do original. Agora a cópia de uma peça conectada nasce
+  // SOLTA (mesma altura e giro do original, deslocada pro lado escolhido).
+  // O original continua conectado.
+  function copiaSolta(nome) {
+    if (typeof window[nome] !== 'function') return;
+    const orig = window[nome];
+    window[nome] = function (slotId) {
+      const o = projectSlots.find((s) => s.id === slotId);
+      if (!o || o.attached_to_slot_id == null) return orig.apply(this, arguments);
+      const guarda = { a: o.attached_to_slot_id, f: o.attached_face };
+      // durante a cópia o original fica "solto" (as cópias saem soltas) e na
+      // posição em que está desenhado agora
+      o.attached_to_slot_id = null; o.attached_face = null;
+      let r;
+      try { r = orig.apply(this, arguments); } finally {
+        o.attached_to_slot_id = guarda.a; o.attached_face = guarda.f;
+      }
+      renderProjectCanvas();
+      if (typeof refreshProject3DResizeArrows === 'function') refreshProject3DResizeArrows();
+      return r;
+    };
+  }
+  copiaSolta('duplicateProjectSlotDirectional');
+  copiaSolta('duplicateProjectSlot');
+
   window.LegnoDuplicarGrupo = { duplicaBloco };
 })();
