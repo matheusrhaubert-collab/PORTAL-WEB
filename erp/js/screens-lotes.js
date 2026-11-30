@@ -164,7 +164,7 @@ LOTES_UI._llHeadHtml = function () {
   const st = LOTES_UI._llSt || (LOTES_UI._llSt = { sort: null, dir: 1, f: {} });
   const tit = LOTES_UI.LL_COLS.map(function (c) {
     const on = st.sort === c.k;
-    return '<span class="' + c.cls + ' ll-h" onclick="LOTES_UI.llOrdena(\'' + c.k + '\')" title="Clique pra ordenar">' + c.rot +
+    return '<span class="' + c.cls + ' ll-h" onclick="LOTES_UI.llOrdena(\'' + c.k + '\')">' + c.rot +
       '<i>' + (on ? (st.dir > 0 ? ' ▲' : ' ▼') : '') + '</i></span>';
   }).join('');
   const fil = LOTES_UI.LL_COLS.map(function (c) {
@@ -172,8 +172,10 @@ LOTES_UI._llHeadHtml = function () {
       ' oninput="LOTES_UI.llFiltra(this)"></span>';
   }).join('');
   if (st.sort) setTimeout(LOTES_UI._llReordena, 0);
-  return '<div class="ll-head"><div class="ll-row">' + tit + '<span class="ll-more ll-vz"></span></div>' +
-    '<div class="ll-row ll-frow">' + fil + '<span class="ll-more ll-vz"><button type="button" class="ll-limpa" title="Limpar filtros" onclick="LOTES_UI.llLimpa()">✕</button></span></div></div>';
+  /* 30/11 (2ª rodada, Matt: "pode tirar [os filtros], só quando clico no
+     cabeçalho ele dá um sort"): linha de filtro saiu; `fil` fica sem uso. */
+  void fil;
+  return '<div class="ll-head"><div class="ll-row">' + tit + '<span class="ll-more ll-vz"></span></div></div>';
 };
 LOTES_UI.llOrdena = function (k) {
   const st = LOTES_UI._llSt;

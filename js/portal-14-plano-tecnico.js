@@ -100,10 +100,63 @@ function ptSaveVisibility(scene) {
 // Liga/desliga as peças DENTRO de um módulo: ignora o que o usuário escondeu
 // em Camadas (o plano é técnico, mostra tudo) e, no modo "sem portas",
 // esconde frentes e painéis.
-function ptShowPieces(group, hideFronts) {
+// FRENTE ESCONDIDA ATRÁS DE OUTRA (30/11, Matt com a gaveta interna do #3:
+// "tem uma gaveta dentro mas não está mostrando, é importante mostrar").
+// Frente (porta/frente de gaveta) coberta por outra frente do MESMO módulo,
+// mais pra fora e sobrepondo na vista de frente = gaveta interna atrás da
+// porta. Na vista "sem portas" ela continua aparecendo (e é destacada em
+// laranja em ptDrawPieces). Porta embutida sem nada na frente não conta.
+function ptCoveredFronts(group) {
+  const out = new Set();
+  const f = new THREE.Vector3(); group.getWorldDirection(f); f.y = 0;
+  if (f.lengthSq() < 1e-6) return out;
+  f.normalize();
+  const al = new THREE.Vector3(f.z, 0, -f.x);
+  const corner = new THREE.Vector3();
+  const fronts = [];
+  group.updateMatrixWorld(true);
   const walk = (o) => {
     const ud = o.userData || {};
-    if (hideFronts && ud.isFrontPiece) { o.visible = false; return; }
+    if (ud.isFrontPiece) {
+      let a0 = Infinity, a1 = -Infinity, y0 = Infinity, y1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+      o.traverse((m) => {
+        if (!m.isMesh || !m.geometry) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const bb = m.geometry.boundingBox;
+        for (let k = 0; k < 8; k++) {
+          corner.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(m.matrixWorld);
+          const a = corner.x * al.x + corner.z * al.z, n = corner.x * f.x + corner.z * f.z;
+          a0 = Math.min(a0, a); a1 = Math.max(a1, a); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); n0 = Math.min(n0, n); n1 = Math.max(n1, n);
+        }
+      });
+      if (isFinite(a0)) fronts.push({ o, a0, a1, y0, y1, n0, n1 });
+      return;
+    }
+    (o.children || []).forEach(walk);
+  };
+  walk(group);
+  if (fronts.length < 2) return out;
+  // lado de fora: as frentes ficam do lado da caixa pra onde o módulo abre —
+  // compara o meio das frentes com o meio do módulo inteiro (não confia no
+  // sinal da direção do group). "Quanto pra fora" = a face de fora da peça.
+  const bx = new THREE.Box3().setFromObject(group);
+  const meioN = ((bx.min.x + bx.max.x) / 2) * f.x + ((bx.min.z + bx.max.z) / 2) * f.z;
+  const meioF = fronts.reduce((t, b) => t + (b.n0 + b.n1) / 2, 0) / fronts.length;
+  const sinal = meioF >= meioN ? 1 : -1;
+  fronts.forEach((b) => { b.fora = sinal > 0 ? b.n1 : -b.n0; });
+  fronts.forEach((b) => {
+    const coberta = fronts.some((c) => c !== b && c.fora > b.fora + 0.004
+      && Math.min(b.a1, c.a1) - Math.max(b.a0, c.a0) > (b.a1 - b.a0) * 0.5
+      && Math.min(b.y1, c.y1) - Math.max(b.y0, c.y0) > (b.y1 - b.y0) * 0.5);
+    if (coberta) out.add(b.o);
+  });
+  return out;
+}
+function ptShowPieces(group, hideFronts) {
+  const cobertas = hideFronts ? ptCoveredFronts(group) : null;
+  const walk = (o) => {
+    const ud = o.userData || {};
+    if (hideFronts && ud.isFrontPiece && !cobertas.has(o)) { o.visible = false; return; }
     if (ud.colorRoleId) {
       o.visible = !(hideFronts && PT_HIDE_ROLE_RE.test(ptRoleName(ud.colorRoleId)));
       if (!o.visible) return;
@@ -368,6 +421,7 @@ function ptBounds(list, widthMm) {
 //   - o resto (eletro, peça volumosa) → só contorno.
 // Mesmas regras de ocultar do render (frente/painel/puxador não entram).
 const PT_THIN_MM = 45;
+const PT_DRAWER_RE = /drawer|gaveta|caixote|pull-?out|lixeira|trash|spice|dovetail/i;
 // mode 'fronts' (26/10, folha por módulo do pedido): o contrário — SÓ as
 // portas/frentes (userData.isFrontPiece no objeto ou num pai), pra cotar
 // porta e frente de gaveta. Puxador continua fora.
@@ -386,11 +440,13 @@ function ptPieceBoxesForWall(scene, wallGeo, mode) {
     const slot = ptSlotById(ud.slotId);
     if (!slot || ptIsVisualOnly(slot) || ptIsDecor(slot)) return;
     if (PT_PANEL_NAME_RE.test(String((slot.module && slot.module.name) || ''))) return;
-    const walk = (obj, inFront) => {
+    const cobertas = onlyFronts ? null : ptCoveredFronts(g);
+    const walk = (obj, inFront, interna) => {
       const u = obj.userData || {};
       const front = !!inFront || !!u.isFrontPiece;
       if (u.isDecorPiece) return;
-      if (!onlyFronts && u.isFrontPiece) return;
+      const dentro = !!interna || (!onlyFronts && cobertas.has(obj));
+      if (!onlyFronts && u.isFrontPiece && !dentro) return;
       if (u.colorRoleId && (onlyFronts ? /puxador|handle|tirador/i : PT_HIDE_ROLE_RE).test(ptRoleName(u.colorRoleId))) return;
       if (u.pieceInfo) {
         if (onlyFronts && !front) return;
@@ -415,14 +471,19 @@ function ptPieceBoxesForWall(scene, wallGeo, mode) {
             let kind = 'solid';
             if (d <= PT_THIN_MM && w > PT_THIN_MM && h > PT_THIN_MM) kind = 'face';
             else if (w <= PT_THIN_MM || h <= PT_THIN_MM) kind = 'cut';
+            if (dentro && kind === 'face') kind = 'inner';   // frente de gaveta interna
+            // CAIXOTE DE GAVETA (30/11, Matt: "aqui tem uma gaveta dentro mas não
+            // está mostrando, é importante mostrar") — o conjunto da gaveta era
+            // só um tracejado fino; agora sai em laranja com o nome.
+            if (!onlyFronts && kind === 'solid' && PT_DRAWER_RE.test(String(u.pieceInfo.reference || ''))) kind = 'drawer';
             out.push({ aMin, aMax, yMin, yMax, nMin, nMax, kind, slotId: ud.slotId });
           }
         }
         return; // a peça é a unidade — não desce nos filhos (arestas etc.)
       }
-      (obj.children || []).forEach((c) => walk(c, front));
+      (obj.children || []).forEach((c) => walk(c, front, dentro));
     };
-    walk(g, false);
+    walk(g, false, false);
   });
   return out;
 }
@@ -433,7 +494,7 @@ function ptDrawPieces(ctx, boxes, S, fs) {
     return { x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y), w: Math.abs(p1.x - p0.x), h: Math.abs(p1.y - p0.y) };
   };
   // fundo primeiro (mais longe da câmera), corte por cima
-  const order = { face: 0, solid: 1, cut: 2 };
+  const order = { face: 0, solid: 1, cut: 2, drawer: 3, inner: 4 };
   boxes.slice().sort((a, b) => (order[a.kind] - order[b.kind]) || (a.nMin - b.nMin)).forEach((b) => {
     const r = rect(b);
     ctx.save();
@@ -441,6 +502,20 @@ function ptDrawPieces(ctx, boxes, S, fs) {
       ctx.fillStyle = '#f3ede2';
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeStyle = '#8c8173'; ctx.lineWidth = 1.2;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+    } else if (b.kind === 'drawer') {
+      ctx.fillStyle = 'rgba(242,150,40,0.30)';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = '#c45f00'; ctx.lineWidth = 2.4;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      // X fino de canto a canto = volume (convenção de desenho de gaveta)
+      ctx.lineWidth = 1; ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x + r.w, r.y + r.h); ctx.moveTo(r.x + r.w, r.y); ctx.lineTo(r.x, r.y + r.h); ctx.stroke();
+    } else if (b.kind === 'inner') {
+      // frente de gaveta interna (atrás da porta) — laranja, por cima de tudo
+      ctx.fillStyle = 'rgba(242,150,40,0.45)';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = '#c45f00'; ctx.lineWidth = 2.2;
       ctx.strokeRect(r.x, r.y, r.w, r.h);
     } else if (b.kind === 'cut') {
       ctx.fillStyle = '#a0784e';
