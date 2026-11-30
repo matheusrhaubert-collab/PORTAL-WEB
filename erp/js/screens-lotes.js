@@ -1061,6 +1061,32 @@ LOTES_UI.planNewLoad = async function (p) {
       ? await LOTES.availableOffcutsFor(groups[i].color_id, groups[i].espessura_mm, 'menor_primeiro')
       : [];
   }
+  /* PLANO POR PARTES (30/11, Matt: "se eu rodar só uma cor do lote, depois
+     posso fazer um novo plano com as outras cores? isso é bem comum"). Pode:
+     cada Salvar vira um plano novo do lote (P1, P2…). Pra não cortar a mesma
+     cor duas vezes, a cor que JÁ está num plano salvo (não cancelado) vem
+     DESMARCADA, com o nome do plano. */
+  try {
+    const planos = (batch._plans || []).filter(function (pl) { return pl.status !== 'cancelado'; });
+    const noPlano = {};
+    for (const pl of planos) {
+      let de = 0;
+      for (;;) {
+        const r = await LOTES.erp().from('cut_plan_pieces').select('batch_piece_id').eq('plan_id', pl.id).range(de, de + 999);
+        if (r.error) break;
+        (r.data || []).forEach(function (x) { if (x.batch_piece_id) (noPlano[x.batch_piece_id] = noPlano[x.batch_piece_id] || new Set()).add(pl.code || ('P' + pl.version)); });
+        if (!r.data || r.data.length < 1000) break;
+        de += 1000;
+      }
+    }
+    groups.forEach(function (g) {
+      const nomes = new Set(); let feitas = 0;
+      (g.rows || []).forEach(function (r) { const s = noPlano[r.id]; if (s) { feitas++; s.forEach(function (n) { nomes.add(n); }); } });
+      g._planos = Array.from(nomes);
+      g._planoTodo = feitas > 0 && feitas === (g.rows || []).length;
+      g._planoParte = feitas > 0 && !g._planoTodo;
+    });
+  } catch (e) { console.warn('planos anteriores', e); }
   return { batch: batch, colors: colors, sizes: sizes, paramList: paramList, groups: groups };
 };
 
@@ -1079,8 +1105,10 @@ LOTES_UI.planNew = function (params, d) {
     const def = g.color && g.color.default_sheet_size_id ? g.color.default_sheet_size_id : '';
     const opts = sizeOptions.replace('value="' + def + '"', 'value="' + def + '" selected');
     return '<tr>' +
-      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '" checked> ' +
-        UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label></td>' +
+      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo ? '' : ' checked') + '> ' +
+        UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+        (g._planoTodo ? '<div class="erp-xs" style="color:#2f6b3d;font-weight:700;margin-left:26px">✓ já no plano ' + UI.esc(g._planos.join(', ')) + '</div>'
+          : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">parte já no plano ' + UI.esc(g._planos.join(', ')) + ' — confira antes de rodar</div>' : '') + '</td>' +
       '<td class="erp-num">' + LOTES_UI.esp(g.espessura_mm) + '</td>' +
       '<td class="erp-num">' + g.qty + '</td>' +
       '<td class="erp-num">' + LOTES_UI.m2(g.area_m2) + '</td>' +
