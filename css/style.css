@@ -4078,13 +4078,46 @@ body:has(.po-tb-dd.aberto) .po-proj-canvas-name { visibility: hidden; }
 .po-proj-config-position {
   margin: 12px 0; padding: 10px 10px 8px; border-radius: 8px; border: 1px solid var(--border);
 }
-.po-proj-config-position .po-proj-config-section-label { margin: 0 0 8px; font-weight: 600; color: var(--text); }
-.po-proj-position-axis { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-.po-proj-position-axis:first-of-type { margin-top: 0; }
-.po-proj-position-axis-label { font-size: 12px; font-weight: 600; color: var(--muted); min-width: 14px; text-align: center; }
-.po-proj-position-field { display: flex; align-items: center; gap: 4px; }
-.po-proj-position-field input { width: 56px; padding: 3px 4px; font-size: 12px; text-align: right; margin-top: 0; }
-.po-proj-position-field label { font-size: 11px; color: var(--muted); }
+.po-proj-config-position .po-proj-config-section-label { display: block; margin: 0 0 10px; font-weight: 600; color: var(--text); }
+/* Régua por eixo (29/11): chip | lado A | trilho | lado B | centralizar */
+.po-proj-position-axis {
+  display: grid; grid-template-columns: 22px minmax(0,1fr) 18px minmax(0,1fr) 30px;
+  align-items: end; column-gap: 6px; padding: 8px 0; border-top: 1px solid var(--border);
+}
+.po-proj-position-axis:first-of-type { border-top: 0; padding-top: 0; }
+.po-proj-position-axis.po-pos-single { grid-template-columns: 22px minmax(0,1fr) 30px; }
+.po-proj-position-axis-label {
+  width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: #fff; background: #94a3b8; align-self: end; margin-bottom: 4px;
+}
+.po-pos-ax-x .po-proj-position-axis-label { background: #d9534f; }
+.po-pos-ax-y .po-proj-position-axis-label { background: #3c9a5f; }
+.po-pos-ax-z .po-proj-position-axis-label { background: #3b74c4; }
+.po-proj-position-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.po-proj-position-field label { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); line-height: 1; }
+.po-pos-far label { text-align: right; }
+.po-pos-inbox {
+  display: flex; align-items: center; gap: 3px; border: 1px solid var(--border); border-radius: 6px;
+  padding: 0 6px; background: #fff; height: 30px; transition: border-color .15s, box-shadow .15s;
+}
+.po-pos-inbox:focus-within { border-color: var(--accent, #6b4a2e); box-shadow: 0 0 0 2px rgba(107,74,46,.15); }
+.po-proj-position-field .po-pos-inbox input {
+  flex: 1; min-width: 0; width: 100%; border: 0; padding: 0; margin: 0; background: transparent;
+  font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; box-shadow: none; outline: none;
+}
+.po-pos-inbox .po-proj-dim-unit { font-size: 11px; color: var(--muted); }
+/* traço entre os dois lados, com o "móvel" no meio */
+.po-pos-trilho { position: relative; height: 30px; }
+.po-pos-trilho::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed #cbd5e1; }
+.po-pos-trilho i { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; background: var(--text, #333); }
+.po-pos-center, .po-pos-center-vago { width: 30px; height: 30px; }
+.po-pos-center {
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: 0;
+  border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text, #333); cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.po-pos-center:hover:not(:disabled) { background: var(--accent, #6b4a2e); border-color: var(--accent, #6b4a2e); color: #fff; }
+.po-pos-center:disabled { opacity: .35; cursor: default; background: #fff; }
 
 /* ---------- CTAs da aba Projetos: Visualizar 3D + Foto realista ----------
    (2026-08-03, pedido do usuário: "deixa os botoes mais atraentes, esta so

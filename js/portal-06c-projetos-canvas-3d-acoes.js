@@ -1181,19 +1181,33 @@ function renderProjectConfigPanel() {
   // cada eixo/lado. posField gera 1 campo editável com rótulo embaixo;
   // posAxisRow junta os campos de um eixo numa linha só (2 campos nos eixos
   // reais, 1 campo só no Z de parede — fino, sem "parede oposta").
+  // Visual refeito em 29/11 (Matt: "botão de centralizar ... melhora
+  // visualmente"): cada eixo é uma régua — chip colorido do eixo (X vermelho,
+  // Y verde, Z azul, igual a convenção 3D) | lado A | traço com o móvel no
+  // meio | lado B | botão CENTRALIZAR (põe o móvel no meio do espaço livre
+  // daquele eixo: lado A = lado B). Z de parede tem 1 campo só, sem botão.
   const posField = (axisKey, side, mm, label) => `
-    <span class="po-proj-position-field">
-      <input type="text" inputmode="decimal" class="po-proj-position-input" data-pos-axis="${axisKey}" data-pos-side="${side}" value="${formatDimensionNumber(mm, unit)}" />
-      <span class="po-proj-dim-unit">${unitAbbrev(unit)}</span>
+    <span class="po-proj-position-field po-pos-${side}">
       <label>${label}</label>
+      <span class="po-pos-inbox">
+        <input type="text" inputmode="decimal" class="po-proj-position-input" data-pos-axis="${axisKey}" data-pos-side="${side}" value="${formatDimensionNumber(mm, unit)}" />
+        <span class="po-proj-dim-unit">${unitAbbrev(unit)}</span>
+      </span>
     </span>
   `;
-  const posAxisRow = (axisLabel, fieldsHtml) => `
-    <div class="po-proj-position-axis">
+  const posCenterBtn = (axisKey, near, far) => `<button type="button" class="po-pos-center" data-pos-center="${axisKey}" data-near="${near}" data-far="${far}"
+      title="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}" aria-label="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}"${Math.abs(near - far) < 0.5 ? ' disabled' : ''}>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M3 12h6"/><path d="M6 9l3 3-3 3"/><path d="M21 12h-6"/><path d="M18 9l-3 3 3 3"/></svg>
+    </button>`;
+  const posAxisRow = (axisLabel, near, far, fieldsHtml) => `
+    <div class="po-proj-position-axis po-pos-ax-${axisLabel.toLowerCase()}${far == null ? ' po-pos-single' : ''}">
       <span class="po-proj-position-axis-label">${axisLabel}</span>
       ${fieldsHtml}
+      ${far == null ? '<span class="po-pos-center-vago"></span>' : posCenterBtn(axisLabel.toLowerCase(), near, far)}
     </div>
   `;
+  const posPar = (ax, near, far, lNear, lFar) => posAxisRow(ax, near, far,
+    posField(ax.toLowerCase(), 'near', near, lNear) + '<span class="po-pos-trilho" aria-hidden="true"><i></i></span>' + posField(ax.toLowerCase(), 'far', far, lFar));
   let positionAxesHtml;
   if (isFloor) {
     const fb = projectFloorRoomBoundsMm(slot);
@@ -1203,18 +1217,18 @@ function renderProjectConfigPanel() {
     const zFar = fb.zMax - Number(slot.floor_z_mm || 0);
     const maxY = Math.max(projectSlotCeilingMm(slot) - Number(slot.height_mm || 0), 0);
     const yNear = Number(slot.fineOffsetYMm || 0);
-    positionAxesHtml = posAxisRow('X', posField('x', 'near', xNear, I18n.t('project.position_left_label')) + posField('x', 'far', xFar, I18n.t('project.position_right_label')))
-      + posAxisRow('Z', posField('z', 'near', zNear, I18n.t('project.position_front_label')) + posField('z', 'far', zFar, I18n.t('project.position_back_label')))
-      + posAxisRow('Y', posField('y', 'near', yNear, I18n.t('project.position_floor_label')) + posField('y', 'far', maxY - yNear, I18n.t('project.position_ceiling_label')));
+    positionAxesHtml = posPar('X', xNear, xFar, I18n.t('project.position_left_label'), I18n.t('project.position_right_label'))
+      + posPar('Z', zNear, zFar, I18n.t('project.position_front_label'), I18n.t('project.position_back_label'))
+      + posPar('Y', yNear, maxY - yNear, I18n.t('project.position_floor_label'), I18n.t('project.position_ceiling_label'));
   } else {
     const xb = projectWallSlotXBoundsMm(slot);
     const xNear = Number(slot.x_mm || 0) - xb.min;
     const xFar = xb.max - Number(slot.x_mm || 0);
     const maxY = projectSlotMaxFloorHeightMm(slot.height_mm, slot.module, slot);
     const yNear = Number(slot.floor_height_mm || 0);
-    positionAxesHtml = posAxisRow('X', posField('x', 'near', xNear, I18n.t('project.position_left_label')) + posField('x', 'far', xFar, I18n.t('project.position_right_label')))
-      + posAxisRow('Y', posField('y', 'near', yNear, I18n.t('project.position_floor_label')) + posField('y', 'far', maxY - yNear, I18n.t('project.position_ceiling_label')))
-      + posAxisRow('Z', posField('z', 'near', Number(slot.fineOffsetZMm || 0), I18n.t('project.position_wall_label')));
+    positionAxesHtml = posPar('X', xNear, xFar, I18n.t('project.position_left_label'), I18n.t('project.position_right_label'))
+      + posPar('Y', yNear, maxY - yNear, I18n.t('project.position_floor_label'), I18n.t('project.position_ceiling_label'))
+      + posAxisRow('Z', Number(slot.fineOffsetZMm || 0), null, posField('z', 'near', Number(slot.fineOffsetZMm || 0), I18n.t('project.position_wall_label')));
   }
   const positionBlock = `
     <div class="po-proj-config-position">
@@ -1453,6 +1467,15 @@ function renderProjectConfigPanel() {
       else renderProjectConfigPanel();
     });
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } });
+  });
+  // CENTRALIZAR (29/11): lado A = (A + B) / 2 — o mesmo caminho do campo
+  // digitado (colisão/limites de sempre em setProjectSlotPositionFromSide).
+  panel.querySelectorAll('.po-pos-center').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const near = Number(btn.dataset.near), far = Number(btn.dataset.far);
+      if (!isFinite(near) || !isFinite(far)) return;
+      setProjectSlotPositionFromSide(slot, btn.dataset.posCenter, 'near', (near + far) / 2);
+    });
   });
   // Dropdown de SKU (eixo travado com preset cadastrado, ver dimRow acima) —
   // escolher já aplica direto, mesmo caminho de sempre (updateProjectSlotDimension
