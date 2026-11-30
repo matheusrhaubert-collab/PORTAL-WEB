@@ -3,13 +3,13 @@
    O ERP é um app separado (erp/index.html), mas o mesmo Supabase e o mesmo login. */
 
 :root {
-  --bg: #f7f6f3;
+  --bg: #ffffff;
   --panel: #ffffff;
   --border: #e0ddd6;
   --text: #2b2621;
   --muted: #766f64;
-  --accent: #8a5a34;
-  --accent-dark: #6e4527;
+  --accent: #4a4a4a;
+  --accent-dark: #2e2e2e;
   --danger: #b3432f;
   --ok: #3f7d51;
   --warn: #b8862b;
@@ -248,7 +248,7 @@ button:hover, .erp-btn:hover { background: var(--accent-dark); }
   color: var(--accent-dark);
   border-color: var(--border);
 }
-.erp-btn-secondary:hover { background: #f2efe9; color: var(--accent-dark); }
+.erp-btn-secondary:hover { background: #f2f2f2; color: var(--accent-dark); }
 .erp-btn-ghost {
   background: transparent;
   color: var(--muted);
@@ -346,7 +346,7 @@ table.erp-table tr.erp-row-link { cursor: pointer; }
 .erp-pill-warn    { background: #fbf1dc; color: #8a6318; border-color: #f0e0bd; }
 .erp-pill-ok      { background: #e6f2e9; color: #2c6440; border-color: #cfe6d6; }
 .erp-pill-danger  { background: #fbe9e5; color: #93331f; border-color: #f2d5cd; }
-.erp-pill-accent  { background: #f4ece4; color: var(--accent-dark); border-color: #e6d8c9; }
+.erp-pill-accent  { background: #efefef; color: var(--accent-dark); border-color: #dcdcdc; }
 
 /* ---------- Cartões de indicador ---------- */
 .erp-kpi {
@@ -490,7 +490,7 @@ table.erp-table tr.erp-row-link { cursor: pointer; }
   line-height: 1.05;
 }
 .erp-label-el:hover { border-color: #c9c2b6; }
-.erp-label-el.selected { border-color: var(--accent); background: rgba(138,90,52,.06); }
+.erp-label-el.selected { border-color: var(--accent); background: rgba(60,60,60,.06); }
 .erp-label-barcode {
   background: repeating-linear-gradient(90deg, #000 0 2px, #fff 2px 4px, #000 4px 5px, #fff 5px 9px);
 }
@@ -516,8 +516,8 @@ table.erp-table tr.erp-row-link { cursor: pointer; }
 }
 .erp-field-chip {
   display: inline-block;
-  background: #f4ece4;
-  border: 1px solid #e6d8c9;
+  background: #efefef;
+  border: 1px solid #dcdcdc;
   color: var(--accent-dark);
   border-radius: 6px;
   padding: 5px 9px;
