@@ -55,16 +55,26 @@ PROMOBL.num = function (o) { return Number(o.factory_number) > 0 ? String(Number
 
 PROMOBL.render = function (params, d) {
   if (d.err) return UI.head('Lista PROMOB') + UI.errorBox('Não deu pra carregar', UI.esc(d.err));
-  const linhas = d.pedidos.map(function (o) {
+  const linhas = d.pedidos.map(function (o) { return PROMOBL.linhaHtml(o, d); }).join('');
+  return PROMOBL.renderResto(d, linhas);
+};
+// linha da tabela de pedidos (separada pra redesenhar depois de gravar — 30/11)
+PROMOBL.linhaHtml = function (o, d) {
     const c = d.contagem[o.id];
-    return '<tr><td><b>' + PROMOBL.num(o) + '</b></td><td>' + UI.esc(d.lojas[o.account_id] || '—') + '</td><td>' + UI.esc(o.po_name || '—') +
+    return '<tr data-row="' + UI.esc(o.id) + '"><td><b>' + PROMOBL.num(o) + '</b></td><td>' + UI.esc(d.lojas[o.account_id] || '—') + '</td><td>' + UI.esc(o.po_name || '—') +
       (o.client_name && o.client_name !== o.po_name ? ' <span class="pl-hint">· ' + UI.esc(o.client_name) + '</span>' : '') + '</td>' +
       '<td class="pl-r">' + (o.promob_meta && o.promob_meta.xml_total != null ? UI.money(o.promob_meta.xml_total) : '—') + '</td>' +
       '<td>' + (c ? '<span class="pl-ok">' + c.pecas + ' peças</span>' : '<span class="pl-falta">sem lista</span>') + '</td>' +
       '<td>' + (d.lote[o.id] ? UI.esc(d.lote[o.id]) : '—') + '</td>' +
       '<td><button type="button" class="pl-mini pl-up" data-pl="sobe" data-id="' + UI.esc(o.id) + '">' + (c ? '↻ Trocar lista' : '⬆ Subir lista') + '</button> ' +
       (c ? '<button type="button" class="pl-mini" data-pl="limpa" data-id="' + UI.esc(o.id) + '">Apagar lista</button>' : '') + '</td></tr>';
-  }).join('');
+};
+PROMOBL.atualizaLinha = function (id) {
+  const st = PROMOBL._st; const o = st && st.pedidos.find(function (x) { return x.id === id; });
+  const tr = document.querySelector('tr[data-row="' + id + '"]');
+  if (o && tr) tr.outerHTML = PROMOBL.linhaHtml(o, st);
+};
+PROMOBL.renderResto = function (d, linhas) {
   return '<div id="pl-root">' + PROMOBL.css() + UI.head('Lista PROMOB',
     'Suba o CSV ou XLSX do lote do PROMOB (aqui em cima com vários projetos, ou pelo botão Subir lista de cada pedido). Cada projeto do arquivo vira a lista de peças de um pedido PROMOB (o pedido que o dealer importou na Central). Depois é o caminho de sempre: lote, plano de corte, etiqueta, apontamento.') +
     '<div class="pl-box"><label class="pl-file">CSV do PROMOB <input type="file" id="pl-csv" accept=".csv,.xlsx,text/csv,text/plain"></label><input type="file" id="pl-csv1" accept=".csv,.xlsx,text/csv,text/plain" style="display:none"><span class="pl-hint" id="pl-arq"></span></div>' +
@@ -369,6 +379,7 @@ PROMOBL.grava = async function (gi, acrescenta) {
     const total = linhas.reduce(function (s, l) { return s + l.quantity; }, 0);
     st.contagem[pedId] = { linhas: base + linhas.length, pecas: (acrescenta && tem ? tem.pecas : 0) + total };
     diz('Gravado: ' + total + ' peças no pedido ' + PROMOBL.num(o) + '.');
+    PROMOBL.atualizaLinha(pedId);
   } catch (e) {
     const m = (e && e.message) || String(e);
     diz(/row-level|permission/i.test(m) ? 'Sem permissão — rode a migration 353 no Supabase.' : /espessura|edge_4|check constraint/i.test(m) ? m + ' — rode a migration 353 no Supabase.' : m, true);
