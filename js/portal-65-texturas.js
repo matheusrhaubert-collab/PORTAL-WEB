@@ -98,6 +98,16 @@
   function copia(r) {
     return { id: r.id, url: r.url, thumb: r.thumb_url || r.url, t: [Number(r.tile_w_mm) || 1000, Number(r.tile_h_mm) || 1000], n: r.name || '', px: [Number(r.px_w) || 0, Number(r.px_h) || 0] };
   }
+  // Lista já carregada (sem esperar). Se ainda não veio do banco, busca e
+  // chama aoChegar() — usado pelas grades de pedra (Geometria e Bancada).
+  let buscando = null;
+  function listaSync(aoChegar) {
+    if (lista) return lista;
+    if (logado() && !buscando) {
+      buscando = carregaLista(false).then(() => { buscando = null; if (typeof aoChegar === 'function') { try { aoChegar(); } catch (e) { /* ok */ } } });
+    }
+    return [];
+  }
   async function carregaLista(force) {
     if (!logado()) return [];
     if (lista && !force) return lista;
@@ -499,5 +509,5 @@
     if (uid !== ultimoUid) { ultimoUid = uid; lista = null; }
   }, 3000);
 
-  window.LegnoTexturas = { escolher, mapa, uvNoGrupo, t, carregaLista };
+  window.LegnoTexturas = { escolher, mapa, uvNoGrupo, t, carregaLista, listaSync };
 })();

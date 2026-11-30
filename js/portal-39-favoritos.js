@@ -203,9 +203,27 @@
     wall.forEach((c) => { minXByWall[c.wall_index] = Math.min(minXByWall[c.wall_index] != null ? minXByWall[c.wall_index] : Infinity, c.x_mm); });
     const fcx = floor.length ? floor.reduce((a, c) => a + c.floor_x_mm, 0) / floor.length : 0;
     const fcz = floor.length ? floor.reduce((a, c) => a + c.floor_z_mm, 0) / floor.length : 0;
+    // MÓVEL SOLTO JUNTO COM MÓDULOS DE PAREDE (29/11, Matt, vídeo dos
+    // Favoritos com o TESTE LIVING: TV, painel e armário soltos na frente da
+    // parede iam pro MEIO do ambiente ao inserir). Agora o solto guarda a pose
+    // RELATIVA à parede-base do favorito (ao longo a partir do 1º módulo dela,
+    // distância pra dentro, giro relativo) em `wall_rel`; ao inserir, volta
+    // pra mesma pose na parede onde o grupo cai (insertFavorite).
+    let geoBase = null;
+    if (wall.length && floor.length) {
+      try { geoBase = (getProjectWallGeometry() || []).find((w) => w.wallIndex === minWall) || null; } catch (e) { geoBase = null; }
+    }
     return all.map((c) => {
       const o = JSON.parse(JSON.stringify(c));
       delete o.id; o.group_id = null; o.group_name = null; o.thumbnail_data_url = null;
+      if (o.placement === 'floor' && geoBase && minXByWall[minWall] != null) {
+        const rx = Number(o.floor_x_mm || 0) - geoBase.originX * 1000, rz = Number(o.floor_z_mm || 0) - geoBase.originZ * 1000;
+        o.wall_rel = {
+          along: rx * geoBase.alongDirX + rz * geoBase.alongDirZ - minXByWall[minWall],
+          into: rx * geoBase.intoDirX + rz * geoBase.intoDirZ,
+          rot: Number(o.floor_rotation_deg || 0) - geoBase.rotationY * 180 / Math.PI
+        };
+      }
       if (o.placement === 'floor') { o.floor_x_mm -= fcx; o.floor_z_mm -= fcz; }
       else { o.x_mm -= minXByWall[o.wall_index]; o.wall_index -= minWall; }
       return o;
@@ -608,11 +626,27 @@
       }
     } catch (e) { /* sem geometria: 0,0 */ }
 
+    // cfg -> slot restaurado (pula os que o catálogo recusou: mesma ordem, casa pelo módulo)
+    const relDe = new Map();
+    { let k = 0; restored.forEach((sl) => {
+        const mid = sl.module_id || (sl.module && sl.module.id);
+        while (k < cfgs.length && cfgs[k].module_id !== mid) k++;
+        if (k < cfgs.length) { if (cfgs[k].wall_rel) relDe.set(sl, cfgs[k].wall_rel); k++; }
+      }); }
+    const geoAt = (wi) => { try { return (getProjectWallGeometry() || []).find((w) => w.wallIndex === wi) || null; } catch (e) { return null; } };
     const groupId = restored.length > 1 ? newProjectSlotId() : null;
     restored.forEach((s) => {
       s.id = newProjectSlotId();
       s.group_id = groupId; s.group_name = groupId ? v.name : null;
-      if (isFloorSlot(s)) {
+      const wr = relDe.get(s) || null;
+      const gb = wr ? geoAt(baseWall) : null;
+      if (isFloorSlot(s) && wr && gb) {
+        // mesma pose em relação à parede onde o grupo cai (serializeMembers)
+        const along = Number(wr.along || 0) + startX, into = Number(wr.into || 0);
+        s.floor_x_mm = gb.originX * 1000 + gb.alongDirX * along + gb.intoDirX * into;
+        s.floor_z_mm = gb.originZ * 1000 + gb.alongDirZ * along + gb.intoDirZ * into;
+        s.floor_rotation_deg = ((Number(wr.rot || 0) + gb.rotationY * 180 / Math.PI) % 360 + 360) % 360;
+      } else if (isFloorSlot(s)) {
         s.floor_x_mm = Number(s.floor_x_mm || 0) + cx;
         s.floor_z_mm = Number(s.floor_z_mm || 0) + cz;
       } else {

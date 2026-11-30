@@ -37,7 +37,7 @@ const GEO_TXT = {
     t_pilar: 'Pilar', t_coluna_redonda: 'Coluna redonda', t_viga: 'Viga', t_sanca: 'Sanca / rebaixo', t_chase: 'Caixa de tubulação',
     t_mureta: 'Mureta', t_arco: 'Arco de passagem', t_nicho: 'Nicho', t_escada_reta: 'Escada reta', t_corrimao: 'Corrimão', t_lareira: 'Lareira',
     t_bancada: 'Bancada (pedra)', stone: 'Pedra (cor do box inteiro)', thick: 'Altura / espessura',
-    t_imagem: 'Quadro / TV / imagem', tex: 'Textura própria', tex_pick: 'Escolher', tex_none: 'Cor da parede', tex_off: 'Tirar', img: 'Imagem', img_pick: 'Escolher imagem', img_none: 'Nenhuma imagem ainda', modo: 'Tipo', m_quadro: 'Quadro com moldura', m_tv: 'TV (tela)', m_painel: 'Painel / adesivo', moldura: 'Moldura', mo_preta: 'Preta', mo_branca: 'Branca', mo_madeira: 'Madeira', mo_dourada: 'Dourada', tex_hint: 'Textura enviada por você (Minhas texturas). A medida real dela vale aqui.'
+    t_imagem: 'Quadro / TV / imagem', tex: 'Textura própria', tex_pick: 'Escolher', tex_none: 'Cor da parede', tex_off: 'Tirar', img: 'Imagem', img_pick: 'Escolher imagem', img_none: 'Nenhuma imagem ainda', modo: 'Tipo', m_quadro: 'Quadro com moldura', m_tv: 'TV (tela)', m_painel: 'Painel / adesivo', moldura: 'Moldura', mo_preta: 'Preta', mo_branca: 'Branca', mo_madeira: 'Madeira', mo_dourada: 'Dourada', tex_hint: 'Textura enviada por você (Minhas texturas). A medida real dela vale aqui.', tex_use: '🖼 Usar minha textura', tex_up: 'Enviar textura'
   },
   en: {
     btn: 'Geometry', title: 'Wall geometry', subtitle: 'Building elements — same color as the wall, not in the quote. Pick one to add on the active wall. In 3D: click to select, drag to move (onto another wall or freestanding on the floor), red arrows stretch, Delete removes.',
@@ -49,7 +49,7 @@ const GEO_TXT = {
     t_pilar: 'Pillar', t_coluna_redonda: 'Round column', t_viga: 'Beam', t_sanca: 'Soffit / bulkhead', t_chase: 'Pipe chase',
     t_mureta: 'Half wall', t_arco: 'Archway', t_nicho: 'Niche', t_escada_reta: 'Straight stairs', t_corrimao: 'Handrail', t_lareira: 'Fireplace',
     t_bancada: 'Countertop (stone)', stone: 'Stone (color of the whole box)', thick: 'Height / thickness',
-    t_imagem: 'Picture / TV / image', tex: 'Custom texture', tex_pick: 'Choose', tex_none: 'Wall color', tex_off: 'Remove', img: 'Image', img_pick: 'Choose image', img_none: 'No image yet', modo: 'Type', m_quadro: 'Framed picture', m_tv: 'TV (screen)', m_painel: 'Panel / decal', moldura: 'Frame', mo_preta: 'Black', mo_branca: 'White', mo_madeira: 'Wood', mo_dourada: 'Gold', tex_hint: 'Texture you uploaded (My textures). Its real size is used here.'
+    t_imagem: 'Picture / TV / image', tex: 'Custom texture', tex_pick: 'Choose', tex_none: 'Wall color', tex_off: 'Remove', img: 'Image', img_pick: 'Choose image', img_none: 'No image yet', modo: 'Type', m_quadro: 'Framed picture', m_tv: 'TV (screen)', m_painel: 'Panel / decal', moldura: 'Frame', mo_preta: 'Black', mo_branca: 'White', mo_madeira: 'Wood', mo_dourada: 'Gold', tex_hint: 'Texture you uploaded (My textures). Its real size is used here.', tex_use: '🖼 Use my texture', tex_up: 'Upload texture'
   },
   es: {
     btn: 'Geometría', title: 'Geometría de la pared', subtitle: 'Elementos de la construcción — mismo color de la pared, fuera del presupuesto. Elige uno para agregar en la pared activa. En el 3D: clic para seleccionar, arrastra para mover (a otra pared o suelto en el piso), las flechas rojas estiran, Supr elimina.',
@@ -61,7 +61,7 @@ const GEO_TXT = {
     t_pilar: 'Pilar', t_coluna_redonda: 'Columna redonda', t_viga: 'Viga', t_sanca: 'Plafón / bajada', t_chase: 'Caja de tuberías',
     t_mureta: 'Muro bajo', t_arco: 'Arco de paso', t_nicho: 'Nicho', t_escada_reta: 'Escalera recta', t_corrimao: 'Pasamanos', t_lareira: 'Chimenea',
     t_bancada: 'Encimera (piedra)', stone: 'Piedra (color de todo el bloque)', thick: 'Alto / espesor',
-    t_imagem: 'Cuadro / TV / imagen', tex: 'Textura propia', tex_pick: 'Elegir', tex_none: 'Color de la pared', tex_off: 'Quitar', img: 'Imagen', img_pick: 'Elegir imagen', img_none: 'Ninguna imagen todavía', modo: 'Tipo', m_quadro: 'Cuadro con marco', m_tv: 'TV (pantalla)', m_painel: 'Panel / vinilo', moldura: 'Marco', mo_preta: 'Negro', mo_branca: 'Blanco', mo_madeira: 'Madera', mo_dourada: 'Dorado', tex_hint: 'Textura subida por ti (Mis texturas). Se usa su medida real.'
+    t_imagem: 'Cuadro / TV / imagen', tex: 'Textura propia', tex_pick: 'Elegir', tex_none: 'Color de la pared', tex_off: 'Quitar', img: 'Imagen', img_pick: 'Elegir imagen', img_none: 'Ninguna imagen todavía', modo: 'Tipo', m_quadro: 'Cuadro con marco', m_tv: 'TV (pantalla)', m_painel: 'Panel / vinilo', moldura: 'Marco', mo_preta: 'Negro', mo_branca: 'Blanco', mo_madeira: 'Madera', mo_dourada: 'Dorado', tex_hint: 'Textura subida por ti (Mis texturas). Se usa su medida real.', tex_use: '🖼 Usar mi textura', tex_up: 'Subir textura'
   }
 };
 function geoT(k, vars) {
@@ -584,30 +584,38 @@ function renderJanelaGeometria() {
         extra = '<label>' + esc(geoT('top')) + '<select data-p="topo"><option value="arco"' + (el.p.topo !== 'reto' ? ' selected' : '') + '>' + esc(geoT('top_arch')) + '</option><option value="reto"' + (el.p.topo === 'reto' ? ' selected' : '') + '>' + esc(geoT('top_flat')) + '</option></select></label>';
       } else if (T.extra === 'pedra' && typeof BANCADA_CATALOGO !== 'undefined') {
         const atual = typeof bancadaPedra === 'function' ? bancadaPedra(el.p && el.p.pedra) : null;
-        if (!geoPedraAba) geoPedraAba = (atual && atual.g) || (typeof BANCADA_GRUPOS !== 'undefined' ? BANCADA_GRUPOS[0] : 'quartz');
+        if (!geoPedraAba) geoPedraAba = (el.p.tex && window.LegnoTexturas ? 'custom' : null) || (atual && atual.g) || (typeof BANCADA_GRUPOS !== 'undefined' ? BANCADA_GRUPOS[0] : 'quartz');
         const grupos = typeof BANCADA_GRUPOS !== 'undefined' ? BANCADA_GRUPOS : [];
         const nome = (q) => (typeof bancadaNome === 'function' ? bancadaNome(q) : q.id);
         extra = '<div class="po-geo-pedras"><div class="po-geo-pedras-tit">' + esc(geoT('stone')) + (atual ? ': <b>' + esc(nome(atual)) + '</b>' : '') + '</div>'
           + '<div class="po-geo-pedras-abas">' + grupos.map((gq) => '<button type="button" data-gaba="' + gq + '"' + (geoPedraAba === gq ? ' class="ativo"' : '') + '>' + esc(typeof banT === 'function' ? banT('g_' + gq) : gq) + '</button>').join('') + '</div>'
-          + '<div class="po-geo-pedras-grid">' + BANCADA_CATALOGO.filter((q) => q.g === geoPedraAba).map((q) => '<button type="button" data-gpedra="' + q.id + '" title="' + esc(nome(q)) + '"' + (atual && atual.id === q.id ? ' class="sel"' : '') + '><img src="' + (typeof bancadaImg === 'function' ? bancadaImg(q, true) : 'assets/stones/' + q.id + '_thumb.jpg?v=1') + '" alt="" loading="lazy"><span>' + esc(nome(q)) + '</span></button>').join('') + '</div></div>';
+          + '<div class="po-geo-pedras-grid">' + ((geoPedraAba === 'custom' && window.LegnoTexturas) ? (window.LegnoTexturas.listaSync(renderJanelaGeometria).map((x) => '<button type="button" data-geo-lib="' + esc(x.id) + '" title="' + esc(x.n) + '"' + (el.p.tex && String(el.p.tex.id).replace(/^u:/, '') === x.id ? ' class="sel"' : '') + '><img src="' + esc(x.thumb) + '" alt="" loading="lazy"><span>' + esc(x.n || '—') + '</span></button>').join('')
+            + '<button type="button" data-geo-tex="' + el.id + '"><span class="po-geo-mais">+</span><span>' + esc(geoT('tex_up')) + '</span></button>') : BANCADA_CATALOGO.filter((q) => q.g === geoPedraAba && !q.url).map((q) => '<button type="button" data-gpedra="' + q.id + '" title="' + esc(nome(q)) + '"' + (atual && atual.id === q.id ? ' class="sel"' : '') + '><img src="' + (typeof bancadaImg === 'function' ? bancadaImg(q, true) : 'assets/stones/' + q.id + '_thumb.jpg?v=1') + '" alt="" loading="lazy"><span>' + esc(nome(q)) + '</span></button>').join('')) + '</div></div>';
       } else if (T.extra === 'imagem') {
         const tx = el.p.tex;
         const so = (v, k, ks) => '<select data-p="' + k + '">' + ks.map((o) => '<option value="' + o + '"' + ((el.p[k] || ks[0]) === o ? ' selected' : '') + '>' + esc(geoT(v + o)) + '</option>').join('') + '</select>';
-        extra = '<label>' + esc(geoT('modo')) + so('m_', 'modo', ['quadro', 'tv', 'painel']) + '</label>'
-          + ((el.p.modo || 'quadro') === 'quadro' ? '<label>' + esc(geoT('moldura')) + so('mo_', 'moldura', ['preta', 'branca', 'madeira', 'dourada']) + '</label>' : '')
-          + '<div class="po-geo-tex"><span>' + esc(geoT('img')) + ':</span>' + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt=""><b>' + esc(tx.n || '') + '</b>' : '<em>' + esc(geoT('img_none')) + '</em>')
-          + '<button type="button" class="secondary" data-geo-tex="' + el.id + '" data-geo-tex-modo="imagem">' + esc(geoT('img_pick')) + '</button></div>';
+        extra = '<div class="po-geo-tex po-geo-tex-topo">' + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt="">' : '<i class="po-geo-tex-sem"></i>')
+          + '<span><small>' + esc(geoT('img')) + '</small>' + (tx ? '<b>' + esc(tx.n || '—') + '</b>' : '<em>' + esc(geoT('img_none')) + '</em>') + '</span>'
+          + '<button type="button" class="po-geo-tex-go" data-geo-tex="' + el.id + '" data-geo-tex-modo="imagem">' + esc(geoT('img_pick')) + '</button></div>'
+          + '<label>' + esc(geoT('modo')) + so('m_', 'modo', ['quadro', 'tv', 'painel']) + '</label>'
+          + ((el.p.modo || 'quadro') === 'quadro' ? '<label>' + esc(geoT('moldura')) + so('mo_', 'moldura', ['preta', 'branca', 'madeira', 'dourada']) + '</label>' : '');
       } else if (T.extra === 'sobe') {
         const n = Math.max(2, Math.round((Number(el.h_mm) || 0) / 190));
         extra = '<label>' + esc(geoT('goes_up')) + '<select data-p="sobe"><option value="direita"' + (el.p.sobe !== 'esquerda' ? ' selected' : '') + '>' + esc(geoT('right')) + '</option><option value="esquerda"' + (el.p.sobe === 'esquerda' ? ' selected' : '') + '>' + esc(geoT('left')) + '</option></select></label>'
           + '<p class="hint">' + n + ' ' + esc(geoT('steps')) + '</p>';
       }
+      // TEXTURA PRÓPRIA no TOPO do painel (30/11, Matt: "ainda não consigo agregar
+      // a minha textura") — antes ficava embaixo da grade de pedras, fora da tela.
+      let topo = '';
       if (T.extra !== 'imagem' && window.LegnoTexturas) {
         const tx = el.p.tex;
-        extra += '<div class="po-geo-tex" title="' + esc(geoT('tex_hint')) + '"><span>' + esc(geoT('tex')) + ':</span>' + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt=""><b>' + esc(tx.n || '') + '</b><button type="button" class="secondary" data-geo-tex-off="' + el.id + '">' + esc(geoT('tex_off')) + '</button>' : '<em>' + esc(el.tipo === 'bancada' ? geoT('stone') : geoT('tex_none')) + '</em>')
-          + '<button type="button" class="secondary" data-geo-tex="' + el.id + '">' + esc(geoT('tex_pick')) + '</button></div>';
+        topo = '<div class="po-geo-tex po-geo-tex-topo" title="' + esc(geoT('tex_hint')) + '">'
+          + (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt="">' : '<i class="po-geo-tex-sem"></i>')
+          + '<span><small>' + esc(geoT('tex')) + '</small>' + (tx ? '<b>' + esc(tx.n || '—') + '</b>' : '<em>' + esc(el.tipo === 'bancada' ? geoT('stone') : geoT('tex_none')) + '</em>') + '</span>'
+          + (tx ? '<button type="button" class="secondary" data-geo-tex-off="' + el.id + '">' + esc(geoT('tex_off')) + '</button>' : '')
+          + '<button type="button" class="po-geo-tex-go" data-geo-tex="' + el.id + '">' + esc(geoT('tex_use')) + '</button></div>';
       }
-      corpo = '<div class="po-geo-campos"><label>' + esc(geoT('wall')) + '<select data-wall>' + opts + '</select></label>' + campos + extra + '</div>'
+      corpo = '<div class="po-geo-campos">' + topo + '<label>' + esc(geoT('wall')) + '<select data-wall>' + opts + '</select></label>' + campos + extra + '</div>'
         + '<div class="po-geo-acoes"><button type="button" class="secondary" data-dup="' + el.id + '">' + esc(geoT('dup')) + '</button><button type="button" class="secondary po-geo-del" data-del="' + el.id + '">' + esc(geoT('del')) + '</button></div>';
     }
     return '<div class="po-geo-item' + (aberto ? ' aberto' : '') + '" data-id="' + el.id + '"><button type="button" class="po-geo-item-cab" data-sel="' + el.id + '">' + svg(el.tipo) + '<span>' + esc(geoT('t_' + el.tipo)) + ' · ' + esc(el.piso ? geoT('floor') : geoT('wall_n', { n: Number(el.wall_index) + 1 })) + '</span><b>' + (aberto ? '▾' : '▸') + '</b></button>' + corpo + '</div>';
@@ -660,6 +668,13 @@ function abrirJanelaGeometria(compacto) {
       if (gp) {
         const it = gp.closest('.po-geo-item'); const el = it && achar(it.dataset.id);
         if (el) { el.p = el.p || {}; el.p.pedra = gp.dataset.gpedra; { const pq = (typeof bancadaPedra === 'function') ? bancadaPedra(el.p.pedra) : null; if (pq && pq.tex) el.p.tex = pq.tex; else delete el.p.tex; } geometriaMudou(); renderJanelaGeometria(); }
+        return;
+      }
+      const gl = ev.target.closest('[data-geo-lib]');
+      if (gl && window.LegnoTexturas) {
+        const it = gl.closest('.po-geo-item'); const el = it && achar(it.dataset.id);
+        const x = window.LegnoTexturas.listaSync().find((q) => q.id === gl.dataset.geoLib);
+        if (el && x) { el.p = el.p || {}; el.p.tex = JSON.parse(JSON.stringify(x)); geometriaMudou(); renderJanelaGeometria(); }
         return;
       }
       // TEXTURA PRÓPRIA / IMAGEM (29/11) — Minhas texturas (portal-65)
@@ -752,7 +767,12 @@ function abrirJanelaGeometria(compacto) {
       + '.po-geo-pedras-grid button.sel{border-color:#6e4527}.po-geo-pedras-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:5px;display:block}'
       + '.po-geo-pedras-grid span{font-size:9.5px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
       + '.po-geo-tex{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#5c564d;margin-top:4px}.po-geo-tex img{width:34px;height:34px;object-fit:cover;border-radius:5px;border:1px solid #d8d0c4}'
-      + '.po-geo-tex b{font-weight:600;color:#2b2621;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.po-geo-tex button{padding:3px 10px;font-size:12px}';
+      + '.po-geo-tex b{font-weight:600;color:#2b2621;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.po-geo-tex button{padding:3px 10px;font-size:12px}'
+      + '.po-geo-tex-topo{background:#f7f1ea;border:1px solid #e3d6c6;border-radius:9px;padding:7px 8px;margin:0 0 4px;flex-wrap:nowrap}.po-geo-tex-topo span{flex:1;min-width:0;display:flex;flex-direction:column}'
+      + '.po-geo-tex-topo small{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#8a6f55}.po-geo-tex-topo em{font-style:normal}.po-geo-tex-topo img,.po-geo-tex-sem{width:40px;height:40px;flex:none}'
+      + '.po-geo-tex-sem{display:inline-block;border-radius:6px;background:repeating-linear-gradient(45deg,#e9e2d8 0 6px,#f4efe8 6px 12px);border:1px solid #d8d0c4}'
+      + '.po-geo-tex-topo .po-geo-tex-go{background:#6e4527;color:#fff;border:0;border-radius:7px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}'
+      + '.po-geo-mais{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;font-size:28px;color:#6e4527;background:#f2ede6;border-radius:5px}';
     document.head.appendChild(st);
   }
   m.querySelector('h2').textContent = geoT('title');

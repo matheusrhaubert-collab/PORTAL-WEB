@@ -1166,7 +1166,17 @@ function renderJanelaBancada() {
   if (runs.length) h += '<p class="hint po-ban-dica">' + banEsc(banT('tip_3d')) + '</p>';
   // 1) pedra (abas por tipo)
   h += '<div class="po-ban-tit">' + banEsc(banT('stone')) + '</div><div class="po-ban-abas">' + BANCADA_GRUPOS.map((g) => '<button type="button" data-aba="' + g + '"' + (banAba === g ? ' class="ativo"' : '') + '>' + banEsc(banT('g_' + g)) + '</button>').join('') + '</div>';
-  h += '<div class="po-ban-grid">' + BANCADA_CATALOGO.filter((p) => p.g === banAba).map((p) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === p.id ? ' selected' : '') + '" data-pedra="' + p.id + '" title="' + banEsc(bancadaNome(p)) + '"><img src="' + banEsc(bancadaImg(p, true)) + '" alt="" loading="lazy"><span>' + banEsc(bancadaNome(p)) + '</span></button>').join('')
+  // aba Minhas texturas (30/11): a biblioteca inteira do usuário + as que já
+  // vieram no projeto + botão de enviar
+  const banProprias = () => {
+    const L = window.LegnoTexturas;
+    const lib = L ? L.listaSync(renderJanelaBancada) : [];
+    const ids = lib.map((x) => 'u:' + x.id);
+    const doProjeto = BANCADA_CATALOGO.filter((p) => p.g === 'custom' && ids.indexOf(p.id) < 0);
+    return lib.map((x) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === 'u:' + x.id ? ' selected' : '') + '" data-ban-lib="' + banEsc(x.id) + '" title="' + banEsc(x.n) + '"><img src="' + banEsc(x.thumb) + '" alt="" loading="lazy"><span>' + banEsc(x.n || '—') + '</span></button>').join('')
+      + doProjeto.map((p) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === p.id ? ' selected' : '') + '" data-pedra="' + p.id + '" title="' + banEsc(bancadaNome(p)) + '"><img src="' + banEsc(bancadaImg(p, true)) + '" alt="" loading="lazy"><span>' + banEsc(bancadaNome(p)) + '</span></button>').join('');
+  };
+  h += '<div class="po-ban-grid">' + (banAba === 'custom' ? banProprias() : '') + BANCADA_CATALOGO.filter((p) => p.g === banAba && p.g !== 'custom').map((p) => '<button type="button" class="po-ban-pedra-card' + (cfg.pedra === p.id ? ' selected' : '') + '" data-pedra="' + p.id + '" title="' + banEsc(bancadaNome(p)) + '"><img src="' + banEsc(bancadaImg(p, true)) + '" alt="" loading="lazy"><span>' + banEsc(bancadaNome(p)) + '</span></button>').join('')
     + ((banAba === 'custom' && window.LegnoTexturas) ? '<button type="button" class="po-ban-pedra-card" data-ban-tex-lib="1"><span style="display:flex;align-items:center;justify-content:center;aspect-ratio:1;font-size:28px;color:#6e4527;background:#f2ede6;border-radius:6px">+</span><span>' + banEsc(banT('tex_lib')) + '</span></button>' : '') + '</div>';
   // 3) ajustes (fechado): só espessura e balanços
   let aj = '';
@@ -1239,6 +1249,13 @@ function abrirJanelaBancada() {
       const sp = t.closest('[data-splash]');
       if (sp) { const c = bancadaGaranteCfg(); c.splash = sp.dataset.splash; c.ativo = true; bancadaMudou(); return; }
       if (t.closest('[data-ban-ligar]')) { const c = bancadaGaranteCfg(); c.ativo = true; atualizaBotaoBancada(); bancadaMudou(); return; }
+      const bl = t.closest('[data-ban-lib]');
+      if (bl && window.LegnoTexturas) {
+        const x = window.LegnoTexturas.listaSync().find((q) => q.id === bl.dataset.banLib);
+        const p = x && bancadaRegistraPropria(JSON.parse(JSON.stringify(x)));
+        if (p) { const c = bancadaGaranteCfg(); c.pedra = p.id; c.pedra_tex = JSON.parse(JSON.stringify(x)); c.ativo = true; bancadaMudou(); }
+        return;
+      }
       if (t.closest('[data-ban-tex-lib]') && window.LegnoTexturas) {
         const atual = bancadaPedra(bancadaGaranteCfg().pedra);
         window.LegnoTexturas.escolher({ modo: 'pedra', atual: atual && atual.tex }).then((tx) => {
