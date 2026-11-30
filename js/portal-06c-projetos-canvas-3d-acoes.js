@@ -4195,6 +4195,53 @@ function aplicaExplosao() {
   const range = document.getElementById('po-pieces-explode');
   if (range) range.addEventListener('input', aplicaExplosao);
 
+  // SENTIDO INVERSO (29/11, Matt: "clicar na peça na esquerda e ela piscar
+  // na direita"): clique curto no desenho explodido pisca a peça e acende a
+  // linha dela na lista (rola até ela). Arrastar (girar a câmera) não conta.
+  // O clique na lista continua igual.
+  const cena = document.getElementById('po-pieces-3d');
+  if (cena) {
+    let ini = null;
+    cena.addEventListener('pointerdown', (e) => { ini = { x: e.clientX, y: e.clientY, b: e.button }; });
+    cena.addEventListener('pointerup', (e) => {
+      const p0 = ini; ini = null;
+      if (!p0 || p0.b !== 0 || Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > 5) return;
+      if (!piecesViewer || typeof piecesViewer.pickAnyPieceAt !== 'function') return;
+      const hit = piecesViewer.pickAnyPieceAt(e.clientX, e.clientY);
+      const lst = document.getElementById('po-pieces-list');
+      if (lst) lst.querySelectorAll('tr.po-piece-picked').forEach((t) => t.classList.remove('po-piece-picked'));
+      if (!hit) { stopProjectPieceBlink(); return; }
+      blinkProjectSlotPieceInViewer(hit.pieceId);
+      if (!lst) return;
+      const id = String(hit.pieceId);
+      const tr = Array.from(lst.querySelectorAll('tr[data-piece-id]')).find((t) => t.getAttribute('data-piece-id') === id);
+      if (!tr) return;
+      tr.classList.add('po-piece-picked');
+      // Rola SÓ a lista (o 1º pai com barra de rolagem) e põe a linha no
+      // meio dela — a janela e o desenho não andam.
+      let box = tr.parentElement;
+      while (box && box !== document.body) {
+        const cs = getComputedStyle(box);
+        if (/(auto|scroll)/.test(cs.overflowY) && box.scrollHeight > box.clientHeight) break;
+        box = box.parentElement;
+      }
+      if (box && box !== document.body) {
+        const alvo = box.scrollTop + (tr.getBoundingClientRect().top - box.getBoundingClientRect().top)
+          - (box.clientHeight - tr.offsetHeight) / 2;
+        box.scrollTo({ top: Math.max(0, alvo), behavior: 'smooth' });
+      } else {
+        try { tr.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { tr.scrollIntoView(); }
+      }
+    });
+    if (!document.getElementById('po-piece-picked-css')) {
+      const st = document.createElement('style');
+      st.id = 'po-piece-picked-css';
+      st.textContent = '@keyframes poPiecePick{0%,100%{background:#fde68a}50%{background:#fffbeb}}'
+        + '#po-pieces-list tr.po-piece-picked td{animation:poPiecePick .4s ease-in-out 3;background:#fef3c7}';
+      document.head.appendChild(st);
+    }
+  }
+
   // Remover/restaurar/trocar cor por peça (2026-08-20) — delegado no
   // container em vez de um listener por linha: a tabela inteira é
   // reconstruída (innerHTML) a cada ação, então listener por linha vazaria

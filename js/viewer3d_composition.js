@@ -4411,6 +4411,28 @@ function createViewerComposition3D() {
     }
     return null;
   }
+  // QUALQUER peça (não só porta) no ponto clicado — 29/11, janela "Peças do
+  // móvel": clicar no desenho explodido acende a linha da peça na lista.
+  // Devolve o pieceId do 1º objeto atingido que tenha pieceId (subindo a
+  // árvore), ignorando caixa de clique e o que está escondido.
+  function pickAnyPieceAt(clientX, clientY) {
+    if (!renderer || !camera || !_raycaster || !scene) return null;
+    _raycaster.setFromCamera(ndcFromClient(clientX, clientY), camera);
+    const hits = _raycaster.intersectObjects(scene.children, true).filter((h) => {
+      const o = h.object;
+      if (!o || !o.isMesh || (o.userData && o.userData.isHitboxProxy)) return false;
+      if (o.material && (o.material.visible === false)) return false;
+      return isEffectivelyVisible(o);
+    });
+    for (let i = 0; i < hits.length; i++) {
+      let o = hits[i].object;
+      while (o) {
+        if (o.userData && o.userData.pieceId != null) return { pieceId: o.userData.pieceId };
+        o = o.parent;
+      }
+    }
+    return null;
+  }
   // Medidas da peça como estão na cena AGORA (pieceInfo de viewer3d.js
   // tagPieceUserData, já com esticar/ajuste aplicado). null quando a peça
   // não está na cena OU quando o mesmo id tem várias cópias (aí quem chamou
@@ -4572,7 +4594,7 @@ function createViewerComposition3D() {
     // Cotas só do selecionado (2026-10-14) — ver refreshDimensionLines.
     refreshDimensionLines,
     // Peça selecionada por duplo clique (2026-10-02)
-    pickPieceAt, getPieceFrame, setPieceOutline, getPieceInfo, getMultiHighlightSizeMm,
+    pickPieceAt, pickAnyPieceAt, getPieceFrame, setPieceOutline, getPieceInfo, getMultiHighlightSizeMm,
     // Diagnóstico (ver debugScreenRects) — chamável pelo console via
     // window.__legnoViewerEdit.debugScreenRects().
     debugScreenRects,
