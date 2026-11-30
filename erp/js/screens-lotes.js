@@ -99,16 +99,21 @@ LOTES_UI.listLoad = async function () {
      derruba); falhou = tudo fica em produção. */
   const ids = [];
   batches.forEach(function (b) { (b.batch_orders || []).forEach(function (r) { if (r.order_id && ids.indexOf(r.order_id) < 0) ids.push(r.order_id); }); });
-  const fim = {};
+  const fim = {}; const lib = {};
   try {
     for (let i = 0; i < ids.length; i += 150) {
       const r = await DATA.sb().from('orders').select('*').in('id', ids.slice(i, i + 150));
-      (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); });
+      (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); if (o.finance_released_at) lib[o.id] = o.finance_released_at; });
     }
   } catch (e) { console.warn('[lotes] situação dos pedidos', e); }
   batches.forEach(function (b) {
     const os = (b.batch_orders || []).map(function (r) { return r.order_id; }).filter(Boolean);
     b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return fim[id]; }));
+    /* LIBERADO PRA PRODUÇÃO (30/11): a data mais ANTIGA entre os pedidos do
+       lote (finance_released_at) — é dela que contam os dias corridos. */
+    let menor = null;
+    os.forEach(function (id) { if (lib[id] && (!menor || lib[id] < menor)) menor = lib[id]; });
+    b._liberado = menor;
   });
   /* PEÇAS APONTADAS por lote (30/11, Matt: "quero mais 2 colunas, quantas
      peças já apontadas e quantas faltam de cada lote, com totais embaixo").
@@ -130,9 +135,106 @@ LOTES_UI.listLoad = async function () {
 LOTES_UI.abaLista = function (aba) {
   LOTES_UI._abaLista = aba;
   document.querySelectorAll('.ll-aba').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-aba') === aba); });
+  LOTES_UI._llAplica();
+};
+
+/* CABEÇALHO da lista de lotes (30/11, Matt: "quero cabeçalho em cima das
+   informações, onde eu possa clicar e filtrar"). Clique no título ordena
+   (2º clique inverte); a linha de baixo filtra por coluna — texto contido,
+   ou >N / <N / =N nas colunas de número. Filtro e ordem valem junto com a
+   aba (Em produção / Finalizados / Todos) e o Total soma só o que sobra. */
+LOTES_UI.LL_COLS = [
+  { k: 'code', rot: 'Lote', cls: 'll-code', tipo: 't' },
+  { k: 'name', rot: 'Nome', cls: 'll-name', tipo: 't' },
+  { k: 'lib', rot: 'Liberado', cls: 'll-date', tipo: 'd', txt: 'libtxt' },
+  { k: 'dias', rot: 'Dias', cls: 'll-dias', tipo: 'n' },
+  { k: 'ped', rot: 'Pedidos', cls: 'll-n', tipo: 'n' },
+  { k: 'pc', rot: 'Peças', cls: 'll-n', tipo: 'n' },
+  { k: 'ap', rot: 'Apontadas', cls: 'll-n', tipo: 'n' },
+  { k: 'ft', rot: 'Faltam', cls: 'll-n', tipo: 'n' },
+  { k: 'ch', rot: 'Chapas', cls: 'll-n', tipo: 'n' },
+  { k: 'sit', rot: 'Situação', cls: 'll-pills', tipo: 't' }
+];
+LOTES_UI._llDias = function (d) {
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const h = new Date(); const b = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  return Math.max(0, Math.round((b - a) / 86400000));
+};
+LOTES_UI._llHeadHtml = function () {
+  const st = LOTES_UI._llSt || (LOTES_UI._llSt = { sort: null, dir: 1, f: {} });
+  const tit = LOTES_UI.LL_COLS.map(function (c) {
+    const on = st.sort === c.k;
+    return '<span class="' + c.cls + ' ll-h" onclick="LOTES_UI.llOrdena(\'' + c.k + '\')" title="Clique pra ordenar">' + c.rot +
+      '<i>' + (on ? (st.dir > 0 ? ' ▲' : ' ▼') : '') + '</i></span>';
+  }).join('');
+  const fil = LOTES_UI.LL_COLS.map(function (c) {
+    return '<span class="' + c.cls + '"><input type="text" class="ll-fi" data-k="' + c.k + '" value="' + UI.esc(st.f[c.k] || '') + '" placeholder="' + (c.tipo === 'n' ? '>0' : 'filtrar') + '"' +
+      ' oninput="LOTES_UI.llFiltra(this)"></span>';
+  }).join('');
+  if (st.sort) setTimeout(LOTES_UI._llReordena, 0);
+  return '<div class="ll-head"><div class="ll-row">' + tit + '<span class="ll-more ll-vz"></span></div>' +
+    '<div class="ll-row ll-frow">' + fil + '<span class="ll-more ll-vz"><button type="button" class="ll-limpa" title="Limpar filtros" onclick="LOTES_UI.llLimpa()">✕</button></span></div></div>';
+};
+LOTES_UI.llOrdena = function (k) {
+  const st = LOTES_UI._llSt;
+  if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = 1; }
+  LOTES_UI._llReordena();
+};
+LOTES_UI._llReordena = function () {
+  const st = LOTES_UI._llSt; const k = st && st.sort; if (!k) return;
+  const c = LOTES_UI.LL_COLS.find(function (x) { return x.k === k; });
+  const rows = Array.prototype.slice.call(document.querySelectorAll('.ll-lote'));
+  if (!rows.length) return;
+  const val = function (el) {
+    const v = el.getAttribute('data-' + k) || '';
+    if (c.tipo === 't') return v.toLowerCase();
+    return v === '' ? null : Number(v);
+  };
+  rows.sort(function (a, b) {
+    const x = val(a), y = val(b);
+    if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * st.dir;
+  });
+  const pai = rows[0].parentNode; const tot = document.getElementById('ll-total');
+  rows.forEach(function (el) { pai.insertBefore(el, tot); });
+  document.querySelectorAll('.ll-head .ll-h').forEach(function (h, i) {
+    const cc = LOTES_UI.LL_COLS[i];
+    h.querySelector('i').textContent = cc.k === st.sort ? (st.dir > 0 ? ' ▲' : ' ▼') : '';
+  });
+};
+LOTES_UI.llFiltra = function (inp) {
+  LOTES_UI._llSt.f[inp.getAttribute('data-k')] = inp.value;
+  LOTES_UI._llAplica();
+};
+LOTES_UI.llLimpa = function () {
+  LOTES_UI._llSt.f = {};
+  document.querySelectorAll('.ll-fi').forEach(function (i) { i.value = ''; });
+  LOTES_UI._llAplica();
+};
+LOTES_UI._llPassa = function (el) {
+  const f = (LOTES_UI._llSt || {}).f || {};
+  return LOTES_UI.LL_COLS.every(function (c) {
+    const q = String(f[c.k] || '').trim(); if (!q) return true;
+    if (c.tipo === 'n') {
+      const m = q.match(/^([<>]=?|=)?\s*(-?\d+(?:[.,]\d+)?)$/);
+      const raw = el.getAttribute('data-' + c.k);
+      if (m) {
+        if (raw === '' || raw == null) return false;
+        const v = Number(raw), n = Number(m[2].replace(',', '.')), op = m[1] || '=';
+        return op === '>' ? v > n : op === '<' ? v < n : op === '>=' ? v >= n : op === '<=' ? v <= n : v === n;
+      }
+      return String(raw || '').indexOf(q) >= 0;
+    }
+    const txt = (el.getAttribute('data-' + (c.txt || c.k)) || '').toLowerCase();
+    return txt.indexOf(q.toLowerCase()) >= 0;
+  });
+};
+LOTES_UI._llAplica = function () {
+  const aba = LOTES_UI._abaLista || 'prod';
   document.querySelectorAll('.ll-lote').forEach(function (el) {
     const fin = el.getAttribute('data-fin') === '1';
-    el.style.display = (aba === 'todos' || (aba === 'fin') === fin) ? '' : 'none';
+    const ok = (aba === 'todos' || (aba === 'fin') === fin) && LOTES_UI._llPassa(el);
+    el.style.display = ok ? '' : 'none';
   });
   const vz = document.getElementById('ll-vazio');
   if (vz) vz.style.display = document.querySelector('.ll-lote:not([style*="none"])') ? 'none' : '';
@@ -164,10 +266,10 @@ LOTES_UI._llTotalAtualiza = function () {
   el.innerHTML = '<div class="ll-row" style="cursor:default">' +
     '<span class="ll-code">Total</span>' +
     '<span class="ll-name erp-muted">' + vis.length + ' lote' + (vis.length === 1 ? '' : 's') + '</span>' +
-    '<span class="ll-date"></span>' +
-    n(f(ped), 'ped.') + n(f(pc), 'peças') +
-    n(semAp ? '—' : f(ap), 'apont.', ' ll-ap') + n(semAp ? '—' : f(ft), 'faltam', ' ll-ft') +
-    n(f(ch), 'chapas') +
+    '<span class="ll-date"></span><span class="ll-dias"></span>' +
+    n(f(ped), '') + n(f(pc), '') +
+    n(semAp ? '—' : f(ap), '', ' ll-ap') + n(semAp ? '—' : f(ft), '', ' ll-ft') +
+    n(f(ch), '') +
     '<span class="ll-pills"></span><span class="ll-more" style="visibility:hidden"></span></div>';
 };
 
@@ -193,18 +295,24 @@ LOTES_UI.list = function (params, d) {
     const temAp = typeof b._apont === 'number';
     const apont = temAp ? Math.min(b._apont, pieces) : null;
     const falta = temAp ? Math.max(0, pieces - b._apont) : null;
+    const libTs = b._liberado ? new Date(b._liberado) : null;
+    const dias = libTs ? LOTES_UI._llDias(libTs) : null;
+    const nPed = (b.batch_orders || []).length;
     return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '" data-fin="' + (b._finalizado ? 1 : 0) + '"' +
       ' data-ped="' + (b.batch_orders || []).length + '" data-pc="' + pieces + '" data-ap="' + (temAp ? apont : '') + '" data-ft="' + (temAp ? falta : '') + '" data-ch="' + (last ? (last.total_sheets || 0) : 0) + '"' +
+      ' data-code="' + UI.esc(b.code) + '" data-name="' + UI.esc(b.name || '') + '" data-lib="' + (libTs ? libTs.getTime() : '') + '" data-libtxt="' + (libTs ? UI.date(b._liberado) : '') + '"' +
+      ' data-dias="' + (dias == null ? '' : dias) + '" data-sit="' + UI.esc((last ? 'plano v' + last.version : 'sem plano') + ' ' + st.label) + '"' +
       (vis ? '' : ' style="display:none"') + '>' +
       '<div class="ll-row" onclick="LOTES_UI.abreLinha(\'' + b.id + '\')">' +
         '<span class="ll-code"><a href="#/lotes/' + b.id + '" onclick="event.stopPropagation()">' + UI.esc(b.code) + '</a></span>' +
         '<span class="ll-name" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
-        '<span class="ll-date erp-muted">' + UI.date(b.created_at) + '</span>' +
-        num((b.batch_orders || []).length, 'ped.') +
-        num(pieces, 'peças') +
-        '<span class="ll-n ll-ap"><b>' + (temAp ? apont : '—') + '</b> apont.</span>' +
-        '<span class="ll-n ll-ft' + (temAp && falta === 0 && pieces > 0 ? ' is-zero' : '') + '"><b>' + (temAp ? falta : '—') + '</b> faltam</span>' +
-        num(last ? last.total_sheets : '—', 'chapas') +
+        '<span class="ll-date erp-muted" title="' + (libTs ? 'Liberado pra produção (pedido mais antigo do lote)' : 'Nenhum pedido do lote liberado pra produção') + '">' + (libTs ? UI.date(b._liberado) : '—') + '</span>' +
+        '<span class="ll-dias" title="Dias corridos desde a liberação">' + (dias == null ? '<span class="erp-muted">—</span>' : '<b>' + dias + '</b>') + '</span>' +
+        num(nPed, '') +
+        num(pieces, '') +
+        '<span class="ll-n ll-ap"><b>' + (temAp ? apont : '—') + '</b></span>' +
+        '<span class="ll-n ll-ft' + (temAp && falta === 0 && pieces > 0 ? ' is-zero' : '') + '"><b>' + (temAp ? falta : '—') + '</b></span>' +
+        num(last ? last.total_sheets : '—', '') +
         '<span class="ll-pills">' +
           (last ? UI.pill('✓ plano v' + last.version, 'erp-pill-ok') : UI.pill('sem plano', 'erp-pill-warn')) +
           UI.pill(st.label, st.pill) +
@@ -263,6 +371,7 @@ LOTES_UI.list = function (params, d) {
       const bt = function (k, rot, n) { return '<button type="button" class="ll-aba' + (aba === k ? ' is-on' : '') + '" data-aba="' + k + '" onclick="LOTES_UI.abaLista(\'' + k + '\')">' + rot + ' <span>' + n + '</span></button>'; };
       const temVis = d.batches.some(function (b) { return aba === 'todos' || (aba === 'fin') === !!b._finalizado; });
       return '<div class="ll-abas">' + bt('prod', 'Em produção', nProd) + bt('fin', 'Finalizados e entregues', nFin) + bt('todos', 'Todos', d.batches.length) + '</div>' +
+        LOTES_UI._llHeadHtml() +
         cards + LOTES_UI._llTotalHtml() + '<div id="ll-vazio" class="erp-muted erp-small" style="padding:18px 4px' + (temVis ? ';display:none' : '') + '">Nenhum lote nesta aba.</div>';
     })() : UI.panel(null,
       '<div class="erp-empty"><div class="erp-strong">Nenhum lote ainda.</div>' +
@@ -2143,6 +2252,12 @@ LOTES_UI._cssLista = function () {
     '.ll-more{flex:none;width:30px;height:26px;border:1px solid #cfc7ba;background:#fff;color:#3a332a;border-radius:6px;cursor:pointer;padding:0;font-size:12px;line-height:1}.ll-lote.is-on .ll-more{background:#3a332a;color:#fff}' +
     '.ll-det{padding:10px 12px 12px;border-top:1px solid #f0ebe3}.ll-peds{margin-top:12px}.ll-peds .erp-table td,.ll-peds .erp-table th{padding:6px 8px;font-size:12.5px}' +
     '.ll-bar{display:inline-block;width:70px;height:6px;border-radius:3px;background:#ece7de;vertical-align:middle;margin-left:6px;overflow:hidden}.ll-bar i{display:block;height:100%;background:#2c6440}' +
+    '.ll-dias{width:48px;flex:none;text-align:right;font-size:14px;color:#2b2621}' +
+    '.ll-head{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid #e6e1d8;margin-bottom:6px}.ll-head .ll-row{padding:6px 13px;cursor:default}.ll-head .ll-row:hover{background:none}' +
+    '.ll-h{cursor:pointer;user-select:none;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#6b6157}.ll-h:hover{color:#2b2621}.ll-h i{font-style:normal}' +
+    '.ll-head .ll-n.ll-h,.ll-head .ll-dias.ll-h{text-align:right}.ll-head .ll-pills{justify-content:flex-end}' +
+    '.ll-frow{padding-top:0!important}.ll-fi{width:100%;box-sizing:border-box;border:1px solid #ddd5c9;border-radius:5px;padding:3px 6px;font-size:12px;background:#fdfcfa}.ll-n .ll-fi,.ll-dias .ll-fi{text-align:right}' +
+    '.ll-vz{visibility:visible;border:0!important;background:none!important}.ll-limpa{border:0;background:none;color:#8a8073;cursor:pointer;font-size:13px;padding:0 4px}' +
     '.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
     '.ll-total{border-top:2px solid #3a332a;margin-top:4px;background:#f6f2ec;border-radius:0 0 10px 10px}.ll-total .ll-row:hover{background:none}.ll-total .ll-code{font-size:14px}' +
     '@media(max-width:1100px){.ll-date,.ll-name{display:none}}';

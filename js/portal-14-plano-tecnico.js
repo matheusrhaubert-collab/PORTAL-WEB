@@ -880,6 +880,210 @@ function ptIslandViews(scene) {
   return views;
 }
 
+// ---------- BLOCOS (2026-11-30) — corte do ambiente por CONGLOMERADO ----------
+// Pedido do Matt (com a planta da Kitchen Marquesas: "olhe a planta baixa e
+// enxergue conglomerados de móveis... qualquer tipo de toque consolida eles em
+// uma ilha — não importa se estão agrupados, favoritados, na mesma parede ou
+// chão e parede... com os blocos vistos sempre de frente, aí sim cotar").
+// Regra só do plano técnico (não muda nada no projeto):
+//  1. todo móvel de verdade (parede ou chão; decoração fora) entra;
+//  2. toque NA PLANTA (x/z, a altura não conta — aéreo sobre base junta) com
+//     folga de PT_BLOCO_TOQUE_M junta os dois no mesmo bloco (em cadeia);
+//  3. cada bloco é visto DE FRENTE. Bloco em L/U = uma vista por braço (só os
+//     módulos daquele braço + fillers encostados). Ilha com porta dos dois
+//     lados = frente e costas na MESMA página (uma em cima da outra);
+//  4. bloco só de filler/painel não ganha vista (continua na planta).
+// A vista é a mesma "parede de mentira" das ilhas/vista geral (ptRenderWall).
+const PT_BLOCOS = true;
+const PT_BLOCO_TOQUE_M = 0.02;
+function ptBlockViews(scene, walls) {
+  scene.updateMatrixWorld(true);
+  const items = [];
+  scene.children.forEach((g) => {
+    const ud = g.userData || {};
+    if (ud.slotId == null) return;
+    const slot = ptSlotById(ud.slotId);
+    if (!slot || !slot.module || ptIsVisualOnly(slot)) return;
+    const box = new THREE.Box3().setFromObject(g);
+    if (box.isEmpty() || !isFinite(box.min.x)) return;
+    const f = new THREE.Vector3(); g.getWorldDirection(f); f.y = 0;
+    if (f.lengthSq() < 1e-6) f.set(0, 0, 1);
+    f.normalize();
+    // largura de frente: a medida da caixa no sentido perpendicular à frente
+    const sx = box.max.x - box.min.x, sz = box.max.z - box.min.z;
+    const larg = Math.abs(f.z) * sx + Math.abs(f.x) * sz;
+    items.push({ g, slot, box, front: f, peso: ptEhFillerOuPainel(slot) ? larg * 0.1 : larg });
+  });
+  if (!items.length) return [];
+  const T = PT_BLOCO_TOQUE_M;
+  const toca = (a, b) => a.box.min.x <= b.box.max.x + T && b.box.min.x <= a.box.max.x + T
+    && a.box.min.z <= b.box.max.z + T && b.box.min.z <= a.box.max.z + T;
+  const parent = items.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (toca(items[i], items[j])) parent[find(i)] = find(j);
+  const grupos = new Map();
+  items.forEach((it, i) => { const r = find(i); if (!grupos.has(r)) grupos.set(r, []); grupos.get(r).push(it); });
+  const blocos = Array.from(grupos.values()).filter((l) => !l.every((it) => ptEhFillerOuPainel(it.slot)));
+  // ordem: de cima pra baixo, da esquerda pra direita, como se lê a planta
+  const centro = (l) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    l.forEach((it) => { x0 = Math.min(x0, it.box.min.x); x1 = Math.max(x1, it.box.max.x); z0 = Math.min(z0, it.box.min.z); z1 = Math.max(z1, it.box.max.z); });
+    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, z0 };
+  };
+  blocos.sort((a, b) => { const ca = centro(a), cb = centro(b); return Math.abs(ca.z0 - cb.z0) > 0.5 ? ca.z0 - cb.z0 : ca.x - cb.x; });
+  const views = [];
+  blocos.forEach((list, bi) => {
+    // FRENTES do bloco (Matt 30/11): cada direção com pelo menos um módulo de
+    // verdade (não filler/painel) é um "braço". L/U = 2/3 vistas, uma por braço,
+    // cada uma só com os módulos daquele braço + fillers/painéis encostados neles.
+    // Frente e costas (ilha com porta dos dois lados) vão na MESMA página.
+    const lados = [];
+    list.forEach((it) => {
+      if (ptEhFillerOuPainel(it.slot)) return;
+      const l = lados.find((x) => x.dir.dot(it.front) > PT_SAME_DIR_DOT);
+      if (l) { l.peso += it.peso; l.soma.addScaledVector(it.front, it.peso + 1e-6); l.membros.push(it); }
+      else lados.push({ dir: it.front.clone(), soma: it.front.clone().multiplyScalar(it.peso + 1e-6), peso: it.peso, membros: [it] });
+    });
+    lados.forEach((l) => { l.dir = l.soma.clone().normalize(); });
+    lados.sort((a, b) => b.peso - a.peso);
+    const fillers = list.filter((it) => ptEhFillerOuPainel(it.slot));
+    const idsDoLado = (l) => {
+      const ids = new Set(l.membros.map((it) => it.g.userData.slotId));
+      const dentro = l.membros.slice();
+      let mudou = true;
+      while (mudou) {
+        mudou = false;
+        fillers.forEach((f) => {
+          const id = f.g.userData.slotId;
+          if (ids.has(id) || !dentro.some((m) => toca(m, f))) return;
+          // filler de frente/costas (dir paralela) ou de lado: entra no braço que ele toca
+          ids.add(id); dentro.push(f); mudou = true;
+        });
+      }
+      return ids;
+    };
+    const feitos = new Set();
+    let n = 0;
+    lados.forEach((lado, li) => {
+      if (feitos.has(li)) return;
+      feitos.add(li);
+      n++;
+      const v = ptBlockView(scene, walls, idsDoLado(lado), lado.dir);
+      if (!v) return;
+      // costas: lado oposto com porta → mesma página
+      const oi = lados.findIndex((o, k) => !feitos.has(k) && o.dir.dot(lado.dir) < -PT_SAME_DIR_DOT);
+      if (oi >= 0) {
+        feitos.add(oi);
+        const vb = ptBlockView(scene, walls, idsDoLado(lados[oi]), lados[oi].dir);
+        if (vb) v._costas = vb;
+      }
+      v._bloco = bi + 1;
+      v._lado = n;
+      v.wallIndex = -300 - views.length;
+      views.push(v);
+    });
+    const tot = views.filter((v) => v._bloco === bi + 1);
+    tot.forEach((v) => { v._ladosTotal = tot.length; if (tot.length < 2) v._lado = 0; });
+  });
+  return views;
+}
+// vista de um bloco olhando pra `front` (a câmera fica na frente, olhando pro fundo)
+function ptBlockView(scene, walls, ids, front) {
+  const into = front.clone().normalize();
+  const along = new THREE.Vector3(into.z, 0, -into.x);
+  const ext = ptGroupExtents(scene, ids, along, into);
+  if (!ext.length) return null;
+  let A0 = Math.min(...ext.map((e) => e.aMin)), A1 = Math.max(...ext.map((e) => e.aMax));
+  let N0 = Math.min(...ext.map((e) => e.nMin));
+  const NF = Math.max(...ext.map((e) => e.nMax));
+  // paredes ATRÁS do bloco (mesma direção, no trecho dele) viram o fundo cinza
+  const fundo = [];
+  (walls || []).forEach((w) => {
+    const wi = new THREE.Vector3(w.intoDirX, 0, w.intoDirZ).normalize();
+    if (wi.dot(into) < PT_SAME_DIR_DOT || w.oculta) return;
+    const wa = new THREE.Vector3(w.alongDirX, 0, w.alongDirZ);
+    const a = w.originX * along.x + w.originZ * along.z;
+    const b = a + w.widthM * (wa.dot(along) >= 0 ? 1 : -1);
+    const n = w.originX * into.x + w.originZ * into.z;
+    const s0 = Math.min(a, b), s1 = Math.max(a, b);
+    if (s1 < A0 + 0.01 || s0 > A1 - 0.01) return;      // fora do trecho
+    if (n > N0 + 0.05 || n < N0 - 0.6) return;           // não está logo atrás
+    fundo.push({ w, s0, s1, n, dir: wa.dot(along) >= 0 ? 1 : -1, base: a });
+  });
+  if (fundo.length) N0 = Math.min(N0, ...fundo.map((f) => f.n));
+  const ceilMax = Math.max(...ext.map((e) => Math.round(e.yMax * 1000)),
+    ...fundo.map((f) => ptCeilingMm(f.w)));
+  const pseudo = ext.slice().sort((a, b) => a.aMin - b.aMin).map((e) => {
+    const medA = Math.round((e.aMax - e.aMin) * 1000);
+    const cat = Number(e.slot.width_mm) || 0;
+    return Object.assign({}, e.slot, {
+      x_mm: Math.round((e.aMin - A0) * 1000),
+      // largura do catálogo quando bate com o 3D (módulo de frente); módulo de
+      // lado (L) mostra o que ocupa na vista
+      width_mm: cat && Math.abs(cat - medA) <= 30 ? cat : medA,
+      floor_height_mm: Math.max(0, Math.round(e.yMin * 1000)),
+      height_mm: Number(e.slot.height_mm) && Math.abs(Number(e.slot.height_mm) - (e.yMax - e.yMin) * 1000) <= 30 ? Number(e.slot.height_mm) : Math.round((e.yMax - e.yMin) * 1000),
+      _frontN: e.nMax, _backN: e.nMin
+    });
+  });
+  const openings = [];
+  const wallRects = fundo.map((f) => {
+    (f.w.openings || []).forEach((o) => {
+      const x0 = f.base + f.dir * Number(o.x_mm || 0) / 1000, x1 = f.base + f.dir * (Number(o.x_mm || 0) + Number(o.width_mm || 0)) / 1000;
+      const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
+      if (hi < A0 || lo > A1) return;
+      openings.push(Object.assign({}, o, { x_mm: Math.round((lo - A0) * 1000) }));
+    });
+    return { a0: Math.max(f.s0, A0) - A0, a1: Math.min(f.s1, A1) - A0, ceil: ptCeilingMm(f.w) / 1000, label: ptT('wall_label', { n: f.w.wallIndex + 1 }) };
+  }).sort((a, b) => a.a0 - b.a0);
+  return {
+    widthM: A1 - A0,
+    originX: along.x * A0 + into.x * N0,
+    originZ: along.z * A0 + into.z * N0,
+    alongDirX: along.x, alongDirZ: along.z,
+    intoDirX: into.x, intoDirZ: into.z,
+    openings,
+    _island: !wallRects.length,
+    _wallRects: wallRects.length ? wallRects : null,
+    _ceilMm: ceilMax,
+    _slots: pseudo,
+    _include: (gr) => ids.has(gr.userData.slotId),
+    _ids: ids,
+    _depthM: (NF - N0) + 0.3,
+    _nomes: fundo.map((f) => f.w.wallIndex + 1).sort((a, b) => a - b)
+  };
+}
+// desenho de um bloco: a vista e, se a ilha tem porta dos dois lados, as costas
+// logo embaixo, na mesma imagem (Matt 30/11: "no mesmo plano pra não confundir")
+function ptRenderBlock(scene, v, nums, hideFronts) {
+  const a = ptRenderWall(scene, v, nums, hideFronts);
+  if (!v._costas) return a;
+  const b = ptRenderWall(scene, v._costas, nums, hideFronts);
+  const fs = Math.max(22, Math.round(Math.max(a.width, b.width) / 60));
+  const gap = Math.round(fs * 2.4);
+  const out = document.createElement('canvas');
+  out.width = Math.max(a.width, b.width);
+  out.height = fs * 1.6 + a.height + gap + fs * 1.6 + b.height;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+  ctx.font = ptFont(fs, true); ctx.fillStyle = '#111'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  ctx.fillText(ptT('block_front'), fs, fs * 0.2);
+  ctx.drawImage(a, Math.round((out.width - a.width) / 2), fs * 1.6);
+  const y2 = fs * 1.6 + a.height + gap;
+  ptLine(ctx, { x: fs, y: y2 - gap / 2 }, { x: out.width - fs, y: y2 - gap / 2 }, '#999', 2);
+  ctx.fillText(ptT('block_back'), fs, y2);
+  ctx.drawImage(b, Math.round((out.width - b.width) / 2), y2 + fs * 1.6);
+  return out;
+}
+// título da página de um bloco: "Bloco 1" / "Bloco 2 — lado 2" + paredes atrás
+function ptBlockTitle(v) {
+  let t = ptT('block_title', { n: v._bloco });
+  if (v._lado) t += ' — ' + ptT('block_side', { n: v._lado });
+  if (v._costas) t += ' — ' + ptT('block_front_back');
+  if (v._nomes && v._nomes.length) t += ' (' + ptT('block_walls', { walls: v._nomes.join(', ') }) + ')';
+  return t;
+}
+
 // ---------- ELEVAÇÃO de uma parede ----------
 function ptRenderWall(scene, wallGeo, nums, hideFronts) {
   const W = wallGeo.widthM;
@@ -1398,13 +1602,23 @@ function ptRenderPlan(scene, walls, nums, islandViews) {
   });
   // nome de cada conjunto do chão ("Ilha 1"…), batendo com as páginas de vista
   (islandViews || []).forEach((v, i) => {
-    const boxes = islandBoxes.filter((b) => v._ids.has(b.slot.id));
+    if (v._lado > 1) return;   // bloco com 2 lados: um rótulo só
+    let boxes = islandBoxes.filter((b) => v._ids.has(b.slot.id));
+    if (v._bloco) {   // bloco (30/11): parede + chão — caixa de todos os membros
+      boxes = [];
+      scene.children.forEach((g) => {
+        const ud = g.userData || {};
+        if (ud.slotId == null || !v._ids.has(ud.slotId)) return;
+        const b = new THREE.Box3().setFromObject(g);
+        if (!b.isEmpty()) boxes.push({ box: b });
+      });
+    }
     if (!boxes.length) return;
     const minZ = Math.min(...boxes.map((b) => b.box.min.z));
     const cx = boxes.reduce((s2, b) => s2 + (b.box.min.x + b.box.max.x) / 2, 0) / boxes.length;
     const p = S(cx, minZ);
     ctx.save(); ctx.font = ptFont(fs * 1.0, true); ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    ctx.fillText(ptT('island_label', { n: i + 1 }), p.x, p.y - fs * 0.4);
+    ctx.fillText(v._bloco ? ptT('block_label', { n: v._bloco }) : ptT('island_label', { n: i + 1 }), p.x, p.y - fs * 0.4);
     ctx.restore();
   });
   return out;
@@ -1947,13 +2161,16 @@ async function generateProjectTechPlan(opts) {
 
     ptStatus(ptT('step_plan'));
     await ptSleep(30);
-    const islandViews = ptIslandViews(scene);
+    // BLOCOS (30/11): o ambiente é cortado por conglomerado de móveis (ver
+    // ptBlockViews); substitui as páginas por parede, por ilha e a vista geral.
+    const blockViews = PT_BLOCOS ? ptBlockViews(scene, walls) : null;
+    const islandViews = blockViews || ptIslandViews(scene);
     const plan = ptRenderPlan(scene, walls, nums, islandViews);
     // VISTA GERAL (macro): a maior vai na MESMA página, logo abaixo da planta;
     // em seguida a mesma vista em corte (sem portas) e, se houver
     // profundidades diferentes, a lateral. Depois, parede por parede.
     let macros = [];
-    try { macros = ptMacroViews(scene, walls, islandViews); } catch (e) { console.warn('[plano técnico] vista geral', e); macros = []; }
+    if (!blockViews) try { macros = ptMacroViews(scene, walls, islandViews); } catch (e) { console.warn('[plano técnico] vista geral', e); macros = []; }
     const macroTitulo = (m) => ptT('macro_title', { walls: m.front._nomes.join(', ') });
     let macroFront0 = null;
     if (macros.length) {
@@ -1976,7 +2193,7 @@ async function generateProjectTechPlan(opts) {
       }
     }
 
-    for (let i = 0; i < wallsWithModules.length; i++) {
+    for (let i = 0; i < (blockViews ? 0 : wallsWithModules.length); i++) {
       const w = wallsWithModules[i];
       const n = w.wallIndex + 1;
       ptStatus(ptT('step_wall', { n, i: i + 1, total: wallsWithModules.length }));
@@ -1995,9 +2212,11 @@ async function generateProjectTechPlan(opts) {
       const v = islandPages[i];
       ptStatus(ptT('step_island', { n: i + 1, total: islandPages.length }));
       await ptSleep(30);
-      ptPdfPage(doc, st, ptRenderWall(scene, v, nums, false), ptT('island_title', { n: i + 1 }), ptT('with_fronts'), ptT('notes_island'));
+      const tit = v._bloco ? ptBlockTitle(v) : ptT('island_title', { n: i + 1 });
+      const rw = v._bloco ? ptRenderBlock : ptRenderWall;
+      ptPdfPage(doc, st, rw(scene, v, nums, false), tit, ptT('with_fronts'), v._bloco ? ptT('notes_block') : ptT('notes_island'));
       await ptSleep(20);
-      ptPdfPage(doc, st, ptRenderWall(scene, v, nums, true), ptT('island_title', { n: i + 1 }), ptT('without_fronts'), ptT('notes_wall_open'));
+      ptPdfPage(doc, st, rw(scene, v, nums, true), tit, ptT('without_fronts'), ptT('notes_wall_open'));
     }
 
     const seq = (typeof projectSlotsOrderSequence === 'function') ? projectSlotsOrderSequence() : [];
@@ -2184,11 +2403,12 @@ async function ptProposalDrawings() {
     const nums = ptNumberMap();
     try { await ptPreparaNomes(); } catch (e) { ptNomes.clear(); }
     const walls = getProjectWallGeometry();
-    const islandViews = ptIslandViews(scene);
+    const blockViews = PT_BLOCOS ? ptBlockViews(scene, walls) : null;
+    const islandViews = blockViews || ptIslandViews(scene);
     await ptSleep(20);
     add(ptRenderPlan(scene, walls, nums, islandViews), ptT('plan_title'), ptT('plan_sub'));
     let macros = [];
-    try { macros = ptMacroViews(scene, walls, islandViews); } catch (e) { macros = []; }
+    if (!blockViews) try { macros = ptMacroViews(scene, walls, islandViews); } catch (e) { macros = []; }
     for (const m of macros) {
       await ptSleep(20);
       add(ptRenderWall(scene, m.front, nums, false), ptT('macro_title', { walls: m.front._nomes.join(', ') }), ptT('with_fronts'));
@@ -2198,7 +2418,7 @@ async function ptProposalDrawings() {
       add(ptRenderWall(scene, m.front, nums, true), ptT('macro_title', { walls: m.front._nomes.join(', ') }), ptT('macro_cut_sub'));
     }
     const wallsWithModules = walls.filter((w) => ptHasComponent(ptWallSlots(w.wallIndex)));
-    for (const w of wallsWithModules) {
+    for (const w of (blockViews ? [] : wallsWithModules)) {
       await ptSleep(20);
       add(ptRenderWall(scene, w, nums, false), ptT('wall_title', { n: w.wallIndex + 1 }), ptT('with_fronts'));
       await ptSleep(20);
@@ -2207,9 +2427,11 @@ async function ptProposalDrawings() {
     const islandPages = islandViews.filter((v) => ptHasComponent(v._slots));
     for (let i = 0; i < islandPages.length; i++) {
       await ptSleep(20);
-      add(ptRenderWall(scene, islandPages[i], nums, false), ptT('island_title', { n: i + 1 }), ptT('with_fronts'));
+      const tit = islandPages[i]._bloco ? ptBlockTitle(islandPages[i]) : ptT('island_title', { n: i + 1 });
+      const rw = islandPages[i]._bloco ? ptRenderBlock : ptRenderWall;
+      add(rw(scene, islandPages[i], nums, false), tit, ptT('with_fronts'));
       await ptSleep(20);
-      add(ptRenderWall(scene, islandPages[i], nums, true), ptT('island_title', { n: i + 1 }), ptT('without_fronts'));
+      add(rw(scene, islandPages[i], nums, true), tit, ptT('without_fronts'));
     }
     return out;
   } catch (e) {
