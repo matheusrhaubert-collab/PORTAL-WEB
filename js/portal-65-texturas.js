@@ -590,7 +590,8 @@
       const orig = buildProjectSlotsFromConfigs;
       window.buildProjectSlotsFromConfigs = async function () {
         const r = await orig.apply(this, arguments);
-        try { (Array.isArray(r) ? r : []).forEach((s) => { if (s && s.userTex) sobrepoe(s); }); } catch (e) { /* ok */ }
+        // devolve { restored, skipped } (não um array — 30/11: por isso a textura sumia ao abrir e no link 3D)
+        try { (Array.isArray(r) ? r : ((r && r.restored) || [])).forEach((s) => { if (s && s.userTex) sobrepoe(s); }); } catch (e) { /* ok */ }
         return r;
       };
     }
