@@ -1243,6 +1243,37 @@ LOTES_UI.readParams = function () {
   };
 };
 
+/* OTIMIZAÇÃO FORA DA TELA (30/11, Matt: "durante a geração do plano deu uma
+   mensagem e saiu, e o botão ficou aguardando, acho que travou"). O NESTING.run
+   rodava na tela; com "Cálculo demorado" × 3 modos × várias cores a página
+   ficava minutos sem responder e o Chrome oferecia "Sair da página". Agora roda
+   num Web Worker (nesting.js é cálculo puro); a tela continua viva e o botão
+   mostra o andamento. Worker falhou = roda na tela como antes. */
+LOTES_UI._nestWorker = null;
+LOTES_UI.nestRun = function (opts) {
+  const naTela = function () { return new Promise(function (res, rej) { setTimeout(function () { try { res(NESTING.run(opts)); } catch (e) { rej(e); } }, 30); }); };
+  try {
+    if (!LOTES_UI._nestWorker) {
+      if (typeof Worker === 'undefined' || LOTES_UI._nestSemWorker) return naTela();
+      const sc = Array.prototype.slice.call(document.scripts).find(function (x) { return /\/nesting\.js/.test(x.src || ''); });
+      if (!sc) return naTela();
+      const code = 'importScripts(' + JSON.stringify(sc.src) + ');' +
+        'onmessage=function(e){try{postMessage({id:e.data.id,r:NESTING.run(e.data.o)});}catch(err){postMessage({id:e.data.id,err:String(err&&err.message||err)});}};';
+      LOTES_UI._nestWorker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+      LOTES_UI._nestSeq = 0;
+    }
+  } catch (e) { LOTES_UI._nestSemWorker = true; return naTela(); }
+  const w = LOTES_UI._nestWorker;
+  const id = ++LOTES_UI._nestSeq;
+  return new Promise(function (res, rej) {
+    const fim = function () { w.removeEventListener('message', ok); w.removeEventListener('error', erro); };
+    const ok = function (e) { if (!e.data || e.data.id !== id) return; fim(); if (e.data.err) rej(new Error(e.data.err)); else res(e.data.r); };
+    const erro = function (e) { fim(); try { e.preventDefault(); } catch (x) { /* ok */ } LOTES_UI._nestWorker = null; LOTES_UI._nestSemWorker = true; try { w.terminate(); } catch (x) { /* ok */ } naTela().then(res, rej); };
+    w.addEventListener('message', ok); w.addEventListener('error', erro);
+    try { w.postMessage({ id: id, o: opts }); } catch (e) { fim(); naTela().then(res, rej); }
+  });
+};
+
 LOTES_UI.gerarPlano = async function (btn) {
   const st = LOTES_UI._state;
   if (!st) return;
@@ -1284,16 +1315,20 @@ LOTES_UI.gerarPlano = async function (btn) {
         : [];
 
       const newSheet = { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) };
-      const result = NESTING.run({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: params });
+      const modos = ['material', 'empilhar', 'nenhum'];
+      const passo = function (k) { if (btn) btn.textContent = 'Otimizando ' + g.color_name + ' (' + (i + 1) + '/' + groups.length + ') · ' + (k + 1) + '/3…'; };
+      passo(0);
+      const result = await LOTES_UI.nestRun({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: params });
       /* Comparativo dos 3 modos de empilhamento (pedido do Matt, 21/09-16:
          "quantos planos a menos" — plano = padrão de corte = ciclo de
          máquina; pilha de 2 chapas conta 1). Roda os outros dois modos só
          pra mostrar os números; o rascunho continua sendo o do modo
          escolhido. */
       const compare = {};
-      ['material', 'empilhar', 'nenhum'].forEach(function (mode) {
-        const r = (mode === (params.stack_mode || 'material')) ? result
-          : NESTING.run({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: Object.assign({}, params, { stack_mode: mode }) });
+      let nPasso = 1;
+      for (const mode of modos) {
+        let r = result;
+        if (mode !== (params.stack_mode || 'material')) { passo(nPasso++); r = await LOTES_UI.nestRun({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: Object.assign({}, params, { stack_mode: mode }) }); }
         compare[mode] = {
           result: r,
           /* "chapas" = só chapa INTEIRA nova (pedido do Matt, 16/10: retalho
@@ -1312,7 +1347,7 @@ LOTES_UI.gerarPlano = async function (btn) {
           offcuts: r.summary.offcuts_generated || 0,
           offcuts_used: r.summary.offcuts_used || 0
         };
-      });
+      }
       out.push({ group: g, result: result, sheetSize: size, compare: compare });
     }
 
