@@ -2083,8 +2083,9 @@ const Photoreal = (() => {
       const geo = new T.BoxGeometry(w, h, d);
       const uv = geo.attributes.uv;
       if (uv) {
-        const L = 1.5, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-        for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / L, uv.getY(i) * tam[f][1] / L); }
+        const ut = part && part.color && part.color.user_tex && Array.isArray(part.color.user_tex.t) ? part.color.user_tex.t : null;
+        const LU = ut ? Number(ut[0]) / 1000 || 1.5 : 1.5, LV = ut ? Number(ut[1]) / 1000 || LU : LU, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+        for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / LU, uv.getY(i) * tam[f][1] / LV); }
         uv.needsUpdate = true;
       }
       geo.translate(0, h / 2, 0);

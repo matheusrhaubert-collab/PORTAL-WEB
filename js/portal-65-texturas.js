@@ -43,7 +43,7 @@
       err: 'Não deu pra enviar: {e}', not_img: 'Esse arquivo não é uma imagem.', close: 'Fechar', cancel: 'Cancelar',
       walls_btn: 'Textura das paredes', walls_title: 'Textura das paredes', walls_sub: 'Escolha uma textura para todas as paredes ou só para uma. Só visual — fora do orçamento.',
       all_walls: 'Todas as paredes', wall_n: 'Parede {n}', plain: 'Lisa (cor da parede)', follows_all: 'Segue "todas"', choose: 'Escolher', remove: 'Tirar',
-      lib_btn: 'Minhas texturas'
+      lib_btn: 'Minhas texturas', slot_use: '🖼 Usar minha textura', slot_none: 'Pedra do catálogo'
     },
     en: {
       mine: 'My textures', open_lib: 'My textures…', title: 'My textures',
@@ -59,7 +59,7 @@
       err: 'Upload failed: {e}', not_img: 'This file is not an image.', close: 'Close', cancel: 'Cancel',
       walls_btn: 'Wall texture', walls_title: 'Wall texture', walls_sub: 'Pick a texture for all walls or just one. Visual only — not in the quote.',
       all_walls: 'All walls', wall_n: 'Wall {n}', plain: 'Plain (wall color)', follows_all: 'Follows "all"', choose: 'Choose', remove: 'Remove',
-      lib_btn: 'My textures'
+      lib_btn: 'My textures', slot_use: '🖼 Use my texture', slot_none: 'Catalog stone'
     },
     es: {
       mine: 'Mis texturas', open_lib: 'Mis texturas…', title: 'Mis texturas',
@@ -75,7 +75,7 @@
       err: 'No se pudo subir: {e}', not_img: 'Este archivo no es una imagen.', close: 'Cerrar', cancel: 'Cancelar',
       walls_btn: 'Textura de las paredes', walls_title: 'Textura de las paredes', walls_sub: 'Elige una textura para todas las paredes o solo una. Solo visual — fuera del presupuesto.',
       all_walls: 'Todas las paredes', wall_n: 'Pared {n}', plain: 'Lisa (color de la pared)', follows_all: 'Sigue "todas"', choose: 'Elegir', remove: 'Quitar',
-      lib_btn: 'Mis texturas'
+      lib_btn: 'Mis texturas', slot_use: '🖼 Usar mi textura', slot_none: 'Piedra del catálogo'
     }
   };
   function lang() { try { return (typeof I18n !== 'undefined' && I18n.getLanguage && I18n.getLanguage()) || 'pt'; } catch (e) { return 'pt'; } }
@@ -191,6 +191,10 @@
       + '#ltx-ov .ltx-vazio{color:#7a7268;font-size:13px}'
       + '#ltx-pw .ltx-linha{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #efe9e1}#ltx-pw .ltx-linha img{width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid #ddd}'
       + '#ltx-pw .ltx-linha .ltx-sem{width:42px;height:42px;border-radius:6px;background:#efebe4;border:1px solid #ddd;display:inline-block}'
+      + '#po-proj-config-panel .ltx-slot{display:flex;align-items:center;gap:8px;background:#f7f1ea;border:1px solid #e3d6c6;border-radius:9px;padding:7px 8px;margin:6px 0 8px}#po-proj-config-panel .ltx-slot img,#po-proj-config-panel .ltx-slot-sem{width:40px;height:40px;flex:none;object-fit:cover;border-radius:6px;border:1px solid #d8d0c4}'
+      + '#po-proj-config-panel .ltx-slot-sem{display:inline-block;background:repeating-linear-gradient(45deg,#e9e2d8 0 6px,#f4efe8 6px 12px)}#po-proj-config-panel .ltx-slot span{flex:1;min-width:0;display:flex;flex-direction:column;font-size:12.5px;color:#2b2621}'
+      + '#po-proj-config-panel .ltx-slot small{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#8a6f55}#po-proj-config-panel .ltx-slot em{font-style:normal;color:#6b645b}#po-proj-config-panel .ltx-slot b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '#po-proj-config-panel .ltx-slot button{padding:6px 10px;border-radius:7px;font-size:12px;cursor:pointer;white-space:nowrap;background:#fff;color:#2b2621;border:1px solid #d8d0c4}#po-proj-config-panel .ltx-slot .ltx-slot-go{background:#6e4527;color:#fff;border:0;font-weight:600}'
       + '#ltx-pw .ltx-linha span{flex:1;font-size:13px}#ltx-pw .ltx-linha small{display:block;color:#7a7268;font-size:11.5px}#ltx-pw .ltx-linha button{padding:5px 12px;border-radius:7px;font-size:12.5px;cursor:pointer;background:#fff;color:#2b2621;border:1px solid #d8d0c4}';
     document.head.appendChild(s);
   }
@@ -480,6 +484,118 @@
     renderParedes();
   }
 
+
+  // ------------------------------------------------------------ decoração (módulo)
+  // 30/11 (Matt, print do "Countertop Stone Block": "não encontro como usar minhas
+  // texturas nesse componente"). O bloco de pedra virou MÓDULO de decoração
+  // (migration 362), então a textura entra no papel de cor dele: a cor de pedra
+  // continua sendo a do catálogo (mesmo id — salvar/abrir/pedido não mudam), só
+  // ganha texture_url + user_tex por cima. slot.userTex = { tex, base: {roleId:
+  // colorId} } vai em order_items/slots (user_tex) e é reaplicado ao abrir.
+  // Só decoração com cor de textura (pedra): NUNCA em módulo fabricado.
+  function slotAceita(slot) {
+    if (!slot || !slot.module || !slot.module.is_decoration || !slot.colorsByRole) return false;
+    return Object.keys(slot.colorsByRole).some((r) => { const c = slot.colorsByRole[r]; return c && (c.render_kind === 'pedra' || c.user_tex); });
+  }
+  function sobrepoe(slot) {
+    const ut = slot && slot.userTex;
+    if (!ut || !ut.tex || !ut.tex.url || !slot.colorsByRole) return;
+    slot._texOrig = slot._texOrig || {};
+    Object.keys(ut.base || {}).forEach((r) => {
+      const c = slot.colorsByRole[r];
+      if (!c || c.id !== ut.base[r]) return;
+      const orig = c.user_tex ? (slot._texOrig[r] || c) : c;
+      slot._texOrig[r] = orig;
+      slot.colorsByRole[r] = Object.assign({}, orig, { texture_url: ut.tex.url, user_tex: ut.tex, name: (ut.tex.n || orig.name) });
+    });
+  }
+  function aplicaNoSlot(slot, tx) {
+    if (!slot || !slot.colorsByRole) return;
+    const base = {};
+    slot._texOrig = slot._texOrig || {};
+    Object.keys(slot.colorsByRole).forEach((r) => {
+      const c = slot.colorsByRole[r];
+      if (!c) return;
+      if (c.user_tex) { base[r] = c.id; return; }
+      if (c.render_kind === 'pedra' || c.texture_url) { base[r] = c.id; slot._texOrig[r] = c; }
+    });
+    slot.userTex = { tex: tx, base };
+    sobrepoe(slot);
+    slotMudou(slot);
+  }
+  function tiraDoSlot(slot) {
+    if (!slot) return;
+    Object.keys((slot.userTex && slot.userTex.base) || {}).forEach((r) => {
+      if (slot._texOrig && slot._texOrig[r]) slot.colorsByRole[r] = slot._texOrig[r];
+    });
+    slot.userTex = null;
+    slot._texOrig = {};
+    slotMudou(slot);
+  }
+  function slotMudou(slot) {
+    try { if (typeof recomputeProjectSlotPricing === 'function') recomputeProjectSlotPricing(slot); } catch (e) { /* ok */ }
+    try { if (typeof renderProjectCanvas === 'function') renderProjectCanvas(); } catch (e) { /* ok */ }
+    try { if (typeof markProjectDirty === 'function') markProjectDirty(); } catch (e) { /* ok */ }
+    try { if (typeof renderProjectConfigPanel === 'function') renderProjectConfigPanel(); } catch (e) { /* ok */ }
+  }
+  function slotSel() {
+    try {
+      if (typeof selectedProjectSlotId === 'undefined' || !selectedProjectSlotId || typeof projectSlots === 'undefined') return null;
+      return projectSlots.find((s) => s.id === selectedProjectSlotId) || null;
+    } catch (e) { return null; }
+  }
+  function blocoPainel() {
+    const panel = document.getElementById('po-proj-config-panel');
+    const slot = slotSel();
+    if (!panel || !slotAceita(slot) || panel.querySelector('.ltx-slot')) return;
+    css();
+    const tx = slot.userTex && slot.userTex.tex;
+    const d = document.createElement('div');
+    d.className = 'ltx-slot';
+    d.innerHTML = (tx ? '<img src="' + esc(tx.thumb || tx.url) + '" alt="">' : '<i class="ltx-slot-sem"></i>')
+      + '<span><small>' + esc(t('t_textura')) + '</small>' + (tx ? '<b>' + esc(tx.n || '—') + '</b>' : '<em>' + esc(t('slot_none')) + '</em>') + '</span>'
+      + (tx ? '<button type="button" class="ltx-slot-off">' + esc(t('remove')) + '</button>' : '')
+      + '<button type="button" class="ltx-slot-go">' + esc(t('slot_use')) + '</button>';
+    d.addEventListener('click', (ev) => {
+      if (ev.target.closest('.ltx-slot-off')) { tiraDoSlot(slot); return; }
+      if (ev.target.closest('.ltx-slot-go')) {
+        escolher({ modo: 'pedra', atual: tx || null }).then((novo) => { if (novo) aplicaNoSlot(slot, novo); });
+      }
+    });
+    const cor = panel.querySelector('.po-proj-color-role-group');
+    if (cor && cor.parentNode) cor.parentNode.insertBefore(d, cor); else panel.appendChild(d);
+  }
+  (function embrulhaPainel() {
+    if (typeof renderProjectConfigPanel === 'function') {
+      const orig = renderProjectConfigPanel;
+      window.renderProjectConfigPanel = function () {
+        const r = orig.apply(this, arguments);
+        try { blocoPainel(); } catch (e) { console.warn('[texturas] painel', e); }
+        return r;
+      };
+    }
+    // trocar a cor pela paleta = volta pra pedra do catálogo (tira a textura própria)
+    if (typeof applyColorToProjectSlot === 'function') {
+      const orig = applyColorToProjectSlot;
+      window.applyColorToProjectSlot = function (slot, roleId, color) {
+        if (slot && slot.userTex && color && !color.user_tex && slot.userTex.base && slot.userTex.base[roleId]) {
+          Object.keys(slot.userTex.base).forEach((r) => { if (r !== roleId && slot._texOrig && slot._texOrig[r]) slot.colorsByRole[r] = slot._texOrig[r]; });
+          slot.userTex = null; slot._texOrig = {};
+        }
+        return orig.apply(this, arguments);
+      };
+    }
+    // abrir projeto / favoritos / colar: reaplica por cima da cor de catálogo
+    if (typeof buildProjectSlotsFromConfigs === 'function') {
+      const orig = buildProjectSlotsFromConfigs;
+      window.buildProjectSlotsFromConfigs = async function () {
+        const r = await orig.apply(this, arguments);
+        try { (Array.isArray(r) ? r : []).forEach((s) => { if (s && s.userTex) sobrepoe(s); }); } catch (e) { /* ok */ }
+        return r;
+      };
+    }
+  })();
+
   // Botões no menu Paredes (ao lado de Piso)
   function botoes() {
     const painel = document.getElementById('po-proj-dd-walls-panel');
@@ -509,5 +625,5 @@
     if (uid !== ultimoUid) { ultimoUid = uid; lista = null; }
   }, 3000);
 
-  window.LegnoTexturas = { escolher, mapa, uvNoGrupo, t, carregaLista, listaSync };
+  window.LegnoTexturas = { escolher, mapa, uvNoGrupo, t, carregaLista, listaSync, aplicaNoSlot, tiraDoSlot };
 })();

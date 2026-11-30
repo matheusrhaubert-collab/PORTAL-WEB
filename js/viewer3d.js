@@ -2386,10 +2386,11 @@ const Viewer3D = (function () {
 
   // UV em "ladrilhos" de 1,5 m (as pedras da bancada valem 1500 mm por imagem):
   // cada face recebe o tamanho real, a pedra sai na escala certa em qualquer medida.
-  function uvPedraDecor(geo, w, h, d) {
+  function uvPedraDecor(geo, w, h, d, tile) {
     const uv = geo.attributes.uv; if (!uv) return;
-    const L = 1.5, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // px nx py ny pz nz
-    for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / L, uv.getY(i) * tam[f][1] / L); }
+    // tile = [largura, altura] m da textura própria (Minhas texturas, 30/11); padrão 1,5 m
+    const LU = (tile && tile[0]) || 1.5, LV = (tile && tile[1]) || LU, tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];   // px nx py ny pz nz
+    for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * tam[f][0] / LU, uv.getY(i) * tam[f][1] / LV); }
     uv.needsUpdate = true;
   }
   const pedraTexCache = {};
@@ -2409,10 +2410,11 @@ const Viewer3D = (function () {
     return t;
   }
   function buildDecorPedra(w, h, d, part) {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    uvPedraDecor(geo, w, h, d);
-    geo.translate(0, h / 2, 0);
     const c = (part && part.color) || {};
+    const ut = c.user_tex && Array.isArray(c.user_tex.t) ? [Number(c.user_tex.t[0]) / 1000, Number(c.user_tex.t[1]) / 1000] : null;
+    const geo = new THREE.BoxGeometry(w, h, d);
+    uvPedraDecor(geo, w, h, d, ut);
+    geo.translate(0, h / 2, 0);
     const comTextura = !(typeof estiloDesenho !== 'undefined' && estiloDesenho && estiloDesenho.textura === false);
     const tex = comTextura ? pedraTex(c.texture_url) : null;
     // GRUPO, não Mesh: buildContentGroup trata o que não é grupo como geometria (29/11: "t.getIndex is not a function")

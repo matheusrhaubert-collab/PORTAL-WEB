@@ -1604,6 +1604,7 @@ async function buildProjectSlotsFromConfigs(slotConfigs) {
       colorsByRole,
       selectedColors: selectedColorsResolved,
       pieceColorOverrides,
+      userTex: cfg.user_tex || null, // textura própria (30/11, portal-65 reaplica)
       hingeModel, slideModel,
       width_mm: cfg.width_mm, height_mm: cfg.height_mm, depth_mm: cfg.depth_mm,
       shelfQuantities: cfg.shelf_quantities || {},

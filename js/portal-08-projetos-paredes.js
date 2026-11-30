@@ -7543,6 +7543,8 @@ function serializeProjectSlots() {
     depth_mm: slot.depth_mm,
     selected_colors: ((typeof projectSlotSyncSelectedColors === 'function') ? projectSlotSyncSelectedColors(slot) : slot.selectedColors) || [],
     piece_color_overrides: buildPieceColorOverridesSnapshot(slot.pieceColorOverrides),
+    // textura própria na decoração (30/11, portal-65): { tex, base: {roleId: colorId} }
+    user_tex: slot.userTex ? { tex: slot.userTex.tex, base: slot.userTex.base } : null,
     hinge_model_id: slot.hingeModel ? slot.hingeModel.id : null,
     slide_model_id: slot.slideModel ? slot.slideModel.id : null,
     shelf_quantities: slot.shelfQuantities || {},
