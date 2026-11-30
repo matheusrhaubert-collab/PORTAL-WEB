@@ -2982,3 +2982,31 @@ function formatVolumeWeight(breakdown, quantity, colorsByRole) {
   }
   return formatVolumeWeightFromM3(itemVolumeM3(breakdown, quantity));
 }
+
+
+// DOBRADIÇA PADRÃO (30/11, Matt): "Cermag Soft Closet" vira a dobradiça de
+// toda porta sem modelo vinculado (ver Pricing.setDefaultHingeModel). Lida
+// uma vez quando há sessão; projeto já aberto é reprecificado.
+(function carregaDobradicaPadrao() {
+  let tentativas = 0;
+  const vai = async () => {
+    tentativas++;
+    try {
+      if (typeof supabaseClient === 'undefined' || !supabaseClient || typeof Pricing === 'undefined' || !Pricing.setDefaultHingeModel) throw new Error('cedo');
+      const { data: ses } = await supabaseClient.auth.getSession();
+      if (!ses || !ses.session) throw new Error('sem sessão');
+      const { data, error } = await supabaseClient.from('hinge_models').select('*').eq('active', true);
+      if (error) throw error;
+      const lista = data || [];
+      const h = lista.find((x) => /cermag/i.test(String(x.name || ''))) || lista.find((x) => !/135|165/.test(String(x.name || ''))) || null;
+      if (!h) return;
+      Pricing.setDefaultHingeModel(h);
+      if (typeof projectSlots !== 'undefined' && projectSlots && projectSlots.length && typeof repriceAllProjectSlots === 'function') {
+        try { repriceAllProjectSlots(); if (typeof renderProjectSummary === 'function') renderProjectSummary(); } catch (e) { /* segue */ }
+      }
+    } catch (e) {
+      if (tentativas < 40) setTimeout(vai, 3000);
+    }
+  };
+  setTimeout(vai, 1500);
+})();

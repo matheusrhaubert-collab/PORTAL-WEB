@@ -2047,7 +2047,16 @@
     return visita(pieces, false);
   }
 
+  // DOBRADIÇA PADRÃO (30/11, Matt: "Cermag Soft Closet" é a padrão; "padrão no
+  // código"): porta sem modelo de dobradiça (casco de Componentes sem vínculo
+  // em module_hinge_models + porta do Construtor) contava as dobradiças mas
+  // saía sem nome e a $0 no preço/especificação. Agora usa a padrão, que o
+  // portal registra em setDefaultHingeModel. Módulo com modelo próprio ou
+  // vinculado continua com o dele. Sem registro (ERP), igual antes.
+  let defaultHingeModel = null;
+  function setDefaultHingeModel(h) { defaultHingeModel = h || null; }
   function calculateAssembly(pieces, dims, colorsByRole, hingeModel, slideModel, shelfQuantities, dimOverrides, pieceColorOverrides) {
+    hingeModel = hingeModel || defaultHingeModel;
     pieces = applyVeioFrentes(pieces, dimOverrides);
     pieces = applyCanto45Corte(pieces, dimOverrides);
     pieces = applyCanto90Asas(pieces, dimOverrides);
@@ -2154,7 +2163,7 @@
     const module = params.module;
     const pieces = params.pieces;
     const colorsByRole = params.colorsByRole || {};
-    const hingeModel = params.hingeModel || null;
+    const hingeModel = params.hingeModel || defaultHingeModel || null;
     const slideModel = params.slideModel || null;
     const shelfQuantities = params.shelfQuantities || {};
     const dimOverrides = params.dimOverrides || {};
@@ -2375,6 +2384,7 @@
     setPurchasedItems,
     setDefaultDensity, liftKitFor,
     setModuleHardware,
+    setDefaultHingeModel,
     collectPurchasedCost,
     resolveBodyDims,
     hingeCountForDoorHeight,

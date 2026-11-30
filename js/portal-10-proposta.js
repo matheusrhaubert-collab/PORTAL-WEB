@@ -1569,6 +1569,9 @@ function proposalSpecDoProjeto() {
     if (!r) return;
     const q = (Number(r.quantity) || 1) * mult;
     if (r.slide_model_name && Number(r.slides_per_unit) > 0) add(spec.corredicas, r.slide_model_name, Number(r.slides_per_unit) * q, 'rail');
+    // gaveta do Construtor (30/11): a linha da gaveta traz o modelo da corrediça
+    // (ex.: "Undermount Slide 21 Matrix UM A35") sem slides_per_unit — 1 par por gaveta
+    else if (r.slide_model_name) add(spec.corredicas, r.slide_model_name, 2 * q, 'rail');
     if (r.hinge_model_name && Number(r.hinge_count) > 0) add(spec.dobradicas, r.hinge_model_name, Number(r.hinge_count) * q);
     // item comprado entra mesmo sem qtd cadastrada (28/11, Matt: "tem uma trash e não mostrou como acessório")
     if (r.purchased_item_name) add(spec.comprados, r.purchased_item_name, Number(r.purchased_item_qty) > 0 ? r.purchased_item_qty : 1, r.purchased_item_unit || 'un');
