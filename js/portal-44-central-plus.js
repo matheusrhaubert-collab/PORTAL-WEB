@@ -460,6 +460,13 @@ async function cxLoadScope(force) {
     }
     if (od.error) throw od.error;
     s.orders = (od.data || []).filter((o) => o.order_type !== 'cutting_list');
+    // PASTA DO PEDIDO (30/11, Matt: "pedido do promob quero poder colocar em uma pasta"):
+    // pedido sem projeto no portal guarda a pasta em orders.client_folder (migration 367).
+    // Sem a 367 a consulta falha e nada muda.
+    try {
+      const fo = await sb.from('orders').select('id, client_folder').not('client_folder', 'is', null).limit(5000);
+      if (!fo.error) { const fm = {}; (fo.data || []).forEach((r) => { fm[r.id] = r.client_folder; }); s.orders.forEach((o) => { o.client_folder = fm[o.id] || null; }); s.ordFolderOk = true; }
+    } catch (e) { /* sem a 367 */ }
     const tr = await sb.rpc('account_tree'); s.accounts = tr.error ? [] : (tr.data || []);
     const tm = await sb.rpc('account_team'); (tm.error ? [] : (tm.data || [])).forEach((m) => { s.team[m.user_id] = m; });
     s.users = new Set(s.orders.map((o) => o.client_user_id)).size;
@@ -488,7 +495,7 @@ async function cxLoadScope(force) {
       if (pr.error) pr = await sb.from('user_projects').select(PB).order('updated_at', { ascending: false }).limit(5000);
       const porId = {}, porPedido = {};
       (pr.data || []).forEach((p) => { porId[p.id] = p; if (p.frozen_order_id) porPedido[p.frozen_order_id] = p; });
-      s.orders.forEach((o) => { const pj = porPedido[o.id] || porId[o.source_project_id]; o._folder = pj && pj.client_folder ? pj.client_folder : ''; o._pname = pj ? (pj.name || '') : ''; });
+      s.orders.forEach((o) => { const pj = porPedido[o.id] || porId[o.source_project_id]; o._folder = pj && pj.client_folder ? pj.client_folder : (o.client_folder || ''); o._pname = pj ? (pj.name || '') : ''; });
       (pr.data || []).forEach((p) => {
         // PERDIDOS (23/11, Matt: "quero uma coluna por motivo... e que mostre os
         // dados certinhos porque estão todos em branco — valores, cliente,
@@ -1329,6 +1336,9 @@ function cxCartaoEtapas(o) {
     } else if (temProj) {
       acoes = grp(L[1], it('cube', T('fav.view3d_btn'), pjA('v3d')))
         + grp(L[2], it('dup', T('fav.duplicate_btn'), pjA('dup')) + it('share', T('project.share_btn'), pjA('share')));
+    } else if (dono && !cxSeller()) {
+      // pedido sem projeto (PROMOB): só a pasta (30/11)
+      acoes = grp(L[2], it('folder', T('fav.folder_btn'), 'data-cx="ofolder" data-id="' + id + '"'));
     }
     MN.acoes[id] = acoes;
     const pst = window.LegnoPropostaCliente && LegnoPropostaCliente.info && pid ? LegnoPropostaCliente.info(pid) : null;
@@ -1458,6 +1468,28 @@ window.LegnoCentralValorManual = function (mapa) {
   if (cxState.scope) cxAplicaValorManual(cxState.scope);
   if (typeof mpRender === 'function') mpRender();
 };
+// Pasta de pedido SEM projeto no portal (PROMOB) — 30/11. Grava orders.client_folder (367).
+async function cxOrderFolder(id) {
+  const T = (k, v) => (typeof I18n !== 'undefined' ? I18n.t(k, v) : k);
+  const s = cxState.scope; const o = s && s.orders.find((x) => x.id === id);
+  if (!o) return;
+  const L = { pt: ['Pastas que você já tem', 'Rode a migration 367 no Supabase pra usar pasta em pedido sem projeto.'], en: ['Folders you already have', 'Run migration 367 in Supabase to use folders on orders without a project.'], es: ['Carpetas que ya tienes', 'Ejecuta la migración 367 en Supabase para usar carpetas en pedidos sin proyecto.'] }[cxLang()] || [];
+  const ja = [...new Set(s.orders.filter((x) => x.client_user_id === o.client_user_id && x._folder).map((x) => x._folder))].sort().slice(0, 20);
+  const atual = o._folder || '';
+  const resp = prompt(T('fav.folder_prompt') + (ja.length ? '\n\n' + L[0] + ': ' + ja.join(' · ') : ''), atual);
+  if (resp === null) return;
+  const novo = resp.trim().slice(0, 80);
+  if (novo === atual) return;
+  try {
+    const { data, error } = await supabaseClient.from('orders').update({ client_folder: novo || null }).eq('id', id).select('id');
+    if (error) { if (/client_folder/.test(error.message || '')) return alert(L[1]); throw error; }
+    if (!data || !data.length) throw new Error(T('project.update_blocked'));
+    o.client_folder = novo || null; o._folder = novo;
+    cxState.scope = null;
+    mpRender();
+    if (typeof mpLoad === 'function') mpLoad();
+  } catch (err) { alert((err && err.message) || String(err)); }
+}
 function cxNumTxt(n) { return String(n == null ? '' : n).replace(/<[^>]*>/g, '').trim(); }
 function cxOrdProj(o) {
   if (!o || o._proj || !o.source_project_id) return null;
@@ -3192,6 +3224,7 @@ document.addEventListener('click', (e) => {
   if (a === 'payopen') { e.stopPropagation(); e.preventDefault(); cxPayCss(); return cxPayOpen(b.getAttribute('data-id')); }
   if (a === 'rcpdf') { e.stopPropagation(); e.preventDefault(); return cxPickupReceipt(b.getAttribute('data-id'), b); }
   if (a === 'backproj') { e.stopPropagation(); e.preventDefault(); return cxBackToProject(b.getAttribute('data-id')); }
+  if (a === 'ofolder') { e.stopPropagation(); e.preventDefault(); return cxOrderFolder(b.getAttribute('data-id')); }
   if (a === 'delorder') { e.stopPropagation(); e.preventDefault(); return cxDeleteOrders([b.getAttribute('data-id')]); }
   if (a === 'delall') { e.stopPropagation(); e.preventDefault(); return cxDeleteOrders(cxExcluiveis().map((o) => o.id)); }
   if (a === 'relprod') return cxAdminRelease(b.getAttribute('data-id'), 'prod');
