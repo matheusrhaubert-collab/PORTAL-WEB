@@ -38,6 +38,12 @@
 //
 // Carregado depois do portal-43.
 
+// 30/11 (Matt: "segura a invoice automática, já tenho a numeração do QuickBooks
+// e não quero recomeçar"): true = o portal NÃO gera mais número INV-… nem invoice
+// HTML. A fábrica sobe o PDF do QuickBooks (com o número dele) e cola o link de
+// pagamento. Botão QB (criar invoice no QuickBooks) e escolha de forma com
+// desconto (Pay) ficam desligados. Voltar ao automático: false.
+const CX_INVOICE_MANUAL = true;
 const CX_SO_ADMIN = false; // 23/11: LIBERADO pros dealers (Matt: "libera a central order e my company pros dealers")
 const CX_PHOTON = 'https://photon.komoot.io/api/';
 const CX_LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet';
@@ -999,7 +1005,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
   const fb = (a, rot, ok) => '<button type="button" class="cx-mini' + (ok ? ' cx-mini-ok' : '') + '" data-cx="' + a + '" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('folder_tip', { n: ped.length })) + '">' + cEsc(rot) + ' (' + ped.length + ')</button>';
   const fbtns = !ped.length ? '' : fb('finv', ivT('inv') + (ped.every((o) => o.invoice_number) ? ' ✓' : ''), ped.every((o) => o.invoice_number))
-    + (cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
+    + (!CX_INVOICE_MANUAL && cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
   const semPasta = cxSemPasta(k);
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
   const fechada = cxFolderClosed().has(k);
@@ -2460,7 +2466,7 @@ function cxInvBtns(o) {
     + (cxPodePagar(o) && !o.paid_at ? b('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? b('paylink', ivT('pay'), ' cx-mini-pay') : '') + (cxAdmin() ? b('setlink', o.payment_link ? '✎ Link' : ivT('link')) : '')
     + (o.receipt_path ? b('rcptview', ivT('rcpt_ok'), ' cx-mini-ok') : '') + (!o.paid_at && !cxSeller() ? b('rcpt', o.receipt_path ? '↻' : ivT('rcpt')) : '')
     // QuickBooks: admin cria a invoice lá e o link volta pro botão Pagar; pago = selo
-    + (cxAdmin() && s.qbo && s.qbo.connected ? b('qbinv', o.qbo_invoice_id ? 'QB ✓' : 'QB', o.qbo_invoice_id ? ' cx-mini-ok' : '') : '')
+    + (!CX_INVOICE_MANUAL && cxAdmin() && s.qbo && s.qbo.connected ? b('qbinv', o.qbo_invoice_id ? 'QB ✓' : 'QB', o.qbo_invoice_id ? ' cx-mini-ok' : '') : '')
     + (o.qbo_paid_at ? '<span class="cx-paid" title="QuickBooks">' + cEsc(qbT('paid')) + '</span>'
       : (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005
         ? '<span class="cx-paid cx-paid-p" title="QuickBooks">' + cEsc(qbT('partial', { v: cMoney(o.qbo_balance) })) + '</span>' : ''))
@@ -2545,6 +2551,7 @@ async function cxQbAction(a, b) {
     if (!ped.length) return;
     const lojas = Array.from(new Set(ped.map((o) => o.account_id || '')));
     if (lojas.length !== 1 || !lojas[0]) return alert(qbT('one_store'));
+    if (CX_INVOICE_MANUAL) return alert(ivT('man_off'));
     // a invoice do portal primeiro (congela tax/total e dá o número INV-…)
     const st = await supabaseClient.rpc('order_stamp_invoice', { p_orders: ped.map((o) => o.id) });
     if (st.error) throw st.error;
@@ -2583,12 +2590,54 @@ async function cxSignedOpen(bucket, path) {
   if (error || !data) { if (w) w.close(); return alert((error && error.message) || 'link'); }
   if (w) w.location = data.signedUrl; else window.open(data.signedUrl, '_blank');
 }
+// ---------- INVOICE MANUAL (30/11) ----------
+const IV_MAN_TXT = {
+  pt: { man_none: 'A invoice deste pedido ainda não foi enviada pela fábrica.', man_up_q: 'Subir a invoice (PDF do QuickBooks) para {n} pedido(s)?', man_num: 'Número da invoice no QuickBooks (ex.: 1045):', man_ok: 'Invoice {n} anexada.', man_replace: 'Já tem invoice anexada. Abrir (OK) ou trocar o arquivo (Cancelar)?', man_pay: 'Invoice manual: a forma de pagamento com desconto está desligada. Mande o link de pagamento (+ Link) ou marque como pago.', man_off: 'Invoice manual ligada: a invoice no QuickBooks é criada por você lá.' },
+  en: { man_none: 'The invoice for this order has not been sent by the factory yet.', man_up_q: 'Upload the invoice (QuickBooks PDF) for {n} order(s)?', man_num: 'QuickBooks invoice number (e.g. 1045):', man_ok: 'Invoice {n} attached.', man_replace: 'An invoice is already attached. Open it (OK) or replace the file (Cancel)?', man_pay: 'Manual invoice: payment method with discount is turned off. Send the payment link (+ Link) or mark as paid.', man_off: 'Manual invoice is on: create the QuickBooks invoice there yourself.' },
+  es: { man_none: 'La fábrica todavía no envió la factura de este pedido.', man_up_q: '¿Subir la factura (PDF de QuickBooks) para {n} pedido(s)?', man_num: 'Número de la factura en QuickBooks (ej.: 1045):', man_ok: 'Factura {n} adjuntada.', man_replace: 'Ya hay una factura adjunta. ¿Abrirla (OK) o cambiar el archivo (Cancelar)?', man_pay: 'Factura manual: la forma de pago con descuento está apagada. Envíe el link de pago (+ Link) o marque como pagado.', man_off: 'Factura manual activada: cree la factura de QuickBooks allí.' }
+};
+Object.keys(IV_MAN_TXT).forEach((l) => { if (IV_TXT[l]) Object.assign(IV_TXT[l], IV_MAN_TXT[l]); });
+async function cxInvoiceManual(ped) {
+  const s = cxState.scope;
+  const comPdf = ped.filter((o) => o.invoice_path);
+  if (!cxAdmin()) {
+    if (!comPdf.length) return alert(ivT('man_none'));
+    const vistos = new Set();
+    for (const o of comPdf) { if (vistos.has(o.invoice_path)) continue; vistos.add(o.invoice_path); await cxSignedOpen('order-invoices', o.invoice_path); }
+    return;
+  }
+  if (comPdf.length && comPdf.length === ped.length && confirm(ivT('man_replace'))) return cxSignedOpen('order-invoices', comPdf[0].invoice_path);
+  if (!confirm(ivT('man_up_q', { n: ped.length }))) return;
+  const num = prompt(ivT('man_num'), (ped.find((o) => o.invoice_number) || {}).invoice_number || '');
+  if (num === null) return;
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'application/pdf,.pdf,image/*';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    try {
+      const nome = String(f.name || 'invoice.pdf').replace(/[^A-Za-z0-9._-]+/g, '_');
+      const path = ped[0].id + '/' + Date.now() + '-' + nome;
+      const up = await supabaseClient.storage.from('order-invoices').upload(path, f, { contentType: f.type || 'application/pdf', upsert: false });
+      if (up.error) throw up.error;
+      const agora = new Date().toISOString();
+      const patch = { invoice_path: path, invoice_number: String(num).trim() || null, invoice_uploaded_at: agora };
+      const { data, error } = await supabaseClient.from('orders').update(patch).in('id', ped.map((o) => o.id)).select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('RLS');
+      ped.forEach((o) => Object.assign(o, patch));
+      mpRender();
+      alert(ivT('man_ok', { n: patch.invoice_number || '' }));
+    } catch (e) { alert((e && e.message) || String(e)); }
+  };
+  inp.click();
+}
 async function cxInvoice(ids) {
   const s = cxState.scope;
   if (!s || !ids.length) return;
   if (!s.invOk) return alert(ivT('need316'));
   const ped = ids.map((id) => s.orders.find((o) => o.id === id)).filter(Boolean);
   if (ped.length === 1 && ped[0].invoice_path) return cxSignedOpen('order-invoices', ped[0].invoice_path); // PDF do QuickBooks subido no ERP
+  if (CX_INVOICE_MANUAL) return cxInvoiceManual(ped);
   const w = window.open('', '_blank');
   try {
     const { data, error } = await supabaseClient.rpc('order_stamp_invoice', { p_orders: ped.map((o) => o.id) });
@@ -2759,7 +2808,7 @@ Object.assign(PY_TXT.es, {
 });
 function pyT(k, v) { const L = PY_TXT[cxLang()] || PY_TXT.en; let t = L[k] != null ? L[k] : (PY_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
 function cxPayTerms() { const t = (cxState.scope || {}).payTerms || {}; return { z: t.zelle_pct != null ? Number(t.zelle_pct) : 3, e: t.early_pct != null ? Number(t.early_pct) : 3, to: t.zelle_to || '', name: t.zelle_name || '' }; }
-function cxPodePagar(o) { const s = cxState.scope || {}; return !!(o && !o._proj && s.invOk && s.payOk && o.status !== 'submitted' && !cxSeller() && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id]))); }
+function cxPodePagar(o) { const s = cxState.scope || {}; if (CX_INVOICE_MANUAL && !cxAdmin()) return false; return !!(o && !o._proj && s.invOk && s.payOk && o.status !== 'submitted' && !cxSeller() && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id]))); }
 // todos os pedidos da mesma invoice (a escolha vale pra invoice inteira)
 function cxPayGrupo(o) { const s = cxState.scope; return o.invoice_number ? s.orders.filter((x) => !x._proj && x.invoice_number === o.invoice_number) : [o]; }
 // Líquido de fábrica pra prévia do pagamento. Com invoice já emitida, o número que VALE é o do banco
@@ -2878,6 +2927,7 @@ function cxPayRender() {
 async function cxPayEscolher(grupo, metodo, plano) {
   const s = cxState.scope;
   // sem invoice ainda: emite (mesmo número pra todos os pedidos do grupo)
+  if (CX_INVOICE_MANUAL && grupo.some((x) => !x.invoice_issued_at)) throw new Error(ivT('man_pay'));
   if (grupo.some((x) => !x.invoice_issued_at)) {
     const r0 = await supabaseClient.rpc('order_stamp_invoice', { p_orders: grupo.map((x) => x.id) });
     if (r0.error) throw r0.error;
