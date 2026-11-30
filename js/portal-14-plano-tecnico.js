@@ -39,6 +39,8 @@ const PT_HIDE_ROLE_RE = /painel|panel|tampon|puxador|handle|tirador/i;
 const PT_PANEL_NAME_RE = /painel|panel|tampon|filler/i;
 const PT_COLOR_DIM = '#1b1f8a';    // azul-marinho das cotas (referência)
 const PT_COLOR_LABEL = '#1b3fae';  // azul do código do módulo
+const PT_COLOR_PANEL = '#0f8a80';   // painel em destaque (vista sem portas) e o número dele
+const PT_COLOR_PANEL_FILL = 'rgba(32,178,160,0.38)';
 const PT_COLOR_WALL = '#e4e4e4';   // parede cinza ao fundo
 const PT_COLOR_WALL_PLAN = '#6f6a63';
 let ptRunning = false;
@@ -1172,6 +1174,23 @@ function ptRenderWall(scene, wallGeo, nums, hideFronts) {
     ctx.restore();
   });
   ctx.drawImage(img, padL, padT);
+  if (hideFronts && !wallGeo._moduleSheet) {
+    // PAINÉIS EM DESTAQUE (30/11, Matt: "quero os painéis aparecendo aqui com
+    // outra cor pra destacar") — na vista sem portas o painel não é desenhado;
+    // aqui ele volta como faixa colorida (verde-água), por trás das peças.
+    slots.forEach((s) => {
+      if (!PT_PANEL_NAME_RE.test(String((s.module && s.module.name) || ''))) return;
+      const a0 = Number(s.x_mm || 0) / 1000, a1 = a0 + Number(s.width_mm || 0) / 1000;
+      const y0 = Number(s.floor_height_mm || 0) / 1000, y1 = y0 + Number(s.height_mm || 0) / 1000;
+      const p0 = S(a0, y0), p1 = S(a1, y1);
+      const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
+      const rw = Math.max(2, Math.abs(p1.x - p0.x)), rh = Math.max(2, Math.abs(p1.y - p0.y));
+      ctx.save();
+      ctx.fillStyle = PT_COLOR_PANEL_FILL; ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = PT_COLOR_PANEL; ctx.lineWidth = 2; ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    });
+  }
   if (hideFronts) {
     const caixas = ptPieceBoxesForWall(scene, wallGeo);
     ptDrawPieces(ctx, caixas, S, fs);
@@ -1185,7 +1204,44 @@ function ptRenderWall(scene, wallGeo, nums, hideFronts) {
 
   // rótulos dos módulos (dentro do retângulo) — a vista LATERAL não tem
   // (os módulos se sobrepõem de lado e os nomes virariam um borrão)
-  if (!wallGeo._noLabels) slots.forEach((s) => {
+  // SÓ O NÚMERO (30/11, Matt: "não apareça o nome/descrição do móvel, só o
+  // ID, o número dele; pode enfatizar"). Círculo grande no meio do módulo;
+  // painel com o círculo verde-água; se dois números se cruzam, o de baixo
+  // desce até ficar livre. Folha de um módulo só continua com nome e medida.
+  if (!wallGeo._noLabels && !wallGeo._moduleSheet) {
+    const postos = [];
+    const r0 = fs * 1.05;
+    slots.slice().sort((u, v) => (Number(u.width_mm) || 0) * (Number(u.height_mm) || 0) - (Number(v.width_mm) || 0) * (Number(v.height_mm) || 0)).reverse().forEach((s) => {
+      if (ptIsDecor(s)) return;
+      const num = nums.get(s.id);
+      if (num == null) return;
+      const a0 = Number(s.x_mm || 0) / 1000, a1 = a0 + Number(s.width_mm || 0) / 1000;
+      const y0 = Number(s.floor_height_mm || 0) / 1000, y1 = y0 + Number(s.height_mm || 0) / 1000;
+      const p0 = S(a0, y0), p1 = S(a1, y1);
+      const w = Math.abs(p1.x - p0.x), h = Math.abs(p1.y - p0.y);
+      const painel = PT_PANEL_NAME_RE.test(String((s.module && s.module.name) || ''));
+      const r = Math.max(fs * 0.7, Math.min(r0, Math.max(w, h) / 2.2));
+      // medida total embaixo do número (Matt: "os tamanhos totais dele embaixo")
+      const txt = ptFmt(s.width_mm) + ' × ' + ptFmt(s.height_mm) + ' × ' + ptFmt(s.depth_mm);
+      const tf = fs * 0.72;
+      ctx.font = ptFont(tf, true);
+      const tw = ctx.measureText(txt).width + 8, th = tf * 1.25;
+      const x = (p0.x + p1.x) / 2;
+      let y = Math.min(p0.y, p1.y) + h / 2 - (th + r * 0.2) / 2;
+      const caixa = (yy) => ({ x0: x - Math.max(r, tw / 2), x1: x + Math.max(r, tw / 2), y0: yy - r, y1: yy + r + r * 0.2 + th });
+      const bate = (c) => postos.some((q) => c.x0 < q.x1 + 3 && q.x0 < c.x1 + 3 && c.y0 < q.y1 + 3 && q.y0 < c.y1 + 3);
+      for (let k = 0; k < 14 && bate(caixa(y)); k++) y += (r * 2 + th) * 0.6;
+      postos.push(caixa(y));
+      ptNumberBadge(ctx, x, y, r, num, painel);
+      const ty = y + r + r * 0.2;
+      ctx.save(); ctx.font = ptFont(tf, true); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(x - tw / 2, ty - 2, tw, th);
+      ctx.strokeStyle = painel ? PT_COLOR_PANEL : '#e6007e'; ctx.lineWidth = 1.2; ctx.strokeRect(x - tw / 2, ty - 2, tw, th);
+      ctx.fillStyle = painel ? PT_COLOR_PANEL : '#222'; ctx.fillText(txt, x, ty + tf * 0.08);
+      ctx.restore();
+    });
+  }
+  if (!wallGeo._noLabels && wallGeo._moduleSheet) slots.forEach((s) => {
     const a0 = Number(s.x_mm || 0) / 1000, a1 = a0 + Number(s.width_mm || 0) / 1000;
     const y0 = Number(s.floor_height_mm || 0) / 1000, y1 = y0 + Number(s.height_mm || 0) / 1000;
     const p0 = S(a0, y0), p1 = S(a1, y1);
@@ -1238,16 +1294,37 @@ function ptRenderWall(scene, wallGeo, nums, hideFronts) {
     ptDimChain(ctx, up.map((e) => e.p), { x: 0, y: -1 }, fs * 1.6, fs, { labels: ptChainLabels(segVals(up)) });
   }
   // DIREITA: níveis a partir do piso (base, topo da base, base do aéreo…)
+  // (30/11, Matt: "cotas na direita se sobrepõem e têm marcações que não sei
+  // do que são... não consigo ver o tamanho total do armário alto"): os níveis
+  // saem só dos MÓVEIS (painel/filler/tampo não), níveis a menos de 25 mm
+  // viram um só, e uma 2ª corrente dá a altura total de cada móvel que chega
+  // mais alto que os outros (armário alto/torre).
+  const ehPainel = (s) => PT_PANEL_NAME_RE.test(String((s.module && s.module.name) || '')) || ptIsDecor(s);
+  const moveis = wallGeo._moduleSheet ? slots : slots.filter((s) => !ehPainel(s));
   const levels = new Set([0, Math.round(ceil * 1000)]);
-  slots.forEach((s) => {
+  (moveis.length ? moveis : slots).forEach((s) => {
     const y0 = Math.round(Number(s.floor_height_mm || 0));
     levels.add(y0); levels.add(y0 + Math.round(Number(s.height_mm || 0)));
   });
-  const lv = Array.from(levels).filter((v) => v >= 0 && v <= Math.round(ceil * 1000) + 1).sort((a, b) => a - b);
+  const lv = Array.from(levels).filter((v) => v >= 0 && v <= Math.round(ceil * 1000) + 1).sort((a, b) => a - b)
+    .reduce((acc, v) => { if (!acc.length || v - acc[acc.length - 1] >= 25) acc.push(v); else if (v === Math.round(ceil * 1000)) acc[acc.length - 1] = v; return acc; }, []);
   const sideA = (S(W, 0).x >= S(0, 0).x) ? W : 0; // ponta da parede que fica à direita na tela
   const vPts = lv.map((mm) => S(sideA, mm / 1000)).reverse(); // de cima pra baixo
   const vVals = lv.slice(1).map((v, i) => v - lv[i]).reverse();
-  ptDimChain(ctx, vPts, { x: 1, y: 0 }, fs * 1.8, fs, { labels: ptChainLabels(vVals) });
+  const usedR = ptDimChain(ctx, vPts, { x: 1, y: 0 }, fs * 1.8, fs, { labels: ptChainLabels(vVals) });
+  // altura total de cada móvel de chão que passa de 1 m (só as alturas
+  // diferentes, e só quando a corrente de cima não mostra o total sozinha)
+  if (!wallGeo._moduleSheet && !lateral) {
+    const altos = Array.from(new Set(moveis
+      .filter((s) => Number(s.floor_height_mm || 0) < 60 && Number(s.height_mm || 0) >= 1000)
+      .map((s) => Math.round(Number(s.floor_height_mm || 0) + Number(s.height_mm || 0)))))
+      .filter((t) => lv.filter((v) => v > 0 && v < t).length > 0)   // já tem nível no meio = total não aparece
+      .sort((a, b) => b - a);
+    let off = usedR + fs * 1.4;
+    altos.forEach((t) => {
+      off = ptDimChain(ctx, [S(sideA, t / 1000), S(sideA, 0)], { x: 1, y: 0 }, off, fs, { labels: [ptFmt(t)] }) + fs * 1.2;
+    });
+  }
   // ESQUERDA: pé-direito
   const leftA = sideA === W ? 0 : W;
   if (!wallGeo._island) ptDimChain(ctx, [S(leftA, ceil), S(leftA, 0)], { x: -1, y: 0 }, fs * 1.8, fs, { labels: [ptFmt(ceil * 1000)] });
@@ -1624,6 +1701,18 @@ function ptRenderPlan(scene, walls, nums, islandViews) {
   return out;
 }
 
+// número do módulo na elevação (30/11): círculo cheio, borda branca, número grande
+function ptNumberBadge(ctx, x, y, r, num, painel) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = painel ? PT_COLOR_PANEL : '#e6007e'; ctx.fill();
+  ctx.lineWidth = Math.max(2, r * 0.14); ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  const t = String(num);
+  ctx.font = ptFont(r * (t.length > 2 ? 0.95 : 1.15), true); ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(t, x, y + r * 0.05);
+  ctx.restore();
+}
 function ptBadge(ctx, x, y, r, num, dashed) {
   ctx.save();
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
