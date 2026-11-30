@@ -441,13 +441,22 @@ function ptPieceBoxesForWall(scene, wallGeo, mode) {
     if (!slot || ptIsVisualOnly(slot) || ptIsDecor(slot)) return;
     if (PT_PANEL_NAME_RE.test(String((slot.module && slot.module.name) || ''))) return;
     const cobertas = onlyFronts ? null : ptCoveredFronts(g);
-    const walk = (obj, inFront, interna) => {
+    const walk = (obj, inFront, interna, gav) => {
       const u = obj.userData || {};
       const front = !!inFront || !!u.isFrontPiece;
       if (u.isDecorPiece) return;
       const dentro = !!interna || (!onlyFronts && cobertas.has(obj));
       if (!onlyFronts && u.isFrontPiece && !dentro) return;
       if (u.colorRoleId && (onlyFronts ? /puxador|handle|tirador/i : PT_HIDE_ROLE_RE).test(ptRoleName(u.colorRoleId))) return;
+      // GAVETA DESENHADA PEÇA POR PEÇA (30/11, Matt: "não pode colocar uma gaveta
+      // como ela é? com laterais e stretcher?"): o conjunto da gaveta tem as
+      // peças dentro (laterais, fundo, stretchers) — desce nelas em vez de
+      // tratar o conjunto como uma caixa só; cada peça sai em laranja.
+      if (!onlyFronts && u.pieceInfo && !gav && PT_DRAWER_RE.test(String(u.pieceInfo.reference || ''))) {
+        let temPecas = false;
+        obj.traverse((c) => { if (c !== obj && c.userData && c.userData.pieceInfo) temPecas = true; });
+        if (temPecas) { (obj.children || []).forEach((c) => walk(c, front, dentro, true)); return; }
+      }
       if (u.pieceInfo) {
         if (onlyFronts && !front) return;
         let aMin = Infinity, aMax = -Infinity, yMin = Infinity, yMax = -Infinity, nMin = Infinity, nMax = -Infinity;
@@ -476,14 +485,15 @@ function ptPieceBoxesForWall(scene, wallGeo, mode) {
             // está mostrando, é importante mostrar") — o conjunto da gaveta era
             // só um tracejado fino; agora sai em laranja com o nome.
             if (!onlyFronts && kind === 'solid' && PT_DRAWER_RE.test(String(u.pieceInfo.reference || ''))) kind = 'drawer';
+            if (gav) kind = kind === 'cut' ? 'gcut' : 'gface';   // peça de dentro da gaveta
             out.push({ aMin, aMax, yMin, yMax, nMin, nMax, kind, slotId: ud.slotId });
           }
         }
         return; // a peça é a unidade — não desce nos filhos (arestas etc.)
       }
-      (obj.children || []).forEach((c) => walk(c, front, dentro));
+      (obj.children || []).forEach((c) => walk(c, front, dentro, gav));
     };
-    walk(g, false, false);
+    walk(g, false, false, false);
   });
   return out;
 }
@@ -494,7 +504,7 @@ function ptDrawPieces(ctx, boxes, S, fs) {
     return { x: Math.min(p0.x, p1.x), y: Math.min(p0.y, p1.y), w: Math.abs(p1.x - p0.x), h: Math.abs(p1.y - p0.y) };
   };
   // fundo primeiro (mais longe da câmera), corte por cima
-  const order = { face: 0, solid: 1, cut: 2, drawer: 3, inner: 4 };
+  const order = { face: 0, solid: 1, cut: 2, drawer: 3, gface: 4, gcut: 5, inner: 6 };
   boxes.slice().sort((a, b) => (order[a.kind] - order[b.kind]) || (a.nMin - b.nMin)).forEach((b) => {
     const r = rect(b);
     ctx.save();
@@ -511,6 +521,18 @@ function ptDrawPieces(ctx, boxes, S, fs) {
       // X fino de canto a canto = volume (convenção de desenho de gaveta)
       ctx.lineWidth = 1; ctx.globalAlpha = 0.55;
       ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x + r.w, r.y + r.h); ctx.moveTo(r.x + r.w, r.y); ctx.lineTo(r.x, r.y + r.h); ctx.stroke();
+    } else if (b.kind === 'gface') {
+      // peça da gaveta vista de frente (stretcher da frente/de trás)
+      ctx.fillStyle = '#fbd9a8';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = '#c45f00'; ctx.lineWidth = 1.6;
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+    } else if (b.kind === 'gcut') {
+      // peça da gaveta em corte (laterais, fundo)
+      ctx.fillStyle = '#e07b1a';
+      ctx.fillRect(r.x, r.y, Math.max(r.w, 2), Math.max(r.h, 2));
+      ctx.strokeStyle = '#8a3f00'; ctx.lineWidth = 1.4;
+      ctx.strokeRect(r.x, r.y, Math.max(r.w, 2), Math.max(r.h, 2));
     } else if (b.kind === 'inner') {
       // frente de gaveta interna (atrás da porta) — laranja, por cima de tudo
       ctx.fillStyle = 'rgba(242,150,40,0.45)';
