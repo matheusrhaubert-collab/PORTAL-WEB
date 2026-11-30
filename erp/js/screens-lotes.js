@@ -90,7 +90,38 @@ LOTES_UI.busy = function (btn, on, textOn) {
    #/lotes — listagem
    ============================================================ */
 LOTES_UI.listLoad = async function () {
-  return { batches: await LOTES.batches() };
+  const batches = await LOTES.batches();
+  /* ABAS Em produção / Finalizados (30/11, Matt: "separa o que ta finalizado e
+     entregue do que esta em producao" + "nao quero ver os finalizados quando
+     abro"). Lote FINALIZADO = status concluido/cancelado OU tem pedido e TODOS
+     os pedidos estão entregues ou com coleta liberada. Lote sem pedido fica em
+     produção. Leitura de public.orders com select('*') (coluna pendente não
+     derruba); falhou = tudo fica em produção. */
+  const ids = [];
+  batches.forEach(function (b) { (b.batch_orders || []).forEach(function (r) { if (r.order_id && ids.indexOf(r.order_id) < 0) ids.push(r.order_id); }); });
+  const fim = {};
+  try {
+    for (let i = 0; i < ids.length; i += 150) {
+      const r = await DATA.sb().from('orders').select('*').in('id', ids.slice(i, i + 150));
+      (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); });
+    }
+  } catch (e) { console.warn('[lotes] situação dos pedidos', e); }
+  batches.forEach(function (b) {
+    const os = (b.batch_orders || []).map(function (r) { return r.order_id; }).filter(Boolean);
+    b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return fim[id]; }));
+  });
+  return { batches: batches };
+};
+
+LOTES_UI.abaLista = function (aba) {
+  LOTES_UI._abaLista = aba;
+  document.querySelectorAll('.ll-aba').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-aba') === aba); });
+  document.querySelectorAll('.ll-lote').forEach(function (el) {
+    const fin = el.getAttribute('data-fin') === '1';
+    el.style.display = (aba === 'todos' || (aba === 'fin') === fin) ? '' : 'none';
+  });
+  const vz = document.getElementById('ll-vazio');
+  if (vz) vz.style.display = document.querySelector('.ll-lote:not([style*="none"])') ? 'none' : '';
 };
 
 LOTES_UI.list = function (params, d) {
@@ -110,7 +141,9 @@ LOTES_UI.list = function (params, d) {
     const st = LOTES_UI.BATCH_STATUS[b.status] || LOTES_UI.BATCH_STATUS.planejado;
     const aberto = !!abertos[b.id];
     const num = function (v, rot) { return '<span class="ll-n"><b>' + v + '</b> ' + rot + '</span>'; };
-    return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '">' +
+    const aba = LOTES_UI._abaLista || 'prod';
+    const vis = aba === 'todos' || (aba === 'fin') === !!b._finalizado;
+    return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '" data-fin="' + (b._finalizado ? 1 : 0) + '"' + (vis ? '' : ' style="display:none"') + '>' +
       '<div class="ll-row" onclick="LOTES_UI.abreLinha(\'' + b.id + '\')">' +
         '<span class="ll-code"><a href="#/lotes/' + b.id + '" onclick="event.stopPropagation()">' + UI.esc(b.code) + '</a></span>' +
         '<span class="ll-name" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
@@ -169,7 +202,15 @@ LOTES_UI.list = function (params, d) {
     UI.sourceNote('As peças do lote são explodidas dos PEDIDOS do portal (' +
       '<span class="erp-mono">order_items.breakdown</span> e <span class="erp-mono">cutting_list_items</span>) ' +
       'e congeladas no momento em que o lote é montado. Editar o catálogo depois não muda plano que já foi pro chão de fábrica.') +
-    (d.batches.length ? cards : UI.panel(null,
+    (d.batches.length ? (function () {
+      const aba = LOTES_UI._abaLista || 'prod';
+      const nFin = d.batches.filter(function (b) { return b._finalizado; }).length;
+      const nProd = d.batches.length - nFin;
+      const bt = function (k, rot, n) { return '<button type="button" class="ll-aba' + (aba === k ? ' is-on' : '') + '" data-aba="' + k + '" onclick="LOTES_UI.abaLista(\'' + k + '\')">' + rot + ' <span>' + n + '</span></button>'; };
+      const temVis = d.batches.some(function (b) { return aba === 'todos' || (aba === 'fin') === !!b._finalizado; });
+      return '<div class="ll-abas">' + bt('prod', 'Em produção', nProd) + bt('fin', 'Finalizados e entregues', nFin) + bt('todos', 'Todos', d.batches.length) + '</div>' +
+        cards + '<div id="ll-vazio" class="erp-muted erp-small" style="padding:18px 4px' + (temVis ? ';display:none' : '') + '">Nenhum lote nesta aba.</div>';
+    })() : UI.panel(null,
       '<div class="erp-empty"><div class="erp-strong">Nenhum lote ainda.</div>' +
       '<div class="erp-muted erp-small" style="margin:8px 0 14px">Um lote nasce escolhendo os pedidos que vão ser cortados juntos.</div>' +
       '<a class="erp-btn" href="#/lotes/novo">Criar o primeiro lote</a></div>'));
@@ -2040,7 +2081,8 @@ LOTES_UI._num = function (v, casas) { return Number(v || 0).toFixed(casas).repla
 LOTES_UI._cssLista = function () {
   if (document.getElementById('ll-css')) return;
   const st = document.createElement('style'); st.id = 'll-css';
-  st.textContent = '.ll-lote{background:#fff;border:1px solid #e6e1d8;border-radius:10px;margin-bottom:6px}.ll-lote.is-on{border-color:#cdbfae;box-shadow:0 2px 10px rgba(0,0,0,.05)}' +
+  st.textContent = '.ll-abas{display:flex;gap:4px;border-bottom:1px solid #e6e1d8;margin:4px 0 12px}.ll-aba{background:none;border:0;border-bottom:3px solid transparent;padding:9px 16px;font-size:14px;color:#7a7066;cursor:pointer;margin-bottom:-1px}.ll-aba span{display:inline-block;min-width:20px;padding:1px 7px;border-radius:10px;background:#efeae2;color:#6b6157;font-size:12px;margin-left:4px}.ll-aba.is-on{color:#3a332a;font-weight:600;border-bottom-color:#8b5a35}.ll-aba.is-on span{background:#8b5a35;color:#fff}' +
+    '.ll-lote{background:#fff;border:1px solid #e6e1d8;border-radius:10px;margin-bottom:6px}.ll-lote.is-on{border-color:#cdbfae;box-shadow:0 2px 10px rgba(0,0,0,.05)}' +
     '.ll-row{display:flex;align-items:center;gap:14px;padding:8px 12px;cursor:pointer;white-space:nowrap}.ll-row:hover{background:#faf7f2;border-radius:10px}' +
     '.ll-code{font-weight:700;width:96px;flex:none}.ll-name{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;font-size:13px}.ll-date{width:84px;flex:none;font-size:12px}' +
     '.ll-n{width:86px;flex:none;font-size:12px;color:#766f64;text-align:right}.ll-n b{color:#2b2621;font-size:14px}.ll-pills{display:flex;gap:6px;flex:none;width:210px;justify-content:flex-end}' +
