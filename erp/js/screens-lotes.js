@@ -110,6 +110,20 @@ LOTES_UI.listLoad = async function () {
     const os = (b.batch_orders || []).map(function (r) { return r.order_id; }).filter(Boolean);
     b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return fim[id]; }));
   });
+  /* PEÇAS APONTADAS por lote (30/11, Matt: "quero mais 2 colunas, quantas
+     peças já apontadas e quantas faltam de cada lote, com totais embaixo").
+     Conta erp.piece_scans por batch_id (1 linha = 1 unidade apontada),
+     paginando de 1000 em 1000. Falhou = fica sem número ('—'). */
+  try {
+    const erp = LOTES.erp(); const ap = {}; let ok = true;
+    for (let de = 0; de < 200000; de += 1000) {
+      const r = await erp.from('piece_scans').select('batch_id').range(de, de + 999);
+      if (r.error) { ok = false; console.warn('[lotes] apontadas', r.error); break; }
+      (r.data || []).forEach(function (x) { ap[x.batch_id] = (ap[x.batch_id] || 0) + 1; });
+      if ((r.data || []).length < 1000) break;
+    }
+    if (ok) batches.forEach(function (b) { b._apont = ap[b.id] || 0; });
+  } catch (e) { console.warn('[lotes] apontadas', e); }
   return { batches: batches };
 };
 
@@ -122,6 +136,39 @@ LOTES_UI.abaLista = function (aba) {
   });
   const vz = document.getElementById('ll-vazio');
   if (vz) vz.style.display = document.querySelector('.ll-lote:not([style*="none"])') ? 'none' : '';
+  LOTES_UI._llTotalAtualiza();
+};
+
+/* Linha de TOTAL da lista de lotes (30/11): soma só os lotes visíveis na aba
+   (pedidos, peças, apontadas, faltam, chapas). Lida dos data-* de cada linha. */
+LOTES_UI._llTotalHtml = function () {
+  setTimeout(LOTES_UI._llTotalAtualiza, 0);
+  return '<div class="ll-total" id="ll-total"></div>';
+};
+LOTES_UI._llTotalAtualiza = function () {
+  const el = document.getElementById('ll-total'); if (!el) return;
+  const vis = Array.prototype.filter.call(document.querySelectorAll('.ll-lote'), function (x) { return x.style.display !== 'none'; });
+  if (!vis.length) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  let ped = 0, pc = 0, ap = 0, ft = 0, ch = 0, semAp = false;
+  vis.forEach(function (x) {
+    ped += Number(x.getAttribute('data-ped')) || 0;
+    pc += Number(x.getAttribute('data-pc')) || 0;
+    if (x.getAttribute('data-ap') === '') semAp = true;
+    ap += Number(x.getAttribute('data-ap')) || 0;
+    ft += Number(x.getAttribute('data-ft')) || 0;
+    ch += Number(x.getAttribute('data-ch')) || 0;
+  });
+  const f = function (v) { return Number(v).toLocaleString('pt-BR'); };
+  const n = function (v, rot, cls) { return '<span class="ll-n' + (cls || '') + '"><b>' + v + '</b> ' + rot + '</span>'; };
+  el.innerHTML = '<div class="ll-row" style="cursor:default">' +
+    '<span class="ll-code">Total</span>' +
+    '<span class="ll-name erp-muted">' + vis.length + ' lote' + (vis.length === 1 ? '' : 's') + '</span>' +
+    '<span class="ll-date"></span>' +
+    n(f(ped), 'ped.') + n(f(pc), 'peças') +
+    n(semAp ? '—' : f(ap), 'apont.', ' ll-ap') + n(semAp ? '—' : f(ft), 'faltam', ' ll-ft') +
+    n(f(ch), 'chapas') +
+    '<span class="ll-pills"></span><span class="ll-more" style="visibility:hidden"></span></div>';
 };
 
 LOTES_UI.list = function (params, d) {
@@ -143,13 +190,20 @@ LOTES_UI.list = function (params, d) {
     const num = function (v, rot) { return '<span class="ll-n"><b>' + v + '</b> ' + rot + '</span>'; };
     const aba = LOTES_UI._abaLista || 'prod';
     const vis = aba === 'todos' || (aba === 'fin') === !!b._finalizado;
-    return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '" data-fin="' + (b._finalizado ? 1 : 0) + '"' + (vis ? '' : ' style="display:none"') + '>' +
+    const temAp = typeof b._apont === 'number';
+    const apont = temAp ? Math.min(b._apont, pieces) : null;
+    const falta = temAp ? Math.max(0, pieces - b._apont) : null;
+    return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '" data-fin="' + (b._finalizado ? 1 : 0) + '"' +
+      ' data-ped="' + (b.batch_orders || []).length + '" data-pc="' + pieces + '" data-ap="' + (temAp ? apont : '') + '" data-ft="' + (temAp ? falta : '') + '" data-ch="' + (last ? (last.total_sheets || 0) : 0) + '"' +
+      (vis ? '' : ' style="display:none"') + '>' +
       '<div class="ll-row" onclick="LOTES_UI.abreLinha(\'' + b.id + '\')">' +
         '<span class="ll-code"><a href="#/lotes/' + b.id + '" onclick="event.stopPropagation()">' + UI.esc(b.code) + '</a></span>' +
         '<span class="ll-name" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
         '<span class="ll-date erp-muted">' + UI.date(b.created_at) + '</span>' +
         num((b.batch_orders || []).length, 'ped.') +
         num(pieces, 'peças') +
+        '<span class="ll-n ll-ap"><b>' + (temAp ? apont : '—') + '</b> apont.</span>' +
+        '<span class="ll-n ll-ft' + (temAp && falta === 0 && pieces > 0 ? ' is-zero' : '') + '"><b>' + (temAp ? falta : '—') + '</b> faltam</span>' +
         num(last ? last.total_sheets : '—', 'chapas') +
         '<span class="ll-pills">' +
           (last ? UI.pill('✓ plano v' + last.version, 'erp-pill-ok') : UI.pill('sem plano', 'erp-pill-warn')) +
@@ -209,7 +263,7 @@ LOTES_UI.list = function (params, d) {
       const bt = function (k, rot, n) { return '<button type="button" class="ll-aba' + (aba === k ? ' is-on' : '') + '" data-aba="' + k + '" onclick="LOTES_UI.abaLista(\'' + k + '\')">' + rot + ' <span>' + n + '</span></button>'; };
       const temVis = d.batches.some(function (b) { return aba === 'todos' || (aba === 'fin') === !!b._finalizado; });
       return '<div class="ll-abas">' + bt('prod', 'Em produção', nProd) + bt('fin', 'Finalizados e entregues', nFin) + bt('todos', 'Todos', d.batches.length) + '</div>' +
-        cards + '<div id="ll-vazio" class="erp-muted erp-small" style="padding:18px 4px' + (temVis ? ';display:none' : '') + '">Nenhum lote nesta aba.</div>';
+        cards + LOTES_UI._llTotalHtml() + '<div id="ll-vazio" class="erp-muted erp-small" style="padding:18px 4px' + (temVis ? ';display:none' : '') + '">Nenhum lote nesta aba.</div>';
     })() : UI.panel(null,
       '<div class="erp-empty"><div class="erp-strong">Nenhum lote ainda.</div>' +
       '<div class="erp-muted erp-small" style="margin:8px 0 14px">Um lote nasce escolhendo os pedidos que vão ser cortados juntos.</div>' +
@@ -2089,6 +2143,8 @@ LOTES_UI._cssLista = function () {
     '.ll-more{flex:none;width:30px;height:26px;border:1px solid #cfc7ba;background:#fff;color:#3a332a;border-radius:6px;cursor:pointer;padding:0;font-size:12px;line-height:1}.ll-lote.is-on .ll-more{background:#3a332a;color:#fff}' +
     '.ll-det{padding:10px 12px 12px;border-top:1px solid #f0ebe3}.ll-peds{margin-top:12px}.ll-peds .erp-table td,.ll-peds .erp-table th{padding:6px 8px;font-size:12.5px}' +
     '.ll-bar{display:inline-block;width:70px;height:6px;border-radius:3px;background:#ece7de;vertical-align:middle;margin-left:6px;overflow:hidden}.ll-bar i{display:block;height:100%;background:#2c6440}' +
+    '.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
+    '.ll-total{border-top:2px solid #3a332a;margin-top:4px;background:#f6f2ec;border-radius:0 0 10px 10px}.ll-total .ll-row:hover{background:none}.ll-total .ll-code{font-size:14px}' +
     '@media(max-width:1100px){.ll-date,.ll-name{display:none}}';
   document.head.appendChild(st);
 };
