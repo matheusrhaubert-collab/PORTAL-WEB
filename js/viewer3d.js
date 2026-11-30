@@ -1264,6 +1264,18 @@ const Viewer3D = (function () {
     if (w === fino) return false;
     return true;
   }
+  // Peça LIVRE com veio de uso (grain_dir): as medidas da FACE GRANDE, na
+  // ordem (U, V) do giro do UV da peça livre — deitada (h fina) U=w V=d; de
+  // frente (d fina) U=w V=h; de lado (w fina) U=d V=h. 29/11: a prateleira do
+  // meio/cabide da asa esquerda do closet canto 90° (papel 'free', deitada)
+  // recebia (w, h) e o 'comprimento' saía na largura.
+  function faceLivreUV(part, w, h, d) {
+    if (!(part && (part.grain_dir === 'comprimento' || part.grain_dir === 'largura'))) return [w, h];
+    const fino = Math.min(w, h, d);
+    if (h === fino) return [w, d];
+    if (w === fino) return [d, h];
+    return [w, h];
+  }
   function resolveGrainRotate(part, uM, vM, fallback) {
     // `veio_declarado` (gravado por LayoutEngine.validar, ver
     // js/layout-engine.js) é o veio COMO ESTÁ NO CADASTRO, guardado antes de
@@ -4127,7 +4139,7 @@ const Viewer3D = (function () {
       // na migration 026) volta a seguir o `positioning` CADASTRADO — rodapé
       // que precise sair deitado tem que estar como 'horizontal' no admin.
       // O MECANISMO continua o mesmo (girar o UV da geometria, não a textura).
-      if (resolveGrainRotate(part, w, h, false)) {
+      if (resolveGrainRotate(part, faceLivreUV(part, w, h, d)[0], faceLivreUV(part, w, h, d)[1], false)) {
         rotateGeometryUV90(geometry);
       }
       // Giro de canto (migration 067) — troca w<->d só na conta de POSIÇÃO

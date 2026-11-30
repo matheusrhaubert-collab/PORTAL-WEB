@@ -284,6 +284,18 @@ const Photoreal = (() => {
     if (w === fino) return false;
     return true;
   }
+  // Peça LIVRE com veio de uso (grain_dir): as medidas da FACE GRANDE, na
+  // ordem (U, V) do giro do UV da peça livre — deitada (h fina) U=w V=d; de
+  // frente (d fina) U=w V=h; de lado (w fina) U=d V=h. 29/11: a prateleira do
+  // meio/cabide da asa esquerda do closet canto 90° (papel 'free', deitada)
+  // recebia (w, h) e o 'comprimento' saía na largura.
+  function faceLivreUV(part, w, h, d) {
+    if (!(part && (part.grain_dir === 'comprimento' || part.grain_dir === 'largura'))) return [w, h];
+    const fino = Math.min(w, h, d);
+    if (h === fino) return [w, d];
+    if (w === fino) return [d, h];
+    return [w, h];
+  }
   function resolveGrainRotate(part, uM, vM, fallback) {
     // `veio_declarado` (gravado por LayoutEngine.validar, ver
     // js/layout-engine.js) é o veio COMO ESTÁ NO CADASTRO, guardado antes de
@@ -2193,7 +2205,7 @@ const Photoreal = (() => {
       const rotY = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
       const swap = rotY === 90 || rotY === 270;
       const fw = swap ? d : w, fd = swap ? w : d;
-      const objFree = emitInto(parentGroup, content, part.color, -W / 2 + fw / 2 + offX, h / 2 + offY + legH, -D / 2 + fd / 2 + offZ, resolveGrainRotate(part, w, h, false));
+      const objFree = emitInto(parentGroup, content, part.color, -W / 2 + fw / 2 + offX, h / 2 + offY + legH, -D / 2 + fd / 2 + offZ, resolveGrainRotate(part, faceLivreUV(part, w, h, d)[0], faceLivreUV(part, w, h, d)[1], false));
     }
     // 'other' -> não desenha (igual viewer3d.js).
   }
