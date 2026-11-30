@@ -466,7 +466,7 @@ LOTES.explodeOrders = async function (orderIds) {
     }
     let mcs;
     try {
-      mcs = await emBlocos('module_components', 'id, component_id, position_role, tilt_angle_deg', todosIds);
+      mcs = await emBlocos('module_components', 'id, component_id, position_role, tilt_angle_deg, grain_dir', todosIds);
     } catch (e) { // banco sem a coluna (anterior à migration 066): segue sem inclinação do conjunto
       mcs = await emBlocos('module_components', 'id, component_id, position_role', todosIds);
     }
@@ -491,7 +491,8 @@ LOTES.explodeOrders = async function (orderIds) {
       if (tl) compTilt[m.id] = tl;
       if (pairByComp[m.component_id]) compPair[m.id] = pairByComp[m.component_id];
       const v = veioByComp[m.component_id];
-      if (v) compVeio[m.id] = Object.assign({}, v, { position_role: m.position_role || v.position_role || 'other' });
+      // grain_dir = veio de uso da linha (29/11, closet canto 90°) — Pricing.grainAxisForPiece respeita
+      if (v) compVeio[m.id] = Object.assign({}, v, { position_role: m.position_role || v.position_role || 'other', grain_dir: m.grain_dir || null });
     });
   }
   // Eixo do veio: recalculado do cadastro ATUAL (regra corrigida em 09/10)

@@ -1276,6 +1276,11 @@ const Viewer3D = (function () {
     // Veio forçado por módulo (15/11, Pricing.applyVeioFrentes) vence tudo.
     if (part && part.veio_forcado === 'horizontal') return true;
     if (part && part.veio_forcado === 'vertical') return false;
+    // Veio de uso da linha do módulo (grain_dir, 29/11 — closet canto 90°):
+    // 'comprimento' = veio no lado maior da face, 'largura' = no menor.
+    // Mesma regra de Pricing.grainAxisForPiece (corte) e do .ban.
+    if (part && part.grain_dir === 'comprimento') return uM >= vM;
+    if (part && part.grain_dir === 'largura') return uM < vM;
     const veio = part && (part.veio_declarado != null ? part.veio_declarado : part.veio);
     const papel = (part && part.position_role) || 'other';
     // DIAGNÓSTICO (2026-09-11, mesmo padrão de window.__legnoDebugPick/

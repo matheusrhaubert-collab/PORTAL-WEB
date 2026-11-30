@@ -354,6 +354,14 @@
     // vence cadastro, positioning e formato.
     if (piece && piece.veio_forcado === 'horizontal') return eixo(true);
     if (piece && piece.veio_forcado === 'vertical') return eixo(false);
+    // VEIO DE USO da linha do módulo (module_components.grain_dir, migration
+    // 105). 29/11, Matt: bases/prateleiras da asa esquerda do Closet Canto 90°
+    // (marcadas 'comprimento' na 300) saíam com o veio na largura no 3D e no
+    // corte — só a fita e o .ban liam a marca. 'comprimento' = lado maior
+    // (mesma convenção do .ban, drilling.js veioEixo), 'largura' = o outro.
+    const gd = piece && piece.grain_dir;
+    if (gd === 'comprimento') return m.cKey;
+    if (gd === 'largura') return m.lKey;
     const pelaPos = function () {
       if (positioning === 'horizontal' || positioning === 'horizontal_no_plano') return eixo(true);
       if (positioning === 'vertical' || positioning === 'vertical_no_plano') return eixo(false);
