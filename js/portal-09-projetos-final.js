@@ -940,6 +940,9 @@ async function loadProjectFavoritesList() {
   //    caso 1. O cache é re-gravado ao salvar (saveProjectFavorite) e ao
   //    abrir (restoreFavoriteProject) o projeto.
   const legacySpans = [];
+  // 30/11: desconto/margem relidos do banco antes de desenhar os valores
+  // (mesma base da Central — ver ensurePricingConfigFresh, portal-05)
+  if (typeof ensurePricingConfigFresh === 'function') { try { await ensurePricingConfigFresh(); } catch (e) { /* segue */ } }
   totalSpans.forEach(({ el, slots, proj }) => {
     if (!el) return;
     if (proj.cached_value_usd !== null && proj.cached_value_usd !== undefined) {

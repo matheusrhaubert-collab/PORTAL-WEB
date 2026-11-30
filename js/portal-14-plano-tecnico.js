@@ -1070,7 +1070,13 @@ function ptBlockViews(scene, walls) {
       const v = ptBlockView(scene, walls, idsDoLado(lado), lado.dir);
       if (!v) return;
       // costas: lado oposto com porta → mesma página
-      const oi = lados.findIndex((o, k) => !feitos.has(k) && o.dir.dot(lado.dir) < -PT_SAME_DIR_DOT);
+      // COSTAS só quando os dois lados estão de COSTAS um pro outro e se tocam
+      // (ilha com porta dos dois lados). Num closet em U os braços da esquerda
+      // e da direita ficam DE FRENTE um pro outro — cada um ganha a sua vista
+      // (30/11, Matt: "closet com mais de 2 walls só aparecia wall 1 e wall 2").
+      const pos = (l) => l.membros.reduce((t, it) => t + ((it.box.min.x + it.box.max.x) / 2) * lado.dir.x + ((it.box.min.z + it.box.max.z) / 2) * lado.dir.z, 0) / l.membros.length;
+      const oi = lados.findIndex((o, k) => !feitos.has(k) && o.dir.dot(lado.dir) < -PT_SAME_DIR_DOT
+        && pos(lado) > pos(o) && lado.membros.some((m) => o.membros.some((x) => toca(m, x))));
       if (oi >= 0) {
         feitos.add(oi);
         const vb = ptBlockView(scene, walls, idsDoLado(lados[oi]), lados[oi].dir);

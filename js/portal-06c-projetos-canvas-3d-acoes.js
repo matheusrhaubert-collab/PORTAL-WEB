@@ -1777,7 +1777,10 @@ function renderProjectSummary() {
   const finalCostRow = document.getElementById('po-proj-total-final-cost-row');
   if (finalCostRow) {
     const finalCost = computeCustoBase(summaryTotal);
-    const showFinalCost = Math.abs(finalCost - summaryTotal) >= 0.005;
+    // 30/11 (Matt: "não quero que os vendedores vejam nem o desconto nem o valor
+    // com desconto do dealer"): vendedor herda o desconto da loja (265), então
+    // esta linha passava a aparecer pra ele — nunca mostra pro vendedor
+    const showFinalCost = !isSellerAccount() && Math.abs(finalCost - summaryTotal) >= 0.005;
     finalCostRow.style.display = showFinalCost ? '' : 'none';
     if (showFinalCost) setText('po-proj-total-final-cost', formatMoney(finalCost));
   }

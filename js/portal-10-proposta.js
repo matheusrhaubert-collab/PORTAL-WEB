@@ -1590,10 +1590,17 @@ function proposalSpecDoProjeto() {
     (res.hardware || []).forEach((h) => { if (h && h.name) add(spec.ferragem, h.name, h.qty, h.unit || 'un'); });
     Object.keys(slot.colorsByRole || {}).forEach((roleId) => {
       const c = slot.colorsByRole[roleId]; if (!c || !c.name) return;
-      const papel = (papeis.find((x) => x.id === roleId) || {}).name || '—';
-      const k = papel + '|' + c.name;
+      const papelCru = (papeis.find((x) => x.id === roleId) || {}).name || '—';
+      // nome do papel na língua da tela (30/11: "escritas em português na proposta em inglês")
+      const papel = (typeof I18n !== 'undefined' && I18n.role) ? I18n.role(papelCru) : papelCru;
+      // ROD = cabide: sai SEMPRE preto fosco no 3D, qualquer cor gravada no papel (30/11, Matt: "o rod é padrão preto matte")
+      const ehRod = /^rod$|cabide|varão|varao|hanging/i.test(papelCru);
+      const nomeCor = ehRod ? proposalTrNome('Matte black') : c.name;
+      const k = papel + '|' + nomeCor;
       if (coresVistas[k]) return; coresVistas[k] = 1;
-      spec.cores.push({ papel, nome: c.name, hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
+      spec.cores.push(ehRod
+        ? { papel, nome: nomeCor, hex: '#1f1f1f', tex: null, vidro: false, metal: false }
+        : { papel, nome: c.name, hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
     });
   });
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
@@ -1609,7 +1616,46 @@ function proposalSpecDoProjeto() {
       spec.fotos[nome] = m.code ? 'assets/handles/' + m.code + '.jpg' : ((typeof projectHandleFotoUrl === 'function' && projectHandleFotoUrl(m)) || null);
     });
   } catch (e) { /* sem fotos: segue em texto */ }
+  // ITENS CADASTRADOS EM PORTUGUÊS (30/11): troca o nome na hora de mostrar,
+  // na língua da tela (o cadastro continua como está — é o que a fábrica usa)
+  ['comprados', 'ferragem', 'dobradicas', 'gavetas', 'fotos'].forEach((campo) => {
+    const velho = spec[campo] || {}, novo = {};
+    Object.keys(velho).forEach((k) => {
+      const t = proposalTrNome(k);
+      if (novo[t] && typeof novo[t] === 'object' && typeof velho[k] === 'object') novo[t].qty += velho[k].qty;
+      else novo[t] = velho[k];
+    });
+    spec[campo] = novo;
+  });
   return spec;
+}
+// Tradução de nomes de itens cadastrados em português (só exibição).
+// pt = devolve como está. Item novo em português = 1 linha a mais aqui.
+const PROPOSAL_NOMES_TR = [
+  [/^Matte black$/i, { pt: 'Preto fosco', en: 'Matte black', es: 'Negro mate' }],
+  [/^Cabide \(metro\)$/i, { en: 'Closet rod (per meter)', es: 'Barra de colgar (por metro)' }],
+  [/^Kit suporte cabide/i, { en: 'Closet rod support kit', es: 'Kit de soportes de barra' }],
+  [/^Suporte de prateleira VB/i, { en: 'Shelf support pin (VB)', es: 'Soporte de estante (VB)' }],
+  [/^Suporte em L p\/ cabide oval/i, { en: 'L bracket for oval closet rod (90° corner)', es: 'Soporte en L para barra oval (esquina 90°)' }],
+  [/^Pino minifix/i, { en: 'Minifix bolt', es: 'Perno minifix' }],
+  [/^Tambor minifix/i, { en: 'Minifix cam', es: 'Excéntrica minifix' }],
+  [/^Cavilha 8 ?mm/i, { en: '8 mm wood dowel', es: 'Tarugo de madera 8 mm' }],
+  [/^Cavilha/i, { en: 'Wood dowel', es: 'Tarugo de madera' }],
+  [/^Dobradiça 165°/i, { en: '165° soft-close hinge', es: 'Bisagra 165° cierre suave' }],
+  [/^Dobradiça 135°/i, { en: '135° soft-close hinge (45° corner)', es: 'Bisagra 135° cierre suave (esquina 45°)' }],
+  [/^Dobradiça/i, { en: 'Hinge', es: 'Bisagra' }],
+  [/^Pé plástico|^Pés plásticos/i, { en: 'Plastic leg', es: 'Pata plástica' }],
+  [/^Puxador/i, { en: 'Handle', es: 'Tirador' }]
+];
+function proposalTrNome(nome) {
+  const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
+  let s = String(nome || '');
+  // "Rovero — alça 160 mm black": só a palavra em português do meio
+  if (lg !== 'pt') s = s.replace(/\balça\b/gi, lg === 'es' ? 'asa' : 'bar pull').replace(/\bpreto\b/gi, lg === 'es' ? 'negro' : 'black').replace(/\bdourado\b/gi, lg === 'es' ? 'dorado' : 'gold');
+  for (const [re, t] of PROPOSAL_NOMES_TR) {
+    if (re.test(s)) return t[lg] || (lg === 'pt' ? s : s);
+  }
+  return s;
 }
 // Foto → dataURL (jsPDF só desenha imagem carregada). Falhou = sem foto.
 async function proposalFotoDataUrl(url) {

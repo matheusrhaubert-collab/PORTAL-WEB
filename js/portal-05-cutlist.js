@@ -146,10 +146,39 @@ let resolvedDisplayMarginPct = 0;
 async function resolveDisplayMarginPct() {
   try {
     const { data, error } = await supabaseClient.rpc('get_display_resale_margin_pct');
-    resolvedDisplayMarginPct = (!error && Number.isFinite(Number(data)) && Number(data) > 0) ? Number(data) : 0;
-  } catch (err) {
-    resolvedDisplayMarginPct = 0;
-  }
+    // 30/11: erro de rede/RPC mantém o valor que já tinha (antes zerava a
+    // margem e o preço ficava errado até recarregar)
+    if (!error && data != null && Number.isFinite(Number(data))) resolvedDisplayMarginPct = Number(data) > 0 ? Number(data) : 0;
+  } catch (err) { /* mantém o que tinha */ }
+}
+
+// CONFIG DE PREÇO SEMPRE DO BANCO (30/11, caso decorgazing: vendedor via nos
+// cartões "Value:" tabela × 1,25 — sem o desconto de fábrica da loja e com
+// outra margem — enquanto a Central mostrava o certo). Antes de desenhar
+// qualquer lista de preços (cartões de projeto, Central), relê do banco o
+// desconto/margem/extras de quem está logado e só então calcula. Uma leitura
+// vale 30 s (várias listas na mesma hora não repetem a consulta).
+let pricingFreshPromise = null;
+let pricingFreshAt = 0;
+function ensurePricingConfigFresh(force) {
+  if (!currentUser) return Promise.resolve();
+  if (!force && pricingFreshPromise && Date.now() - pricingFreshAt < 30000) return pricingFreshPromise;
+  pricingFreshAt = Date.now();
+  pricingFreshPromise = (async () => {
+    try {
+      // perfil: desconto de fábrica do dealer pode ter mudado depois do login
+      const { data: me } = await supabaseClient.from('user_profiles')
+        .select('role, factory_discount_pct, resale_margin_pct, parent_dealer_user_id')
+        .eq('user_id', currentUser.id).maybeSingle();
+      if (me && currentUserProfile) Object.assign(currentUserProfile, me);
+    } catch (e) { /* segue com o perfil do login */ }
+    await Promise.all([
+      resolveDisplayMarginPct(),
+      loadSellerPricingConfig(),
+      (typeof hasDealerTools === 'function' && hasDealerTools()) ? loadDealerPricingConfig() : null
+    ].map((p) => Promise.resolve(p).catch(() => null)));
+  })();
+  return pricingFreshPromise;
 }
 
 function getResaleMarginPct() {

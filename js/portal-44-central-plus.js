@@ -807,6 +807,8 @@ async function cxMoveOrders(ids, destino) {
 // Extras de outro dealer só aparecem se o RLS deixar ler (migration 314 = admin).
 async function cxLoadPricing(s, descConta) {
   const sb = supabaseClient;
+  // 30/11: a linha "minha" usa os getters do portal — relê a config do banco antes
+  if (typeof ensurePricingConfigFresh === 'function') { try { await ensurePricingConfigFresh(); } catch (e) { /* segue */ } }
   const meuId = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null;
   const prof = {};
   const busca = async (ids) => {
