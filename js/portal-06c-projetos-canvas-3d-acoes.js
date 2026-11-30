@@ -468,6 +468,46 @@ function nudgeProjectFloorSlotRotation(slot, axis, deltaDeg) {
 // axisKey: 'x'|'y'|'z'. side: 'near' (rótulo da esquerda/frente/chão) ou
 // 'far' (direita/fundo/teto) — 'z' de módulo de PAREDE só tem 'near' (é
 // ajuste fino, sem "parede oposta" definida pro layout de paredes livres).
+// CENTRALIZAR CONSIDERANDO AS COLISÕES (29/11, Matt: "quero centralizar
+// considerando as colisões, no meio dos dois cabinets"). Módulo de PAREDE:
+// o espaço livre do eixo vai do vizinho mais perto de cada lado (mesma
+// parede, mesma camada — projectSameWallLayer — e que cruza o móvel no outro
+// eixo) ou, sem vizinho, até o limite da parede/chão/teto. Devolve o valor
+// do lado 'near' (o mesmo que o campo da esquerda/chão) que deixa as duas
+// folgas iguais. Ilha no chão: meio do ambiente (limites do campo).
+function projectSlotCenterNearMm(slot, axisKey, nearAtual, farAtual) {
+  const metade = (nearAtual + farAtual) / 2;
+  if (isFloorSlot(slot) || (axisKey !== 'x' && axisKey !== 'y')) return metade;
+  const x = Number(slot.x_mm || 0), w = Number(slot.width_mm || 0);
+  const y = Number(slot.floor_height_mm || 0), h = Number(slot.height_mm || 0);
+  const EPS = 1;
+  const vizinhos = projectSlotsSameWallExcluding(slot).filter((s) => !s.oculto
+    && !(s.module && (s.module.is_decoration || s.module.visual_only))
+    && (typeof projectSameWallLayer !== 'function' || projectSameWallLayer(slot, s)));
+  if (axisKey === 'x') {
+    const b = projectWallSlotXBoundsMm(slot);
+    let lo = b.min, hi = b.max + w;
+    vizinhos.forEach((s) => {
+      const sy = Number(s.floor_height_mm || 0), sh = Number(s.height_mm || 0);
+      if (!(sy < y + h - EPS && sy + sh > y + EPS)) return; // não cruza na altura
+      const sx = Number(s.x_mm || 0), sr = sx + Number(s.width_mm || 0);
+      if (sr <= x + EPS) lo = Math.max(lo, sr);
+      else if (sx >= x + w - EPS) hi = Math.min(hi, sx);
+    });
+    return (lo + (hi - lo - w) / 2) - b.min;
+  }
+  const maxY = projectSlotMaxFloorHeightMm(slot.height_mm, slot.module, slot);
+  let lo = 0, hi = maxY + h;
+  vizinhos.forEach((s) => {
+    const sx = Number(s.x_mm || 0), sw = Number(s.width_mm || 0);
+    if (!(sx < x + w - EPS && sx + sw > x + EPS)) return; // não cruza na largura
+    const sy = Number(s.floor_height_mm || 0), st = sy + Number(s.height_mm || 0);
+    if (st <= y + EPS) lo = Math.max(lo, st);
+    else if (sy >= y + h - EPS) hi = Math.min(hi, sy);
+  });
+  return lo + (hi - lo - h) / 2;
+}
+
 function setProjectSlotPositionFromSide(slot, axisKey, side, mmValue) {
   const v = Number(mmValue) || 0;
   if (isFloorSlot(slot)) {
@@ -1195,10 +1235,14 @@ function renderProjectConfigPanel() {
       </span>
     </span>
   `;
-  const posCenterBtn = (axisKey, near, far) => `<button type="button" class="po-pos-center" data-pos-center="${axisKey}" data-near="${near}" data-far="${far}"
-      title="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}" aria-label="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}"${Math.abs(near - far) < 0.5 ? ' disabled' : ''}>
+  const posCenterBtn = (axisKey, near, far) => {
+    let alvo = (near + far) / 2;
+    try { alvo = projectSlotCenterNearMm(slot, axisKey, near, far); } catch (e) { /* cai no meio simples */ }
+    return `<button type="button" class="po-pos-center" data-pos-center="${axisKey}" data-alvo="${alvo}"
+      title="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}" aria-label="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}"${Math.abs(near - alvo) < 0.5 ? ' disabled' : ''}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M3 12h6"/><path d="M6 9l3 3-3 3"/><path d="M21 12h-6"/><path d="M18 9l-3 3 3 3"/></svg>
     </button>`;
+  };
   const posAxisRow = (axisLabel, near, far, fieldsHtml) => `
     <div class="po-proj-position-axis po-pos-ax-${axisLabel.toLowerCase()}${far == null ? ' po-pos-single' : ''}">
       <span class="po-proj-position-axis-label">${axisLabel}</span>
@@ -1472,9 +1516,9 @@ function renderProjectConfigPanel() {
   // digitado (colisão/limites de sempre em setProjectSlotPositionFromSide).
   panel.querySelectorAll('.po-pos-center').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const near = Number(btn.dataset.near), far = Number(btn.dataset.far);
-      if (!isFinite(near) || !isFinite(far)) return;
-      setProjectSlotPositionFromSide(slot, btn.dataset.posCenter, 'near', (near + far) / 2);
+      const alvo = Number(btn.dataset.alvo);
+      if (!isFinite(alvo)) return;
+      setProjectSlotPositionFromSide(slot, btn.dataset.posCenter, 'near', alvo);
     });
   });
   // Dropdown de SKU (eixo travado com preset cadastrado, ver dimRow acima) —
