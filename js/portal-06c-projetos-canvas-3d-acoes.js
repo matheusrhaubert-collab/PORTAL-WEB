@@ -476,36 +476,50 @@ function nudgeProjectFloorSlotRotation(slot, axis, deltaDeg) {
 // do lado 'near' (o mesmo que o campo da esquerda/chão) que deixa as duas
 // folgas iguais. Ilha no chão: meio do ambiente (limites do campo).
 function projectSlotCenterNearMm(slot, axisKey, nearAtual, farAtual) {
+  // 2ª rodada (29/11, Matt: "se um módulo estiver na parede e outro no chão
+  // ele não considera colisão"): usa a MESMA régua 3D da colisão do arraste
+  // (projectSlotCollisionBox3D × projectAllOtherSlotWorldBoxes: módulo de
+  // parede, solto no chão, painel e outras paredes). Varre o eixo inteiro,
+  // acha o trecho livre onde o móvel está (ou o mais perto, se ele já estiver
+  // sobreposto) e devolve o meio dele, no valor do lado 'near'.
   const metade = (nearAtual + farAtual) / 2;
-  if (isFloorSlot(slot) || (axisKey !== 'x' && axisKey !== 'y')) return metade;
-  const x = Number(slot.x_mm || 0), w = Number(slot.width_mm || 0);
-  const y = Number(slot.floor_height_mm || 0), h = Number(slot.height_mm || 0);
-  const EPS = 1;
-  const vizinhos = projectSlotsSameWallExcluding(slot).filter((s) => !s.oculto
-    && !(s.module && (s.module.is_decoration || s.module.visual_only))
-    && (typeof projectSameWallLayer !== 'function' || projectSameWallLayer(slot, s)));
-  if (axisKey === 'x') {
+  if (typeof projectAllOtherSlotWorldBoxes !== 'function' || typeof slotsOverlap3D !== 'function') return metade;
+  const chao = isFloorSlot(slot);
+  let lo, hi, ov, toNear, cur;
+  if (!chao && axisKey === 'x') {
     const b = projectWallSlotXBoundsMm(slot);
-    let lo = b.min, hi = b.max + w;
-    vizinhos.forEach((s) => {
-      const sy = Number(s.floor_height_mm || 0), sh = Number(s.height_mm || 0);
-      if (!(sy < y + h - EPS && sy + sh > y + EPS)) return; // não cruza na altura
-      const sx = Number(s.x_mm || 0), sr = sx + Number(s.width_mm || 0);
-      if (sr <= x + EPS) lo = Math.max(lo, sr);
-      else if (sx >= x + w - EPS) hi = Math.min(hi, sx);
-    });
-    return (lo + (hi - lo - w) / 2) - b.min;
+    lo = b.min; hi = b.max; ov = (v) => ({ xMm: v }); toNear = (v) => v - b.min; cur = Number(slot.x_mm || 0);
+  } else if (!chao && axisKey === 'y') {
+    lo = 0; hi = projectSlotMaxFloorHeightMm(slot.height_mm, slot.module, slot);
+    ov = (v) => ({ floorHeightMm: v }); toNear = (v) => v; cur = Number(slot.floor_height_mm || 0);
+  } else if (chao && (axisKey === 'x' || axisKey === 'z')) {
+    const fb = projectFloorRoomBoundsMm(slot);
+    lo = axisKey === 'x' ? fb.xMin : fb.zMin; hi = axisKey === 'x' ? fb.xMax : fb.zMax;
+    ov = axisKey === 'x' ? (v) => ({ floorXMm: v }) : (v) => ({ floorZMm: v });
+    toNear = (v) => v - lo; cur = Number((axisKey === 'x' ? slot.floor_x_mm : slot.floor_z_mm) || 0);
+  } else return metade;
+  if (!(hi > lo)) return metade;
+  const obs = projectAllOtherSlotWorldBoxes(slot);
+  const livre = (v) => { const bx = projectSlotCollisionBox3D(slot, ov(v)); return !bx || !obs.some((o) => slotsOverlap3D(bx, o, 1)); };
+  const n = Math.min(1200, Math.max(40, Math.ceil((hi - lo) / 5)));
+  const passo = (hi - lo) / n;
+  const trechos = [];
+  let ini = null;
+  for (let k = 0; k <= n; k++) {
+    const v = lo + k * passo;
+    if (livre(v)) { if (ini === null) ini = k; }
+    else if (ini !== null) { trechos.push([ini, k - 1]); ini = null; }
   }
-  const maxY = projectSlotMaxFloorHeightMm(slot.height_mm, slot.module, slot);
-  let lo = 0, hi = maxY + h;
-  vizinhos.forEach((s) => {
-    const sx = Number(s.x_mm || 0), sw = Number(s.width_mm || 0);
-    if (!(sx < x + w - EPS && sx + sw > x + EPS)) return; // não cruza na largura
-    const sy = Number(s.floor_height_mm || 0), st = sy + Number(s.height_mm || 0);
-    if (st <= y + EPS) lo = Math.max(lo, st);
-    else if (sy >= y + h - EPS) hi = Math.min(hi, sy);
-  });
-  return lo + (hi - lo - h) / 2;
+  if (ini !== null) trechos.push([ini, n]);
+  if (!trechos.length) return metade;
+  const kCur = (cur - lo) / passo;
+  let t = trechos.find((r) => kCur >= r[0] - 0.5 && kCur <= r[1] + 0.5);
+  if (!t) t = trechos.slice().sort((a, b) => Math.min(Math.abs(a[0] - kCur), Math.abs(a[1] - kCur)) - Math.min(Math.abs(b[0] - kCur), Math.abs(b[1] - kCur)))[0];
+  // borda exata entre a amostra livre e a ocupada (busca binária)
+  const borda = (vLivre, vOcup) => { for (let i = 0; i < 14; i++) { const m = (vLivre + vOcup) / 2; if (livre(m)) vLivre = m; else vOcup = m; } return vLivre; };
+  const a = t[0] > 0 ? borda(lo + t[0] * passo, lo + (t[0] - 1) * passo) : lo;
+  const z = t[1] < n ? borda(lo + t[1] * passo, lo + (t[1] + 1) * passo) : hi;
+  return toNear((a + z) / 2);
 }
 
 function setProjectSlotPositionFromSide(slot, axisKey, side, mmValue) {
@@ -1236,10 +1250,9 @@ function renderProjectConfigPanel() {
     </span>
   `;
   const posCenterBtn = (axisKey, near, far) => {
-    let alvo = (near + far) / 2;
-    try { alvo = projectSlotCenterNearMm(slot, axisKey, near, far); } catch (e) { /* cai no meio simples */ }
-    return `<button type="button" class="po-pos-center" data-pos-center="${axisKey}" data-alvo="${alvo}"
-      title="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}" aria-label="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}"${Math.abs(near - alvo) < 0.5 ? ' disabled' : ''}>
+    // a conta (varre o eixo com a colisão 3D) roda só no CLIQUE, não a cada redesenho do painel
+    return `<button type="button" class="po-pos-center" data-pos-center="${axisKey}" data-near="${near}" data-far="${far}"
+      title="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}" aria-label="${I18n.t('project.position_center', { axis: axisKey.toUpperCase() })}">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M3 12h6"/><path d="M6 9l3 3-3 3"/><path d="M21 12h-6"/><path d="M18 9l-3 3 3 3"/></svg>
     </button>`;
   };
@@ -1516,8 +1529,11 @@ function renderProjectConfigPanel() {
   // digitado (colisão/limites de sempre em setProjectSlotPositionFromSide).
   panel.querySelectorAll('.po-pos-center').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const alvo = Number(btn.dataset.alvo);
-      if (!isFinite(alvo)) return;
+      const near = Number(btn.dataset.near), far = Number(btn.dataset.far);
+      if (!isFinite(near) || !isFinite(far)) return;
+      let alvo = (near + far) / 2;
+      try { alvo = projectSlotCenterNearMm(slot, btn.dataset.posCenter, near, far); } catch (e) { /* meio simples */ }
+      if (Math.abs(alvo - near) < 0.5) return; // já está no meio
       setProjectSlotPositionFromSide(slot, btn.dataset.posCenter, 'near', alvo);
     });
   });
