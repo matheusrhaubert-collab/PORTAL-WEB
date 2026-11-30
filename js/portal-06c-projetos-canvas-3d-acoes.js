@@ -419,11 +419,19 @@ function nudgeProjectWallSlotRotation(slot, axis, deltaDeg) {
 // arraste livre — ver clampFloorSlotIntoRoom) ou 'y' (elevação do chão, fina
 // — só teto como limite de bom senso, sem checagem de colisão de verdade).
 function nudgeProjectFloorSlot(slot, axis, deltaMm) {
-  if (axis === 'x') {
-    slot.floor_x_mm = Number(slot.floor_x_mm || 0) + deltaMm;
-    clampFloorSlotIntoRoom(slot);
-  } else if (axis === 'z') {
-    slot.floor_z_mm = Number(slot.floor_z_mm || 0) + deltaMm;
+  if (axis === 'x' || axis === 'z') {
+    // EIXOS DO PRÓPRIO MÓVEL (29/11, Matt, "TESTE LIVING": painel solto de pé,
+    // girado 270°, "não consigo mover pra direita mesmo apertando o X"). O
+    // X andava no eixo X do AMBIENTE — num móvel girado isso é ir pra frente/
+    // trás dele (contra a parede). Agora X = largura do móvel (a direita dele)
+    // e Z = frente/fundo, na mesma convenção da caixa de colisão
+    // (projectSlotWorldBox3D: ao longo = (cos a, sen a), dentro = (−sen a, cos a),
+    // a = −giro) e da trava de eixo da tecla X (portal-57 eixosDa).
+    const a = -(Number(slot.floor_rotation_deg || 0) * Math.PI) / 180;
+    const dx = axis === 'x' ? Math.cos(a) : -Math.sin(a);
+    const dz = axis === 'x' ? Math.sin(a) : Math.cos(a);
+    slot.floor_x_mm = Number(slot.floor_x_mm || 0) + dx * deltaMm;
+    slot.floor_z_mm = Number(slot.floor_z_mm || 0) + dz * deltaMm;
     clampFloorSlotIntoRoom(slot);
   } else {
     const maxMm = Math.max(projectSlotCeilingMm(slot) - Number(slot.height_mm || 0), 0);
