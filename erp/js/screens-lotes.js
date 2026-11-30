@@ -404,6 +404,7 @@ LOTES_UI.novo = function (params, d) {
         (taken ? '<div class="erp-xs erp-muted">já está em <a href="#/lotes/' + o._batch_id + '">outro lote</a></div>' : ''),
       dealer: o._store ? '<span class="erp-strong">' + UI.esc(o._store) + '</span>' : '<span class="erp-muted erp-xs">—</span>',
       client: UI.esc(DATA.clientLabel(o)),
+      pecas: '<div class="ln-pc" data-pc="' + o.id + '"><span class="erp-muted erp-xs">…</span></div>',
       type: UI.pill(t.label, t.pill),
       status: UI.pill('Aprovado', 'erp-pill-ok') +
         '<div class="erp-xs erp-muted">liberado ' + UI.date(o.finance_released_at) + '</div>',
@@ -442,6 +443,7 @@ LOTES_UI.novo = function (params, d) {
         { key: 'order', label: 'Pedido' },
         { key: 'dealer', label: 'Dealer' },
         { key: 'client', label: 'Cliente' },
+        { key: 'pecas', label: 'Peças e cores' },
         { key: 'type', label: 'Tipo' },
         { key: 'status', label: 'Status' },
         { key: 'date', label: 'Criado' }
@@ -450,6 +452,51 @@ LOTES_UI.novo = function (params, d) {
       '<button id="lote-criar-btn" onclick="LOTES_UI.criarLote(this)">Criar lote e carregar peças</button>' +
       '<a class="erp-btn erp-btn-secondary" href="#/lotes">Cancelar</a>' +
     '</div>';
+};
+
+/* PEÇAS E CORES DE CADA PEDIDO (30/11, Matt: "no fechamento do lote, quero
+   cores e quantidade de peças de cada pedido"). Mesma explosão que o lote usa
+   (LOTES.explodeOrders, só leitura), feita depois de a tela abrir. Pedido
+   PROMOB sem lista subida = aviso pra subir em Produção › Lista PROMOB. */
+LOTES_UI.novoAfter = async function () {
+  const cels = Array.prototype.slice.call(document.querySelectorAll('.ln-pc[data-pc]'));
+  if (!cels.length) return;
+  if (!document.getElementById('ln-pc-css')) {
+    const st = document.createElement('style'); st.id = 'ln-pc-css';
+    st.textContent = '.ln-pc{display:flex;flex-wrap:wrap;gap:4px;align-items:center;max-width:420px}.ln-pc b{margin-right:4px;font-size:13px}' +
+      '.ln-cor{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;border:1px solid #e3ddd3;border-radius:999px;padding:1px 8px 1px 2px;background:#fff;white-space:nowrap}' +
+      '.ln-cor i{width:14px;height:14px;border-radius:50%;border:1px solid #cfc6b8;background:#ddd center/cover}';
+    document.head.appendChild(st);
+  }
+  const ids = cels.map(function (c) { return c.getAttribute('data-pc'); });
+  let rows = [];
+  try {
+    for (let i = 0; i < ids.length; i += 15) rows = rows.concat(await LOTES.explodeOrders(ids.slice(i, i + 15)) || []);
+  } catch (e) {
+    cels.forEach(function (c) { c.innerHTML = '<span class="erp-muted erp-xs">não deu pra contar</span>'; });
+    console.error(e); return;
+  }
+  const cores = {}; try { (await LOTES.colors()).forEach(function (c) { cores[c.id] = c; }); } catch (e) { /* sem cores */ }
+  const porPed = {};
+  rows.forEach(function (r) {
+    const p = porPed[r.order_id] || (porPed[r.order_id] = { total: 0, cores: {} });
+    const q = Number(r.quantity) || 0; p.total += q;
+    const k = r.color_id || r.color_name || '—';
+    const c = p.cores[k] || (p.cores[k] = { nome: (cores[r.color_id] && cores[r.color_id].name) || r.color_name || 'Sem cor', cor: cores[r.color_id] || null, q: 0 });
+    c.q += q;
+  });
+  cels.forEach(function (cel) {
+    const p = porPed[cel.getAttribute('data-pc')];
+    if (!p || !p.total) { cel.innerHTML = '<span class="erp-xs" style="color:#b45309;font-weight:700">sem peças</span>'; return; }
+    const chips = Object.keys(p.cores).map(function (k) { return p.cores[k]; }).sort(function (a, b) { return b.q - a.q; }).map(function (c) {
+      const cor = c.cor || {};
+      const tex = cor.texture_url || cor.image_url || '';
+      const hex = cor.swatch_hex || cor.hex_color || '';
+      const bg = tex ? 'background-image:url(' + UI.esc(tex) + ')' : hex ? 'background:' + UI.esc(hex) : '';
+      return '<span class="ln-cor"><i style="' + bg + '"></i>' + UI.esc(c.nome) + ' · ' + c.q + '</span>';
+    }).join('');
+    cel.innerHTML = '<b>' + p.total + ' pç</b>' + chips;
+  });
 };
 
 LOTES_UI.criarLote = async function (btn) {

@@ -266,7 +266,7 @@ APP.routes = [
      screens-lotes.js e são as PRIMEIRAS do módulo de produção com dado real:
      tudo aqui lê e escreve no Supabase, sem mock. */
   { re: /^#\/lotes$/,           load: LOTES_UI.listLoad,                   render: LOTES_UI.list,                 nav: '#/lotes', after: LOTES_UI.afterList },
-  { re: /^#\/lotes\/novo$/,     load: LOTES_UI.novoLoad,                   render: LOTES_UI.novo,                 nav: '#/lotes' },
+  { re: /^#\/lotes\/novo$/,     load: LOTES_UI.novoLoad,                   render: LOTES_UI.novo,                 nav: '#/lotes', after: LOTES_UI.novoAfter },
   { re: /^#\/lotes\/([^/]+)\/plano$/, load: LOTES_UI.planNewLoad,          render: LOTES_UI.planNew,              nav: '#/lotes', after: LOTES_UI.afterPlanNew },
   /* Visualizador de furação do lote (2026-08-16, pedido do Matt: "como eu vejo
      as furações de um lote antes de mandar pra máquina... quero igual ao plano
