@@ -448,6 +448,7 @@ LOTES_UI.novo = function (params, d) {
         { key: 'status', label: 'Status' },
         { key: 'date', label: 'Criado' }
       ], rows), true) +
+    '<div id="ln-resumo" style="margin-top:14px"></div>' +
     '<div style="display:flex;gap:8px;margin-top:14px">' +
       '<button id="lote-criar-btn" onclick="LOTES_UI.criarLote(this)">Criar lote e carregar peças</button>' +
       '<a class="erp-btn erp-btn-secondary" href="#/lotes">Cancelar</a>' +
@@ -482,8 +483,9 @@ LOTES_UI.novoAfter = async function () {
     const p = porPed[r.order_id] || (porPed[r.order_id] = { total: 0, cores: {} });
     const q = Number(r.quantity) || 0; p.total += q;
     const k = r.color_id || r.color_name || '—';
-    const c = p.cores[k] || (p.cores[k] = { nome: (cores[r.color_id] && cores[r.color_id].name) || r.color_name || 'Sem cor', cor: cores[r.color_id] || null, q: 0 });
+    const c = p.cores[k] || (p.cores[k] = { nome: (cores[r.color_id] && cores[r.color_id].name) || r.color_name || 'Sem cor', cor: cores[r.color_id] || null, q: 0, m2: 0 });
     c.q += q;
+    c.m2 += q * (Number(r.comprimento_mm) || 0) * (Number(r.largura_mm) || 0) / 1e6;
   });
   cels.forEach(function (cel) {
     const p = porPed[cel.getAttribute('data-pc')];
@@ -497,6 +499,36 @@ LOTES_UI.novoAfter = async function () {
     }).join('');
     cel.innerHTML = '<b>' + p.total + ' pç</b>' + chips;
   });
+  // TOTAL POR COR DO LOTE (30/11, Matt: "conforme vou selecionando quero um total por cor do lote")
+  LOTES_UI._novoPorPed = porPed;
+  if (!LOTES_UI._novoPickOn) {
+    LOTES_UI._novoPickOn = true;
+    document.addEventListener('change', function (e) { if (e.target && e.target.classList && e.target.classList.contains('lote-order-pick')) LOTES_UI.novoResumo(); });
+  }
+  LOTES_UI.novoResumo();
+};
+LOTES_UI.novoResumo = function () {
+  const box = document.getElementById('ln-resumo'); if (!box) return;
+  const porPed = LOTES_UI._novoPorPed || {};
+  const ids = Array.prototype.slice.call(document.querySelectorAll('.lote-order-pick:checked')).map(function (c) { return c.value; });
+  if (!ids.length) { box.innerHTML = ''; return; }
+  const tot = {}; let pc = 0, m2 = 0, semPeca = 0;
+  ids.forEach(function (id) {
+    const p = porPed[id]; if (!p || !p.total) { semPeca++; return; }
+    Object.keys(p.cores).forEach(function (k) {
+      const c = p.cores[k]; const t = tot[k] || (tot[k] = { nome: c.nome, cor: c.cor, q: 0, m2: 0, peds: 0 });
+      t.q += c.q; t.m2 += c.m2; t.peds++; pc += c.q; m2 += c.m2;
+    });
+  });
+  const lista = Object.keys(tot).map(function (k) { return tot[k]; }).sort(function (a, b) { return b.m2 - a.m2; });
+  const sw = function (c) { c = c || {}; return '<i style="display:inline-block;width:22px;height:22px;border-radius:5px;border:1px solid #cfc6b8;vertical-align:middle;background:' + UI.esc(c.swatch_hex || '#d9d4cc') + (c.texture_url ? ' url(\'' + UI.esc(c.texture_url) + '\') center/cover' : '') + '"></i>'; };
+  box.innerHTML = '<div style="border:1px solid #e0d8cc;border-radius:10px;background:#fbf9f6;padding:12px 14px">' +
+    '<div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px"><span class="erp-strong">Total do lote por cor</span>' +
+    '<span class="erp-small">' + ids.length + ' pedido(s) · <b>' + pc + ' peças</b> · ' + m2.toFixed(2).replace('.', ',') + ' m²</span>' +
+    (semPeca ? '<span class="erp-xs" style="color:#b45309;font-weight:700">' + semPeca + ' pedido(s) sem peças</span>' : '') + '</div>' +
+    (lista.length ? '<table style="border-collapse:collapse;font-size:13px;min-width:420px"><thead><tr style="text-align:left;color:#6b625a;font-size:11.5px"><th style="padding:4px 8px"></th><th style="padding:4px 8px">Cor</th><th style="padding:4px 8px;text-align:right">Peças</th><th style="padding:4px 8px;text-align:right">m²</th><th style="padding:4px 8px;text-align:right">Pedidos</th></tr></thead><tbody>' +
+      lista.map(function (t) { return '<tr style="border-top:1px solid #ece7df"><td style="padding:4px 8px">' + sw(t.cor) + '</td><td style="padding:4px 8px">' + UI.esc(t.nome) + '</td><td style="padding:4px 8px;text-align:right"><b>' + t.q + '</b></td><td style="padding:4px 8px;text-align:right">' + t.m2.toFixed(2).replace('.', ',') + '</td><td style="padding:4px 8px;text-align:right">' + t.peds + '</td></tr>'; }).join('') +
+      '</tbody></table>' : '') + '</div>';
 };
 
 LOTES_UI.criarLote = async function (btn) {
