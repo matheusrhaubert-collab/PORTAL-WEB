@@ -1935,6 +1935,75 @@ async function ptIconFromSlot(slot) {
 // (quem chama prepara: ptPrepareSpecSheet). Esquerda: cores com amostra;
 // direita: material/construção, ferragens, puxadores e acessórios. Lista
 // grande demais é cortada com "+N" pra caber numa página.
+// CAPA DO PLANO TÉCNICO (30/11, Matt: "na capa quero o nome grande do
+// ambiente, essa parte técnica embaixo e uma imagem frontal dos móveis, em
+// perspectiva, só pra saberem que se trata daquele ambiente; menor e caber
+// junto com o resto, não passar de uma folha"). Substitui as perspectivas
+// internas de canto (o "ângulo estranho") e a página de especificação
+// separada: capa = nome grande + imagem pequena (★ do acervo, se houver;
+// senão a vista frontal em perspectiva) + cores + especificação geral.
+// imagem marcada com ★ no acervo do projeto (portal-48) — vence a vista automática
+async function ptCapaEstrela() {
+  const pid = (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.id) || null;
+  if (!pid || typeof supabaseClient === 'undefined') return null;
+  const { data, error } = await supabaseClient.from('project_photoreal_photos').select('image_url').eq('project_id', pid).eq('is_cover', true).order('created_at', { ascending: false }).limit(1);
+  if (error || !data || !data.length || !data[0].image_url) return null;
+  let src = data[0].image_url;
+  try { if (typeof proposalUrlToDataUrl === 'function') src = (await proposalUrlToDataUrl(src)) || src; } catch (e) { /* direto */ }
+  const im = await new Promise((ok) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+  if (!im || !im.naturalWidth) return null;
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  c.getContext('2d').drawImage(im, 0, 0);
+  return c;
+}
+function ptFrontPerspective(scene, views) {
+  scene.updateMatrixWorld(true);
+  const boxes = [];
+  scene.children.forEach((g) => {
+    const ud = g.userData || {};
+    if (ud.slotId == null) return;
+    const slot = ptSlotById(ud.slotId);
+    if (!slot || !slot.module || ptIsVisualOnly(slot)) return;
+    const b = new THREE.Box3().setFromObject(g);
+    if (!b.isEmpty() && isFinite(b.min.x)) boxes.push(b);
+  });
+  if (!boxes.length) return null;
+  const box = boxes.reduce((acc, b) => acc.union(b), boxes[0].clone());
+  // frente = a do maior bloco (vista de frente que o plano já usa)
+  const principal = (views || []).slice().sort((a, b) => b.widthM - a.widthM)[0];
+  const front = principal ? new THREE.Vector3(principal.intoDirX, 0, principal.intoDirZ).normalize() : new THREE.Vector3(0, 0, 1);
+  const along = new THREE.Vector3(front.z, 0, -front.x);
+  const c = box.getCenter(new THREE.Vector3());
+  const pts = [];
+  for (let k = 0; k < 8; k++) pts.push(new THREE.Vector3(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z));
+  const halfW = Math.max(...pts.map((p) => Math.abs(p.clone().sub(c).dot(along)))) || 1;
+  const halfH = (box.max.y - box.min.y) / 2 || 1;
+  const halfD = Math.max(...pts.map((p) => Math.abs(p.clone().sub(c).dot(front)))) || 0.3;
+  const wPx = 1800, hPx = 1100, fov = 30;
+  const tV = Math.tan(fov * Math.PI / 360), tH = tV * wPx / hPx;
+  const dist = Math.max(halfW / tH, halfH / tV) * 1.12 + halfD;
+  const cam = new THREE.PerspectiveCamera(fov, wPx / hPx, 0.05, 200);
+  cam.position.copy(c).addScaledVector(front, dist).add(new THREE.Vector3(0, halfH * 0.55, 0)).addScaledVector(along, -halfW * 0.18);
+  cam.lookAt(c);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+  const raw = ptRender(scene, cam, wPx, hPx, { hideFronts: false, include: () => true, includeLoose: () => true });
+  if (!raw) return null;
+  // recorta o vazio em volta e põe fundo branco
+  const d = raw.getContext('2d').getImageData(0, 0, wPx, hPx).data;
+  let x0 = wPx, x1 = 0, y0 = hPx, y1 = 0;
+  for (let y = 0; y < hPx; y += 2) for (let x = 0; x < wPx; x += 2) {
+    if (d[(y * wPx + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 <= x0 || y1 <= y0) return null;
+  const m = 24; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(wPx, x1 + m); y1 = Math.min(hPx, y1 + m);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0; out.height = y1 - y0;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(raw, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+
 async function ptPrepareSpecSheet() {
   if (typeof proposalSpecDoProjeto !== 'function') return null;
   try {
@@ -1949,13 +2018,37 @@ async function ptPrepareSpecSheet() {
     return sp;
   } catch (e) { console.warn('[plano técnico] especificação', e); return null; }
 }
-function ptPdfSpecPage(doc, st, spec) {
+function ptPdfSpecPage(doc, st, spec, capa) {
   const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
   const S = (typeof PROPOSAL_SPEC_TXT !== 'undefined' && (PROPOSAL_SPEC_TXT[lg] || PROPOSAL_SPEC_TXT.en)) || null;
-  if (!S || !spec) return;
-  ptPdfPage(doc, st, null, S.titulo, ptT('spec_sub'), null);
-  const W = 279.4, H = 215.9, M = 10, TOP = 36, BOT = H - 12;
+  if (!S || !spec) spec = { cores: [], corredicas: {}, dobradicas: {}, comprados: {}, ferragem: {}, gavetas: {} };
+  if (!S) return;
+  const W = 279.4, H = 215.9, M = 10, BOT = H - 12;
   const colL = 96, xR = M + colL + 8, wR = W - M - xR;
+  let TOP = 36;
+  let topoCores = null;
+  if (capa) {
+    // CAPA: faixa de cima de sempre, nome do ambiente GRANDE, imagem pequena à esquerda
+    ptPdfPage(doc, st, null, '', '', null);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(30); doc.setTextColor(43, 38, 33);
+    doc.text(doc.splitTextToSize(String(capa.nome || st.projectName || ''), W - 2 * M).slice(0, 1), M, 36);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(118, 111, 100);
+    doc.text(ptT('cover_sub'), M, 43.5);
+    doc.setDrawColor(214, 208, 198); doc.setLineWidth(0.4); doc.line(M, 47, W - M, 47);
+    TOP = 55;
+    let yImg = TOP;
+    if (capa.img && capa.img.width && capa.img.height) {
+      const maxW = colL, maxH = 62;
+      const r = Math.min(maxW / capa.img.width, maxH / capa.img.height);
+      const iw = capa.img.width * r, ih = capa.img.height * r;
+      try { doc.addImage(capa.img.toDataURL('image/jpeg', 0.9), 'JPEG', M + (maxW - iw) / 2, yImg - 3, iw, ih); } catch (e) { /* sem imagem */ }
+      doc.setDrawColor(224, 221, 214); doc.setLineWidth(0.25); doc.rect(M, yImg - 4, maxW, maxH + 2);
+      yImg += maxH + 6;
+    }
+    topoCores = yImg;
+  } else {
+    ptPdfPage(doc, st, null, S.titulo, ptT('spec_sub'), null);
+  }
   const MUT = [118, 111, 100], TXT = [43, 38, 33], ACC = [120, 78, 40], BRD = [214, 208, 198];
   const hexRgb = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); if (!m) return null; const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const titulo = (t, x, y, w) => {
@@ -1966,8 +2059,8 @@ function ptPdfSpecPage(doc, st, spec) {
     return y + 6;
   };
   // ---- ESQUERDA: cores
-  let yL = titulo(S.cores, M, TOP, colL);
-  const cw = (colL - 4) / 2, ch = 21;
+  let yL = titulo(S.cores, M, topoCores != null ? topoCores : TOP, colL);
+  const cw = (colL - 4) / 2, ch = capa ? 17 : 21;
   const cores = spec.cores || [];
   const cabe = Math.max(2, Math.floor((BOT - yL) / (ch + 4)) * 2);
   cores.slice(0, cabe).forEach((c, i) => {
@@ -2442,27 +2535,16 @@ async function generateProjectTechPlan(opts) {
     // proposta ou plano técnico"): imagens marcadas como capa (★) ou, sem
     // nenhuma marcada, os prints do projeto abrem o plano. Só quando o projeto
     // não tem nenhuma é que entram as perspectivas automáticas de sempre.
+    // CAPA NOVA (30/11): nome grande + imagem frontal pequena + especificação, numa folha.
+    // As perspectivas internas de canto (ptInteriorViews) saíram da capa.
     try {
-      let feitas = 0;
-      try {
-        const capas = (window.LegnoAcervo && window.LegnoAcervo.capasCanvas) ? await window.LegnoAcervo.capasCanvas() : [];
-        capas.forEach((c, i) => {
-          ptPdfPage(doc, st, c, ptT('persp_title'), ptT('persp_view', { n: i + 1, total: capas.length }), '');
-          feitas++;
-        });
-      } catch (e) { console.warn('[plano técnico] imagens do acervo', e); }
-      let internas = [];
-      if (!feitas) try { internas = ptInteriorViews(scene, walls); } catch (e) { console.warn('[plano técnico] perspectiva interna', e); internas = []; }
-      internas.forEach((c, i) => {
-        if (!c) return;
-        ptPdfPage(doc, st, c, ptT('persp_title'), ptT('persp_view', { n: i + 1, total: internas.length }), ptT('notes_persp'));
-        feitas++;
-      });
-      if (!feitas) {
-        const persp = await ptPerspectiveCanvas();
-        if (persp) ptPdfPage(doc, st, persp, ptT('persp_title'), ptT('persp_sub'), ptT('notes_persp'));
-      }
-    } catch (e) { console.warn('[plano técnico] perspectiva', e); }
+      let img = null;
+      try { img = await ptCapaEstrela(); } catch (e) { img = null; }
+      if (!img) { try { img = ptFrontPerspective(scene, PT_BLOCOS ? ptBlockViews(scene, walls) : []); } catch (e) { console.warn('[plano técnico] imagem da capa', e); } }
+      let spec = opts.specSheet || null;
+      if (!spec) { try { spec = await ptPrepareSpecSheet(); } catch (e) { spec = null; } }
+      ptPdfSpecPage(doc, st, spec, { nome: st.projectName, img });
+    } catch (e) { console.warn('[plano técnico] capa', e); }
 
     ptStatus(ptT('step_plan'));
     await ptSleep(30);
@@ -2526,7 +2608,7 @@ async function generateProjectTechPlan(opts) {
 
     const seq = (typeof projectSlotsOrderSequence === 'function') ? projectSlotsOrderSequence() : [];
     // ESPECIFICAÇÃO TÉCNICA em UMA página (30/11 — plano da pasta)
-    if (opts.specSheet) { try { ptPdfSpecPage(doc, st, opts.specSheet); } catch (e) { console.warn('[plano técnico] especificação', e); } }
+    // (especificação agora vai na capa — ptPdfSpecPage com capa, logo no começo)
     // FOLHA POR MÓDULO (só quando o chamador pede — PDF do pedido)
     if (typeof opts.moduleSpecs === 'function') {
       const lista = seq.filter(({ slot }) => !ptIsDecor(slot) && !ptIsVisualOnly(slot));
