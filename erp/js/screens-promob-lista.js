@@ -62,11 +62,12 @@ PROMOBL.render = function (params, d) {
       '<td class="pl-r">' + (o.promob_meta && o.promob_meta.xml_total != null ? UI.money(o.promob_meta.xml_total) : '—') + '</td>' +
       '<td>' + (c ? '<span class="pl-ok">' + c.pecas + ' peças</span>' : '<span class="pl-falta">sem lista</span>') + '</td>' +
       '<td>' + (d.lote[o.id] ? UI.esc(d.lote[o.id]) : '—') + '</td>' +
-      '<td>' + (c ? '<button type="button" class="pl-mini" data-pl="limpa" data-id="' + UI.esc(o.id) + '">Apagar lista</button>' : '') + '</td></tr>';
+      '<td><button type="button" class="pl-mini pl-up" data-pl="sobe" data-id="' + UI.esc(o.id) + '">' + (c ? '↻ Trocar lista' : '⬆ Subir lista') + '</button> ' +
+      (c ? '<button type="button" class="pl-mini" data-pl="limpa" data-id="' + UI.esc(o.id) + '">Apagar lista</button>' : '') + '</td></tr>';
   }).join('');
   return '<div id="pl-root">' + PROMOBL.css() + UI.head('Lista PROMOB',
-    'Suba o CSV do lote do PROMOB. Cada projeto do arquivo vira a lista de peças de um pedido PROMOB (o pedido que o dealer importou na Central). Depois é o caminho de sempre: lote, plano de corte, etiqueta, apontamento.') +
-    '<div class="pl-box"><label class="pl-file">CSV do PROMOB <input type="file" id="pl-csv" accept=".csv,text/csv,text/plain"></label><span class="pl-hint" id="pl-arq"></span></div>' +
+    'Suba o CSV ou XLSX do lote do PROMOB (aqui em cima com vários projetos, ou pelo botão Subir lista de cada pedido). Cada projeto do arquivo vira a lista de peças de um pedido PROMOB (o pedido que o dealer importou na Central). Depois é o caminho de sempre: lote, plano de corte, etiqueta, apontamento.') +
+    '<div class="pl-box"><label class="pl-file">CSV do PROMOB <input type="file" id="pl-csv" accept=".csv,.xlsx,text/csv,text/plain"></label><input type="file" id="pl-csv1" accept=".csv,.xlsx,text/csv,text/plain" style="display:none"><span class="pl-hint" id="pl-arq"></span></div>' +
     '<div id="pl-grupos"></div>' +
     '<h3 class="pl-h3">Pedidos PROMOB</h3>' +
     (d.pedidos.length ? '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Nº</th><th>Loja</th><th>Projeto / PO</th><th class="pl-r">Valor XML</th><th>Lista de peças</th><th>Lote</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
@@ -79,6 +80,7 @@ PROMOBL.css = function () {
     '.pl-file{font-weight:600}.pl-hint{color:#6b625a;font-size:12.5px}.pl-h3{margin:22px 0 8px}' +
     '.pl-tw{overflow:auto}.pl-t{width:100%;border-collapse:collapse;font-size:13px}.pl-t th,.pl-t td{padding:6px 8px;border-bottom:1px solid #ece7df;text-align:left;white-space:nowrap}.pl-r{text-align:right}' +
     '.pl-ok{color:#1f7a4d;font-weight:700}.pl-falta{color:#b45309;font-weight:700}.pl-err{color:#b42318;font-weight:600}' +
+    '.pl-up{border-color:#2f6f4f;color:#2f6f4f;font-weight:700}.pl-g.pl-alvo{border:2px solid #2f6f4f}' +
     '.pl-mini{font-size:12px;padding:3px 9px;border-radius:6px;border:1px solid #cfc6b8;background:#fff;cursor:pointer;color:#3d332a}' +
     '.pl-g{border:1px solid #e0d8cc;border-radius:10px;padding:12px 14px;margin:0 0 12px;background:#fff}' +
     '.pl-g h4{margin:0 0 6px;font-size:15px}.pl-g .pl-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}' +
@@ -105,10 +107,13 @@ PROMOBL.fita = function (cod, txt) {
   return 0;
 };
 PROMOBL.parse = function (texto) {
+  return PROMOBL.parseLinhas(texto.split(/\r?\n/).map(function (l) { return l.trim() ? l.split(';') : null; }));
+};
+PROMOBL.parseLinhas = function (rows) {
   const grupos = {}; const erros = [];
-  texto.split(/\r?\n/).forEach(function (l, i) {
-    if (!l.trim()) return;
-    const c = l.split(';');
+  rows.forEach(function (c, i) {
+    if (!c || !c.some(function (v) { return String(v == null ? '' : v).trim(); })) return;
+    c = c.map(function (v) { return v == null ? '' : String(v); });
     if (c.length < 11) { erros.push('Linha ' + (i + 1) + ': colunas a menos (' + c.length + ').'); return; }
     const projeto = String(c[9] || '').trim() || '(sem projeto)';
     const desc = String(c[5] || '').replace(/\s+/g, ' ').trim();
@@ -127,6 +132,101 @@ PROMOBL.parse = function (texto) {
     (grupos[projeto] = grupos[projeto] || []).push(p);
   });
   return { grupos: grupos, erros: erros };
+};
+
+/* ---------- XLSX (30/11, Matt: "faz puxar também em xlsx") ----------
+   Lido com o JSZip que o ERP já carrega (xlsx = zip de XML), 1ª planilha.
+   Dois formatos:
+   (a) mesmas colunas do CSV (sem cabeçalho) → parseLinhas igual;
+   (b) planilha com CABEÇALHO → acha as colunas pelo nome (qtd, comprimento,
+       largura, material, descrição, fita, veio, projeto, módulo). Sem coluna de
+       projeto, a planilha inteira é um projeto só (nome do arquivo). */
+PROMOBL.xlsxLinhas = async function (file) {
+  if (typeof JSZip === 'undefined') throw new Error('Biblioteca de ZIP não carregou — recarregue a página.');
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const xml = function (t) { return new DOMParser().parseFromString(t, 'application/xml'); };
+  const ss = [];
+  const fss = zip.file('xl/sharedStrings.xml');
+  if (fss) Array.from(xml(await fss.async('string')).getElementsByTagName('si')).forEach(function (si) {
+    ss.push(Array.from(si.getElementsByTagName('t')).map(function (t) { return t.textContent; }).join(''));
+  });
+  let nome = 'xl/worksheets/sheet1.xml';
+  if (!zip.file(nome)) { const k = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(n); }).sort()[0]; if (!k) throw new Error('Planilha vazia.'); nome = k; }
+  const doc = xml(await zip.file(nome).async('string'));
+  const colIdx = function (ref) { const m = /^([A-Z]+)/.exec(ref || ''); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+  return Array.from(doc.getElementsByTagName('row')).map(function (r) {
+    const out = [];
+    Array.from(r.getElementsByTagName('c')).forEach(function (c, k) {
+      const i = c.getAttribute('r') ? colIdx(c.getAttribute('r')) : k;
+      const t = c.getAttribute('t'); const v = c.getElementsByTagName('v')[0];
+      let val = '';
+      if (t === 's') val = v ? (ss[Number(v.textContent)] || '') : '';
+      else if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).map(function (x) { return x.textContent; }).join('');
+      else val = v ? v.textContent : '';
+      out[i] = val;
+    });
+    for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = '';
+    return out;
+  });
+};
+PROMOBL.semAcento = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); };
+PROMOBL.parseCabecalho = function (rows, nomeArq) {
+  // acha a 1ª linha (até a 15ª) que parece cabeçalho
+  const acha = function (h, res) { for (let i = 0; i < h.length; i++) if (res.some(function (re) { return re.test(PROMOBL.semAcento(h[i])); })) return i; return -1; };
+  for (let hi = 0; hi < Math.min(15, rows.length); hi++) {
+    const h = (rows[hi] || []).map(String);
+    const col = {
+      qtd: acha(h, [/^q(ua)?n?t/, /^qtd/, /^qty/, /quantidade/]),
+      comp: acha(h, [/^comp/, /^length/, /^altura$/, /^c\b/]),
+      larg: acha(h, [/^larg/, /^width/, /^l\b/]),
+      mat: acha(h, [/^material/, /^mat\b/, /^chapa/, /^cor\b/, /^color/]),
+      desc: acha(h, [/^desc/, /^peca/, /^nome/, /^part/, /^item/]),
+      usin: acha(h, [/usinagem/, /^obs/, /^fita/, /^borda/, /^edge/]),
+      fita: acha(h, [/^tipo fita/, /^cod.*fita/, /^b4/]),
+      veio: acha(h, [/^veio/, /^grain/, /^sentido/]),
+      proj: acha(h, [/^projeto/, /^project/, /^cliente/, /^ambiente/]),
+      mod: acha(h, [/^modulo/, /^module/, /^movel/]),
+      idp: acha(h, [/^id/, /^codigo/, /^cod\b/])
+    };
+    if (col.qtd < 0 || col.comp < 0 || col.larg < 0) continue;
+    const grupos = {}; const erros = [];
+    const projPadrao = String(nomeArq || 'Planilha').replace(/\.xlsx$/i, '');
+    rows.slice(hi + 1).forEach(function (c, j) {
+      if (!c || !c.some(function (v) { return String(v || '').trim(); })) return;
+      const g = function (k) { return col[k] >= 0 ? String(c[col[k]] == null ? '' : c[col[k]]).trim() : ''; };
+      const n = function (k) { return Number(g(k).replace(',', '.')) || 0; };
+      const comp = Math.round(n('comp')), larg = Math.round(n('larg'));
+      if (comp <= 0 && larg <= 0 && !g('desc')) return;   // linha de total/rodapé
+      if (comp <= 0 || larg <= 0) { erros.push('Linha ' + (hi + j + 2) + ': medida inválida (' + g('comp') + ' × ' + g('larg') + ').'); return; }
+      const desc = g('desc').replace(/\s+/g, ' ');
+      const m = desc.match(/\(([^)]*)\)\s*$/);
+      const mat = g('mat');
+      const veioT = PROMOBL.semAcento(g('veio'));
+      const p = {
+        n: j + 1, qtd: Math.max(1, Math.round(n('qtd') || 1)), comp: comp, larg: larg,
+        mat: mat || '(sem material)', matBase: mat.replace(/\d+(?:[.,]\d+)?\s*$/, '').trim(), esp: Number((mat.match(/(\d+(?:[.,]\d+)?)\s*$/) || [])[1] || 19) || 19,
+        nome: (m ? desc.slice(0, m.index) : desc).trim() || '—', modulo: g('mod') || (m ? m[1].trim() : ''), usinagem: g('usin'),
+        idPeca: g('idp'), idModulo: '', veio: veioT === '1' || /^(s|sim|y|yes|true)/.test(veioT), loteProm: '',
+        fita: PROMOBL.fita(g('fita'), g('usin'))
+      };
+      const proj = g('proj') || projPadrao;
+      (grupos[proj] = grupos[proj] || []).push(p);
+    });
+    return { grupos: grupos, erros: erros };
+  }
+  return null;
+};
+PROMOBL.lerArquivo = async function (file) {
+  if (/\.xlsx$/i.test(file.name || '')) {
+    const rows = await PROMOBL.xlsxLinhas(file);
+    const comDados = rows.filter(function (r) { return r && r.some(function (v) { return String(v || '').trim(); }); });
+    const pareceCsv = comDados.length && comDados.filter(function (r) { return r.length >= 11 && Number(String(r[1]).replace(',', '.')) > 0 && Number(String(r[2]).replace(',', '.')) > 0; }).length >= comDados.length * 0.8;
+    if (pareceCsv) return PROMOBL.parseLinhas(rows);
+    const r = PROMOBL.parseCabecalho(rows, file.name);
+    if (r) return r;
+    return { grupos: {}, erros: ['Não reconheci as colunas da planilha (precisa de Quantidade, Comprimento e Largura no cabeçalho, ou as mesmas colunas do CSV do PROMOB).'] };
+  }
+  return PROMOBL.parse(await PROMOBL.texto(file));
 };
 
 /* ---------- casar projeto do CSV × pedido PROMOB ---------- */
@@ -161,7 +261,16 @@ PROMOBL.corDe = function (mat, matBase) {
 
 PROMOBL.grupoHtml = function (nome, pecas, gi) {
   const st = PROMOBL._st;
-  const sug = PROMOBL.sugere(nome, st.pedidos);
+  // vindo do botão da linha: 1 projeto no arquivo = aquele pedido; vários = só o que bate pelo nome (ou o 1º se nenhum bater)
+  let sug = PROMOBL.sugere(nome, st.pedidos);
+  const alvo = st.alvo ? st.pedidos.find(function (o) { return o.id === st.alvo; }) : null;
+  const nG = (st.grupos || []).length;
+  let ehAlvo = false;
+  if (alvo) {
+    if (nG <= 1) { sug = alvo; ehAlvo = true; }
+    else if (sug && sug.id === alvo.id) ehAlvo = true;
+    else if (gi === 0 && !(st.grupos || []).some(function (g) { const x = PROMOBL.sugere(g.nome, st.pedidos); return x && x.id === alvo.id; })) { sug = alvo; ehAlvo = true; }
+  }
   const total = pecas.reduce(function (s, p) { return s + p.qtd; }, 0);
   const mats = []; pecas.forEach(function (p) { if (mats.indexOf(p.mat) < 0) mats.push(p.mat); });
   const fora = pecas.filter(function (p) { return p.comp < 20 || p.comp > 2700 || p.larg < 20 || p.larg > 1500; });
@@ -171,9 +280,9 @@ PROMOBL.grupoHtml = function (nome, pecas, gi) {
       (st.lojas[o.account_id] ? ' · ' + UI.esc(st.lojas[o.account_id]) : '') + (c ? ' (já tem ' + c.pecas + ' peças)' : '') + '</option>';
   }).join('');
   const opsCor = function (sel) { return '<option value="">— cor? —</option>' + st.cores.map(function (c) { return '<option value="' + UI.esc(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + UI.esc(c.name) + (c.thickness_mm ? ' · ' + c.thickness_mm + ' mm' : '') + '</option>'; }).join(''); };
-  return '<div class="pl-g" data-g="' + gi + '"><h4>' + UI.esc(nome) + '</h4>' +
+  return '<div class="pl-g' + (ehAlvo ? ' pl-alvo' : '') + '" data-g="' + gi + '"><h4>' + UI.esc(nome) + '</h4>' +
     '<div class="pl-hint">' + pecas.length + ' linhas · ' + total + ' peças · ' + mats.length + ' material(is)' + (pecas[0] && pecas[0].loteProm ? ' · lote PROMOB ' + UI.esc(pecas[0].loteProm) : '') + '</div>' +
-    '<div class="pl-row"><label>Pedido <select class="pl-ped">' + opsPed + '</select></label>' + (sug ? '<span class="pl-hint">sugerido pelo nome</span>' : '<span class="pl-falta">escolha o pedido</span>') + '</div>' +
+    '<div class="pl-row"><label>Pedido <select class="pl-ped">' + opsPed + '</select></label>' + (ehAlvo ? '<span class="pl-ok">pedido da linha</span>' : sug ? '<span class="pl-hint">sugerido pelo nome</span>' : '<span class="pl-falta">escolha o pedido</span>') + '</div>' +
     '<div class="pl-cores">' + mats.map(function (m) {
       const base = (pecas.find(function (p) { return p.mat === m; }) || {}).matBase;
       return '<label><span style="min-width:120px">' + UI.esc(m) + '</span><select class="pl-cor" data-mat="' + UI.esc(m) + '">' + opsCor(PROMOBL.corDe(m, base)) + '</select></label>';
@@ -188,21 +297,29 @@ PROMOBL.after = function (params, d) {
   if (d.err) return;
   const inp = document.getElementById('pl-csv');
   const box = document.getElementById('pl-grupos');
-  inp.addEventListener('change', async function () {
-    const f = inp.files && inp.files[0]; if (!f) return;
-    const r = PROMOBL.parse(await PROMOBL.texto(f));
+  const carrega = async function (f, alvo) {
+    let r;
+    try { r = await PROMOBL.lerArquivo(f); } catch (e) { box.innerHTML = '<div class="pl-err">' + UI.esc((e && e.message) || String(e)) + '</div>'; return; }
     const nomes = Object.keys(r.grupos);
     PROMOBL._st.grupos = nomes.map(function (n) { return { nome: n, pecas: r.grupos[n] }; });
     PROMOBL._st.arquivo = f.name;
+    PROMOBL._st.alvo = alvo || null;
     document.getElementById('pl-arq').textContent = f.name + ' — ' + nomes.length + ' projeto(s)';
     box.innerHTML = (r.erros.length ? '<div class="pl-err">' + r.erros.slice(0, 6).map(UI.esc).join('<br>') + (r.erros.length > 6 ? '<br>…' : '') + '</div>' : '') +
       PROMOBL._st.grupos.map(function (g, i) { return PROMOBL.grupoHtml(g.nome, g.pecas, i); }).join('');
-  });
+    const primeiro = box.querySelector('.pl-g.pl-alvo') || box.querySelector('.pl-g') || box;
+    try { primeiro.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* ok */ }
+  };
+  inp.addEventListener('change', function () { const f = inp.files && inp.files[0]; if (f) carrega(f, null); });
+  // BOTÃO POR PEDIDO (30/11): o arquivo escolhido na linha já vem com aquele pedido marcado
+  const inp1 = document.getElementById('pl-csv1');
+  inp1.addEventListener('change', function () { const f = inp1.files && inp1.files[0]; const alvo = inp1.dataset.alvo; inp1.value = ''; if (f) carrega(f, alvo); });
   document.getElementById('pl-root').addEventListener('click', function (e) {
     const b = e.target.closest('[data-pl]'); if (!b) return;
     const a = b.getAttribute('data-pl');
     if (a === 'grava' || a === 'soma') return PROMOBL.grava(Number(b.getAttribute('data-g')), a === 'soma');
     if (a === 'limpa') return PROMOBL.limpa(b.getAttribute('data-id'));
+    if (a === 'sobe') { const i1 = document.getElementById('pl-csv1'); i1.dataset.alvo = b.getAttribute('data-id'); i1.click(); }
   });
 };
 
