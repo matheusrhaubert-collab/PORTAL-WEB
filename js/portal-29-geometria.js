@@ -823,7 +823,7 @@ document.addEventListener('pointerdown', (ev) => {
   if (!m || !m.classList.contains('open')) return;
   const t = ev.target;
   if (!t || !t.closest) return;
-  if (t.closest('#po-geo-modal') || t.closest('#po-proj-geometry-btn')) return;
+  if (t.closest('#po-geo-modal') || t.closest('#po-proj-geometry-btn') || t.closest('#ltx-ov')) return;
   const v = geoViewer();
   const dom = v && v.getDomElement && v.getDomElement();
   if (dom && t === dom) return;

@@ -1279,7 +1279,7 @@ function abrirJanelaBancada() {
     document.addEventListener('pointerdown', (ev) => {
       if (!m.classList.contains('open')) return;
       const t = ev.target;
-      if (!t || m.contains(t) || (t.closest && t.closest('#po-proj-countertop-btn'))) return;
+      if (!t || m.contains(t) || (t.closest && (t.closest('#po-proj-countertop-btn') || t.closest('#ltx-ov')))) return;
       m.classList.remove('open');
     }, true);
   }

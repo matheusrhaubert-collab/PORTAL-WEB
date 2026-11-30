@@ -2075,7 +2075,8 @@ const Photoreal = (() => {
       const tex = c.texture_url ? loadTexture(c.texture_url, false) : null;
       const m = new T.Mesh(geo, new T.MeshStandardMaterial({ map: tex, color: tex ? 0xffffff : (c.swatch_hex || '#d9d4cc'), roughness: 0.35, metalness: 0 }));
       m.castShadow = true; m.receiveShadow = true;
-      return m;
+      const g = new T.Group(); g.add(m);
+      return g;
     },
   };
 

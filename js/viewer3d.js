@@ -2398,7 +2398,11 @@ const Viewer3D = (function () {
     const c = (part && part.color) || {};
     const comTextura = !(typeof estiloDesenho !== 'undefined' && estiloDesenho && estiloDesenho.textura === false);
     const tex = comTextura ? pedraTex(c.texture_url) : null;
-    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, color: tex ? 0xffffff : (c.swatch_hex || '#d9d4cc'), roughness: 0.4, metalness: 0 }));
+    // GRUPO, não Mesh: buildContentGroup trata o que não é grupo como geometria (29/11: "t.getIndex is not a function")
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, color: tex ? 0xffffff : (c.swatch_hex || '#d9d4cc'), roughness: 0.4, metalness: 0 })));
+    try { const ed = buildEdgesForStyle(geo); if (ed) g.add(ed); } catch (e) { /* sem contorno */ }
+    return g;
   }
 
   function resolveDecorMaterials(color) {
