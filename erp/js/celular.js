@@ -573,18 +573,30 @@ CEL.retStatus = async function (st) {
     CEL.card('rt-res', 'ok', '<div class="t">✓ ' + CEL.esc(o.code) + '</div><div class="s">' + (CEL.STATUS_RET[st] || st) + '</div>');
   } catch (e) { CEL.card('rt-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
 };
-CEL.retNovo = async function () {
+/* COR FIXA (30/11, Matt: "cadastro uns 10 retalhos da mesma cor, aí troco"):
+   caixinha "Manter cor e local pro próximo" — ligada, o formulário volta com a
+   última cor e o último local já escolhidos e, depois de salvar, já abre o
+   próximo (com o ✓ do anterior em cima). Fica guardado neste celular. */
+CEL.RET_FIXA = 'legno_cel_ret_fixa';
+CEL.RET_ULT = 'legno_cel_ret_ultimo';
+CEL.retFixa = function () { try { return localStorage.getItem(CEL.RET_FIXA) === '1'; } catch (e) { return false; } };
+CEL.retUlt = function () { try { return JSON.parse(localStorage.getItem(CEL.RET_ULT) || '{}') || {}; } catch (e) { return {}; } };
+CEL.retNovo = async function (okHtml) {
   CEL.tela = 'retalho-novo'; CEL._religa = null;
   const cores = (await LOTES.colors().catch(function () { return []; })).filter(function (c) { return c.active !== false; });
   CEL._cores = cores;
-  CEL.render(CEL.topo('Novo retalho') + '<div class="cel-form">' +
-    '<label>Cor<select id="rn-cor"><option value="">— escolha —</option>' + cores.map(function (c) { return '<option value="' + c.id + '">' + CEL.esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+  const fixa = CEL.retFixa(); const ult = fixa ? CEL.retUlt() : {};
+  CEL.render(CEL.topo('Novo retalho') + (typeof okHtml === 'string' ? okHtml : '') + '<div class="cel-form">' +
+    '<label>Cor<select id="rn-cor"><option value="">— escolha —</option>' + cores.map(function (c) { return '<option value="' + c.id + '"' + (ult.cor === c.id ? ' selected' : '') + '>' + CEL.esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="rn-fixa" style="width:24px;height:24px"' + (fixa ? ' checked' : '') +
+      ' onchange="try{localStorage.setItem(CEL.RET_FIXA,this.checked?\'1\':\'0\')}catch(e){}">Manter cor e local pro próximo</label>' +
     '<div class="cel-row"><label>Comprimento (veio) mm<input id="rn-c" type="number" inputmode="numeric"></label>' +
     '<label>Largura mm<input id="rn-l" type="number" inputmode="numeric"></label></div>' +
-    '<label>Onde está (opcional)<input id="rn-loc" placeholder="ex.: cavalete 2"></label>' +
+    '<label>Onde está (opcional)<input id="rn-loc" placeholder="ex.: cavalete 2" value="' + CEL.esc(ult.loc || '') + '"></label>' +
     '</div><div id="rn-res" class="cel-card" style="display:none"></div>' +
     '<button class="cel-go" onclick="CEL.retSalvar(this)">Salvar retalho</button>' +
     '<button class="cel-link" onclick="CEL.telaRetalho()">Voltar</button>');
+  if (ult.cor) { const el = CEL.$('rn-c'); if (el) try { el.focus(); } catch (e) { /* ok */ } }
 };
 CEL.retSalvar = async function (btn) {
   const cor = (CEL._cores || []).find(function (c) { return c.id === CEL.$('rn-cor').value; });
@@ -598,6 +610,11 @@ CEL.retSalvar = async function (btn) {
       notes: 'Cadastrado no celular por ' + CEL.quem()
     }).select('code').maybeSingle();
     if (error) throw error;
+    const loc = CEL.$('rn-loc').value.trim();
+    try { localStorage.setItem(CEL.RET_ULT, JSON.stringify({ cor: cor.id, loc: loc })); } catch (e) { /* sem storage */ }
+    if (CEL.$('rn-fixa') && CEL.$('rn-fixa').checked) {
+      return CEL.retNovo('<div class="cel-card ok"><div class="t">✓ ' + CEL.esc(data.code) + '</div><div class="s">' + c + ' × ' + l + ' mm · ' + CEL.esc(cor.name) + '</div></div>');
+    }
     CEL.render(CEL.topo('Novo retalho') + '<div class="cel-card ok"><div class="t">✓ ' + CEL.esc(data.code) + '</div>' +
       '<div class="s">' + c + ' × ' + l + ' mm · ' + CEL.esc(cor.name) + '</div><div class="k">Escreva o código no retalho (ou imprima a etiqueta pelo ERP › Retalhos).</div></div>' +
       '<button class="cel-go gray" onclick="CEL.retNovo()">＋ Outro retalho</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
