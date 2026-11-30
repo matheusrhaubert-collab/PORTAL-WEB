@@ -2185,6 +2185,31 @@ const Photoreal = (() => {
     } else if (role === 'countertop') {
       const { thickness, faceA, faceB } = splitThickness(w, h, d, part.positioning);
       emitInto(parentGroup, resolveContentPh(part, faceA, thickness, faceB), part.color, -W / 2 + faceA / 2 + offX, thickness / 2 + offY + legH, -D / 2 + faceB / 2 + offZ, resolveGrainRotate(part, faceA, faceB, true));
+    } else if (role === 'free' && part.shape_type === 'oval_rod') {
+      // CABIDE (29/11, Matt: "no render o cabide não fica preto"): a foto não
+      // tinha este ramo e desenhava o cabide como caixa com a cor do papel
+      // (branco/madeira). Igual viewer3d.js buildOvalRodContent: tubo oval
+      // PRETO no eixo X (w = comprimento, h × d = seção) + colar e disco nas
+      // pontas; giro de canto troca w<->d só na posição.
+      const rotYr = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
+      const swapR = rotYr === 90 || rotYr === 270;
+      const matR = makeMaterial({ swatch_hex: '#000000' }, false);
+      const rod = new T.Group();
+      const tubo = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 1, 24), matR);
+      tubo.rotation.z = Math.PI / 2;
+      tubo.scale.set(h, w, d); // depois do giro em Z: y(local) vira X do mundo
+      rod.add(tubo);
+      const colL = Math.min(w * 0.06, 0.02);
+      const plR = Math.max(h, d) * 0.6, plT = Math.min(h, d) * 0.22;
+      [-1, 1].forEach((sd) => {
+        const col = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 1, 24), matR);
+        col.rotation.z = Math.PI / 2; col.scale.set(h * 1.18, colL, d * 1.18);
+        col.position.x = sd * (w / 2 - colL / 2); rod.add(col);
+        const pl = new T.Mesh(new T.CylinderGeometry(plR, plR, plT, 24), matR);
+        pl.rotation.z = Math.PI / 2; pl.position.x = sd * (w / 2 + plT / 2); rod.add(pl);
+      });
+      if (rotYr) rod.rotation.y = rotYr * Math.PI / 180;
+      emitInto(parentGroup, rod, null, -W / 2 + (swapR ? d : w) / 2 + offX, h / 2 + offY + legH, -D / 2 + (swapR ? w : d) / 2 + offZ, false);
     } else if (role === 'free' && DECOR_BUILDERS[part.shape_type]) {
       // Itens de decoração com geometria própria (migration 141) — cópia
       // fiel do dispatch por shape_type em js/viewer3d.js (ver comentário
