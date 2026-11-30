@@ -1124,10 +1124,11 @@ async function cxFolderTechPlans(nome, lista) {
         if (!r || !r.ok) throw (r && r.error) || new Error('load');
         if (typeof projectWaitInteriorsReady === 'function') await projectWaitInteriorsReady();
         if (typeof trkWaitProjectScene === 'function') await trkWaitProjectScene(); else await sleep(3500);
-        // ESPECIFICAÇÕES TÉCNICAS (24/11): folha por módulo com a mesma ficha do PDF de desenhos do pedido (portal-31)
-        const specs = await cxFolderModuleSpecs();
+        // ESPECIFICAÇÃO TÉCNICA (30/11, Matt: "uma página com especificação técnica por pedido, não precisa mostrar
+        // os módulos, só as cores selecionadas e geral"): troca a folha por módulo (24/11) por UMA página por projeto
+        const spec = (typeof ptPrepareSpecSheet === 'function') ? await ptPrepareSpecSheet() : null;
         const saiu = await generateProjectTechPlan(Object.assign({ projectName: row.name || nome, rethrow: true },
-          comb ? { combine: comb } : {}, specs ? { moduleSpecs: (numero, slot) => specs.get(slot && slot.id) || null } : {}));
+          comb ? { combine: comb } : {}, spec ? { specSheet: spec } : {}));
         if (saiu === false) throw new Error(fdT('busy'));
         ok++;
         if (!comb) await sleep(700);   // modo antigo (um PDF por projeto): deixa o download terminar

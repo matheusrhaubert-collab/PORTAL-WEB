@@ -1927,6 +1927,125 @@ async function ptIconFromSlot(slot) {
   } catch (e) { return null; }
 }
 
+// ESPECIFICAÇÃO TÉCNICA DO PROJETO — UMA página (30/11, Matt: "quero uma
+// página com especificação técnica por pedido, mas não precisa mostrar os
+// módulos, só as cores selecionadas e geral. uma página"). Substitui a folha
+// por módulo no plano técnico da pasta. Dados = proposalSpecDoProjeto()
+// (portal-10, mesma ficha da Proposta), já com texturas/fotos em dataURL
+// (quem chama prepara: ptPrepareSpecSheet). Esquerda: cores com amostra;
+// direita: material/construção, ferragens, puxadores e acessórios. Lista
+// grande demais é cortada com "+N" pra caber numa página.
+async function ptPrepareSpecSheet() {
+  if (typeof proposalSpecDoProjeto !== 'function') return null;
+  try {
+    const sp = proposalSpecDoProjeto();
+    for (const c of sp.cores) {
+      if (c.tex && typeof proposalTexturaDataUrl === 'function') { try { c.texData = await proposalTexturaDataUrl(c.tex); } catch (e) { /* fica a cor */ } }
+    }
+    sp.fotosData = {};
+    for (const k of Object.keys(sp.fotos || {})) {
+      if (typeof proposalFotoDataUrl === 'function') { try { sp.fotosData[k] = await proposalFotoDataUrl(sp.fotos[k]); } catch (e) { /* sem foto */ } }
+    }
+    return sp;
+  } catch (e) { console.warn('[plano técnico] especificação', e); return null; }
+}
+function ptPdfSpecPage(doc, st, spec) {
+  const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
+  const S = (typeof PROPOSAL_SPEC_TXT !== 'undefined' && (PROPOSAL_SPEC_TXT[lg] || PROPOSAL_SPEC_TXT.en)) || null;
+  if (!S || !spec) return;
+  ptPdfPage(doc, st, null, S.titulo, ptT('spec_sub'), null);
+  const W = 279.4, H = 215.9, M = 10, TOP = 36, BOT = H - 12;
+  const colL = 96, xR = M + colL + 8, wR = W - M - xR;
+  const MUT = [118, 111, 100], TXT = [43, 38, 33], ACC = [120, 78, 40], BRD = [214, 208, 198];
+  const hexRgb = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); if (!m) return null; const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const titulo = (t, x, y, w) => {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor.apply(doc, ACC);
+    doc.text(String(t).toUpperCase(), x, y);
+    doc.setDrawColor.apply(doc, BRD); doc.setLineWidth(0.2); doc.line(x, y + 1.5, x + w, y + 1.5);
+    doc.setTextColor(0); doc.setFont('helvetica', 'normal');
+    return y + 6;
+  };
+  // ---- ESQUERDA: cores
+  let yL = titulo(S.cores, M, TOP, colL);
+  const cw = (colL - 4) / 2, ch = 21;
+  const cores = spec.cores || [];
+  const cabe = Math.max(2, Math.floor((BOT - yL) / (ch + 4)) * 2);
+  cores.slice(0, cabe).forEach((c, i) => {
+    const x = M + (i % 2) * (cw + 4), y = yL + Math.floor(i / 2) * (ch + 4);
+    doc.setDrawColor.apply(doc, BRD); doc.setLineWidth(0.25); doc.setFillColor(255, 255, 255);
+    doc.roundedRect(x, y, cw, ch, 1.4, 1.4, 'FD');
+    const rgb = hexRgb(c.hex) || [220, 214, 204];
+    doc.setFillColor(rgb[0], rgb[1], rgb[2]); doc.roundedRect(x + 2, y + 2, ch - 4, ch - 4, 1, 1, 'F');
+    if (c.texData) { try { doc.addImage(c.texData, 'JPEG', x + 2, y + 2, ch - 4, ch - 4); } catch (e) { /* fica a cor */ } }
+    doc.setFontSize(6.8); doc.setTextColor.apply(doc, MUT); doc.text(String(c.papel || '').toUpperCase(), x + ch + 0.5, y + 6);
+    doc.setFontSize(8.6); doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, TXT);
+    doc.text(doc.splitTextToSize(String(c.nome) + (c.vidro ? ' (' + S.vidro + ')' : c.metal ? ' (' + S.metal + ')' : ''), cw - ch - 2).slice(0, 2), x + ch + 0.5, y + 11);
+    doc.setFont('helvetica', 'normal');
+  });
+  if (cores.length > cabe) { doc.setFontSize(8); doc.setTextColor.apply(doc, MUT); doc.text('+' + (cores.length - cabe), M, BOT); }
+  if (!cores.length) { doc.setFontSize(8.5); doc.setTextColor.apply(doc, MUT); doc.text(S.nenhum, M, yL + 3); }
+  // ---- DIREITA: geral
+  let y = TOP;
+  const linha = (rot, val) => {
+    doc.setFontSize(8.2); doc.setFont('helvetica', 'bold');
+    const partes = doc.splitTextToSize(String(val || '—'), wR - 40);
+    const h = 3.8 * partes.length + 1.4;
+    if (y + h > BOT) return false;
+    doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, MUT); doc.text(String(rot || ''), xR, y);
+    doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, TXT); doc.text(partes, xR + 38, y);
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(0);
+    y += h; return true;
+  };
+  const sec = (t) => { if (y + 10 > BOT) return false; y = titulo(t, xR, y + 1, wR); return true; };
+  sec(S.material);
+  linha(S.chapa, S.chapa_v); linha(S.fita, S.fita_v); linha(S.caixa, S.caixa_v);
+  const vidros = cores.filter((c) => c.vidro), perfis = cores.filter((c) => c.metal);
+  if (vidros.length || perfis.length) {
+    const ps = [...new Set((perfis.length ? perfis : [{ nome: 'black' }]).map((c) => /champ/i.test(c.nome) ? S.p_champ : S.p_black))].join(' / ');
+    const vs = [...new Set((vidros.length ? vidros : [{ nome: '' }]).map((c) => /bronz/i.test(c.nome) ? S.v_brz : /fum|smok/i.test(c.nome) ? S.v_fum : S.v_inc))].join(' / ');
+    linha(S.pv, S.pv_v.replace('{perfil}', ps).replace('{vidro}', vs));
+  }
+  const fer = Object.keys(spec.ferragem || {});
+  linha(S.fix, S.fix_v + (fer.length ? ' — ' + fer.map((k) => k + ' (' + Math.round(spec.ferragem[k].qty) + ' ' + (spec.ferragem[k].unit === 'm' ? S.m : S.un) + ')').join('; ') : ''));
+  sec(S.ferr);
+  const corPorTam = {};
+  Object.keys(spec.corredicas || {}).forEach((k) => { const mm = String(k).match(/\b(12|15|18|21|24)\b/); const t = mm ? mm[1] : ''; corPorTam[t] = (corPorTam[t] || 0) + Math.round(spec.corredicas[k].qty / 2); });
+  const gav = Object.keys(spec.gavetas || {});
+  const gavTot = gav.reduce((a, k) => a + Math.round(spec.gavetas[k].qty), 0);
+  if (!Object.keys(corPorTam).length && gavTot) corPorTam[''] = gavTot;
+  const IN_MM = { 12: 305, 15: 381, 18: 457, 21: 533, 24: 610 };
+  const corL = Object.keys(corPorTam).sort().map((t) => 'Häfele Matrix UM A35' + (t ? ' ' + t + '" (' + IN_MM[t] + ' mm)' : '') + ' — ' + corPorTam[t] + ' ' + S.pares);
+  linha(S.corr, corL.length ? corL.join('\n') + '\n' + S.corr_v : '—');
+  const dob = Object.keys(spec.dobradicas || {});
+  linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
+  if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
+  const comp = Object.keys(spec.comprados || {}).sort();
+  const ehPux = (k) => !!(spec.fotos && Object.prototype.hasOwnProperty.call(spec.fotos, k));
+  const qtd = (e) => e.unit === 'm' ? (Math.round(e.qty * 100) / 100) + ' ' + S.m : Math.round(e.qty) + ' ' + S.un;
+  const puxs = comp.filter(ehPux), accs = comp.filter((k) => !ehPux(k));
+  if (sec(S.pux || S.acess)) {
+    if (!puxs.length) linha('', S.nenhum);
+    // puxador com foto: miniatura + nome numa linha
+    puxs.forEach((k) => {
+      const d = spec.fotosData && spec.fotosData[k];
+      if (d && y + 11 <= BOT) {
+        try { doc.addImage(d, /^data:image\/png/i.test(d) ? 'PNG' : 'JPEG', xR, y - 3, 10, 10); } catch (e) { /* sem foto */ }
+        doc.setFontSize(8.2); doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, TXT);
+        doc.text(doc.splitTextToSize(k, wR - 40).slice(0, 2), xR + 12, y + 0.5);
+        doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, MUT); doc.text(qtd(spec.comprados[k]), W - M, y + 0.5, { align: 'right' });
+        y += 11;
+      } else linha(qtd(spec.comprados[k]), k);
+    });
+  }
+  if (sec(S.acc || S.acess)) {
+    if (!accs.length) linha('', S.nenhum);
+    let corte = 0;
+    accs.forEach((k) => { if (!linha(qtd(spec.comprados[k]), k)) corte++; });
+    if (corte) { doc.setFontSize(8); doc.setTextColor.apply(doc, MUT); doc.text('+' + corte, xR, BOT); }
+  }
+  doc.setTextColor(0);
+}
+
 function ptPdfModuleList(doc, st, rows) {
   const W = 279.4, H = 215.9, M = 10;
   const ICON_W = 13, ICON_H = 11; // caixa do ícone (mm), a imagem cabe dentro sem distorcer
@@ -2406,6 +2525,8 @@ async function generateProjectTechPlan(opts) {
     }
 
     const seq = (typeof projectSlotsOrderSequence === 'function') ? projectSlotsOrderSequence() : [];
+    // ESPECIFICAÇÃO TÉCNICA em UMA página (30/11 — plano da pasta)
+    if (opts.specSheet) { try { ptPdfSpecPage(doc, st, opts.specSheet); } catch (e) { console.warn('[plano técnico] especificação', e); } }
     // FOLHA POR MÓDULO (só quando o chamador pede — PDF do pedido)
     if (typeof opts.moduleSpecs === 'function') {
       const lista = seq.filter(({ slot }) => !ptIsDecor(slot) && !ptIsVisualOnly(slot));
