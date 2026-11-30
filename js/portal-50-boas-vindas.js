@@ -39,7 +39,7 @@
       e_gen: 'Could not save. Try again.',
       loading_ex: 'Opening your example kitchen…',
       vid_t: 'Quick tour — 2 minutes', vid_skip: 'Skip', vid_close: 'Start designing',
-      vid_btn: 'Tutorial video', vid_btn_t: 'Watch the tutorial video',
+      vid_btn: 'Tutorial videos', vid_btn_t: 'Choose a tutorial video to watch',
       ex_btn: 'Use as example', ex_q: 'Make THIS saved project the example kitchen that every NEW user gets?', ex_ok: 'Done: new users will get this project.', ex_need: 'Save the project first.'
     },
     pt: {
@@ -54,7 +54,7 @@
       e_gen: 'Não deu pra salvar. Tente de novo.',
       loading_ex: 'Abrindo sua cozinha de exemplo…',
       vid_t: 'Tour rápido — 2 minutos', vid_skip: 'Pular', vid_close: 'Começar a projetar',
-      vid_btn: 'Vídeo tutorial', vid_btn_t: 'Ver o vídeo tutorial',
+      vid_btn: 'Vídeos tutoriais', vid_btn_t: 'Escolha um vídeo tutorial pra assistir',
       ex_btn: 'Usar como exemplo', ex_q: 'Usar ESTE projeto salvo como a cozinha de exemplo que todo usuário NOVO recebe?', ex_ok: 'Pronto: usuários novos vão receber este projeto.', ex_need: 'Salve o projeto primeiro.'
     },
     es: {
@@ -69,7 +69,7 @@
       e_gen: 'No se pudo guardar. Intenta de nuevo.',
       loading_ex: 'Abriendo tu cocina de ejemplo…',
       vid_t: 'Recorrido rápido — 2 minutos', vid_skip: 'Saltar', vid_close: 'Empezar a diseñar',
-      vid_btn: 'Video tutorial', vid_btn_t: 'Ver el video tutorial',
+      vid_btn: 'Videos tutoriales', vid_btn_t: 'Elige un video tutorial para ver',
       ex_btn: 'Usar como ejemplo', ex_q: '¿Usar ESTE proyecto guardado como la cocina de ejemplo que recibe todo usuario NUEVO?', ex_ok: 'Listo: los usuarios nuevos recibirán este proyecto.', ex_need: 'Guarda el proyecto primero.'
     }
   };
@@ -307,6 +307,65 @@
     return true;
   }
 
+  // ---------- 4b. Escolher o vídeo (30/11, Matt: "subaba nos vídeos
+  // tutoriais com cada tutorial — boas-vindas, favoritos... a pessoa escolhe
+  // qual quer assistir"). Vídeo novo = 1 linha em VIDEOS + arquivos
+  // assets/tutorial/<nome>-<pt|en|es>.mp4 e o pôster <nome>-<lang>.jpg.
+  const VIDEOS = [
+    { nome: 'tutorial', dur: '2:57',
+      t: { pt: 'Boas-vindas: tour rápido', en: 'Welcome: quick tour', es: 'Bienvenida: recorrido rápido' },
+      s: { pt: 'Paredes, módulos, cores, render, plano técnico e proposta.', en: 'Walls, cabinets, colors, render, technical plan and proposal.', es: 'Paredes, módulos, colores, render, plano técnico y propuesta.' } },
+    { nome: 'central', dur: '1:10',
+      t: { pt: 'Central de Pedidos', en: 'Order Center', es: 'Central de Pedidos' },
+      s: { pt: 'Pastas, projetos, envio pra fábrica e acompanhamento dos pedidos.', en: 'Folders, projects, sending to the factory and tracking orders.', es: 'Carpetas, proyectos, envío a la fábrica y seguimiento de pedidos.' } },
+    { nome: 'favoritos', dur: '1:27',
+      t: { pt: 'Favoritos', en: 'Favorites', es: 'Favoritos' },
+      s: { pt: 'Salve uma composição e reuse em outro projeto, esticando as medidas.', en: 'Save a composition and reuse it in another project, stretching the sizes.', es: 'Guarda una composición y reutilízala en otro proyecto, estirando las medidas.' } }
+  ];
+  const VT = {
+    pt: { tit: 'Vídeos tutoriais', sub: 'Escolha o que você quer assistir.', fechar: 'Fechar' },
+    en: { tit: 'Tutorial videos', sub: 'Pick the one you want to watch.', fechar: 'Close' },
+    es: { tit: 'Videos tutoriales', sub: 'Elige el que quieres ver.', fechar: 'Cerrar' }
+  };
+  function escolheVideo() {
+    css();
+    if (!document.getElementById('bv-esc-css')) {
+      const st = document.createElement('style'); st.id = 'bv-esc-css';
+      st.textContent = '#bv-esc{position:fixed;inset:0;z-index:3790;background:rgba(15,12,9,.6);display:flex;align-items:center;justify-content:center;padding:16px}'
+        + '#bv-esc .bv-ebox{background:#fbf8f3;border-radius:16px;width:min(860px,100%);padding:22px 24px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:inherit}'
+        + '#bv-esc h3{margin:0;font-size:22px;color:#201c18}#bv-esc .bv-esub{color:#706860;margin:4px 0 16px;font-size:14px}'
+        + '#bv-esc .bv-egrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}'
+        + '#bv-esc .bv-ecard{all:unset;cursor:pointer;background:#fff;border:1px solid #e6ddd2;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;transition:transform .12s,box-shadow .12s}'
+        + '#bv-esc .bv-ecard:hover,#bv-esc .bv-ecard:focus-visible{transform:translateY(-2px);box-shadow:0 10px 24px rgba(60,40,20,.14);border-color:#8a5a34}'
+        + '#bv-esc .bv-eimg{position:relative;aspect-ratio:16/9;background:#f3ede4 center/cover no-repeat}'
+        + '#bv-esc .bv-eplay{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(32,28,24,.78);display:flex;align-items:center;justify-content:center}'
+        + '#bv-esc .bv-edur{position:absolute;right:8px;bottom:8px;background:rgba(32,28,24,.82);color:#fff;font-size:12px;font-weight:600;padding:2px 7px;border-radius:6px}'
+        + '#bv-esc .bv-etxt{padding:10px 12px 12px}#bv-esc .bv-et{font-weight:700;font-size:15px;color:#201c18}#bv-esc .bv-es{font-size:12.5px;color:#706860;margin-top:3px;line-height:1.35}'
+        + '#bv-esc .bv-eacts{display:flex;justify-content:flex-end;margin-top:14px}#bv-esc .bv-efech{all:unset;cursor:pointer;color:#201c18;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid #d8cfc4;background:#fff}'
+        + '@media (max-width:640px){#bv-esc .bv-egrid{grid-template-columns:1fr}}';
+      document.head.appendChild(st);
+    }
+    const velho = document.getElementById('bv-esc'); if (velho) velho.remove();
+    const l = lang(), vt = VT[l] || VT.en;
+    const ov = document.createElement('div'); ov.id = 'bv-esc';
+    ov.innerHTML = '<div class="bv-ebox" role="dialog" aria-modal="true"><h3>' + esc(vt.tit) + '</h3><div class="bv-esub">' + esc(vt.sub) + '</div><div class="bv-egrid">'
+      + VIDEOS.map((v, i) => '<button type="button" class="bv-ecard" data-i="' + i + '"><div class="bv-eimg" style="background-image:url(\'assets/tutorial/' + v.nome + '-' + l + '.jpg\')">'
+        + '<span class="bv-eplay"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><span class="bv-edur">' + esc(v.dur) + '</span></div>'
+        + '<div class="bv-etxt"><div class="bv-et">' + esc(v.t[l] || v.t.en) + '</div><div class="bv-es">' + esc(v.s[l] || v.s.en) + '</div></div></button>').join('')
+      + '</div><div class="bv-eacts"><button type="button" class="bv-efech">' + esc(vt.fechar) + '</button></div></div>';
+    document.body.appendChild(ov);
+    const fecha = () => ov.remove();
+    ov.querySelector('.bv-efech').addEventListener('click', fecha);
+    ov.addEventListener('click', (e) => {
+      if (e.target === ov) { fecha(); return; }
+      const c = e.target.closest('.bv-ecard'); if (!c) return;
+      const v = VIDEOS[Number(c.dataset.i)]; fecha();
+      abreVideo(false, v.nome, v.t[l] || v.t.en);
+    });
+    ov.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') fecha(); });
+    const pri = ov.querySelector('.bv-ecard'); if (pri) pri.focus();
+  }
+
   // Botão no grupo HELP da barra do projeto (todo mundo)
   function montaBotao() {
     const row = document.querySelector('#po-proj-tb-help .po-tb-icons-row');
@@ -319,7 +378,7 @@
     b.type = 'button'; b.id = 'po-bv-video-btn'; b.className = 'po-tb-icon-card po-tb-icon-only';
     b.title = T('vid_btn_t'); b.setAttribute('aria-label', T('vid_btn'));
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10.2 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>';
-    b.addEventListener('click', () => abreVideo(false));
+    b.addEventListener('click', () => escolheVideo());
     row.appendChild(b);
   }
   function montaExBtn(row) {
@@ -370,6 +429,6 @@
     } finally { rodando = false; }
   }
 
-  window.LegnoBoasVindas = { fluxo, abreVideo: () => abreVideo(false), abreVideoCentral: (titulo) => abreVideo(false, 'central', titulo), definirExemplo, cadastro: (k) => pedeCadastro(k) };
+  window.LegnoBoasVindas = { fluxo, abreVideo: () => abreVideo(false), abreVideoCentral: (titulo) => abreVideo(false, 'central', titulo), escolheVideo, definirExemplo, cadastro: (k) => pedeCadastro(k) };
   setInterval(() => { try { montaBotao(); lembraUnidade(); } catch (e) { /* ok */ } fluxo(); }, 800);
 })();
