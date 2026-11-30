@@ -1036,16 +1036,56 @@ function ptBlockViews(scene, walls) {
     // verdade (não filler/painel) é um "braço". L/U = 2/3 vistas, uma por braço,
     // cada uma só com os módulos daquele braço + fillers/painéis encostados neles.
     // Frente e costas (ilha com porta dos dois lados) vão na MESMA página.
+    // PAINEL DE FACHADA (30/11, Matt com o print dos 3 painéis do Master
+    // Closet na parede 5: "tô falando dessa parte aqui"): painel que NÃO está
+    // encostado de costas na lateral de um móvel (não é tamponamento) e tem a
+    // face livre também é uma frente — entra como membro, com o peso cheio.
+    // Tamponamento / filler continua só acompanhando o braço que ele toca.
+    const moveisDe = list.filter((it) => !ptEhFillerOuPainel(it.slot));
+    const ehTamponamento = (it) => {
+      const sx = it.box.max.x - it.box.min.x, sz = it.box.max.z - it.box.min.z;
+      if (Math.abs(it.front.z) * sx + Math.abs(it.front.x) * sz < 0.25) return true;   // filler estreito
+      const atras = it.box.clone();
+      const d = it.front.clone().multiplyScalar(-0.03);
+      atras.min.add(d); atras.max.add(d);
+      const lat = new THREE.Vector3(Math.abs(it.front.z), 0, Math.abs(it.front.x)).multiplyScalar(0.02);
+      atras.min.add(lat); atras.max.sub(lat);
+      return moveisDe.some((m) => m.box.intersectsBox(atras));
+    };
+    const fachada = new Set(list.filter((it) => ptEhFillerOuPainel(it.slot) && !ehTamponamento(it)));
     const lados = [];
     list.forEach((it) => {
-      if (ptEhFillerOuPainel(it.slot)) return;
+      if (ptEhFillerOuPainel(it.slot) && !fachada.has(it)) return;
+      const peso = fachada.has(it) ? it.peso * 10 : it.peso;
       const l = lados.find((x) => x.dir.dot(it.front) > PT_SAME_DIR_DOT);
-      if (l) { l.peso += it.peso; l.soma.addScaledVector(it.front, it.peso + 1e-6); l.membros.push(it); }
-      else lados.push({ dir: it.front.clone(), soma: it.front.clone().multiplyScalar(it.peso + 1e-6), peso: it.peso, membros: [it] });
+      if (l) { l.peso += peso; l.soma.addScaledVector(it.front, peso + 1e-6); l.membros.push(it); }
+      else lados.push({ dir: it.front.clone(), soma: it.front.clone().multiplyScalar(peso + 1e-6), peso, membros: [it] });
     });
+    // lado só de painel e estreito (< 30 cm de largura somada) não vira vista
+    for (let i = lados.length - 1; i >= 0; i--) {
+      const soPainel = lados[i].membros.every((it) => fachada.has(it));
+      if (soPainel && lados[i].peso < 0.3) { lados[i].membros.forEach((it) => fachada.delete(it)); lados.splice(i, 1); }
+    }
+    // mesmo sentido mas em planos que não se tocam (ex.: painéis da parede 5
+    // e os armários da parede 3 no Master Closet, ambos virados pro mesmo
+    // lado): cada grupo encostado vira uma frente separada
+    for (let i = lados.length - 1; i >= 0; i--) {
+      const ms = lados[i].membros, grp = ms.map((_, k) => k);
+      const fd = (k) => (grp[k] === k ? k : (grp[k] = fd(grp[k])));
+      for (let x = 0; x < ms.length; x++) for (let y = x + 1; y < ms.length; y++) if (toca(ms[x], ms[y])) grp[fd(x)] = fd(y);
+      const partes = new Map();
+      ms.forEach((it, k) => { const r = fd(k); if (!partes.has(r)) partes.set(r, []); partes.get(r).push(it); });
+      if (partes.size < 2) continue;
+      const novos = Array.from(partes.values()).map((mm) => {
+        const peso = mm.reduce((t, it) => t + (fachada.has(it) ? it.peso * 10 : it.peso), 0);
+        const soma = mm.reduce((v, it) => v.addScaledVector(it.front, (fachada.has(it) ? it.peso * 10 : it.peso) + 1e-6), new THREE.Vector3());
+        return { dir: lados[i].dir.clone(), soma, peso, membros: mm };
+      }).filter((l) => !(l.membros.every((it) => fachada.has(it)) && l.peso < 0.3));
+      lados.splice(i, 1, ...novos);
+    }
     lados.forEach((l) => { l.dir = l.soma.clone().normalize(); });
     lados.sort((a, b) => b.peso - a.peso);
-    const fillers = list.filter((it) => ptEhFillerOuPainel(it.slot));
+    const fillers = list.filter((it) => ptEhFillerOuPainel(it.slot) && (!fachada.has(it) || !lados.some((l) => l.membros.includes(it))));
     const idsDoLado = (l) => {
       const ids = new Set(l.membros.map((it) => it.g.userData.slotId));
       const dentro = l.membros.slice();
@@ -1087,6 +1127,13 @@ function ptBlockViews(scene, walls) {
       v.wallIndex = -300 - views.length;
       views.push(v);
     });
+    // frentes na ordem das paredes (1, 2, 3, 4…) — sem parede vai pro fim
+    const ini = views.findIndex((v) => v._bloco === bi + 1);
+    if (ini >= 0) {
+      const minP = (v) => (v._nomes && v._nomes.length ? Math.min(...v._nomes) : 999);
+      const parte = views.splice(ini).sort((a, b) => minP(a) - minP(b));
+      parte.forEach((v, i) => { v._lado = i + 1; views.push(v); });
+    }
     const tot = views.filter((v) => v._bloco === bi + 1);
     tot.forEach((v) => { v._ladosTotal = tot.length; if (tot.length < 2) v._lado = 0; });
   });
@@ -1112,7 +1159,9 @@ function ptBlockView(scene, walls, ids, front) {
     const n = w.originX * into.x + w.originZ * into.z;
     const s0 = Math.min(a, b), s1 = Math.max(a, b);
     if (s1 < A0 + 0.01 || s0 > A1 - 0.01) return;      // fora do trecho
-    if (n > N0 + 0.05 || n < N0 - 0.6) return;           // não está logo atrás
+    // atrás das frentes do bloco (30/11: painel do braço vizinho pode ir mais
+    // fundo que a parede — Master Closet, parede 4 ficava sem fundo)
+    if (n > NF - 0.05 || n < N0 - 0.6) return;
     fundo.push({ w, s0, s1, n, dir: wa.dot(along) >= 0 ? 1 : -1, base: a });
   });
   if (fundo.length) N0 = Math.min(N0, ...fundo.map((f) => f.n));
@@ -1155,7 +1204,11 @@ function ptBlockView(scene, walls, ids, front) {
     _include: (gr) => ids.has(gr.userData.slotId),
     _ids: ids,
     _depthM: (NF - N0) + 0.3,
-    _nomes: fundo.map((f) => f.w.wallIndex + 1).sort((a, b) => a - b)
+    // paredes do título: as de fundo + a parede de cada módulo PRESO em parede
+    // dentro da vista (30/11, Matt: "faltou wall 4 e wall 5, se tiver mais deve vir mais")
+    _nomes: Array.from(new Set(fundo.map((f) => f.w.wallIndex + 1).concat(
+      Array.from(ids).map((id) => ptSlotById(id)).filter((sl) => sl && sl.module && !isFloorSlot(sl) && !ptIsVisualOnly(sl))
+        .map((sl) => Number(sl.wall_index || 0) + 1)))).sort((a, b) => a - b)
   };
 }
 // desenho de um bloco: a vista e, se a ilha tem porta dos dois lados, as costas
@@ -1185,7 +1238,7 @@ function ptBlockTitle(v) {
   let t = ptT('block_title', { n: v._bloco });
   if (v._lado) t += ' — ' + ptT('block_side', { n: v._lado });
   if (v._costas) t += ' — ' + ptT('block_front_back');
-  if (v._nomes && v._nomes.length) t += ' (' + ptT('block_walls', { walls: v._nomes.join(', ') }) + ')';
+  if (v._nomes && v._nomes.length) t += ' (' + ptT(v._nomes.length > 1 ? 'block_walls_many' : 'block_walls', { walls: v._nomes.join(', ') }) + ')';
   return t;
 }
 
