@@ -1167,9 +1167,9 @@ function attachProject3DEditDrag() {
         if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { /* ok */ } }
         return;
       }
-      projectDrag3DState = null;
-      domEl.style.cursor = 'default';   // cursor sempre padrão (2026-08-13, ver o hover)
-      openProjectSlotProps(slot.id);
+      // 29/11, Matt: segurar com o mouse NÃO abre mais as Propriedades
+      // (abria sem querer). Sem "arraste livre", segurar parado não faz nada.
+      return;
     }, PROJECT_HOLD_MENU_MS);
   };
 

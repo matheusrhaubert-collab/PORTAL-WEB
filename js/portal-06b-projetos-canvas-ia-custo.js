@@ -1916,15 +1916,8 @@ function attachProjectSlotDrag(div, slot) {
     // Segurar parado (dedo OU mouse) abre as propriedades do módulo. Se o
     // ponteiro se mexer antes, o pointermove cancela este timer e o gesto
     // vira arraste — as duas coisas nunca disputam.
+    // 29/11, Matt: segurar parado NÃO abre mais as Propriedades (desligado).
     clearHoldTimer();
-    holdTimer = setTimeout(() => {
-      holdTimer = null;
-      if (!projectDragState || projectDragState.slotId !== slot.id || projectDragState.canceled || projectDragState.moved) return;
-      projectDragState.canceled = true;
-      projectDragState = null;
-      div.classList.remove('dragging');
-      openProjectSlotProps(slot.id);
-    }, PROJECT_HOLD_MENU_MS);
   });
 
   // Segura a rolagem da página SÓ enquanto o arraste está engatado. Precisa
