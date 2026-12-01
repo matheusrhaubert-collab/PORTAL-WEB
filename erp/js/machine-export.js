@@ -622,15 +622,14 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   // topo: nome da peça
   T({ x: 2.4, y: 2.0, text: cabeMeio(p.reference || '—', 2.8, true, 'Arial', COLX - 1 - 2.4), sizeMm: 2.8, bold: true, color: INK });
 
-  // QR em quadro fino de canto arredondado
-  MAQUINA_EXPORT._quadroRedondo(1.6, 5.6, 22.4, 24.8, 1.6, 0.25).forEach(function (o) { ops.push(o); });
-  MAQUINA_EXPORT._qrRects(p.piece_code, 2.8, 8.0, 20).forEach(function (o) { ops.push(o); });
+  // QR (sem quadro — 30/11, Matt: tira o quadro e sobe o QR; a descrição do módulo vai embaixo dele)
+  MAQUINA_EXPORT._qrRects(p.piece_code, 2.4, 7.8, 22.2).forEach(function (o) { ops.push(o); });
 
   // código + medidas
-  const X2 = 25.6, maxDir = COLX - 1 - X2;
+  const X2 = 27.4, maxDir = COLX - 1 - X2;
   T({ x: X2, y: 7.0, text: String(p.piece_code || ''), sizeMm: 3.0, bold: true, face: 'Courier New', color: INK });
   const dm = LOTES.dimsPeca(p);
-  const dimTxt = LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' × ' + LOTES_UI.esp(p.espessura_mm) + ' mm';
+  const dimTxt = LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' × ' + LOTES_UI.esp(p.espessura_mm);
   const sDim = encolhe(dimTxt, 3.6, true, 'Arial', maxDir, 2.4);
   T({ x: X2, y: 11.8, text: dimTxt, sizeMm: sDim, bold: true, color: INK });
   const inTxt = LOTES_UI.mmToFraction(dm.c, 16) + ' × ' + LOTES_UI.mmToFraction(dm.l, 16) + ' × ' + LOTES_UI.mmToFraction(p.espessura_mm, 4);
@@ -687,7 +686,7 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   })();
 
   // descrição do módulo, logo acima do rodapé
-  T({ x: 2.4, y: 32.4, text: cabe(MAQUINA_EXPORT.nomeModulo(p), 2.8, false, 'Arial', COLX - 1 - 2.4), sizeMm: 2.8, color: DARK });
+  T({ x: 2.4, y: 31.9, text: cabe(MAQUINA_EXPORT.nomeModulo(p), 2.8, false, 'Arial', COLX - 1 - 2.4), sizeMm: 2.8, color: DARK });
 
   // rodapé: letra do pedido · cliente / nº + pedido · MÓD
   const letra = String(p._letra || '');
@@ -708,12 +707,14 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   if (mod) {
     const topo = 48.4 - 0.905 * sm;
     T({ x: W - 1.4, y: topo, text: cabe(mod, sm, 900, FB, W - 1.4 - numEsq), sizeMm: sm, bold: 900, italic: true, face: FB, align: 'right', color: INK });
-    T({ x: numEsq, y: Math.max(36.6, topo - 2.4), text: 'MÓD', sizeMm: 2.2, bold: true, color: GRAY });
   }
-  const maxTxt = numEsq - 1.2 - xTxt;
-  T({ x: xTxt, y: 38.8, text: cabe(p.client_name || '', 3.0, true, 'Arial', maxTxt), sizeMm: 3.0, bold: true, color: PO });
-  const pedTxt = [p._pedNum, p.po_name].filter(Boolean).join(' · ');
-  T({ x: xTxt, y: 44.4, text: cabe(pedTxt, 3.4, true, 'Arial', maxTxt), sizeMm: 3.4, bold: true, color: INK });
+  /* 30/11 (Matt): em cima o nº do pedido SEM os zeros (00056 → 56) + nome do
+     pedido, indo até o fim da linha (o rótulo "MÓD" saiu, o número grande do
+     módulo fica só na linha de baixo); embaixo o cliente, até o número. */
+  const numPed = String(p._pedNum || '').replace(/^0+(?=\d)/, '');
+  const pedTxt = [numPed, p.po_name].filter(Boolean).join(' · ');
+  T({ x: xTxt, y: 35.8, text: cabe(pedTxt, 3.4, true, 'Arial', W - 1.6 - xTxt), sizeMm: 3.4, bold: true, color: INK });
+  T({ x: xTxt, y: 40.6, text: cabe(p.client_name || '', 3.0, true, 'Arial', numEsq - 1.2 - xTxt), sizeMm: 3.0, bold: true, color: PO });
 
   return ops;
 };
