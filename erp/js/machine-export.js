@@ -703,10 +703,11 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   const mod = MAQUINA_EXPORT.modDaPeca(p);
   const FB = 'Arial Black';
   const sm = 26 / larg('88888', 1, 900, FB);
-  const numEsq = W - 1.4 - larg('88888', sm, 900, FB);
+  const MOD_DIR = W - 3.6; // 30/11: ~2 mm a mais de folga na direita (itálico não corta na impressão)
+  const numEsq = MOD_DIR - larg('88888', sm, 900, FB);
   if (mod) {
     const topo = 48.4 - 0.905 * sm;
-    T({ x: W - 1.4, y: topo, text: cabe(mod, sm, 900, FB, W - 1.4 - numEsq), sizeMm: sm, bold: 900, italic: true, face: FB, align: 'right', color: INK });
+    T({ x: MOD_DIR, y: topo, text: cabe(mod, sm, 900, FB, MOD_DIR - numEsq), sizeMm: sm, bold: 900, italic: true, face: FB, align: 'right', color: INK });
   }
   /* 30/11 (Matt): em cima o nº do pedido SEM os zeros (00056 → 56) + nome do
      pedido, indo até o fim da linha (o rótulo "MÓD" saiu, o número grande do
