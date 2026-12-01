@@ -335,19 +335,6 @@ CAV._textoEtiqueta = function (dm, dest, cfg) {
 
 // a etiqueta impressa de verdade (MAQUINA_EXPORT._buildLabelOps) em SVG
 CAV._svgEtiqueta = function (p, n, nChapa) {
-  try {
-    const ops = MAQUINA_EXPORT._buildLabelOps(p, n, nChapa);
-    const esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
-    const body = ops.map(function (o) {
-      if (o.type === 'rect') return '<rect x="' + o.x + '" y="' + o.y + '" width="' + o.w + '" height="' + o.h + '" fill="#000"/>';
-      if (o.type === 'text' && o.text) {
-        const anc = o.align === 'right' ? 'end' : o.align === 'center' ? 'middle' : 'start';
-        const c = o.color ? 'rgb(' + o.color.join(',') + ')' : '#000';
-        return '<text x="' + o.x + '" y="' + o.y + '" font-size="' + (o.sizeMm || 3) + '" font-family="' + (o.face || 'Arial') + '" font-weight="' + (o.bold ? 700 : 400) +
-          '" fill="' + c + '" text-anchor="' + anc + '" dominant-baseline="hanging" xml:space="preserve">' + esc(o.text) + '</text>';
-      }
-      return '';
-    }).join('');
-    return '<svg viewBox="0 0 76.2 50.8">' + body + '</svg>';
-  } catch (e) { return '<div style="color:#111;padding:8px">#' + n + ' ' + UI.esc(p.piece_code || '') + '</div>'; }
+  try { return MAQUINA_EXPORT.opsToSvg(MAQUINA_EXPORT._buildLabelOps(p, n, nChapa)); }
+  catch (e) { return '<div style="color:#111;padding:8px">#' + n + ' ' + UI.esc(p.piece_code || '') + '</div>'; }
 };

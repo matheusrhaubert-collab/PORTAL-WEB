@@ -55,6 +55,7 @@ EMF.estimateTextWidthMm = function (text, sizeMm, bold, face) {
     units += CHAR_WIDTH_1000[str[i]] || CHAR_WIDTH_DEFAULT;
   }
   const widthMm = (units / 1000) * sizeMm;
+  if (/black/i.test(face || '')) return widthMm * 1.22; // Arial Black é ~22% mais largo que Arial
   return bold ? widthMm * 1.06 : widthMm; // negrito Arial é ~6% mais largo, em média
 };
 
@@ -144,13 +145,15 @@ function recSetBkMode(mode) { return new ByteWriter().u32(18).u32(12).u32(mode).
 function recSetTextColor(r, g, b) { return new ByteWriter().u32(24).u32(12).bytes([r, g, b, 0]).toBytes(); }
 function recRectangle(x, y, w, h) { return new ByteWriter().u32(43).u32(24).rcl(x, y, x + w, y + h).toBytes(); }
 
-function recCreateFont(ihFont, heightHmm, faceName, bold) {
+/* ETIQUETA NOVA (30/11): itálico (lfItalic) e texto girado 90° (lfEscapement
+   = lfOrientation = 900, de baixo pra cima — a cor na coluna da direita). */
+function recCreateFont(ihFont, heightHmm, faceName, bold, italic, rot90) {
   const face16 = new Uint8Array(64);
   const faceBytes = utf16le(faceName);
   face16.set(faceBytes.subarray(0, Math.min(62, faceBytes.length)), 0);
   const logfont = concatBytes([
-    new ByteWriter().i32(-Math.abs(heightHmm)).i32(0).i32(0).i32(0).i32(bold ? 700 : 400).toBytes(),
-    new Uint8Array([0, 0, 0, 1, 0, 0, 0, 0]),
+    new ByteWriter().i32(-Math.abs(heightHmm)).i32(0).i32(rot90 ? 900 : 0).i32(rot90 ? 900 : 0).i32(bold ? (bold === 900 ? 900 : 700) : 400).toBytes(),
+    new Uint8Array([italic ? 1 : 0, 0, 0, 1, 0, 0, 0, 0]),
     face16
   ]); // 20 + 8 + 64 = 92 bytes
   const body = concatBytes([new ByteWriter().u32(ihFont).toBytes(), logfont]);
@@ -217,10 +220,10 @@ EMF.build = function (opts) {
     } else if (op.type === 'text' && op.text) {
       const sizeHmm = Math.round((op.sizeMm || 3) * 100);
       const face = op.face || 'Arial';
-      const key = sizeHmm + '|' + (op.bold ? 1 : 0) + '|' + face;
+      const key = sizeHmm + '|' + (op.bold ? 1 : 0) + '|' + face + '|' + (op.italic ? 1 : 0) + '|' + (op.rotate ? 1 : 0);
       if (!fontByKey[key]) {
         const h = nextHandle++;
-        records.push(recCreateFont(h, sizeHmm, face, !!op.bold));
+        records.push(recCreateFont(h, sizeHmm, face, op.bold, !!op.italic, !!op.rotate));
         fontByKey[key] = h;
       }
       if (currentFontHandle !== fontByKey[key]) {
@@ -234,6 +237,14 @@ EMF.build = function (opts) {
         currentColor = col;
       }
       let drawX = op.x;
+      if (op.rotate) {
+        /* girado 90°: o texto sobe a partir de (x, y); x = lado do topo das
+           letras. align center = centralizado em y. */
+        let drawY = op.y;
+        if (op.align === 'center') drawY = op.y + EMF.estimateTextWidthMm(op.text, op.sizeMm || 3, !!op.bold, face) / 2;
+        records.push(recExtTextOutW(Math.round(drawX * 100), Math.round(drawY * 100), String(op.text)));
+        return;
+      }
       if (op.align === 'right' || op.align === 'center') {
         const w = EMF.estimateTextWidthMm(op.text, op.sizeMm || 3, !!op.bold, face);
         drawX = op.align === 'right' ? (op.x - w) : (op.x - w / 2);

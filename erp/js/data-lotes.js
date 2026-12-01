@@ -1543,6 +1543,37 @@ LOTES.plan = async function (planId) {
 
   const { data: batch } = await erp.from('batches').select('*').eq('id', plan.batch_id).maybeSingle();
   plan._batch = batch || null;
+  /* ETIQUETA NOVA (30/11): letra do pedido no lote (A, B, C… AA), nº do pedido
+     e código do lote em cada peça. Letra = ordem do nº de fábrica entre TODOS
+     os pedidos do lote, então o mesmo pedido tem a mesma letra no P1 e no P2.
+     Falhou = etiqueta sai sem letra (nunca impede de imprimir). */
+  try {
+    plan._pieces.forEach(function (pc) { pc._lote = batch ? batch.code : ''; });
+    const bpIds = Array.from(new Set(plan._pieces.map(function (pc) { return pc.batch_piece_id; }).filter(Boolean)));
+    const bpOrd = {};
+    for (let i = 0; i < bpIds.length; i += 150) {
+      const r = await erp.from('batch_pieces').select('id, order_id').in('id', bpIds.slice(i, i + 150));
+      (r.data || []).forEach(function (x) { bpOrd[x.id] = x.order_id; });
+    }
+    const bo = await erp.from('batch_orders').select('order_id').eq('batch_id', plan.batch_id);
+    const ids = Array.from(new Set(((bo.data || []).map(function (x) { return x.order_id; })).concat(Object.keys(bpOrd).map(function (k) { return bpOrd[k]; })).filter(Boolean)));
+    if (ids.length) {
+      const od = await DATA.sb().from('orders').select('id, factory_number').in('id', ids);
+      const ords = (od.data || []).slice().sort(function (a, b) {
+        const na = Number(a.factory_number) || 1e12, nb = Number(b.factory_number) || 1e12;
+        return na - nb || String(a.id).localeCompare(String(b.id));
+      });
+      const info = {};
+      ords.forEach(function (o, i) {
+        info[o.id] = { letra: typeof MAQUINA_EXPORT !== 'undefined' && MAQUINA_EXPORT.letraDoPedido ? MAQUINA_EXPORT.letraDoPedido(i) : String.fromCharCode(65 + (i % 26)),
+          num: Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : '' };
+      });
+      plan._pieces.forEach(function (pc) {
+        const oid = bpOrd[pc.batch_piece_id]; const f = oid && info[oid];
+        pc._orderId = oid || null; pc._letra = f ? f.letra : ''; pc._pedNum = f ? f.num : '';
+      });
+    }
+  } catch (e) { console.warn('[plano] letra do pedido:', e); }
   return plan;
 };
 

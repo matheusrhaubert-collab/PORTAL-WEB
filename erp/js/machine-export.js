@@ -438,7 +438,7 @@ MAQUINA_EXPORT._construirXML = function (group, ctx) {
    Pedido do Matt (21/09-8): "deixar igual do ERP" — a primeira versão tinha
    nome e código de barras grandes demais e o selo MÓD/EDGEBAND sem o
    número grande. Cor cinza dos textos "muted" (#7c766c) também replicada. */
-MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
+MAQUINA_EXPORT._buildLabelOpsAntigo = function (p, labelNumber, sheetIndexNo) {
   const ops = [];
   const W = 76.2, H = 50.8;
   const padX = 2.4, padTop = 1.9;
@@ -527,6 +527,218 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   ops.push({ type: 'text', x: center, y: H - 1.6 - 3.4, text: String(p.client_name || ''), sizeMm: 3.4, bold: true, align: 'center', color: INK });
 
   return ops;
+};
+
+/* ============================================================
+   ETIQUETA NOVA (30/11/2026) — Matt, depois de várias simulações:
+   QR no lugar do código de barras (leitores da fábrica são 2D), quadro fino
+   de canto arredondado em volta; código PC + medidas à direita; laminação
+   desenhada (lados com fita em traço grosso, número no meio, sem o texto
+   EDGEBAND) centralizada no espaço livre; lote + chapa à direita; coluna da
+   cor na vertical (preta + "F" grande quando vai pra furadeira, branca com
+   contorno quando não vai); descrição do módulo em cima do rodapé; rodapé
+   com a LETRA DO PEDIDO no lote (A, B, C… AA, AB), cliente, nº + nome do
+   pedido e o MÓD grande em negrito itálico (no PROMOB = id do módulo).
+   Tudo em mm na etiqueta de 3" x 2". O mesmo desenho vira .emf (máquina) e
+   SVG (tela de etiquetas e Corte ao vivo) — MAQUINA_EXPORT.opsToSvg.
+   A versão antiga ficou em _buildLabelOpsAntigo.
+   ============================================================ */
+MAQUINA_EXPORT.letraDoPedido = function (i) {
+  let s = ''; let n = i + 1;
+  while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+};
+/* Número do MÓD da etiqueta: pedido do portal = module_number ("004" → "4",
+   "01, 03" → "1, 3"); PROMOB = id do módulo gravado no fim do nome do módulo
+   pela Lista PROMOB ("X16001 - OPEN CABINET #48213" → "48213"). */
+MAQUINA_EXPORT.modDaPeca = function (p) {
+  if (p.module_number) return String(p.module_number).split(/\s*,\s*/).map(function (n) { return n.replace(/^0+(?=\d)/, ''); }).join(', ');
+  const m = String(p.module_name || '').match(/#\s*(\d+)\s*$/);
+  return m ? m[1] : '';
+};
+MAQUINA_EXPORT.nomeModulo = function (p) { return String(p.module_name || '').replace(/\s*#\s*\d+\s*$/, ''); };
+
+MAQUINA_EXPORT._qrRects = function (texto, x, y, size) {
+  if (typeof qrcode === 'undefined' || !texto) return [];
+  const q = qrcode(0, 'M'); q.addData(String(texto)); q.make();
+  const n = q.getModuleCount(), c = size / n, out = [];
+  for (let r = 0; r < n; r++) {
+    let c0 = -1;
+    for (let k = 0; k <= n; k++) {
+      const d = k < n && q.isDark(r, k);
+      if (d && c0 < 0) c0 = k;
+      if (!d && c0 >= 0) { out.push({ type: 'rect', x: x + c0 * c, y: y + r * c, w: (k - c0) * c + 0.02, h: c + 0.02 }); c0 = -1; }
+    }
+  }
+  return out;
+};
+// quadro de linha fina com canto arredondado — só retângulos (o .emf da máquina só tem retângulo)
+MAQUINA_EXPORT._quadroRedondo = function (x, y, w, h, R, t) {
+  const o = [];
+  o.push({ type: 'rect', x: x + R, y: y, w: w - 2 * R, h: t });
+  o.push({ type: 'rect', x: x + R, y: y + h - t, w: w - 2 * R, h: t });
+  o.push({ type: 'rect', x: x, y: y + R, w: t, h: h - 2 * R });
+  o.push({ type: 'rect', x: x + w - t, y: y + R, w: t, h: h - 2 * R });
+  const cantos = [[x + R, y + R, 180], [x + w - R, y + R, 270], [x + w - R, y + h - R, 0], [x + R, y + h - R, 90]];
+  cantos.forEach(function (c) {
+    for (let i = 0; i <= 10; i++) {
+      const a = (c[2] + i * 9) * Math.PI / 180, rr = R - t / 2;
+      o.push({ type: 'rect', x: c[0] + rr * Math.cos(a) - t / 2, y: c[1] + rr * Math.sin(a) - t / 2, w: t, h: t });
+    }
+  });
+  return o;
+};
+
+MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
+  const ops = [];
+  const W = 76.2, H = 50.8;
+  const WHITE = [255, 255, 255], GRAY = [124, 118, 108], DARK = [58, 55, 48], INK = [42, 40, 34], PO = [90, 85, 72];
+  const larg = function (t, s, b, f) { return EMF.estimateTextWidthMm(String(t || ''), s, b, f); };
+  const cabe = function (t, s, b, f, max) {
+    t = String(t || '');
+    if (larg(t, s, b, f) <= max) return t;
+    while (t.length > 1 && larg(t + '…', s, b, f) > max) t = t.slice(0, -1);
+    return t.replace(/\s+$/, '') + '…';
+  };
+  // corta no meio e mantém o "(drawer)" do fim sempre visível
+  const cabeMeio = function (t, s, b, f, max) {
+    t = String(t || '');
+    const m = t.match(/\s*\((drawer|gaveta)\)\s*$/i);
+    if (!m || larg(t, s, b, f) <= max) return cabe(t, s, b, f, max);
+    const suf = ' ' + m[0].trim();
+    return cabe(t.slice(0, m.index), s, b, f, max - larg(suf, s, b, f)) + suf;
+  };
+  const encolhe = function (t, s, b, f, max, min) { while (s > min && larg(t, s, b, f) > max) s = Math.round((s - 0.1) * 100) / 100; return s; };
+  const T = function (o) { if (o.text) ops.push(Object.assign({ type: 'text' }, o)); };
+  const R = function (x, y, w, h) { ops.push({ type: 'rect', x: x, y: y, w: w, h: h }); };
+
+  // borda da etiqueta
+  const bw = 0.25;
+  R(0, 0, W, bw); R(0, H - bw, W, bw); R(0, 0, bw, H); R(W - bw, 0, bw, H);
+
+  const COLX = 68.2, COLW = 8, COLH = 35.2;
+  const furado = !!p._furado;
+
+  // topo: nome da peça
+  T({ x: 2.4, y: 2.0, text: cabeMeio(p.reference || '—', 2.8, true, 'Arial', COLX - 1 - 2.4), sizeMm: 2.8, bold: true, color: INK });
+
+  // QR em quadro fino de canto arredondado
+  MAQUINA_EXPORT._quadroRedondo(1.6, 5.6, 22.4, 24.8, 1.6, 0.25).forEach(function (o) { ops.push(o); });
+  MAQUINA_EXPORT._qrRects(p.piece_code, 2.8, 8.0, 20).forEach(function (o) { ops.push(o); });
+
+  // código + medidas
+  const X2 = 25.6, maxDir = COLX - 1 - X2;
+  T({ x: X2, y: 7.0, text: String(p.piece_code || ''), sizeMm: 3.0, bold: true, face: 'Courier New', color: INK });
+  const dm = LOTES.dimsPeca(p);
+  const dimTxt = LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' × ' + LOTES_UI.esp(p.espessura_mm) + ' mm';
+  const sDim = encolhe(dimTxt, 3.6, true, 'Arial', maxDir, 2.4);
+  T({ x: X2, y: 11.8, text: dimTxt, sizeMm: sDim, bold: true, color: INK });
+  const inTxt = LOTES_UI.mmToFraction(dm.c, 16) + ' × ' + LOTES_UI.mmToFraction(dm.l, 16) + ' × ' + LOTES_UI.mmToFraction(p.espessura_mm, 4);
+  const sIn = encolhe(inTxt, 2.6, false, 'Arial', maxDir, 1.8);
+  T({ x: X2, y: 16.1, text: inTxt, sizeMm: sIn, color: GRAY });
+
+  // lote + chapa, alinhados à direita (antes da coluna)
+  const DIR = COLX - 1.6;
+  const loteTxt = String(p._lote || '');
+  const chapaTxt = 'chapa ' + (sheetIndexNo || '?');
+  T({ x: DIR, y: 23.8, text: loteTxt, sizeMm: 3.0, bold: true, align: 'right', color: INK });
+  T({ x: DIR, y: 27.9, text: chapaTxt, sizeMm: 2.6, align: 'right', color: GRAY });
+  const blocoEsq = DIR - Math.max(larg(loteTxt, 3.0, true), larg(chapaTxt, 2.6, false));
+
+  // laminação: retângulo com os lados fitados grossos, centralizado no espaço livre
+  const eb = Number(p.edge_banding) || 0;
+  const EW = 13.6, EH = 9.2, EY = 20.8, GROSSO = 1.2, FINO = 0.25;
+  const ex = Math.max(X2, (X2 + blocoEsq - 1) / 2 - EW / 2);
+  const hor = eb >= 2 ? GROSSO : FINO, ver = eb >= 4 ? GROSSO : FINO;
+  R(ex, EY, EW, hor); R(ex, EY + EH - hor, EW, hor);
+  R(ex, EY, ver, EH); R(ex + EW - ver, EY, ver, EH);
+  T({ x: ex + EW / 2, y: EY + EH / 2 - 0.547 * 5.2, text: String(eb), sizeMm: 5.2, bold: true, align: 'center', color: eb ? INK : GRAY });
+
+  // coluna da cor
+  if (furado) {
+    R(COLX, 0, COLW, COLH);
+    T({ x: COLX + COLW / 2, y: 0.3, text: 'F', sizeMm: 7.2, bold: true, align: 'center', color: WHITE });
+  } else {
+    R(COLX, 0, FINO, COLH); R(COLX, COLH - FINO, COLW, FINO);
+  }
+  (function () {
+    const cor = String(p.color_name || '').trim();
+    if (!cor) return;
+    const ini = furado ? 10 : 2, fim = COLH - 1.2;
+    const L = fim - ini, cy = ini + L / 2;
+    let s = 2.2, linhas = null;
+    const quebra = function (sz) {
+      const pal = cor.split(/\s+/), out = []; let cur = '';
+      pal.forEach(function (w) { const t = cur ? cur + ' ' + w : w; if (larg(t, sz, false) <= L || !cur) cur = t; else { out.push(cur); cur = w; } });
+      if (cur) out.push(cur);
+      return out;
+    };
+    for (;;) {
+      linhas = quebra(s);
+      if ((linhas.length <= 2 && linhas.every(function (l) { return larg(l, s, false) <= L; })) || s <= 1.5) break;
+      s = Math.round((s - 0.1) * 100) / 100;
+    }
+    linhas = linhas.slice(0, 2);
+    const lh = s * 1.15, mid = COLX + COLW / 2;
+    linhas.forEach(function (l, i) {
+      const centro = linhas.length === 1 ? mid : mid + (i === 0 ? -lh / 2 : lh / 2);
+      T({ x: centro - s * 0.5, y: cy, text: cabe(l, s, false, 'Arial', L), sizeMm: s, rotate: true, align: 'center', color: furado ? WHITE : INK });
+    });
+  })();
+
+  // descrição do módulo, logo acima do rodapé
+  T({ x: 2.4, y: 32.4, text: cabe(MAQUINA_EXPORT.nomeModulo(p), 2.8, false, 'Arial', COLX - 1 - 2.4), sizeMm: 2.8, color: DARK });
+
+  // rodapé: letra do pedido · cliente / nº + pedido · MÓD
+  const letra = String(p._letra || '');
+  let xTxt = 2.4;
+  if (letra) {
+    R(1.6, 36.4, 12.4, 12.4);
+    const sl = letra.length === 1 ? 10 : letra.length === 2 ? 7 : 5;
+    T({ x: 7.8, y: 42.6 - 0.547 * sl, text: letra, sizeMm: sl, bold: true, align: 'center', color: WHITE });
+    xTxt = 16;
+  }
+  /* MÓD sempre no MESMO tamanho e no MESMO espaço, calculado pra 5 dígitos
+     (30/11, Matt: "sempre o mesmo tamanho de fonte, considerando sempre 5
+     números, no espaço") — portal (1–3 dígitos) e PROMOB (4–5) iguais. */
+  const mod = MAQUINA_EXPORT.modDaPeca(p);
+  const FB = 'Arial Black';
+  const sm = 26 / larg('88888', 1, 900, FB);
+  const numEsq = W - 1.4 - larg('88888', sm, 900, FB);
+  if (mod) {
+    const topo = 48.4 - 0.905 * sm;
+    T({ x: W - 1.4, y: topo, text: cabe(mod, sm, 900, FB, W - 1.4 - numEsq), sizeMm: sm, bold: 900, italic: true, face: FB, align: 'right', color: INK });
+    T({ x: numEsq, y: Math.max(36.6, topo - 2.4), text: 'MÓD', sizeMm: 2.2, bold: true, color: GRAY });
+  }
+  const maxTxt = numEsq - 1.2 - xTxt;
+  T({ x: xTxt, y: 38.8, text: cabe(p.client_name || '', 3.0, true, 'Arial', maxTxt), sizeMm: 3.0, bold: true, color: PO });
+  const pedTxt = [p._pedNum, p.po_name].filter(Boolean).join(' · ');
+  T({ x: xTxt, y: 44.4, text: cabe(pedTxt, 3.4, true, 'Arial', maxTxt), sizeMm: 3.4, bold: true, color: INK });
+
+  return ops;
+};
+
+/* Mesmo desenho do .emf em SVG (tela de etiquetas, Corte ao vivo). y do texto
+   = topo da letra (TA_TOP do EMF) → baseline = y + 0,905 × tamanho (Arial). */
+MAQUINA_EXPORT.opsToSvg = function (ops) {
+  const esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  const n = function (v) { return Math.round(v * 1000) / 1000; };
+  const body = ops.map(function (o) {
+    if (o.type === 'rect') return '<rect x="' + n(o.x) + '" y="' + n(o.y) + '" width="' + n(o.w) + '" height="' + n(o.h) + '" fill="#000"/>';
+    if (o.type !== 'text' || !o.text) return '';
+    const s = o.sizeMm || 3, face = o.face || 'Arial';
+    const c = o.color ? 'rgb(' + o.color.join(',') + ')' : '#000';
+    const peso = o.bold === 900 ? 900 : o.bold ? 700 : 400;
+    const attrs = ' font-size="' + n(s) + '" font-family="' + esc(face) + ',Arial,Helvetica,sans-serif" font-weight="' + peso + '"' +
+      (o.italic ? ' font-style="italic"' : '') + ' fill="' + c + '" xml:space="preserve"';
+    if (o.rotate) {
+      const anc = o.align === 'center' ? 'middle' : 'start';
+      return '<text transform="translate(' + n(o.x + 0.905 * s) + ',' + n(o.y) + ') rotate(-90)" text-anchor="' + anc + '"' + attrs + '>' + esc(o.text) + '</text>';
+    }
+    const anc = o.align === 'right' ? 'end' : o.align === 'center' ? 'middle' : 'start';
+    return '<text x="' + n(o.x) + '" y="' + n(o.y + 0.905 * s) + '" text-anchor="' + anc + '"' + attrs + '>' + esc(o.text) + '</text>';
+  }).join('');
+  return '<svg viewBox="0 0 76.2 50.8" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" style="background:#fff">' + body + '</svg>';
 };
 
 /* Etiqueta do retalho: material, medida limpa em destaque e — quando o

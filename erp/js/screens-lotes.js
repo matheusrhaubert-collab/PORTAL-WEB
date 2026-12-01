@@ -1947,82 +1947,17 @@ LOTES_UI.labels = function (params, d) {
   const soBp = params && params.bp ? String(params.bp).split(',') : null;
   if (soBp) ordered = ordered.filter(function (p) { return soBp.indexOf(p.batch_piece_id) >= 0; });
 
-  const cards = ordered.map(function (p) {
+  /* ETIQUETA NOVA (30/11): a etiqueta da tela é o MESMO desenho do .emf da
+     máquina (MAQUINA_EXPORT._buildLabelOps → opsToSvg) — QR, laminação
+     desenhada, coluna da cor/furação, letra do pedido e MÓD. O HTML antigo
+     (.erp-etq-top, badges…) ficou no backup _backup_etiqueta_qr_2026-11-30. */
+  const cards = ordered.map(function (p, i) {
     const s = sheetByPiece[p.id];
-    // Código da peça só embaixo do código de barras (BARCODE.svg já
-    // escreve o texto ali por padrão) — pedido do Matt (21/09), tirei a
-    // duplicata que tinha em cima também.
-    //
-    // Módulo e fita viraram 2 selos grandes, separados e em negrito, cada
-    // um com seu rótulo (MÓD / EDGEBAND) — pedido do Matt (21/09): "quero
-    // so o numero do modulo, sem mais nenhuma informacao... bem visiveis,
-    // negrito e caixa alta" e "fita... so numero... deixa separado pra nao
-    // confundir com o numero do modulo". Sem esse rótulo, "014" sozinho do
-    // lado de "2" sozinho vira ambíguo pro operador — por isso os dois
-    // ficam com prefixo curto em vez de nenhum texto. edge_banding aqui
-    // sempre é 0/2/4 (nunca null: erp.cut_plan_pieces.edge_banding é "not
-    // null default 0", e LOTES.explodeOrders já clampa o valor antes de
-    // gravar) — não tem mais fallback pra metro linear (fita_m), o Matt
-    // disse que não precisa mais disso.
-    // Zero à ESQUERDA de outro algarismo fica em branco (não o "0" sozinho
-    // do Edgeband, que é valor de verdade) — pedido do Matt (21/09): "0"
-    // não some, só os zeros de preenchimento do padStart(3) desaparecem
-    // ("014" -> " 14", "001" -> "  1", "100" continua "100"). Espaço
-    // sem-quebra (&nbsp;) em vez de espaço normal, pra não perder a largura
-    // fixa do número (o próprio zero mudo continua ocupando o lugar dele).
-    // "001, 003" (caso de módulos fundidos) precisa apagar o zero de CADA
-    // grupo, não só do primeiro — por isso separa por vírgula antes de
-    // aplicar o regex, em vez de rodar 1x na string inteira.
-    const modDigits = p.module_number
-      ? p.module_number.split(', ').map(function (n) {
-          return UI.esc(n).replace(/^0+(?=[0-9])/, function (zeros) { return '&nbsp;'.repeat(zeros.length); });
-        }).join(', ')
-      : '';
-    const modBadge = p.module_number
-      ? '<span class="erp-etq-badge erp-etq-badge-mod"><span class="erp-etq-badge-label">Mód</span>' +
-        '<span class="erp-etq-badge-num">' + modDigits + '</span></span>'
-      : '';
-    const edgeBadge = '<span class="erp-etq-badge erp-etq-badge-edge"><span class="erp-etq-badge-label">Edgeband</span>' +
-      '<span class="erp-etq-badge-num">' + (p.edge_banding || 0) + '</span></span>';
-    return '<div class="erp-etq">' +
-      // Topo: nome da peça à esquerda (onde antes era "chapa N"), material
-      // à direita (pedido do Matt, 21/09-3: "deixa o nome da parte do
-      // produto no lugar da chapa1, e o plywood coloca la to topo alinhado
-      // na direita").
-      '<div class="erp-etq-top">' +
-        '<span class="erp-etq-part">' + UI.esc(p.reference || '—') + '</span>' +
-        '<span class="erp-etq-material">' + UI.esc(p.color_name || '') + '</span>' +
-      '</div>' +
-      '<div class="erp-etq-bc">' + BARCODE.svg(p.piece_code, { height: 30, narrow: 1.4 }) +
-        // Bolinha preta embaixo do código, à direita = vai pra furadeira
-        // (tem PC-xxx.ban). Pedido do Matt, 23/09.
-        (p._furado ? '<span class="erp-etq-furo" title="Vai pra furadeira"></span>' : '') +
-      '</div>' +
-      // "chapa N" foi pro lugar que era do material, ao lado da medida em
-      // mm (pedido do Matt, 21/09-3: "a chapa1 coloca no lugar do
-      // plywood").
-      '<div class="erp-etq-dim-row">' +
-        // Comprimento × largura do cadastro, mesmo com a peça girada na
-        // chapa (LOTES.dimsPeca — erro de 13/11, medida saía trocada).
-        '<span class="erp-etq-dim">' + LOTES_UI.mm(LOTES.dimsPeca(p).c) + ' × ' + LOTES_UI.mm(LOTES.dimsPeca(p).l) +
-          ' × ' + LOTES_UI.esp(p.espessura_mm) + ' mm</span>' +
-        // Número da chapa como a máquina mostra (por material) — LOTES.sheetMachineNo.
-        '<span class="erp-etq-sheet">chapa ' + (s && machineNo[s.id] ? machineNo[s.id].n : (s ? s.index_no : '?')) + '</span>' +
-      '</div>' +
-      // Mesma medida em polegada fracionada — pedido do Matt (21/09):
-      // comprimento/largura em 1/16", espessura em 1/4".
-      '<div class="erp-etq-in">' + LOTES_UI.mmToFraction(LOTES.dimsPeca(p).c, 16) + ' × ' + LOTES_UI.mmToFraction(LOTES.dimsPeca(p).l, 16) +
-        ' × ' + LOTES_UI.mmToFraction(p.espessura_mm, 4) + '</div>' +
-      '<div class="erp-etq-badges">' + modBadge + edgeBadge + '</div>' +
-      '<div class="erp-etq-line">' + UI.esc(p.module_name || '') + '</div>' +
-      // Pedido centralizado logo acima do cliente, os 2 sempre grudados no
-      // limite inferior da etiqueta (position:absolute via CSS
-      // .erp-etq-po / .erp-etq-client) — pedido do Matt (21/09-2 e
-      // 21/09-3). VEIO removido da etiqueta a pedido dele mesmo (21/09-2,
-      // "esse veio nao precisa").
-      (p.po_name ? '<div class="erp-etq-po">' + UI.esc(p.po_name) + '</div>' : '') +
-      '<div class="erp-etq-client">' + UI.esc(p.client_name || '') + '</div>' +
-      '</div>';
+    const nChapa = s && machineNo[s.id] ? machineNo[s.id].n : (s ? s.index_no : '?');
+    let svg = '';
+    try { svg = MAQUINA_EXPORT.opsToSvg(MAQUINA_EXPORT._buildLabelOps(p, i + 1, nChapa)); }
+    catch (e) { console.error('[etiquetas]', e); svg = '<div style="padding:8px">' + UI.esc(p.piece_code || '') + '</div>'; }
+    return '<div class="erp-etq erp-etq-svg">' + svg + '</div>';
   }).join('');
 
   return '<div class="erp-noprint">' +
@@ -2032,9 +1967,9 @@ LOTES_UI.labels = function (params, d) {
       UI.head('Etiquetas — ' + (plan.code || '') + (soBp ? ' · avulsa' : ''),
         (soBp ? (ordered.length ? 'Só a(s) etiqueta(s) da peça escolhida. <a href="#/planos/' + plan.id + '/etiquetas">Ver todas</a>. ' : '<b>Esta peça não está no plano atual.</b> ') : '') +
         ordered.length + ' etiquetas, na ordem em que as peças saem da máquina (chapa 1 primeiro). ' +
-        'Código de barras em Code 39 — qualquer leitor de mão lê sem configurar. ' +
+        'Código em QR — qualquer leitor 2D ou o app do celular lê. ' +
         (d.furErro ? '<b style="color:var(--danger)">Não consegui verificar a furação — as bolinhas de furadeira NÃO aparecem nesta impressão (ver F12).</b>'
-          : '● = peça vai pra furadeira (' + ordered.filter(function (p) { return p._furado; }).length + ' de ' + ordered.length + ').'),
+          : 'Coluna preta com F = peça vai pra furadeira (' + ordered.filter(function (p) { return p._furado; }).length + ' de ' + ordered.length + ').'),
         '<button onclick="window.print()">Imprimir</button>' +
         '<button class="erp-btn-secondary" onclick="LOTES_UI.exportar(\'etiquetas\')">Baixar CSV</button>') +
     '</div>' +
