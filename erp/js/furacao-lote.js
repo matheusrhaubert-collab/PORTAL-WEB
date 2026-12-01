@@ -396,7 +396,36 @@ FURACAO_LOTE.coletar = async function (batchId, avisar, opts) {
     (coresRes.data || []).forEach(function (c) { coresPorId[c.id] = c; });
   }
 
-  const orderIds = (vinculoRes.data || []).map(function (r) { return r.order_id; });
+  let orderIds = (vinculoRes.data || []).map(function (r) { return r.order_id; });
+  /* LOTE SEM PEDIDO PRÓPRIO — "Refazer" do celular / reposição (01/12, Matt:
+     "refizemos o lote 21 peças cor diamond para o lote 32 mas não está
+     batendo o código na furação"). O pedido só pode estar em UM lote
+     (batch_orders), então o lote de refazer não tem vínculo nenhum e o .ban
+     saía "sem pedido" — ou a fábrica usava o ZIP do lote antigo, com o
+     código ANTIGO da etiqueta. As peças copiadas guardam order_item_ids
+     (batch_pieces → cut_plan_pieces); daí sai o pedido de origem, a furação
+     é resolvida igual e _arquivosPorPeca casa com o plano DESTE lote → .ban
+     com o código NOVO da etiqueta. Só quando quem chama pede
+     (opts.pedidosDasPecas): a ferragem de montagem NÃO pode contar o pedido
+     inteiro num lote de 3 peças. */
+  let derivado = false;
+  if (!orderIds.length && opts && opts.pedidosDasPecas) {
+    const bpRes = await erp.from('batch_pieces').select('order_id, order_item_ids').eq('batch_id', batchId);
+    if (bpRes.error) throw bpRes.error;
+    const ids = {}, itemIds = {};
+    (bpRes.data || []).forEach(function (r) {
+      if (r.order_id) ids[r.order_id] = true;
+      (r.order_item_ids || []).forEach(function (x) { if (x) itemIds[x] = true; });
+    });
+    const lista = Object.keys(itemIds);
+    for (let i = 0; i < lista.length; i += 200) {
+      const oi = await supabaseClient.from('order_items').select('id, order_id').in('id', lista.slice(i, i + 200));
+      if (oi.error) throw oi.error;
+      (oi.data || []).forEach(function (r) { if (r.order_id) ids[r.order_id] = true; });
+    }
+    orderIds = Object.keys(ids);
+    derivado = orderIds.length > 0;
+  }
   if (!orderIds.length) return { lote: loteRes.data || {}, itens: [], config: null, semCadastro: 0, vazio: 'sem-pedido' };
 
   const holesByPattern = Drilling.groupPatternHoles(
@@ -434,6 +463,7 @@ FURACAO_LOTE.coletar = async function (batchId, avisar, opts) {
     },
     semCadastro: semCadastro,
     pedidos: orderIds.length,
+    derivado: derivado, // lote sem pedido próprio (refazer): pedidos vieram das peças
     vazio: itens.length ? null : 'sem-peca'
   };
 };
@@ -636,7 +666,7 @@ FURACAO_LOTE._arquivosPorPeca = function (itens, config, pecasPlano) {
    do .ban (_arquivosPorPeca), então bolinha na etiqueta = existe PC-xxx.ban
    com esse código, sem chance de divergir. Devolve quantas marcou. */
 FURACAO_LOTE.marcarPecasFuradas = async function (batchId, pecasPlano) {
-  const col = await FURACAO_LOTE.coletar(batchId);
+  const col = await FURACAO_LOTE.coletar(batchId, null, { pedidosDasPecas: true });
   if (!col.itens.length) return 0;
   const r = FURACAO_LOTE._arquivosPorPeca(col.itens, col.config, pecasPlano);
   const codigos = {};
@@ -673,7 +703,7 @@ FURACAO_LOTE.gerar = async function (batchId, btn, opts) {
   avisar('lendo os pedidos do lote…');
 
   try {
-    const col = await FURACAO_LOTE.coletar(batchId, avisar, { medidasComoCortadas: medidasComoCortadas });
+    const col = await FURACAO_LOTE.coletar(batchId, avisar, { medidasComoCortadas: medidasComoCortadas, pedidosDasPecas: true });
     const lote = col.lote;
     if (col.vazio === 'sem-pedido') { avisar('Este lote não tem pedido nenhum dentro.', true); return; }
     if (col.vazio === 'sem-peca') { avisar('Nenhum módulo do lote tem peças cadastradas.', true); return; }
@@ -693,6 +723,13 @@ FURACAO_LOTE.gerar = async function (batchId, btn, opts) {
     const diag = FURACAO_LOTE._diagnosticoPrateleiras(todos, col.config.settings);
     const semSuporte = diag.filter(function (d) { return d.motivo.indexOf('OK') !== 0; }).length;
     const porPeca = FURACAO_LOTE._arquivosPorPeca(todos, col.config, doPlano.pecas);
+    /* Lote de refazer: o pedido de origem resolve TODAS as peças dele, mas
+       este lote só tem as refeitas — o resto não é "sem código", só não é
+       deste lote. Fica só o que casou com uma etiqueta do plano. */
+    if (col.derivado) {
+      porPeca.files = porPeca.files.filter(function (f) { return !!f.piece_code; });
+      porPeca.semCodigo = [];
+    }
     const files = porPeca.files;
     if (porPeca.semCodigo.length) {
       console.warn('[furacao-lote] peças furadas sem par no plano ' + doPlano.plano.code +
@@ -735,7 +772,10 @@ FURACAO_LOTE.gerar = async function (batchId, btn, opts) {
       };
       col.itens.forEach(function (it) { conta(it.parts); });
     }
+    const faltam = col.derivado ? doPlano.pecas.filter(function (pc) { return !files.some(function (f) { return f.piece_code === pc.piece_code; }); }).length : 0;
     avisar(comCodigo + ' .ban com código da etiqueta (plano ' + doPlano.plano.code + '), ' + col.pedidos + ' pedido(s)' +
+      (col.derivado ? ' — lote de REFAZER: furação do pedido de origem, com o código NOVO da etiqueta' +
+        (faltam ? ' (' + faltam + ' peça(s) do plano sem furação — peça sem furo ou digitada à mão)' : '') : '') +
       (medidasComoCortadas ? ' — modo LOTE JÁ CORTADO: medidas como no plano (E=19.5), espessura real da chapa em ' + ajustadas + ' peça(s)' +
         (comoCortadas ? ', ' + comoCortadas + ' peça(s) furada(s) na medida em que foram cortadas (cadastro mudou depois do corte, ver F12)' : '') : '') +
       (col.config.settings && col.config.settings.shelf_enabled === false ? ' — ATENÇÃO: suporte de prateleira DESLIGADO nos Ajustes de furação' : '') +
