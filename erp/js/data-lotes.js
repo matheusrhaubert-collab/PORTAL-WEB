@@ -1023,15 +1023,29 @@ LOTES.availableOrders = async function () {
    Uma chapa é sempre de UM material: mesma cor E mesma espessura. Peça sem
    cor definida fica num grupo à parte, sinalizado — não some da tela, porque
    sumir calado é pior que aparecer com problema. */
+/* PEÇAS DUPLADAS (coladas) SEPARADAS NA LISTA (01/12/2026, Matt: "deixa no
+   mesmo lote, só separa na lista de peças", "de qualquer cor"). Duplada =
+   peça de lista (PROMOB/plano de corte) com "duplado"/"duplagem" no nome ou na
+   observação (PROMOB: "Painel para duplado" / "Enc. para duplagem"). Ficam no
+   lote, mas num grupo próprio (chave "...|duplada") — bloco separado na lista
+   de peças e linha separada no Gerar plano, que já vem DESMARCADA. A cor
+   (color_name) não muda: etiqueta e chapa saem com a cor normal. */
+LOTES.ehDuplada = function (row) {
+  if (!row || row.source !== 'cutting_list') return false;
+  return /duplag|duplad/i.test(String(row.reference || '') + ' ' + String(row.description || ''));
+};
+
 LOTES.groupPieces = function (pieces, colors) {
   const colorById = {};
   (colors || []).forEach(function (c) { colorById[c.id] = c; });
   const map = new Map();
   (pieces || []).forEach(function (p) {
-    const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm);
+    const dup = LOTES.ehDuplada(p);
+    const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm) + (dup ? '|duplada' : '');
     if (!map.has(key)) {
       map.set(key, {
         key: key,
+        duplada: dup,
         color_id: p.color_id || null,
         color: p.color_id ? (colorById[p.color_id] || null) : null,
         color_name: p.color_name || (colorById[p.color_id] && colorById[p.color_id].name) || 'Sem cor definida',
@@ -1053,7 +1067,8 @@ LOTES.groupPieces = function (pieces, colors) {
     g.edge_m += Number(p.edge_band_m) || 0;
   });
   return Array.from(map.values()).sort(function (a, b) {
-    return String(a.color_name).localeCompare(String(b.color_name)) || a.espessura_mm - b.espessura_mm;
+    return (a.duplada ? 1 : 0) - (b.duplada ? 1 : 0) ||
+      String(a.color_name).localeCompare(String(b.color_name)) || a.espessura_mm - b.espessura_mm;
   });
 };
 

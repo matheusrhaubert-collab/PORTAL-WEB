@@ -759,7 +759,7 @@ LOTES_UI.detail = function (params, d) {
     '</div>' : '') +
     d.groups.map(function (g) {
       const semCor = !g.color_id;
-      const k = (g.color_id || 'sem') + '|' + g.espessura_mm;
+      const k = (g.color_id || 'sem') + '|' + g.espessura_mm + (g.duplada ? '|duplada' : '');
       const linhas = g.rows.map(function (r) {
         const fita = r.edge_banding ? (r.edge_banding + ' lados')
           : (Number(r.edge_band_m) ? (Number(r.edge_band_m).toFixed(2).replace('.', ',') + ' m') : '—');
@@ -783,10 +783,12 @@ LOTES_UI.detail = function (params, d) {
             : (r.source === 'cutting_list' ? 'planilha' : 'módulo')) + '</td>' +
         '</tr>';
       }).join('');
-      return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)">' +
+      return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
+        (g.duplada ? ' style="border-color:#e0c47a;background:#fffdf5"' : '') + '>' +
         '<summary>' + swG(g.color, 46) +
-          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
-            '<div class="lp-sub">' + g.rows.length + ' linhas · fita ' + g.edge_m.toFixed(2).replace('.', ',') + ' m</div></div>' +
+          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
+            '<div class="lp-sub">' + g.rows.length + ' linhas · fita ' + g.edge_m.toFixed(2).replace('.', ',') + ' m' +
+              (g.duplada ? ' · peças coladas (2 chapas) — separadas do resto da cor, fora do plano por padrão' : '') + '</div></div>' +
           (semCor ? UI.pill('sem cor — não entra no nesting', 'erp-pill-danger') : '') +
           '<div class="lp-num"><b>' + g.qty + '</b><span>peças</span></div>' +
           '<div class="lp-num"><b>' + LOTES_UI.m2(g.area_m2).replace(' m²', '') + '</b><span>m²</span></div>' +
@@ -1105,8 +1107,9 @@ LOTES_UI.planNew = function (params, d) {
     const def = g.color && g.color.default_sheet_size_id ? g.color.default_sheet_size_id : '';
     const opts = sizeOptions.replace('value="' + def + '"', 'value="' + def + '" selected');
     return '<tr>' +
-      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo ? '' : ' checked') + '> ' +
-        UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada ? '' : ' checked') + '> ' +
+        (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+        (g.duplada && !g._planoTodo ? '<div class="erp-xs" style="color:#8a6d1f;margin-left:26px">peças coladas — marque só se for cortar agora (saem em chapa própria)</div>' : '') +
         (g._planoTodo ? '<div class="erp-xs" style="color:#2f6b3d;font-weight:700;margin-left:26px">✓ já no plano ' + UI.esc(g._planos.join(', ')) + '</div>'
           : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">parte já no plano ' + UI.esc(g._planos.join(', ')) + ' — confira antes de rodar</div>' : '') + '</td>' +
       '<td class="erp-num">' + LOTES_UI.esp(g.espessura_mm) + '</td>' +
