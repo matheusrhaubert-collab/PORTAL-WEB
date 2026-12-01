@@ -18,9 +18,17 @@
  * numeração das etiquetas impressas e do XML), e a etiqueta desenhada é a
  * mesma que a máquina imprime (MAQUINA_EXPORT._buildLabelOps).
  *
- * Fase 2 (ao vivo): em vez do relógio da simulação, a peça "atual" vem do
- * monitor da máquina (C:\LegnoMonitor registra cada etiqueta impressa —
- * evento 307, doc = N.emf = número da etiqueta).
+ * AO VIVO (01/12, migration 368): a peça "atual" vem do monitor da
+ * seccionadora (erp.machine_events / erp.machine_status). A PanelSaw imprime
+ * a etiqueta como "Print Document" (sem o N.emf, às vezes 6 etiquetas num
+ * trabalho só), então label_no vem vazio: a posição sai da CONTAGEM —
+ *   chapa  = chapa que o operador disse ao ligar + cada CompleteBoardId a -> b
+ *   peça   = soma das "paginas" das etiquetas desde a última chapa concluída.
+ * Ordem pelo relógio DA MÁQUINA (event_at), nunca o do navegador (o PC da
+ * máquina está com fuso/hora diferentes). O monitor manda a cada ~1 min, então
+ * a tela anda com até ~1–2 min de atraso. ◀ ▶ corrigem a peça e ⏮ ⏭ a chapa
+ * (ficam salvos neste navegador, legno_cav_vivo). Chapas empilhadas contam
+ * como UMA chapa da máquina (suposição — não conferido com pilha real).
  *
  * Regras (ajustáveis na engrenagem, ficam salvas neste navegador):
  *   GRANDE  comprimento ≥ grandeC ou largura ≥ grandeL → carrinho de grandes, 2 pessoas
@@ -63,7 +71,11 @@ CAV.destino = function (p, cfg) {
 CAV.load = async function (p) {
   const batches = (await LOTES.batches()).filter(function (b) { return (b.cut_plans || []).length; });
   let id = p && p.id;
-  if (!id) { const b = batches.find(function (x) { return /26-0016$/.test(x.code); }) || batches[0]; id = b && b.id; }
+  if (!id) {
+    const viv = CAV.vivoSalvo();
+    const b = (viv && batches.find(function (x) { return x.id === viv.batchId; })) || batches[0];
+    id = b && b.id;
+  }
   return { batches: batches, batchId: id };
 };
 
@@ -74,18 +86,23 @@ CAV.render = function (params, d) {
   return CAV._css() +
     '<div id="cav" class="cav">' +
       '<div class="cav-top">' +
-        '<div class="cav-tag">TESTE · SIMULAÇÃO</div>' +
+        '<div class="cav-tag" id="cav-tag">SIMULAÇÃO</div>' +
         '<select id="cav-lote" class="cav-sel" title="Lote">' + ops + '</select>' +
         '<div class="cav-info" id="cav-info"></div>' +
         '<div class="cav-ctl">' +
+          '<button id="cav-vivo" title="Seguir a máquina de verdade">● Ao vivo</button>' +
+          '<button id="cav-cprev" title="Chapa anterior (ao vivo)" style="display:none">⏮</button>' +
           '<button id="cav-prev" title="Peça anterior (←)">◀</button>' +
           '<button id="cav-play" title="Play / pausa (espaço)">▶</button>' +
           '<button id="cav-next" title="Próxima peça (→)">▶|</button>' +
+          '<button id="cav-cnext" title="Próxima chapa (ao vivo)" style="display:none">⏭</button>' +
           '<select id="cav-vel" title="Velocidade"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select>' +
           '<button id="cav-cfg" title="Regras">⚙</button>' +
           '<button id="cav-full" title="Tela cheia (TV)">⛶</button>' +
         '</div>' +
       '</div>' +
+      '<div id="cav-maq" class="cav-maq"></div>' +
+      '<div id="cav-vivobox" class="cav-cfgbox" style="display:none"></div>' +
       '<div id="cav-cfgbox" class="cav-cfgbox" style="display:none"></div>' +
       '<div class="cav-main">' +
         '<div class="cav-col cav-chapa"><div class="cav-h">Chapa na máquina</div><div id="cav-chapa"></div><div class="cav-h" style="margin-top:14px">Próximas</div><div id="cav-fila"></div></div>' +
@@ -133,6 +150,12 @@ CAV._css = function () {
     '.cav-cart.ativo{transform:translateY(-4px);box-shadow:0 0 0 3px #fbbf24}' +
     '.cav-cart b{font-size:16px}.cav-cart .n{font-size:28px;font-weight:800}.cav-cart small{color:#9ca3af;font-size:13px}' +
     '.cav-cbar{height:8px;border-radius:4px;background:#2b313b;overflow:hidden;margin-top:6px}.cav-cbar div{height:100%}' +
+    '.cav-tag.vivo{background:#16a34a;color:#fff}' +
+    '.cav-ctl button.vivo{background:#16a34a;color:#fff;border-color:#16a34a}' +
+    '.cav-maq{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:14px;color:#9ca3af;background:#1a1f26;border-radius:10px;padding:8px 14px}' +
+    '.cav-maq b{color:#f3f4f6}.cav-maq i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}' +
+    '.cav-cfgbox select{background:#111418;color:#fff;border:1px solid #374151;border-radius:6px;padding:6px;min-width:260px}' +
+    '.cav-esp{color:#fbbf24;font-weight:800}' +
     '.cav-msg{padding:40px;text-align:center;color:#9ca3af;font-size:18px}' +
     '@media (max-width:1100px){.cav-main{grid-template-columns:1fr}.cav-carts{grid-template-columns:repeat(2,1fr)}}' +
     '</style>';
@@ -150,6 +173,10 @@ CAV.after = function (params, d) {
     if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen();
   });
   $('cav-cfg').addEventListener('click', CAV.abreCfg);
+  $('cav-vivo').addEventListener('click', CAV.abreVivo);
+  $('cav-cprev').addEventListener('click', function () { CAV.ajustaChapa(-1); });
+  $('cav-cnext').addEventListener('click', function () { CAV.ajustaChapa(1); });
+  CAV.ligaMaquina();
   if (!CAV._teclas) {
     CAV._teclas = true;
     document.addEventListener('keydown', function (ev) {
@@ -179,8 +206,11 @@ CAV.carrega = async function (batchId) {
     const cfg = CAV.cfg();
     const pecas = ordem.map(function (p) { return { p: p, n: numero[p.id], dest: CAV.destino(p, cfg), sh: sheetById[p.sheet_id] }; });
     if (CAV._timer) clearInterval(CAV._timer);
-    CAV._s = { lote: lote, plan: plan, pecas: pecas, i: 0, tocando: false, vel: Number(document.getElementById('cav-vel').value) || 1, t: 0, machineNo: machineNo };
+    CAV._s = { lote: lote, plan: plan, pecas: pecas, i: 0, tocando: false, vel: Number(document.getElementById('cav-vel').value) || 1, t: 0, machineNo: machineNo,
+               grupos: CAV._grupos(plan, pecas), modo: 'sim', vivo: null };
     CAV.desenha();
+    const viv = CAV.vivoSalvo();
+    if (viv && viv.planId === plan.id) CAV.ligaVivo(viv);
     CAV._timer = setInterval(CAV._tick, 200);
   } catch (err) {
     console.error('[corte ao vivo]', err);
@@ -191,7 +221,7 @@ CAV.carrega = async function (batchId) {
 CAV._tick = function () {
   if (!/^#\/corte-ao-vivo/.test(location.hash) || !document.getElementById('cav')) { clearInterval(CAV._timer); CAV._timer = null; return; }
   const s = CAV._s;
-  if (!s || !s.tocando) return;
+  if (!s || !s.tocando || s.modo === 'vivo') return;
   s.t += 0.2 * s.vel;
   if (s.t >= CAV.cfg().segPorPeca) {
     s.t = 0;
@@ -207,6 +237,7 @@ CAV._botaoPlay = function () {
 CAV.vai = function (delta) {
   const s = CAV._s;
   if (!s) return;
+  if (s.modo === 'vivo') { CAV.ajustaPeca(delta); return; }
   s.i = Math.max(0, Math.min(s.pecas.length - 1, s.i + delta)); s.t = 0;
   CAV.desenha();
 };
@@ -240,6 +271,9 @@ CAV.desenha = function () {
   const naChapa = s.pecas.filter(function (x) { return x.sh.id === sh.id; });
   const posNaChapa = naChapa.indexOf(atual) + 1;
   document.getElementById('cav-info').innerHTML =
+    (s.modo === 'vivo' && s.esperando ? '<span class="cav-esp">AGUARDANDO A 1ª PEÇA DA CHAPA · </span>' : '') +
+    (s.modo === 'vivo' && s.vivoErro ? '<span style="color:#f87171">sem leitura da máquina: ' + UI.esc(s.vivoErro) + ' · </span>' : '') +
+    (s.modo === 'vivo' && s.fimPlano ? '<span class="cav-esp">PLANO TERMINOU · </span>' : '') +
     UI.esc(s.lote.code) + ' · Peça <b>' + (s.i + 1) + '/' + s.pecas.length + '</b> · Chapa <b>' + nChapa.n + '/' + nChapa.total + '</b> ' +
     UI.esc(nChapa.material) + ' · ' + posNaChapa + 'ª de ' + naChapa.length + ' nesta chapa';
   document.getElementById('cav-chapa').innerHTML = CAV._svgChapa(sh, s, atual);
@@ -265,7 +299,7 @@ CAV.desenha = function () {
     '<div class="cav-h">Etiqueta que saiu agora</div><div class="cav-etqprev">' + CAV._svgEtiqueta(p, atual.n, nChapa.n) + '</div>';
   // carrinhos
   const tot = {}, feitas = {};
-  s.pecas.forEach(function (x, k) { tot[x.dest] = (tot[x.dest] || 0) + 1; if (k <= s.i) feitas[x.dest] = (feitas[x.dest] || 0) + 1; });
+  s.pecas.forEach(function (x, k) { tot[x.dest] = (tot[x.dest] || 0) + 1; if (k < s.i || (k === s.i && !(s.modo === 'vivo' && s.esperando))) feitas[x.dest] = (feitas[x.dest] || 0) + 1; });
   document.getElementById('cav-carts').innerHTML = ['0', '2C', '4L', 'G'].map(function (k) {
     const C = CAV.DEST[k], t = tot[k] || 0, f = feitas[k] || 0;
     return '<div class="cav-cart' + (k === atual.dest ? ' ativo' : '') + '" style="border-top-color:' + C.cor + '"><b>' + C.cart + ' · ' + C.nome + '</b>' +
@@ -337,4 +371,195 @@ CAV._textoEtiqueta = function (dm, dest, cfg) {
 CAV._svgEtiqueta = function (p, n, nChapa) {
   try { return MAQUINA_EXPORT.opsToSvg(MAQUINA_EXPORT._buildLabelOps(p, n, nChapa)); }
   catch (e) { return '<div style="color:#111;padding:8px">#' + n + ' ' + UI.esc(p.piece_code || '') + '</div>'; }
+};
+
+/* ============================================================== AO VIVO
+   Dados do monitor da seccionadora (migration 368). Só leitura. */
+CAV.MAQ = 'seccionadora';
+CAV.VIVO_KEY = 'legno_cav_vivo';
+CAV.vivoSalvo = function () { try { return JSON.parse(localStorage.getItem(CAV.VIVO_KEY) || 'null'); } catch (e) { return null; } };
+CAV.salvaVivo = function (v) { try { if (v) localStorage.setItem(CAV.VIVO_KEY, JSON.stringify(v)); else localStorage.removeItem(CAV.VIVO_KEY); } catch (e) { /* ok */ } };
+
+// "chapa da máquina" = sequência de peças de uma chapa (ou de uma pilha, que sai junta)
+CAV._grupos = function (plan, pecas) {
+  let lider = {};
+  try { const st = LOTES.planStacks(plan); Object.keys(st.byId || {}).forEach(function (id) { lider[id] = st.byId[id].leaderId; }); } catch (e) { lider = {}; }
+  const out = [];
+  let atual = null;
+  pecas.forEach(function (x, k) {
+    const chave = lider[x.sh.id] || x.sh.id;
+    if (!atual || atual.chave !== chave) { atual = { chave: chave, sh: x.sh, ini: k, n: 0 }; out.push(atual); }
+    atual.n++;
+  });
+  return out;
+};
+CAV._nomeGrupo = function (s, g, k) {
+  const mn = s.machineNo[g.sh.id] || { n: g.sh.index_no, total: '?', material: g.sh.color_name };
+  return (k + 1) + '. ' + (mn.material || 'material') + ' · painel ' + mn.n + '/' + mn.total + ' · ' + g.n + ' peças';
+};
+
+// faixa de status da máquina (sempre visível na tela), lida a cada 15 s
+CAV.ligaMaquina = function () {
+  if (CAV._maqTimer) clearInterval(CAV._maqTimer);
+  const lerStatus = async function () {
+    if (!/^#\/corte-ao-vivo/.test(location.hash) || !document.getElementById('cav-maq')) { clearInterval(CAV._maqTimer); CAV._maqTimer = null; return; }
+    const alvo = document.getElementById('cav-maq');
+    try {
+      const { data, error } = await LOTES.erp().from('machine_status').select('*').eq('machine', CAV.MAQ).maybeSingle();
+      if (error) throw error;
+      if (!data) { alvo.innerHTML = '<span><i style="background:#6b7280"></i>Máquina ainda não mandou dados (monitor instalado? migration 368 rodada?)</span>'; return; }
+      const est = data.estado || {}, cont = est.contadores || {};
+      const seg = Math.max(0, Math.round((Date.now() - new Date(data.received_at).getTime()) / 1000));
+      const online = seg < 240;
+      const ha = seg < 90 ? seg + ' s' : Math.round(seg / 60) + ' min';
+      alvo.innerHTML =
+        '<span><i style="background:' + (online ? '#16a34a' : '#dc2626') + '"></i><b>Seccionadora</b> ' + (online ? 'online' : 'SEM SINAL') + ' · último contato há ' + ha + '</span>' +
+        '<span>PanelSaw <b>' + UI.esc(est.panelsaw || '?') + '</b></span>' +
+        '<span>Etiquetas hoje <b>' + (est.etiquetas_hoje != null ? est.etiquetas_hoje : '?') + '</b></span>' +
+        '<span>Chapas concluídas (contador) <b>' + UI.esc(cont.CompleteBoardId || '?') + '</b></span>' +
+        '<span>Alarmes hoje <b>' + (est.alarmes_hoje != null ? est.alarmes_hoje : '?') + '</b></span>' +
+        (est.erros && est.erros.length ? '<span style="color:#f87171">Monitor: ' + UI.esc(String(est.erros[0]).slice(0, 80)) + '</span>' : '');
+    } catch (err) {
+      alvo.innerHTML = '<span><i style="background:#dc2626"></i>Não consegui ler a máquina: ' + UI.esc(err.message || String(err)) + '</span>';
+    }
+  };
+  lerStatus();
+  CAV._maqTimer = setInterval(lerStatus, 15000);
+};
+
+// janela "ligar ao vivo": em qual chapa a máquina está e quantas etiquetas já saíram dela
+CAV.abreVivo = function () {
+  const s = CAV._s;
+  const box = document.getElementById('cav-vivobox');
+  if (!s) return;
+  if (s.modo === 'vivo') { CAV.desligaVivo(); return; }
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  const ops = s.grupos.map(function (g, k) { return '<option value="' + k + '"' + (k === CAV._grupoDoIndice(s.i) ? ' selected' : '') + '>' + UI.esc(CAV._nomeGrupo(s, g, k)) + '</option>'; }).join('');
+  box.innerHTML = '<label>A máquina está cortando agora a chapa<select id="cav-v-g">' + ops + '</select></label>' +
+    '<label>Etiquetas que JÁ saíram dela<input type="number" id="cav-v-e" value="0" min="0"></label>' +
+    '<button id="cav-v-ok">Seguir a máquina</button>' +
+    '<span style="color:#9ca3af;max-width:420px">Daqui pra frente a tela conta as etiquetas impressas e as chapas concluídas que o monitor manda (atraso de até ~1–2 min). Se escorregar, corrija com ◀ ▶ (peça) e ⏮ ⏭ (chapa).</span>';
+  box.style.display = '';
+  document.getElementById('cav-v-ok').addEventListener('click', async function () {
+    const g = Number(document.getElementById('cav-v-g').value) || 0;
+    const e = Math.max(0, Number(document.getElementById('cav-v-e').value) || 0);
+    this.disabled = true; this.textContent = 'Ligando…';
+    try {
+      // âncora = último evento que a máquina já mandou (relógio DA MÁQUINA)
+      const { data, error } = await LOTES.erp().from('machine_events').select('id, event_at').eq('machine', CAV.MAQ)
+        .order('event_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+      if (error) throw error;
+      const ult = (data || [])[0];
+      const v = { planId: s.plan.id, batchId: s.lote.id, grupo: g, etq: e, at: ult ? ult.event_at : '1970-01-01T00:00:00Z', id: ult ? ult.id : 0 };
+      CAV.salvaVivo(v);
+      box.style.display = 'none';
+      CAV.ligaVivo(v);
+    } catch (err) {
+      this.disabled = false; this.textContent = 'Seguir a máquina';
+      alert('Não consegui ler os eventos da máquina: ' + (err.message || err));
+    }
+  });
+};
+CAV._grupoDoIndice = function (i) {
+  const s = CAV._s; let r = 0;
+  (s.grupos || []).forEach(function (g, k) { if (i >= g.ini) r = k; });
+  return r;
+};
+
+CAV.ligaVivo = function (v) {
+  const s = CAV._s;
+  if (!s) return;
+  s.modo = 'vivo'; s.vivo = v; s.tocando = false; CAV._botaoPlay();
+  const tag = document.getElementById('cav-tag');
+  if (tag) { tag.textContent = 'AO VIVO'; tag.classList.add('vivo'); }
+  const b = document.getElementById('cav-vivo');
+  if (b) { b.textContent = '■ Parar ao vivo'; b.classList.add('vivo'); }
+  ['cav-cprev', 'cav-cnext'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = ''; });
+  ['cav-play', 'cav-vel'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  if (CAV._vivoTimer) clearInterval(CAV._vivoTimer);
+  CAV.atualizaVivo();
+  CAV._vivoTimer = setInterval(CAV.atualizaVivo, 10000);
+};
+CAV.desligaVivo = function () {
+  const s = CAV._s;
+  if (CAV._vivoTimer) { clearInterval(CAV._vivoTimer); CAV._vivoTimer = null; }
+  CAV.salvaVivo(null);
+  if (s) { s.modo = 'sim'; s.vivo = null; s.esperando = false; s.fimPlano = false; }
+  const tag = document.getElementById('cav-tag');
+  if (tag) { tag.textContent = 'SIMULAÇÃO'; tag.classList.remove('vivo'); }
+  const b = document.getElementById('cav-vivo');
+  if (b) { b.textContent = '● Ao vivo'; b.classList.remove('vivo'); }
+  ['cav-cprev', 'cav-cnext'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  ['cav-play', 'cav-vel'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = ''; });
+  if (s) CAV.desenha();
+};
+
+// correção manual = nova âncora no último evento já recebido, com a chapa/peça que o operador vê
+CAV._reancora = function (grupo, etq) {
+  const s = CAV._s, v = s && s.vivo;
+  if (!v) return;
+  const ev = s.vivoEventos || [];
+  const ult = ev[ev.length - 1];
+  if (ult) { v.at = ult.event_at; v.id = ult.id; }
+  v.grupo = Math.max(0, Math.min(s.grupos.length - 1, grupo));
+  v.etq = Math.max(0, Math.min(s.grupos[v.grupo].n, etq));
+  s.vivoEventos = [];
+  CAV.salvaVivo(v); CAV._calculaVivo(); CAV.desenha();
+};
+CAV.ajustaPeca = function (d) { const s = CAV._s; if (s && s.vivo) CAV._reancora(s.vivoGrupo, (s.vivoEtq || 0) + d); };
+CAV.ajustaChapa = function (d) { const s = CAV._s; if (s && s.vivo) CAV._reancora((s.vivoGrupo || 0) + d, 0); };
+
+CAV.atualizaVivo = async function () {
+  const s = CAV._s;
+  if (!s || s.modo !== 'vivo' || !/^#\/corte-ao-vivo/.test(location.hash) || !document.getElementById('cav')) {
+    if (CAV._vivoTimer && !document.getElementById('cav')) { clearInterval(CAV._vivoTimer); CAV._vivoTimer = null; }
+    return;
+  }
+  const v = s.vivo;
+  try {
+    const { data, error } = await LOTES.erp().from('machine_events').select('id, event_at, tipo, detalhe')
+      .eq('machine', CAV.MAQ).in('tipo', ['etiqueta', 'contador']).gte('event_at', v.at)
+      .order('event_at', { ascending: true }).order('id', { ascending: true }).limit(5000);
+    if (error) throw error;
+    const t0 = new Date(v.at).getTime();
+    s.vivoEventos = (data || []).filter(function (e) { const t = new Date(e.event_at).getTime(); return t > t0 || (t === t0 && e.id > v.id); });
+    s.vivoErro = null;
+  } catch (err) {
+    s.vivoErro = err.message || String(err);
+  }
+  CAV._calculaVivo();
+  CAV.desenha();
+};
+
+// regra da contagem (separada pra dar pra testar sem banco)
+CAV._contaVivo = function (v, eventos) {
+  let g = v.grupo, etq = v.etq;
+  (eventos || []).forEach(function (e) {
+    if (e.tipo === 'contador') {
+      const m = /CompleteBoardId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
+      if (m) {
+        const a = Number(m[1]), b = Number(m[2]);
+        const inc = b > a ? b - a : 0; // contador zerado (dia/plano novo) não anda chapa
+        if (inc) { g += inc; etq = 0; }
+      }
+    } else if (e.tipo === 'etiqueta') {
+      const p = /paginas=(\d+)/.exec(e.detalhe || '');
+      etq += p ? Math.max(1, Number(p[1])) : 1;
+    }
+  });
+  return { grupo: g, etq: etq };
+};
+
+CAV._calculaVivo = function () {
+  const s = CAV._s, v = s && s.vivo;
+  if (!v) return;
+  const r = CAV._contaVivo(v, s.vivoEventos);
+  s.vivoGrupo = r.grupo;
+  s.fimPlano = r.grupo >= s.grupos.length;
+  if (s.fimPlano) { s.i = s.pecas.length - 1; s.esperando = false; s.vivoEtq = 0; return; }
+  const gr = s.grupos[r.grupo];
+  const etq = Math.max(0, Math.min(gr.n, r.etq));
+  s.vivoEtq = etq;
+  s.esperando = etq === 0;
+  s.i = gr.ini + Math.max(0, etq - 1);
 };
