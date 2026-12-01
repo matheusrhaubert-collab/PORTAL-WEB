@@ -1549,11 +1549,13 @@ LOTES.plan = async function (planId) {
      Falhou = etiqueta sai sem letra (nunca impede de imprimir). */
   try {
     plan._pieces.forEach(function (pc) { pc._lote = batch ? batch.code : ''; });
-    const bpIds = Array.from(new Set(plan._pieces.map(function (pc) { return pc.batch_piece_id; }).filter(Boolean)));
+    // peças do lote de 1000 em 1000 pelo lote (antes: de 150 em 150 por id, lento em lote grande)
     const bpOrd = {};
-    for (let i = 0; i < bpIds.length; i += 150) {
-      const r = await erp.from('batch_pieces').select('id, order_id').in('id', bpIds.slice(i, i + 150));
+    for (let de = 0; ; de += 1000) {
+      const r = await erp.from('batch_pieces').select('id, order_id').eq('batch_id', plan.batch_id).range(de, de + 999);
+      if (r.error) throw r.error;
       (r.data || []).forEach(function (x) { bpOrd[x.id] = x.order_id; });
+      if (!r.data || r.data.length < 1000) break;
     }
     const bo = await erp.from('batch_orders').select('order_id').eq('batch_id', plan.batch_id);
     const ids = Array.from(new Set(((bo.data || []).map(function (x) { return x.order_id; })).concat(Object.keys(bpOrd).map(function (k) { return bpOrd[k]; })).filter(Boolean)));

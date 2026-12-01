@@ -353,7 +353,8 @@ PROMOBL.grava = async function (gi, acrescenta) {
   const linhas = g.pecas.map(function (p, i) {
     return {
       order_id: pedId,
-      op: p.modulo ? (p.modulo + (p.idModulo ? ' #' + p.idModulo : '')).slice(0, 200) : null,
+      // id do módulo vai SEMPRE (30/11: peça sem "(módulo)" na descrição perdia o id — a etiqueta mostra ele no MÓD)
+      op: (p.modulo || p.idModulo) ? ((p.modulo ? p.modulo + ' ' : '') + (p.idModulo ? '#' + p.idModulo : '')).trim().slice(0, 200) : null,
       part_name: p.nome.slice(0, 200), quantity: p.qtd,
       // Espessura = a da cor escolhida (EGGER 19,5), não o número do nome do material do PROMOB.
       comprimento_mm: p.comp, largura_mm: p.larg,

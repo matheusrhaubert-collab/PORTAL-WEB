@@ -723,8 +723,12 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
 MAQUINA_EXPORT.opsToSvg = function (ops) {
   const esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
   const n = function (v) { return Math.round(v * 1000) / 1000; };
-  const body = ops.map(function (o) {
-    if (o.type === 'rect') return '<rect x="' + n(o.x) + '" y="' + n(o.y) + '" width="' + n(o.w) + '" height="' + n(o.h) + '" fill="#000"/>';
+  // todos os retângulos num <path> só (QR + quadro + laminação = ~200 por etiqueta;
+  // um <rect> cada deixava a tela de etiquetas com 100 mil elementos e lenta)
+  const d = ops.filter(function (o) { return o.type === 'rect'; }).map(function (o) {
+    return 'M' + n(o.x) + ' ' + n(o.y) + 'h' + n(o.w) + 'v' + n(o.h) + 'h' + n(-o.w) + 'z';
+  }).join('');
+  const body = (d ? '<path d="' + d + '" fill="#000" shape-rendering="crispEdges"/>' : '') + ops.map(function (o) {
     if (o.type !== 'text' || !o.text) return '';
     const s = o.sizeMm || 3, face = o.face || 'Arial';
     const c = o.color ? 'rgb(' + o.color.join(',') + ')' : '#000';
