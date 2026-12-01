@@ -713,8 +713,10 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
      módulo fica só na linha de baixo); embaixo o cliente, até o número. */
   const numPed = String(p._pedNum || '').replace(/^0+(?=\d)/, '');
   const pedTxt = [numPed, p.po_name].filter(Boolean).join(' · ');
-  T({ x: xTxt, y: 35.8, text: cabe(pedTxt, 3.4, true, 'Arial', W - 1.6 - xTxt), sizeMm: 3.4, bold: true, color: INK });
-  T({ x: xTxt, y: 40.6, text: cabe(p.client_name || '', 3.0, true, 'Arial', numEsq - 1.2 - xTxt), sizeMm: 3.0, bold: true, color: PO });
+  /* 30/11 (Matt: "mais espaçado" + "centralizado com o F"): pedido e cliente,
+     com espaço entre eles, centralizados na altura da caixa da letra. */
+  T({ x: xTxt, y: 38.1, text: cabe(pedTxt, 3.4, true, 'Arial', W - 1.6 - xTxt), sizeMm: 3.4, bold: true, color: INK });
+  T({ x: xTxt, y: 43.8, text: cabe(p.client_name || '', 3.0, true, 'Arial', numEsq - 1.2 - xTxt), sizeMm: 3.0, bold: true, color: PO });
 
   return ops;
 };
