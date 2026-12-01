@@ -1506,6 +1506,9 @@ LOTES_UI.renderDraft = function (draft) {
     const stacks = NESTING.detectStacks(g.result.sheets.map(function (s, i) { return { s: s, i: i }; }),
       function (o) { return NESTING.sheetSignature(o.s.width, o.s.height, o.s.source, o.s.placed, o.s.offcuts); },
       function (o) { return o.i; });
+    // largura da chapa nova do material — retalho desenha na mesma escala
+    const refW = Math.max(Number(g.sheetSize && g.sheetSize.width_mm) || 0,
+      g.result.sheets.reduce(function (m, x) { return x.source === 'retalho' ? m : Math.max(m, Number(x.width) || 0); }, 0)) || 2750;
     const sheetsHtml = g.result.sheets.map(function (sh, i) {
       const isOff = sh.source === 'retalho';
       const st = stacks.byId[i];
@@ -1528,7 +1531,7 @@ LOTES_UI.renderDraft = function (draft) {
             (simIdx >= 0 ? ' <button type="button" class="erp-btn-secondary erp-btn-sm" onclick="SIMCORTE.abrir(' + simIdx + ')" title="Mostra o corte passo a passo, na ordem da máquina">▶ Simular corte</button>' : '') + '</div>' +
         '</div>' +
         '<div' + (simIdx >= 0 ? ' style="cursor:pointer" title="Clique para simular o corte" onclick="SIMCORTE.clique(event, ' + simIdx + ')"' : '') + '>' +
-        NESTING.sheetSVG(sh, draft.params) +
+        NESTING.sheetSVG(sh, draft.params, { refWidth: refW }) +
         '</div></div>';
     }).join('');
     return UI.panel(UI.esc(g.group.color_name) + ' · ' + LOTES_UI.esp(g.group.espessura_mm) + ' mm',
@@ -1697,6 +1700,13 @@ LOTES_UI.planBody = function (d) {
   const machineNo = LOTES.sheetMachineNo(plan);
   const indexById = {};
   plan._sheets.forEach(function (s) { indexById[s.id] = s.index_no; });
+  // largura da chapa nova por material — retalho desenha na mesma escala (01/12)
+  const refPorCor = {};
+  plan._sheets.forEach(function (s) {
+    if (s.source === 'retalho') return;
+    const k = (s.color_id || s.color_name || '') + '|' + Number(s.espessura_mm);
+    refPorCor[k] = Math.max(refPorCor[k] || 0, Number(s.width_mm) || 0);
+  });
   const sheetsArr = plan._sheets.map(function (s) {
     const st = stacks.byId[s.id];
     const stackBadge = (st && st.members.length > 1)
@@ -1733,7 +1743,7 @@ LOTES_UI.planBody = function (d) {
           LOTES_UI.pct(s.used_pct) + (simIdx >= 0 ? ' <button type="button" class="erp-btn-secondary erp-btn-sm" onclick="SIMCORTE.abrir(' + simIdx + ')" title="Mostra o corte passo a passo, na ordem da máquina">▶ Simular corte</button>' : '') + '</div>' +
       '</div>' +
       '<div' + (simIdx >= 0 ? ' style="cursor:pointer" title="Clique fora das peças para simular o corte" onclick="SIMCORTE.clique(event, ' + simIdx + ')"' : '') + '>' +
-      NESTING.sheetSVG(sh, snap) + '</div>' +
+      NESTING.sheetSVG(sh, snap, { refWidth: refPorCor[(s.color_id || s.color_name || '') + '|' + Number(s.espessura_mm)] || 2750 }) + '</div>' +
       '<div class="erp-xs erp-muted" style="margin-top:4px">' +
         (s._pieces || []).map(function (p) { return '<span class="erp-mono">' + UI.esc(p.piece_code) + '</span> ' + UI.esc(p.reference || ''); }).join(' · ') +
       '</div></div>';

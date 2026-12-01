@@ -1905,7 +1905,11 @@ NESTING.scrapRects = function (sheet, params) {
 NESTING.sheetSVG = function (sheet, params, opts) {
   opts = opts || {};
   const maxW = opts.maxWidth || 560;
-  const scale = maxW / sheet.width;
+  /* Retalho na MESMA escala da chapa inteira (01/12, Matt: "quero ver ele
+     proporcional ao tamanho dele em relação à chapa, aí não confunde"):
+     opts.refWidth = largura da chapa nova do material; o desenho do retalho
+     fica pequeno, do tamanho real relativo. */
+  const scale = maxW / Math.max(sheet.width, Number(opts.refWidth) || 0);
   const w = Math.round(sheet.width * scale);
   const h = Math.round(sheet.height * scale);
   const esc = function (s) { return UI.esc(s); };
