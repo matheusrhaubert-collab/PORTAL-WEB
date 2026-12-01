@@ -177,3 +177,89 @@ document.addEventListener('DOMContentLoaded', function () {
   ov.addEventListener('click', function (e) { if (e.target === ov) UI.closeScan(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') UI.closeScan(); });
 });
+
+/* ============================================================
+   TRAVA DE TELA COM BARRA DE PROGRESSO (01/12/2026, Matt: "enquanto gera
+   plano trava a tela, pra não ter perigo de interromper, e se puder coloca
+   uma barra de progresso").
+   const t = UI.trava('Gerando plano de corte', [{ k: 'ler', label: 'Lendo', peso: 1, seg: 2 }, ...]);
+   t.etapa('ler', 'texto opcional'); t.parcial(0.5); t.fim();
+   Véu por cima de tudo (nenhum clique passa), aviso do navegador se tentar
+   fechar/recarregar, e a barra = etapas já feitas + fração da atual (pelo
+   parcial() quando quem chama sabe, senão anda sozinha pelo tempo estimado
+   `seg`, parando em 90% da etapa). Nunca chega a 100% antes do fim().
+   ============================================================ */
+UI.trava = function (titulo, etapas) {
+  etapas = (etapas && etapas.length) ? etapas : [{ k: 'x', label: '', peso: 1, seg: 10 }];
+  const total = etapas.reduce(function (s, e) { return s + (e.peso || 1); }, 0);
+  if (!document.getElementById('erp-trava-css')) {
+    const st = document.createElement('style');
+    st.id = 'erp-trava-css';
+    st.textContent =
+      '#erp-trava{position:fixed;inset:0;z-index:99999;background:rgba(30,26,20,.45);display:flex;align-items:center;justify-content:center;cursor:wait}' +
+      '#erp-trava .tv-box{background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.25);padding:26px 30px;width:min(520px,92vw);font-family:inherit}' +
+      '#erp-trava .tv-tit{font-size:18px;font-weight:700;color:#2a2822;margin-bottom:4px}' +
+      '#erp-trava .tv-msg{font-size:13px;color:#6b665c;min-height:18px;margin-bottom:14px}' +
+      '#erp-trava .tv-bar{height:14px;background:#eee9df;border-radius:8px;overflow:hidden}' +
+      '#erp-trava .tv-fill{height:100%;width:0;background:linear-gradient(90deg,#8a6a3f,#b08a55);border-radius:8px;transition:width .35s ease}' +
+      '#erp-trava .tv-pct{display:flex;justify-content:space-between;font-size:12px;color:#6b665c;margin-top:8px}' +
+      '#erp-trava .tv-av{margin-top:14px;font-size:12px;color:#8a6d1f;background:#fff8e1;border:1px solid #efd98f;border-radius:8px;padding:8px 10px}';
+    document.head.appendChild(st);
+  }
+  let el = document.getElementById('erp-trava');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.id = 'erp-trava';
+  el.innerHTML = '<div class="tv-box"><div class="tv-tit"></div><div class="tv-msg"></div>' +
+    '<div class="tv-bar"><div class="tv-fill"></div></div>' +
+    '<div class="tv-pct"><span class="tv-et"></span><b class="tv-n">0%</b></div>' +
+    '<div class="tv-av">⚠ Não feche, não recarregue e não saia desta tela até terminar.</div></div>';
+  el.querySelector('.tv-tit').textContent = titulo || 'Processando…';
+  document.body.appendChild(el);
+  const bloqueiaTecla = function (e) { e.stopPropagation(); if (e.key !== 'F12') e.preventDefault(); };
+  const sair = function (e) { e.preventDefault(); e.returnValue = ''; return ''; };
+  window.addEventListener('keydown', bloqueiaTecla, true);
+  window.addEventListener('beforeunload', sair);
+  const ativoEl = document.activeElement; try { if (ativoEl && ativoEl.blur) ativoEl.blur(); } catch (e) { /* ok */ }
+
+  let idx = -1, t0 = Date.now(), frac = null, acabou = false;
+  const fill = el.querySelector('.tv-fill'), nEl = el.querySelector('.tv-n'), etEl = el.querySelector('.tv-et'), msgEl = el.querySelector('.tv-msg');
+  const desenha = function () {
+    if (acabou) return;
+    let feito = 0;
+    for (let i = 0; i < idx; i++) feito += (etapas[i].peso || 1);
+    let f = 0;
+    if (idx >= 0) {
+      const e = etapas[idx];
+      f = Math.max(frac != null ? frac : 0, Math.min(0.9, (Date.now() - t0) / 1000 / (e.seg || 5) * 0.9));
+      f = Math.max(0, Math.min(0.97, f));
+      feito += f * (e.peso || 1);
+    }
+    const p = Math.min(99, Math.floor(feito / total * 100));
+    fill.style.width = p + '%';
+    nEl.textContent = p + '%';
+  };
+  const timer = setInterval(desenha, 250);
+  const api = {
+    etapa: function (k, msg) {
+      const i = etapas.findIndex(function (e) { return e.k === k; });
+      if (i >= 0 && i !== idx) { idx = i; t0 = Date.now(); frac = null; }
+      const e = etapas[idx] || {};
+      etEl.textContent = idx >= 0 ? ('Etapa ' + (idx + 1) + ' de ' + etapas.length + (e.label ? ' · ' + e.label : '')) : '';
+      if (msg != null) msgEl.textContent = msg;
+      desenha();
+    },
+    msg: function (m) { msgEl.textContent = m || ''; },
+    parcial: function (f) { frac = Math.max(0, Math.min(1, Number(f) || 0)); desenha(); },
+    fim: function () {
+      if (acabou) return;
+      acabou = true;
+      clearInterval(timer);
+      fill.style.width = '100%'; nEl.textContent = '100%';
+      window.removeEventListener('keydown', bloqueiaTecla, true);
+      window.removeEventListener('beforeunload', sair);
+      setTimeout(function () { el.remove(); }, 250);
+    }
+  };
+  return api;
+};

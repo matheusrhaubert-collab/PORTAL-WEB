@@ -1318,11 +1318,18 @@ LOTES_UI.gerarPlano = async function (btn) {
   if (!groups.length) { LOTES_UI.toast('Marque pelo menos um material.', true); return; }
 
   LOTES_UI.busy(btn, true, 'Otimizando…');
+  /* Trava a tela com barra (01/12, UI.trava): uma etapa por material, peso =
+     nº de peças; dentro dela os 3 modos de empilhamento. */
+  const trava = UI.trava('Gerando plano de corte', groups.map(function (g, i) {
+    const n = (g.rows || []).reduce(function (s, r) { return s + (Number(r.quantity) || 1); }, 0);
+    return { k: 'g' + i, label: g.color_name, peso: Math.max(1, n), seg: Math.max(4, n * 0.15) };
+  }));
   const out = [];
   const warnings = [];
   try {
     for (let i = 0; i < groups.length; i++) {
       const g = groups[i];
+      trava.etapa('g' + i, 'Otimizando ' + g.color_name + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm…');
       const size = st.sizes.find(function (s) { return s.id === sizeByKey[g.key]; });
       if (!size) { warnings.push(g.color_name + ' ' + g.espessura_mm + 'mm: sem tamanho de chapa escolhido — pulado.'); continue; }
 
@@ -1347,7 +1354,11 @@ LOTES_UI.gerarPlano = async function (btn) {
 
       const newSheet = { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) };
       const modos = ['material', 'empilhar', 'nenhum'];
-      const passo = function (k) { if (btn) btn.textContent = 'Otimizando ' + g.color_name + ' (' + (i + 1) + '/' + groups.length + ') · ' + (k + 1) + '/3…'; };
+      const passo = function (k) {
+        if (btn) btn.textContent = 'Otimizando ' + g.color_name + ' (' + (i + 1) + '/' + groups.length + ') · ' + (k + 1) + '/3…';
+        trava.msg('Otimizando ' + g.color_name + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm — comparação ' + (k + 1) + ' de 3…');
+        trava.parcial(k / 3);
+      };
       passo(0);
       const result = await LOTES_UI.nestRun({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: params });
       /* Comparativo dos 3 modos de empilhamento (pedido do Matt, 21/09-16:
@@ -1389,6 +1400,7 @@ LOTES_UI.gerarPlano = async function (btn) {
     console.error(err);
     LOTES_UI.toast(LOTES.explainError(err), true);
   } finally {
+    trava.fim();
     LOTES_UI.busy(btn, false);
   }
 };
@@ -1594,6 +1606,9 @@ LOTES_UI.salvarPlano = async function (btn) {
   const draft = LOTES_UI._draft;
   if (!draft) return;
   LOTES_UI.busy(btn, true, 'Salvando…');
+  const nCh = (draft.groups || []).reduce(function (s, g) { return s + ((g.result && g.result.sheets) || []).length; }, 0);
+  const trava = UI.trava('Salvando plano de corte', [{ k: 's', label: 'Gravando chapas e peças', peso: 1, seg: Math.max(4, nCh * 0.6) }]);
+  trava.etapa('s', nCh + ' chapa(s) — gravando peças, etiquetas e retalhos…');
   try {
     const res = await LOTES.savePlan({
       batchId: draft.batch.id,
@@ -1606,8 +1621,10 @@ LOTES_UI.salvarPlano = async function (btn) {
        guardar, eles se perderiam na navegação. São a única pista de que o
        plano consumiu material que o cadastro não tinha. */
     LOTES_UI._saveWarnings = res.estoqueAvisos || [];
+    trava.fim();
     location.hash = '#/planos/' + res.plan.id;
   } catch (err) {
+    trava.fim();
     console.error(err);
     LOTES_UI.toast(LOTES.explainError(err), true);
     LOTES_UI.busy(btn, false);

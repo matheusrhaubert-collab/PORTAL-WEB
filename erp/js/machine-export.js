@@ -972,7 +972,18 @@ MAQUINA_EXPORT.gerar = async function (planId, btn) {
   }
 
   if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
-  avisar('lendo o plano…');
+  /* Trava a tela com barra (01/12, UI.trava) — só depois de escolher a pasta
+     (a janela de pasta precisa do clique "fresco"). */
+  const trava = (typeof UI !== 'undefined' && UI.trava) ? UI.trava('Enviando para a máquina', [
+    { k: 'ler', label: 'Lendo o plano', peso: 1, seg: 3 },
+    { k: 'furo', label: 'Peças que vão pra furadeira', peso: 3, seg: 15 },
+    { k: 'montar', label: 'XML e etiquetas', peso: 3, seg: 10 },
+    { k: 'gravar', label: 'Gravando os arquivos', peso: 2, seg: 6 }
+  ]) : { etapa: function () {}, msg: function () {}, parcial: function () {}, fim: function () {} };
+  const avisar0 = avisar;
+  const avisarT = function (msg, erro) { avisar0(msg, erro); trava.msg(msg); };
+  trava.etapa('ler');
+  avisarT('lendo o plano…');
   try {
     const plan = await LOTES.plan(planId);
     if (plan) {
@@ -990,18 +1001,19 @@ MAQUINA_EXPORT.gerar = async function (planId, btn) {
     } catch (err) { console.error('[maquina-export] cores:', err); }
     if (!plan._pieces.length) { avisar('Este plano não tem peça nenhuma.', true); return; }
 
-    avisar('vendo quais peças vão pra furadeira…');
+    trava.etapa('furo'); avisarT('vendo quais peças vão pra furadeira…');
     try { await FURACAO_LOTE.marcarPecasFuradas(plan.batch_id, plan._pieces); }
     catch (err) {
       console.error('[maquina-export] não consegui ver quais peças furam — etiquetas sem bolinha:', err);
     }
 
-    avisar('montando XML e etiquetas (' + plan._pieces.length + ' peça(s))…');
+    trava.etapa('montar'); avisarT('montando XML e etiquetas (' + plan._pieces.length + ' peça(s))…');
+    await new Promise(function (r) { setTimeout(r, 60); });   // deixa a barra desenhar antes do trabalho pesado
     const files = MAQUINA_EXPORT._montarArquivos(plan);
     const folderName = MAQUINA_EXPORT._nomePasta(plan);
 
     if (pastaDestino) {
-      avisar('gravando na pasta…');
+      trava.etapa('gravar'); avisarT('gravando na pasta…');
       try {
         await MAQUINA_EXPORT._escreverComFileSystemAPI(files, folderName, pastaDestino);
       } catch (err) {
@@ -1010,7 +1022,7 @@ MAQUINA_EXPORT.gerar = async function (planId, btn) {
       }
       avisar(files.length + ' arquivo(s) gravados na pasta "' + folderName + '".');
     } else {
-      avisar('este navegador não deixa escrever pasta direto — baixando .zip (é só extrair)…');
+      trava.etapa('gravar'); avisarT('este navegador não deixa escrever pasta direto — baixando .zip (é só extrair)…');
       await MAQUINA_EXPORT._escreverComoZip(files, folderName);
       avisar(files.length + ' arquivo(s) no ' + folderName + '.zip baixado — extraia antes de levar pra máquina.');
     }
@@ -1018,6 +1030,7 @@ MAQUINA_EXPORT.gerar = async function (planId, btn) {
     console.error('[maquina-export]', err);
     avisar(LOTES.explainError ? LOTES.explainError(err) : (err.message || String(err)), true);
   } finally {
+    trava.fim();
     if (btn) { btn.disabled = false; btn.textContent = texto; }
   }
 };
