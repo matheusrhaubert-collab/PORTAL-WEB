@@ -129,6 +129,16 @@ LOTES_UI.listLoad = async function () {
     }
     if (ok) batches.forEach(function (b) { b._apont = ap[b.id] || 0; });
   } catch (e) { console.warn('[lotes] apontadas', e); }
+  /* 100% APONTADO = sai de "Em produção" (01/12, Matt: "por que não tá saindo
+     dessa lista mesmo 100% apontadas as peças?"). Lote com peça e todas as
+     unidades apontadas (piece_scans >= soma das quantidades) vai pra aba
+     Finalizados, mesmo sem pedido entregue/coleta liberada (e mesmo lote sem
+     pedido, como o L0032). */
+  batches.forEach(function (b) {
+    if (b._finalizado || typeof b._apont !== 'number') return;
+    const pc = (b.batch_pieces || []).reduce(function (s, p) { return s + (Number(p.quantity) || 0); }, 0);
+    if (pc > 0 && b._apont >= pc) { b._finalizado = true; b._finalPorApont = true; }
+  });
   return { batches: batches };
 };
 
@@ -372,7 +382,7 @@ LOTES_UI.list = function (params, d) {
       const nProd = d.batches.length - nFin;
       const bt = function (k, rot, n) { return '<button type="button" class="ll-aba' + (aba === k ? ' is-on' : '') + '" data-aba="' + k + '" onclick="LOTES_UI.abaLista(\'' + k + '\')">' + rot + ' <span>' + n + '</span></button>'; };
       const temVis = d.batches.some(function (b) { return aba === 'todos' || (aba === 'fin') === !!b._finalizado; });
-      return '<div class="ll-abas">' + bt('prod', 'Em produção', nProd) + bt('fin', 'Finalizados e entregues', nFin) + bt('todos', 'Todos', d.batches.length) + '</div>' +
+      return '<div class="ll-abas">' + bt('prod', 'Em produção', nProd) + bt('fin', 'Finalizados (100% apontados ou entregues)', nFin) + bt('todos', 'Todos', d.batches.length) + '</div>' +
         LOTES_UI._llHeadHtml() +
         cards + LOTES_UI._llTotalHtml() + '<div id="ll-vazio" class="erp-muted erp-small" style="padding:18px 4px' + (temVis ? ';display:none' : '') + '">Nenhum lote nesta aba.</div>';
     })() : UI.panel(null,

@@ -26,7 +26,8 @@
  *   peça   = soma das "paginas" das etiquetas desde a última chapa concluída.
  * Ordem pelo relógio DA MÁQUINA (event_at), nunca o do navegador (o PC da
  * máquina está com fuso/hora diferentes). O monitor manda a cada ~1 min, então
- * a tela anda com até ~1–2 min de atraso. ◀ ▶ corrigem a peça e ⏮ ⏭ a chapa
+ * a tela anda com até ~1–2 min de atraso (monitor antigo) ou ~3–5 s
+ * (monitor com vigia, 2 s — migration 369). Tela lê eventos a cada 2 s. ◀ ▶ corrigem a peça e ⏮ ⏭ a chapa
  * (ficam salvos neste navegador, legno_cav_vivo). Chapas empilhadas contam
  * como UMA chapa da máquina (suposição — não conferido com pilha real).
  *
@@ -410,7 +411,7 @@ CAV.ligaMaquina = function () {
       if (!data) { alvo.innerHTML = '<span><i style="background:#6b7280"></i>Máquina ainda não mandou dados (monitor instalado? migration 368 rodada?)</span>'; return; }
       const est = data.estado || {}, cont = est.contadores || {};
       const seg = Math.max(0, Math.round((Date.now() - new Date(data.received_at).getTime()) / 1000));
-      const online = seg < 240;
+      const online = seg < 90;
       const ha = seg < 90 ? seg + ' s' : Math.round(seg / 60) + ' min';
       alvo.innerHTML =
         '<span><i style="background:' + (online ? '#16a34a' : '#dc2626') + '"></i><b>Seccionadora</b> ' + (online ? 'online' : 'SEM SINAL') + ' · último contato há ' + ha + '</span>' +
@@ -418,13 +419,14 @@ CAV.ligaMaquina = function () {
         '<span>Etiquetas hoje <b>' + (est.etiquetas_hoje != null ? est.etiquetas_hoje : '?') + '</b></span>' +
         '<span>Chapas concluídas (contador) <b>' + UI.esc(cont.CompleteBoardId || '?') + '</b></span>' +
         '<span>Alarmes hoje <b>' + (est.alarmes_hoje != null ? est.alarmes_hoje : '?') + '</b></span>' +
+        (est.versao_monitor ? '<span>Monitor <b>' + UI.esc(est.versao_monitor) + '</b></span>' : '') +
         (est.erros && est.erros.length ? '<span style="color:#f87171">Monitor: ' + UI.esc(String(est.erros[0]).slice(0, 80)) + '</span>' : '');
     } catch (err) {
       alvo.innerHTML = '<span><i style="background:#dc2626"></i>Não consegui ler a máquina: ' + UI.esc(err.message || String(err)) + '</span>';
     }
   };
   lerStatus();
-  CAV._maqTimer = setInterval(lerStatus, 15000);
+  CAV._maqTimer = setInterval(lerStatus, 5000);
 };
 
 // janela "ligar ao vivo": em qual chapa a máquina está e quantas etiquetas já saíram dela
@@ -438,7 +440,7 @@ CAV.abreVivo = function () {
   box.innerHTML = '<label>A máquina está cortando agora a chapa<select id="cav-v-g">' + ops + '</select></label>' +
     '<label>Etiquetas que JÁ saíram dela<input type="number" id="cav-v-e" value="0" min="0"></label>' +
     '<button id="cav-v-ok">Seguir a máquina</button>' +
-    '<span style="color:#9ca3af;max-width:420px">Daqui pra frente a tela conta as etiquetas impressas e as chapas concluídas que o monitor manda (atraso de até ~1–2 min). Se escorregar, corrija com ◀ ▶ (peça) e ⏮ ⏭ (chapa).</span>';
+    '<span style="color:#9ca3af;max-width:420px">Daqui pra frente a tela conta as etiquetas impressas e as chapas concluídas que o monitor manda (com o monitor em tempo real: uns 3–5 s de atraso; com o antigo: 1–2 min). Se escorregar, corrija com ◀ ▶ (peça) e ⏮ ⏭ (chapa).</span>';
   box.style.display = '';
   document.getElementById('cav-v-ok').addEventListener('click', async function () {
     const g = Number(document.getElementById('cav-v-g').value) || 0;
@@ -478,7 +480,7 @@ CAV.ligaVivo = function (v) {
   ['cav-play', 'cav-vel'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
   if (CAV._vivoTimer) clearInterval(CAV._vivoTimer);
   CAV.atualizaVivo();
-  CAV._vivoTimer = setInterval(CAV.atualizaVivo, 10000);
+  CAV._vivoTimer = setInterval(CAV.atualizaVivo, 2000);
 };
 CAV.desligaVivo = function () {
   const s = CAV._s;
