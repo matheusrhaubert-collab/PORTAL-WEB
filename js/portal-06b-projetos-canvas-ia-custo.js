@@ -917,6 +917,11 @@ function projectWallPanelIsBackdrop(panel, mod, y0Mod) {
 // Mesma camada de parede? (painel x painel, módulo x módulo, ou painel que
 // NÃO é fundo pro módulo — aí os dois se barram)
 function projectSameWallLayer(a, b) {
+  if (projectWallOcupacaoAtiva()) {
+    // Modo ocupação: quem está colado na parede é "dono" daquele trecho —
+    // não barra ninguém, o outro passa NA FRENTE dele.
+    return !(projectWallOccupierSlot(a) || projectWallOccupierSlot(b));
+  }
   const pa = isProjectWallPanelSlot(a), pb = isProjectWallPanelSlot(b);
   if (pa === pb) return true;
   return !projectWallPanelIsBackdrop(pa ? a : b, pa ? b : a);
@@ -924,6 +929,7 @@ function projectSameWallLayer(a, b) {
 // Quanto o módulo recua da parede por estar na frente de painel(éis).
 // `ov` = { xMm, floorHeightMm } pra testar uma posição candidata (arraste).
 function projectSlotWallStandoffMm(slot, ov) {
+  if (projectWallOcupacaoAtiva()) return projectSlotWallStandoffOcupacaoMm(slot, ov, 0);
   if (!slot || isFloorSlot(slot) || isProjectWallPanelSlot(slot) || isProjectWallStructureSlot(slot)) return 0;
   const o = ov || {};
   const EPS = 1;
@@ -939,6 +945,63 @@ function projectSlotWallStandoffMm(slot, ov) {
     const pw = Number(p.width_mm || 0), ph = Number(p.height_mm || 0);
     if (x0 < px + pw - EPS && x0 + w > px + EPS && y0 < py + ph - EPS && y0 + h > py + EPS) {
       recuo = Math.max(recuo, Number(p.depth_mm || 0) + Math.max(0, Number(p.fineOffsetZMm || 0)));
+    }
+  });
+  return recuo;
+}
+
+// ==========================================================================
+// MODO OCUPAÇÃO DA PAREDE — TESTE (02/12/2026, Matt: "eu prefiro que a
+// parede ou espaço dela que já esteja com algum objeto conectado a ela não
+// possa receber nesse mesmo espaço outro objeto conectado. no promob ... o
+// próximo móvel na frente do painel é colocado no painel, não na parede").
+// Ligado só pela chave localStorage 'legno_parede_ocupacao' = '1' (botão de
+// teste do admin em portal-66-parede-ocupacao.js). Desligado = regra antiga
+// (05/11 + 15/11) intacta.
+//   - Ocupante = painel fino (<= 40 mm) COLADO na parede (ajuste fino Z ~0).
+//     Filler automático do tamponamento fica no plano da frente da caixa
+//     (ajuste Z > 0) -> NÃO ocupa a parede e não mexe em módulo nenhum.
+//     Filler/painel posto à mão direto na parede ocupa e interfere.
+//   - Módulo que cruza (largura E altura) um ocupante encosta na FACE dele,
+//     qualquer altura de painel (sem a regra de "cobrir a altura inteira").
+//   - Painel sobre painel: o que chegou depois (ordem na lista) apoia no que
+//     já estava. Módulo sempre fica na frente de painel.
+//   - Saiu de cima do ocupante, volta a encostar na parede (arraste livre).
+// ==========================================================================
+const PROJECT_WALL_OCUPACAO_KEY = 'legno_parede_ocupacao';
+const PROJECT_WALL_GLUE_MM = 2;
+function projectWallOcupacaoAtiva() {
+  try { return localStorage.getItem(PROJECT_WALL_OCUPACAO_KEY) === '1'; } catch (e) { return false; }
+}
+function projectWallOccupierSlot(p) {
+  return !!p && !p.oculto && isProjectWallPanelSlot(p)
+    && Math.abs(Number(p.fineOffsetZMm || 0)) <= PROJECT_WALL_GLUE_MM;
+}
+function projectSlotWallStandoffOcupacaoMm(slot, ov, depth) {
+  if (!slot || depth > 20 || isFloorSlot(slot) || isProjectWallStructureSlot(slot)) return 0;
+  const isPanel = isProjectWallPanelSlot(slot);
+  if (isPanel && !projectWallOccupierSlot(slot)) return 0; // painel/filler solto na frente: posição manual
+  const o = ov || {};
+  const EPS = 1;
+  const x0 = o.xMm != null ? Number(o.xMm) : Number(slot.x_mm || 0);
+  const y0 = o.floorHeightMm != null ? Number(o.floorHeightMm) : Number(slot.floor_height_mm || 0);
+  const w = Number(slot.width_mm || 0), h = Number(slot.height_mm || 0);
+  const wall = Number(slot.wall_index || 0);
+  const lista = projectSlots || [];
+  let idx = lista.indexOf(slot);
+  if (idx < 0 && slot.id != null) idx = lista.findIndex((s) => s.id === slot.id);
+  if (idx < 0) idx = lista.length;
+  let recuo = 0;
+  lista.forEach((p, i) => {
+    if (p === slot || (slot.id != null && p.id === slot.id)) return;
+    if (!projectWallOccupierSlot(p) || isFloorSlot(p) || Number(p.wall_index || 0) !== wall) return;
+    if (isPanel && i >= idx) return; // painel só apoia em painel que chegou antes
+    const px = Number(p.x_mm || 0), py = Number(p.floor_height_mm || 0);
+    const pw = Number(p.width_mm || 0), ph = Number(p.height_mm || 0);
+    if (x0 < px + pw - EPS && x0 + w > px + EPS && y0 < py + ph - EPS && y0 + h > py + EPS) {
+      const frente = projectSlotWallStandoffOcupacaoMm(p, null, depth + 1)
+        + Number(p.depth_mm || 0) + Math.max(0, Number(p.fineOffsetZMm || 0));
+      recuo = Math.max(recuo, frente);
     }
   });
   return recuo;

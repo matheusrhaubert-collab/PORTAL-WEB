@@ -1,0 +1,58 @@
+// ==========================================================================
+// BOTÃO DE TESTE — MODO OCUPAÇÃO DA PAREDE (02/12/2026)
+// ==========================================================================
+// Matt: "quero só testar no meu portal essa forma de ocupar a parede".
+// Só o ADMIN vê o botão. Liga/desliga a chave localStorage
+// 'legno_parede_ocupacao' (vale só neste navegador) e redesenha o ambiente.
+// A regra em si mora em portal-06b (projectWallOcupacaoAtiva /
+// projectSlotWallStandoffOcupacaoMm). Desligado = tudo como antes.
+(function attachParedeOcupacaoTeste() {
+  const KEY = 'legno_parede_ocupacao';
+  const ID = 'po-parede-ocupacao-teste';
+
+  function ativo() {
+    try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function pintar(btn) {
+    const on = ativo();
+    btn.textContent = on ? '🧪 Parede: ocupação (LIGADO)' : '🧪 Parede: ocupação (desligado)';
+    btn.style.background = on ? '#e6007e' : '#ffffff';
+    btn.style.color = on ? '#ffffff' : '#333333';
+    btn.title = on
+      ? 'Teste ligado: painel colado na parede ocupa o trecho e o módulo encosta nele. Filler do tamponamento não mexe no módulo. Clique pra voltar à regra antiga.'
+      : 'Clique pra testar a nova regra de ocupação da parede (só neste navegador).';
+  }
+
+  function criar() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = ID;
+    btn.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9000;padding:6px 12px;'
+      + 'border:1px solid #e6007e;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;'
+      + 'box-shadow:0 2px 6px rgba(0,0,0,.15);display:none;';
+    btn.addEventListener('click', () => {
+      try { localStorage.setItem(KEY, ativo() ? '0' : '1'); } catch (e) { /* ok */ }
+      pintar(btn);
+      if (typeof renderProjectCanvas === 'function') {
+        try { renderProjectCanvas(); } catch (e) { console.warn('[parede-ocupacao] render', e); }
+      }
+    });
+    pintar(btn);
+    document.body.appendChild(btn);
+    return btn;
+  }
+
+  function tick() {
+    let btn = document.getElementById(ID);
+    const admin = window.LEGNO_IS_ADMIN === true;
+    const tools = document.getElementById('po-proj-canvas-tools');
+    const naTela = !!(tools && tools.offsetParent !== null);
+    if (!admin || !naTela) { if (btn) btn.style.display = 'none'; return; }
+    if (!btn) btn = criar();
+    btn.style.display = '';
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setInterval(tick, 1000));
+  else setInterval(tick, 1000);
+})();
