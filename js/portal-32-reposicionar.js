@@ -400,10 +400,13 @@ function renderProjectReposicionarModalContent() {
       </div>
     </div>
     <p class="hint">${t('project.reposicionar_click_hint')}</p>
+    <div class="repos-grid">
     ${reposFieldRow('repos-x', reposFmt(p.x, unit), ua, t('project.reposicionar_field_x'))}
     ${reposFieldRow('repos-y', reposFmt(p.y, unit), ua, t('project.reposicionar_field_y'))}
     ${reposFieldRow('repos-z', reposFmt(p.z, unit), ua, t('project.reposicionar_field_z'))}
     ${reposFieldRow('repos-rot', String(Math.round(p.rotDeg * 100) / 100), '°', t('project.reposicionar_field_rotation'))}
+    </div>
+    <div class="repos-rodape">
     <div class="po-proj-reposicionar-step-row">
       <label for="repos-step">${t('project.reposicionar_step_label')}</label>
       <input type="text" inputmode="decimal" id="repos-step" value="${reposFmt(projectReposicionarSteps.lenMm, unit)}" />
@@ -414,6 +417,7 @@ function renderProjectReposicionarModalContent() {
     <div class="po-proj-reposicionar-actions">
       <button type="button" class="secondary" id="po-reposicionar-cancel-btn">${t('project.reposicionar_cancel_btn')}</button>
       <button type="button" id="po-reposicionar-ok-btn">${t('project.reposicionar_ok_btn')}</button>
+    </div>
     </div>`;
 
   const $ = (id) => document.getElementById(id);

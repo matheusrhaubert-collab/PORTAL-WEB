@@ -2514,25 +2514,15 @@ function attachProject3DEditDrag() {
     const alvoPainel = moduleFaceHit && !alvoEhDoGrupo && !(state.groupCoDrag && state.groupCoDrag.length)
       && typeof projectOcupacaoAlvoPainel === 'function'
       ? projectSlots.find((s) => s.id === moduleFaceHit.slotId) : null;
-    if (alvoPainel && projectOcupacaoAlvoPainel(alvoPainel, moduleFaceHit.faceKey) && projectOcupacaoPorNaFrente(slot, alvoPainel)) {
-      const wallIndex = Number(slot.wall_index || 0);
-      state.onFloor = false;
+    if (alvoPainel && projectOcupacaoAlvoPainel(alvoPainel, moduleFaceHit.faceKey) && projectOcupacaoAnexarNoPainel(slot, alvoPainel, moduleFaceHit.faceKey)) {
+      state.onFloor = true;
       state.dragMode = 'move';
-      state.liveWallIndex = wallIndex;
-      state.prevXMm = Number(slot.x_mm || 0);
-      state.prevYMm = Number(slot.floor_height_mm || 0);
-      state.grabOffsetXMm = 0;
-      state.grabOffsetYMm = 0;
-      state.recuoInicialMm = 0;
-      projectActiveWallIndex = wallIndex;
-      refreshProjectWallTabs();
-      refreshProjectWallWidthInput();
+      state.grabOffsetFloorXMm = 0;
+      state.grabOffsetFloorZMm = 0;
+      state.prevFloorXMm = Number(slot.floor_x_mm || 0);
+      state.prevFloorZMm = Number(slot.floor_z_mm || 0);
       renderProjectCanvas();
       state.group = ViewerProjectEdit.findGroupBySlotId(slot.id);
-      const wg = getProjectWallGeometry().find((w) => w.wallIndex === wallIndex);
-      state.depthOffsetM = (state.group && wg)
-        ? (state.group.position.x - wg.originX) * wg.intoDirX + (state.group.position.z - wg.originZ) * wg.intoDirZ
-        : (Number(slot.depth_mm || 0) / 2 + Number(slot.fineOffsetZMm || 0)) / 1000;
       if (state.group && ViewerProjectEdit.setHoverHighlight) ViewerProjectEdit.setHoverHighlight(state.group);
       refreshProjectGroupCoDragRefs(state);
       selectProjectSlot(slot.id);
@@ -2971,8 +2961,21 @@ function handleProjectAttachedFaceMove(state, slot, ev) {
   if (!facePt) return;
   const rightM = (facePt.x - corner.x) * g.right.x + (facePt.y - corner.y) * g.right.y + (facePt.z - corner.z) * g.right.z;
   const upM = (facePt.x - corner.x) * g.up.x + (facePt.y - corner.y) * g.up.y + (facePt.z - corner.z) * g.up.z;
-  const wantRightM = rightM + (Number(state.grabOffsetSlideRightMm || 0) / 1000);
-  const wantUpM = upM + (Number(state.grabOffsetSlideUpMm || 0) / 1000);
+  let wantRightM = rightM + (Number(state.grabOffsetSlideRightMm || 0) / 1000);
+  let wantUpM = upM + (Number(state.grabOffsetSlideUpMm || 0) / 1000);
+  // Modo ocupação (teste 02/12): filho de painel arrasta LIVRE além da face
+  // amarela, com ímã nas bordas do painel (dentro e fora).
+  const livreOcupacao = !!slot.attached_via_ocupacao
+    && typeof projectWallOcupacaoAtiva === 'function' && projectWallOcupacaoAtiva();
+  if (livreOcupacao) {
+    const isH = (slot.attached_face === 'py' || slot.attached_face === 'ny');
+    const cw = Number(slot.width_mm || 0) / 1000;
+    const ch = (isH ? Number(slot.depth_mm || 0) : Number(slot.height_mm || 0)) / 1000;
+    const raio = (typeof PROJECT_SNAP_3D_MM !== 'undefined' ? PROJECT_SNAP_3D_MM : 30) / 1000;
+    const ima = (v, cands) => { let b = v, d = raio; cands.forEach((c) => { const k = Math.abs(c - v); if (k <= d) { d = k; b = c; } }); return b; };
+    wantRightM = ima(wantRightM, [0, g.width - cw, -cw, g.width]);
+    wantUpM = ima(wantUpM, [0, g.height - ch, -ch, g.height]);
+  }
 
   // RODADA 17 (12/09) - `freePosition` FORÇADO em `false` aqui, não mais
   // `!!slot.attached_free_position`. Matt (12/09): "depois que eu coloco o
@@ -3007,7 +3010,7 @@ function handleProjectAttachedFaceMove(state, slot, ev) {
     wantRightM, wantUpM,
     Number(slot.attached_slide_normal_mm || 0) / 1000, // RODADA 9 — este arraste direto na 3D não mexe no 3º eixo, passado intacto
     Number(slot.attached_rotation_offset_deg || 0), // deslize não mexe no giro (RODADA 4) — passado intacto
-    false // RODADA 17 — sempre clampado, não importa attached_free_position (ver comentário grande acima)
+    livreOcupacao // RODADA 17 — sempre clampado... exceto filho de painel no modo ocupação (02/12)
   );
   if (!result) return;
   slot.floor_x_mm = result.xMm;
@@ -7580,7 +7583,12 @@ function serializeProjectSlots() {
     // no default 0 na restauração (ver portal-09-projetos-final.js).
     fine_offset_z_mm: Number(slot.fineOffsetZMm || 0),
     // modo ocupação (teste 02/12): painel em que o módulo está apoiado
-    ocupacao_painel_id: slot.ocupacaoPainelId != null ? slot.ocupacaoPainelId : null,
+    // filho de painel (modo ocupação 3ª versão): o vínculo é salvo
+    ocupacao_anexo: (slot.attached_via_ocupacao && slot.attached_to_slot_id != null) ? {
+      to: slot.attached_to_slot_id, face: slot.attached_face,
+      r: Number(slot.attached_slide_right_mm || 0), u: Number(slot.attached_slide_up_mm || 0),
+      n: Number(slot.attached_slide_normal_mm || 0)
+    } : null,
     fine_offset_y_mm: Number(slot.fineOffsetYMm || 0),
     // Tamponamento com 1" extra pra baixo do chão (01/11, portal-23)
     tamp_floor_extra_mm: Number(slot.tampFloorExtraMm || 0),

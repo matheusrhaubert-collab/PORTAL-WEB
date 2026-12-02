@@ -43,7 +43,36 @@
     return btn;
   }
 
+  // Botão DESASSOCIAR na barra do módulo (02/12, Matt: "posicionei o módulo
+  // e não quero mais mexer nele, mas preciso mudar o painel, aí eu desassocio
+  // o módulo do painel e posso mexer o painel sem mexer no módulo").
+  function slotSelecionado() {
+    if (typeof selectedProjectSlotId === 'undefined' || selectedProjectSlotId == null) return null;
+    return (projectSlots || []).find((s) => s.id === selectedProjectSlotId) || null;
+  }
+  function tickDesassociar() {
+    const b = document.getElementById('po-proj-slot-desassociar-btn');
+    if (!b) return;
+    if (!b.dataset.ligado) {
+      b.dataset.ligado = '1';
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const slot = slotSelecionado();
+        if (!slot || typeof projectOcupacaoDesassociar !== 'function') return;
+        if (!projectOcupacaoDesassociar(slot)) return;
+        if (typeof renderProjectCanvas === 'function') renderProjectCanvas();
+        if (typeof markProjectDirty === 'function') markProjectDirty();
+        b.style.display = 'none';
+      });
+    }
+    const slot = slotSelecionado();
+    const mostra = ativo() && !!slot && slot.attached_to_slot_id != null;
+    b.style.display = mostra ? '' : 'none';
+  }
+
   function tick() {
+    try { tickDesassociar(); } catch (e) { /* ok */ }
     let btn = document.getElementById(ID);
     const admin = window.LEGNO_IS_ADMIN === true;
     const tools = document.getElementById('po-proj-canvas-tools');
@@ -60,6 +89,6 @@
     btn.style.display = '';
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setInterval(tick, 1000));
-  else setInterval(tick, 1000);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setInterval(tick, 400));
+  else setInterval(tick, 400);
 })();

@@ -978,8 +978,54 @@ function projectWallOcupacaoAtiva() {
 }
 // Alvo do "pôr na frente": painel fino de parede (não ilha, não estrutura).
 function projectOcupacaoAlvoPainel(target, faceKey) {
-  return projectWallOcupacaoAtiva() && faceKey === 'pz' && !!target
-    && !isFloorSlot(target) && isProjectWallPanelSlot(target);
+  if (!projectWallOcupacaoAtiva() || !target || !faceKey || target.attached_to_slot_id != null) return false;
+  const d = Number(target.depth_mm || 0);
+  return !isProjectWallStructureSlot(target) && d > 0 && d <= PROJECT_WALL_PANEL_MAX_DEPTH_MM;
+}
+// 3ª versão (02/12, Matt: "se eu trocar o painel da parede pro chão o módulo
+// vira da parede na hora. ele deveria acompanhar o painel, inclusive
+// movimentar com o painel... e um botão de desassociar"): o módulo vira
+// FILHO do painel (motor de anexo-em-face já existente, portal-08 —
+// attached_to_slot_id): segue o painel pra onde ele for (parede, chão,
+// movido). Nasce onde já estava (deslize calculado da posição atual),
+// encostado na face, arraste livre além da face (com ímã nas bordas) e
+// salvo no projeto (attached_via_ocupacao). Desassociar = botão na barra.
+function projectOcupacaoAnexarNoPainel(slot, target, faceKey) {
+  if (!slot || !target || slot.id === target.id) return false;
+  const fr = getSlotWorldFrame(slot);
+  if (!isFloorSlot(slot) && fr) {
+    convertProjectSlotToFloor(slot, fr.ox * 1000, fr.oz * 1000);
+    slot.floor_height_mm = fr.oy * 1000;
+  } else if (!isFloorSlot(slot)) {
+    convertProjectSlotToFloor(slot, Number(slot.floor_x_mm || 0), Number(slot.floor_z_mm || 0));
+  }
+  slot.fineOffsetZMm = 0;
+  slot.ocupacaoPainelId = null;
+  slot.attached_to_slot_id = target.id;
+  slot.attached_face = faceKey;
+  slot.attached_slide_right_mm = 0;
+  slot.attached_slide_up_mm = 0;
+  slot.attached_slide_normal_mm = 0;
+  slot.attached_rotation_offset_deg = 0;
+  if (typeof projectAnexadoSegueChao === 'function') projectAnexadoSegueChao(slot);
+  slot.attached_slide_normal_mm = 0; // encostado na face do painel
+  slot.attached_free_position = true;
+  slot.attached_via_ocupacao = true;
+  if (typeof resolveModuleFaceAttachments === 'function') resolveModuleFaceAttachments();
+  return true;
+}
+function projectOcupacaoDesassociar(slot) {
+  if (!slot || slot.attached_to_slot_id == null) return false;
+  // fica exatamente onde está (já é peça de chão por baixo), só para de seguir
+  slot.attached_to_slot_id = null;
+  slot.attached_face = null;
+  slot.attached_slide_right_mm = 0;
+  slot.attached_slide_up_mm = 0;
+  slot.attached_slide_normal_mm = 0;
+  slot.attached_rotation_offset_deg = 0;
+  slot.attached_free_position = false;
+  slot.attached_via_ocupacao = false;
+  return true;
 }
 // Põe `slot` na frente do painel `target` (mesma parede). Devolve true se fez.
 function projectOcupacaoPorNaFrente(slot, target) {

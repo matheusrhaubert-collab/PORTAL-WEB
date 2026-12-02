@@ -1596,7 +1596,13 @@ async function buildProjectSlotsFromConfigs(slotConfigs) {
       // serializeProjectSlots (portal-08-projetos-paredes.js). Projeto
       // salvo antes disso não tem essas chaves, cai no default 0.
       fineOffsetZMm: Number(cfg.fine_offset_z_mm || 0),
-      ocupacaoPainelId: cfg.ocupacao_painel_id != null ? cfg.ocupacao_painel_id : null, // modo ocupação (02/12)
+      // filho de painel (modo ocupação, 02/12): volta o vínculo salvo
+      ...(cfg.ocupacao_anexo && cfg.ocupacao_anexo.to != null ? {
+        attached_to_slot_id: cfg.ocupacao_anexo.to, attached_face: cfg.ocupacao_anexo.face,
+        attached_slide_right_mm: Number(cfg.ocupacao_anexo.r || 0), attached_slide_up_mm: Number(cfg.ocupacao_anexo.u || 0),
+        attached_slide_normal_mm: Number(cfg.ocupacao_anexo.n || 0), attached_rotation_offset_deg: 0,
+        attached_free_position: true, attached_via_ocupacao: true
+      } : {}),
       fineOffsetYMm: Number(cfg.fine_offset_y_mm || 0),
       tampFloorExtraMm: Number(cfg.tamp_floor_extra_mm || 0),
       fineRotXDeg: Number(cfg.fine_rot_x_deg || 0),
