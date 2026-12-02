@@ -1,3 +1,3 @@
-﻿data: 2026-12-01 23:58:29
-cache: 202612012358
-mensagem: Portal: ajustes de 2026-12-01 23:58:29
+﻿data: 2026-12-01 23:59:17
+cache: 202612012359
+mensagem: erp: Maquina dia a dia (chapas inteiras x retalhos, pecas, etiquetas, historico) + Corte ao vivo com dados da maquina

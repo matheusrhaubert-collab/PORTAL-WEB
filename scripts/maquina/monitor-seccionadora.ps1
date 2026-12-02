@@ -1,0 +1,390 @@
+# Monitor da seccionadora - Legno. Rodado pelo vigia (C:\LegnoMonitor\vigia.ps1).
+# So le arquivos do PanelSaw e o registro de impressao. Nao mexe no corte nem no CLP.
+# Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
+# contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
+# Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
+$VERSAO = '2026-12-01.4 chapa-tira'
+$ErrorActionPreference = 'SilentlyContinue'
+$base  = 'C:\LegnoMonitor'
+$dados = Join-Path $base 'dados'
+$ult   = Join-Path $dados 'ultimo'
+New-Item -ItemType Directory -Force -Path $ult | Out-Null
+$evFile   = Join-Path $dados 'eventos.csv'
+$filaFile = Join-Path $dados 'fila.csv'   # eventos ainda nao enviados pro banco
+$memFile  = Join-Path $base 'memoria.json'
+$logFile  = Join-Path $base 'monitor.log'
+$ps    = 'D:\PanelSaw'
+$MAXEV = 5MB
+$SB_URL  = 'https://xkgffjxihauzzoccnaoe.supabase.co'
+$SB_KEY  = 'sb_publishable_IXISqOY8SeFIXDebmz2DHg_fNsBUDjC'
+$MAQ     = 'seccionadora'
+$MAQ_KEY = 'b06d70aaf69dd3920327e0e59e50d875138670d671cb0fa3'
+$DURACAO_S = 120
+$RAPIDO_S  = 2
+$LENTO_S   = 30
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$inv = [Globalization.CultureInfo]::InvariantCulture
+$script:erros = New-Object System.Collections.ArrayList
+$script:envio = 'nada'
+$script:novosFila = 0
+
+function Agora { return (Get-Date) }
+function Ts([datetime]$d) { return $d.ToString('yyyy-MM-dd HH:mm:ss.fff') }
+
+function Evento([string]$tipo, [string]$det, [string]$quando) {
+  if (-not $quando) { $quando = Ts (Agora) }
+  if (-not (Test-Path $evFile)) { Set-Content -Path $evFile -Value 'data_hora;tipo;detalhe' -Encoding UTF8 }
+  $d = ($det -replace '[\r\n;]+', ' ').Trim()
+  if ($d.Length -gt 1500) { $d = $d.Substring(0, 1500) + '...' }
+  Add-Content -Path $evFile -Value ($quando + ';' + $tipo + ';' + $d) -Encoding UTF8
+  Add-Content -Path $filaFile -Value ($quando + ';' + $tipo + ';' + $d) -Encoding UTF8
+  $script:novosFila++
+}
+
+# ---------- memoria entre rodadas ----------
+$mem = @{}
+if (Test-Path $memFile) {
+  try {
+    $o = Get-Content $memFile -Raw | ConvertFrom-Json
+    foreach ($p in $o.PSObject.Properties) { $mem[$p.Name] = $p.Value }
+  } catch { [void]$script:erros.Add('memoria: ' + $_) }
+}
+$primeira = ($mem.Count -eq 0)
+if ($primeira) { Evento 'monitor' 'monitor iniciado (primeira rodada)' }
+if ($mem['versao'] -ne $VERSAO) { if (-not $primeira) { Evento 'monitor' ('monitor versao ' + $VERSAO) }; $mem['versao'] = $VERSAO }
+function SalvaMem { $mem | ConvertTo-Json -Depth 4 | Set-Content -Path $memFile -Encoding UTF8 }
+
+# ---------- copia um arquivo so se mudou ----------
+function CopiaSeMudou([string]$src, [string]$nome) {
+  if (-not (Test-Path $src)) { return $null }
+  $fi  = Get-Item $src
+  $sig = '' + $fi.Length + '_' + $fi.LastWriteTimeUtc.Ticks
+  $k   = 'sig_' + $nome
+  $dst = Join-Path $ult $nome
+  if (($mem[$k] -eq $sig) -and (Test-Path $dst)) { return $false }
+  $in = $null; $out = $null
+  try {
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $in  = [IO.File]::Open($src, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    $out = [IO.File]::Create($dst + '.tmp')
+    $in.CopyTo($out)
+    $out.Close(); $in.Close()
+    Move-Item ($dst + '.tmp') $dst -Force
+    $mem[$k] = $sig
+    return $true
+  } catch {
+    if ($out) { $out.Close() }; if ($in) { $in.Close() }
+    [void]$script:erros.Add('copia ' + $nome + ': ' + $_)
+    return $null
+  }
+}
+
+# ---------- SawConfig.xml: contadores (so le quando o arquivo muda) ----------
+$script:contadores = @{}
+$script:cfgSig = ''
+function LeContadores {
+  $cfg = $mem['cfg_path']
+  if (-not $cfg -or -not (Test-Path $cfg)) {
+    $f = Get-ChildItem $ps -Recurse -Filter 'SawConfig.xml' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($f) { $cfg = $f.FullName; $mem['cfg_path'] = $cfg }
+  }
+  if (-not $cfg -or -not (Test-Path $cfg)) { return }
+  $fi = Get-Item $cfg
+  $sig = '' + $fi.Length + '_' + $fi.LastWriteTimeUtc.Ticks
+  if ($sig -eq $script:cfgSig -and $script:contadores.Count -gt 0) { return }
+  $script:cfgSig = $sig
+  $novo = @{}
+  try {
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $fs = [IO.File]::Open($cfg, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    $sr = New-Object IO.StreamReader($fs); $txt = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
+    $x = New-Object Xml.XmlDocument; $x.LoadXml($txt)
+    foreach ($n in $x.SelectNodes('//*')) {
+      if ($n.ChildNodes.Count -eq 1 -and $n.FirstChild.NodeType -eq 'Text') {
+        $t = $n.InnerText.Trim()
+        if ($t -match '^-?\d+([.,]\d+)?$') { $k = $n.Name; $i = 2; while ($novo.ContainsKey($k)) { $k = $n.Name + '#' + $i; $i++ }; $novo[$k] = $t }
+      }
+      foreach ($a in $n.Attributes) {
+        if ($a.Value -match '^-?\d+([.,]\d+)?$') { $k = $n.Name + '@' + $a.Name; $i = 2; while ($novo.ContainsKey($k)) { $k = $n.Name + '@' + $a.Name + '#' + $i; $i++ }; $novo[$k] = $a.Value }
+      }
+    }
+  } catch { $script:cfgSig = ''; return }   # arquivo no meio da gravacao: tenta de novo em 2 s
+  if ($novo.Count -eq 0) { $script:cfgSig = ''; return }
+  # plano carregado no PanelSaw agora (texto, nao numero) - 01/12
+  try {
+    $lif = $x.SelectSingleNode('//LastImportFileName')
+    if ($lif -and $lif.InnerText.Trim()) {
+      $script:planoAtual = $lif.InnerText.Trim()
+      if ($mem['plano_atual'] -ne $script:planoAtual) { Evento 'plano_atual' $script:planoAtual; $mem['plano_atual'] = $script:planoAtual }
+    }
+  } catch {}
+  $antes = @{}
+  if ($mem['cfg_vals']) { foreach ($par in ($mem['cfg_vals'] -split '\|')) { $q = $par.IndexOf('='); if ($q -gt 0) { $antes[$par.Substring(0, $q)] = $par.Substring($q + 1) } } }
+  if ($antes.Count -gt 0) {
+    $dif = @()
+    foreach ($k in ($novo.Keys | Sort-Object)) { if ($antes[$k] -ne $novo[$k]) { $dif += ($k + ': ' + $antes[$k] + ' -> ' + $novo[$k]) } }
+    if ($dif.Count -gt 0) { Evento 'contador' ($dif -join ', ') }
+  }
+  $mem['cfg_vals'] = (($novo.Keys | Sort-Object | ForEach-Object { $_ + '=' + $novo[$_] }) -join '|')
+  $script:contadores = $novo
+}
+
+# ---------- etiquetas impressas (registro de impressao do Windows, evento 307) ----------
+function LeImpressao {
+  $desde = (Agora).AddMinutes(-10)
+  if ($mem['print_ultimo']) { try { $desde = [datetime]::Parse($mem['print_ultimo']).AddMilliseconds(1) } catch {} }
+  try {
+    $evs = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-PrintService/Operational'; Id = 307; StartTime = $desde } -ErrorAction Stop | Sort-Object TimeCreated)
+    foreach ($e in $evs) {
+      $p = $e.Properties
+      $det = 'doc=' + $p[1].Value + ' | impressora=' + $p[4].Value + ' | paginas=' + $p[7].Value + ' | bytes=' + $p[6].Value + ' | job=' + $p[0].Value
+      Evento 'etiqueta' $det (Ts $e.TimeCreated)
+      $mem['print_ultimo'] = $e.TimeCreated.ToString('o')
+    }
+  } catch { if ("$_" -notmatch 'No events') { [void]$script:erros.Add('impressao: ' + $_) } }
+  if (-not $mem['print_ultimo']) { $mem['print_ultimo'] = (Agora).ToString('o') }
+}
+
+# ---------- O QUE O PANELSAW ESTA CORTANDO (01/12, versao .4) ----------
+# Descoberto nos arquivos da maquina (pasta seccionadora no projeto):
+#  - Temp\LastMachinHistory.xml: chapa (panelId) e tira (midBoardId) em corte, e quais
+#    cortes da tira ja foram feitos (machinedList) - muda a cada tira.
+#  - Temp\EditBoard.xml / EditBoardQuick.xml: chapa e medida do CORTE MANUAL (provavel).
+#  - Temp\CurrentTime.txt: relogio do PanelSaw (programa vivo).
+# Le so quando o arquivo muda. Nada aqui escreve em pasta da maquina.
+$script:maquina = [ordered]@{}
+$script:planoAtual = $null
+function LeTexto([string]$f) {
+  $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+  $fs = [IO.File]::Open($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+  $sr = New-Object IO.StreamReader($fs, $true); $t = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
+  return $t
+}
+function MudouArq([string]$f, [string]$k) {
+  if (-not (Test-Path $f)) { return $false }
+  $fi = Get-Item $f
+  $sig = '' + $fi.Length + '_' + $fi.LastWriteTimeUtc.Ticks
+  if ($script:sigs[$k] -eq $sig) { return $false }
+  $script:sigs[$k] = $sig
+  return $true
+}
+$script:sigs = @{}
+function LeMaquina {
+  # chapa / tira em corte
+  $h = Join-Path $ps 'Temp\LastMachinHistory.xml'
+  if (MudouArq $h 'hist') {
+    try {
+      $x = New-Object Xml.XmlDocument; $x.LoadXml((LeTexto $h))
+      $todos = $x.SelectNodes('//CurrentMachiningMiddleBoard')
+      if ($todos.Count -gt 0) {
+        $c = $todos.Item($todos.Count - 1)
+        $pn = $c.SelectSingleNode('.//panelSignList/MachiningPanelSign/panel')
+        $chapa = if ($pn) { $pn.SelectSingleNode('panelId').InnerText } else { '' }
+        $pode  = if ($pn) { $pn.SelectSingleNode('panelIdCanWork').InnerText } else { '' }
+        $nmaq  = if ($pn) { $pn.SelectSingleNode('machiningNum').InnerText } else { '' }
+        $tiraN = $c.SelectSingleNode('.//MachiningMidBoardList/MachiningMiddleBoard/waitBoard/midBoardId')
+        $tira  = if ($tiraN) { $tiraN.InnerText } else { '' }
+        $feitos = @($c.SelectNodes('.//machinedList/boolean') | Where-Object { $_.InnerText -eq 'true' }).Count
+        $total  = @($c.SelectNodes('.//machinedList/boolean')).Count
+        $atual  = @($c.SelectNodes('.//currentList/boolean') | ForEach-Object { if ($_.InnerText -eq 'true') { '1' } else { '0' } }) -join ''
+        $rot = $c.SelectSingleNode('.//MachiningMidBoardList/MachiningMiddleBoard/Rotate')
+        $script:maquina['chapa'] = $chapa
+        $script:maquina['tira'] = $tira
+        $script:maquina['cortes_feitos'] = $feitos
+        $script:maquina['cortes_total'] = $total
+        $script:maquina['chapa_pode'] = $pode
+        $script:maquina['n_maquinacao'] = $nmaq
+        $script:maquina['etapas_hist'] = $todos.Count
+        $det = 'chapa=' + $chapa + ' | tira=' + $tira + ' | feitos=' + $feitos + '/' + $total + ' | atual=' + $atual + ' | pode=' + $pode + ' | n=' + $nmaq + ' | girada=' + $(if ($rot) { $rot.InnerText } else { '' }) + ' | etapas=' + $todos.Count
+        if ($mem['maq_det'] -ne $det) { Evento 'corte' $det; $mem['maq_det'] = $det }
+      }
+    } catch { $script:sigs['hist'] = '' }   # no meio da gravacao: tenta de novo em 2 s
+  }
+  # corte manual (provavel) - EditBoard.xml e EditBoardQuick.xml
+  foreach ($nm in 'EditBoard.xml', 'EditBoardQuick.xml') {
+    $f = Join-Path $ps ('Temp\' + $nm)
+    $k = 'eb_' + $nm
+    $novoArq = MudouArq $f $k
+    if (-not $novoArq) { continue }
+    if (-not $mem[$k]) { $mem[$k] = '1'; continue }   # 1a vez so marca
+    try {
+      $x = New-Object Xml.XmlDocument; $x.LoadXml((LeTexto $f))
+      $pnl = $x.DocumentElement.FirstChild
+      while ($pnl -and $pnl.NodeType -ne 'Element') { $pnl = $pnl.NextSibling }
+      $cortes = @($x.SelectNodes('//part') | ForEach-Object { $_.GetAttribute('cut') }) -join ','
+      $det = $nm + ' | chapa ' + $pnl.GetAttribute('l') + ' x ' + $pnl.GetAttribute('w') + ' | esp ' + $pnl.GetAttribute('thickness') + ' | qtd ' + $pnl.GetAttribute('num') + ' | material ' + $pnl.GetAttribute('material') + ' | cortes ' + $cortes
+      Evento 'corte_manual' $det (Ts (Get-Item $f).LastWriteTime)
+    } catch { $script:sigs[$k] = '' }
+  }
+  # relogio do PanelSaw (programa vivo)
+  $ct = Join-Path $ps 'Temp\CurrentTime.txt'
+  if (MudouArq $ct 'relogio') { try { $script:maquina['panelsaw_relogio'] = (LeTexto $ct).Trim() } catch {} }
+}
+
+# ---------- parte lenta (a cada 30 s): PanelSaw, Work.db, alarmes, planos, estado ----------
+function Lento {
+  $agora = Agora
+  # acha o programa pelo nome OU pela pasta (D:\PanelSaw) - o nome do processo nao e 'PanelSaw'
+  $procsPS = @(Get-Process | Where-Object { $_.ProcessName -match 'PanelSaw' -or ($_.Path -and $_.Path -like ($ps + '\*')) })
+  $aberto = $procsPS.Count -gt 0
+  $nomesPS = (($procsPS | ForEach-Object { $_.ProcessName + '=' + $_.Path } | Sort-Object -Unique) -join ', ')
+  if ($nomesPS -and $mem['procs_ps'] -ne $nomesPS) { Evento 'processos' ('programas da pasta PanelSaw: ' + $nomesPS); $mem['procs_ps'] = $nomesPS }
+  $estadoProc = if ($aberto) { 'aberto' } else { 'fechado' }
+  if ($mem['panelsaw'] -ne $estadoProc) { Evento 'panelsaw' ('PanelSaw ' + $estadoProc) }
+  $mem['panelsaw'] = $estadoProc
+
+  # DETETIVE (01/12): todo arquivo de D:\PanelSaw que mudou desde a ultima olhada.
+  # Pra descobrir onde o PanelSaw grava corte manual, chapa/peca atual etc.
+  $varreAte = $agora
+  if ($mem['varre_ultimo']) {
+    $varreDe = [datetime]::MinValue
+    try { $varreDe = [datetime]::Parse($mem['varre_ultimo'], $inv) } catch {}
+    $mud = @(Get-ChildItem $ps -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $varreDe -and $_.LastWriteTime -le $varreAte } | Sort-Object LastWriteTime)
+    $nMud = 0
+    foreach ($f in $mud) {
+      if ($nMud -ge 60) { Evento 'arquivo' ('... e mais ' + ($mud.Count - 60) + ' arquivo(s)'); break }
+      Evento 'arquivo' ($f.FullName + ' | ' + $f.Length + ' bytes') (Ts $f.LastWriteTime)
+      $nMud++
+    }
+  }
+  $mem['varre_ultimo'] = $varreAte.ToString('o')
+
+  $mudouWork = CopiaSeMudou (Join-Path $ps 'Temp\Work.db') 'Work.db'
+  foreach ($x in 'Work.db-wal', 'Work.db-shm', 'Work.db-journal') { [void](CopiaSeMudou (Join-Path $ps ('Temp\' + $x)) $x) }
+  if ($mudouWork -eq $true -and -not $primeira) { Evento 'work_db' 'Work.db atualizado (chapa concluida ou plano novo)' }
+  [void](CopiaSeMudou (Join-Path $ps 'Temp\LastMachinHistory.xml') 'LastMachinHistory.xml')
+  if ($mem['cfg_path']) { [void](CopiaSeMudou $mem['cfg_path'] 'SawConfig.xml') }
+
+  # alarmes (Data\Error\AAAA-MM-DD.txt)
+  $hojeArq = Join-Path $ps ('Data\Error\' + $agora.ToString('yyyy-MM-dd') + '.txt')
+  $arqs = @()
+  if ($mem['alarm_file'] -and $mem['alarm_file'] -ne $hojeArq) { $arqs += $mem['alarm_file'] }
+  $arqs += $hojeArq
+  $alarmesHoje = 0
+  foreach ($a in $arqs) {
+    if (-not (Test-Path $a)) { continue }
+    $linhas = @(Get-Content $a | Where-Object { $_.Trim() -ne '' })
+    $ja = 0
+    if ($a -eq $mem['alarm_file']) { $ja = [int]$mem['alarm_lines'] }
+    if ($ja -gt $linhas.Count) { $ja = 0 }
+    for ($i = $ja; $i -lt $linhas.Count; $i++) { Evento 'alarme' $linhas[$i] }
+    if ($a -eq $hojeArq) { $alarmesHoje = $linhas.Count }
+  }
+  $mem['alarm_file'] = $hojeArq
+  $mem['alarm_lines'] = $alarmesHoje
+
+  # etiquetas de hoje (contagem)
+  $impHoje = 0; $ultimaImp = ''
+  try {
+    $hoje = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-PrintService/Operational'; Id = 307; StartTime = $agora.Date } -ErrorAction Stop)
+    $impHoje = $hoje.Count
+    if ($impHoje -gt 0) { $ultimaImp = ($hoje | Sort-Object TimeCreated | Select-Object -Last 1).TimeCreated.ToString('yyyy-MM-dd HH:mm:ss') }
+  } catch {}
+
+  # planos novos na pasta CUTTING
+  $planoUlt = [datetime]::MinValue
+  if ($mem['plano_ultimo']) { try { $planoUlt = [datetime]::Parse($mem['plano_ultimo']) } catch {} }
+  $maxPlano = $planoUlt
+  $cut = Get-ChildItem 'C:\Users\*\Desktop\CUTTING' -Recurse -Filter '*.xml' -ErrorAction SilentlyContinue
+  foreach ($f in $cut) {
+    if ($f.LastWriteTime -gt $planoUlt) {
+      if (-not $primeira) { Evento 'plano' ($f.FullName) (Ts $f.LastWriteTime) }
+      if ($f.LastWriteTime -gt $maxPlano) { $maxPlano = $f.LastWriteTime }
+    }
+  }
+  if ($primeira -and -not $mem['plano_ultimo']) { $maxPlano = $agora }
+  $mem['plano_ultimo'] = $maxPlano.ToString('o')
+
+  if ((Test-Path $evFile) -and ((Get-Item $evFile).Length -gt $MAXEV)) {
+    $l = Get-Content $evFile
+    $manter = [int]($l.Count * 0.6)
+    Set-Content -Path $evFile -Value (@($l[0]) + $l[($l.Count - $manter)..($l.Count - 1)]) -Encoding UTF8
+  }
+
+  $estado = [ordered]@{
+    atualizado_em        = $agora.ToString('yyyy-MM-dd HH:mm:ss')
+    atualizado_em_iso    = ([DateTimeOffset]$agora).ToString('o')
+    versao_monitor       = $VERSAO
+    computador           = $env:COMPUTERNAME
+    panelsaw             = $estadoProc
+    alarmes_hoje         = $alarmesHoje
+    etiquetas_hoje       = $impHoje
+    ultima_etiqueta      = $ultimaImp
+    sawconfig            = $mem['cfg_path']
+    contadores           = $script:contadores
+    plano_atual          = $script:planoAtual
+    maquina              = $script:maquina
+    copias_em            = $ult
+    erros                = @($script:erros)
+  }
+  $estado | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $dados 'estado.json') -Encoding UTF8
+  return $estado
+}
+
+# ---------- manda pro banco: fila.csv + estado (se tiver) -> RPC machine_ingest ----------
+function Envia($estado) {
+  try {
+    $historico = -not $mem['enviou_historico']
+    $linhas = @()
+    if ($historico) {
+      if (Test-Path $evFile) { $linhas = @(Get-Content $evFile -Encoding UTF8 | Select-Object -Skip 1) }
+    } elseif (Test-Path $filaFile) {
+      $linhas = @(Get-Content $filaFile -Encoding UTF8)
+    }
+    $nLidas = $script:novosFila
+    $evs = New-Object System.Collections.ArrayList
+    foreach ($l in $linhas) {
+      if (-not $l -or $l.Trim() -eq '' -or $l -like 'data_hora;*') { continue }
+      $c = $l.Split(';', 3)
+      if ($c.Count -lt 2) { continue }
+      try { $dt = [datetime]::Parse($c[0], $inv) } catch { continue }
+      $det = ''; if ($c.Count -ge 3) { $det = $c[2] }
+      [void]$evs.Add([ordered]@{ t = ([DateTimeOffset]$dt).ToString('o'); tipo = $c[1]; det = $det })
+    }
+    if ($evs.Count -eq 0 -and -not $estado) { return }
+    $url = $SB_URL + '/rest/v1/rpc/machine_ingest'
+    $hdr = @{ apikey = $SB_KEY }
+    $novos = 0; $i = 0
+    do {
+      $lote = @()
+      if ($evs.Count -gt 0) { $fimL = [Math]::Min($i + 500, $evs.Count) - 1; $lote = @($evs[$i..$fimL]) }
+      $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_estado = $estado; p_eventos = $lote }
+      $json = $corpo | ConvertTo-Json -Depth 6 -Compress
+      $r = Invoke-RestMethod -Method Post -Uri $url -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 20
+      if ($r.eventos_novos) { $novos += [int]$r.eventos_novos }
+      $i += 500
+    } while ($i -lt $evs.Count)
+    # so apaga a fila se ninguem escreveu nela durante o envio
+    if ($script:novosFila -eq $nLidas -and (Test-Path $filaFile)) { Remove-Item $filaFile -Force; $script:novosFila = 0 }
+    $mem['enviou_historico'] = '1'
+    $mem['envio_ultimo'] = Ts (Agora)
+    $script:envio = 'ok: ' + $evs.Count + ' evento(s) enviados, ' + $novos + ' novo(s) no banco'
+  } catch {
+    $script:envio = 'ERRO: ' + $_
+    if ($script:erros.Count -lt 20) { [void]$script:erros.Add('envio banco: ' + $_) }
+  }
+}
+
+# ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
+$inicio = Agora
+$proxLento = $inicio
+while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
+  $t0 = Agora
+  $antes = $script:novosFila
+  LeImpressao
+  LeContadores
+  try { LeMaquina } catch { [void]$script:erros.Add('maquina: ' + $_) }
+  $estado = $null
+  if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
+  if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }
+  if ($estado) {
+    SalvaMem
+    @('ultima rodada: ' + (Ts (Agora)), 'versao: ' + $VERSAO, 'banco: ' + $script:envio) + @($script:erros) | Set-Content -Path $logFile -Encoding UTF8
+    $script:erros.Clear()
+  } elseif ($script:novosFila -ne $antes) { SalvaMem }
+  $gasto = ((Agora) - $t0).TotalMilliseconds
+  $espera = [int]($RAPIDO_S * 1000 - $gasto)
+  if ($espera -gt 50) { Start-Sleep -Milliseconds $espera }
+}
+SalvaMem
+exit 0
