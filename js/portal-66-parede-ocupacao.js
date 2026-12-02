@@ -10,9 +10,9 @@
   const KEY = 'legno_parede_ocupacao';
   const ID = 'po-parede-ocupacao-teste';
 
-  function ativo() {
-    try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
-  }
+  // Sempre ativo desde 02/12 (Matt: "não precisa de botão") — o botão rosa
+  // de teste saiu; fica só o Desassociar da barra do módulo.
+  function ativo() { return true; }
 
   function pintar(btn) {
     const on = ativo();
@@ -73,20 +73,8 @@
 
   function tick() {
     try { tickDesassociar(); } catch (e) { /* ok */ }
-    let btn = document.getElementById(ID);
-    const admin = window.LEGNO_IS_ADMIN === true;
-    const tools = document.getElementById('po-proj-canvas-tools');
-    // getClientRects (não offsetParent): a barra do ambiente é position:fixed
-    // e aí offsetParent é sempre null — o botão nunca aparecia (02/12).
-    const naTela = !!(tools && tools.getClientRects().length > 0);
-    if (!admin || !naTela) { if (btn) btn.style.display = 'none'; return; }
-    // Admin começa com o teste LIGADO (só no navegador dele; dealer não tem a chave)
-    let mudou = false;
-    try { if (localStorage.getItem(KEY) == null) { localStorage.setItem(KEY, '1'); mudou = true; } } catch (e) { /* ok */ }
-    if (mudou && typeof renderProjectCanvas === 'function') { try { renderProjectCanvas(); } catch (e) { /* ok */ } }
-    if (!btn) btn = criar();
-    else pintar(btn);
-    btn.style.display = '';
+    const velho = document.getElementById(ID);
+    if (velho) velho.remove();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setInterval(tick, 400));

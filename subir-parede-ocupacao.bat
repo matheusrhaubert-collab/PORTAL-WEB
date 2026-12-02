@@ -6,4 +6,4 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-call subir.bat "Teste (so admin): modo ocupacao da parede - painel colado ocupa o trecho, filler do tamponamento nao empurra modulo"
+call subir.bat "Ocupacao da parede (sempre ativo): modulo bate no painel, filho do painel, desassociar, verde em pecas de chao, reposicionar compacto"

@@ -973,8 +973,10 @@ function projectSlotWallStandoffMm(slot, ov) {
 //     módulo vizinho de jeito nenhum.
 // ==========================================================================
 const PROJECT_WALL_OCUPACAO_KEY = 'legno_parede_ocupacao';
+// 02/12, Matt: "não precisa de botão, pode deixar sempre ativo" — virou a
+// regra pra todo mundo. A função fica (todos os pontos já perguntam por ela).
 function projectWallOcupacaoAtiva() {
-  try { return localStorage.getItem(PROJECT_WALL_OCUPACAO_KEY) === '1'; } catch (e) { return false; }
+  return true;
 }
 // Alvo do "pôr na frente": painel fino de parede (não ilha, não estrutura).
 function projectOcupacaoAlvoPainel(target, faceKey) {
