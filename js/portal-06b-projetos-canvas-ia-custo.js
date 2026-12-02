@@ -991,6 +991,9 @@ function projectOcupacaoPorNaFrente(slot, target) {
   // Z antes de converter: a colisão do clamp já enxerga o módulo na frente
   slot.fineOffsetZMm = Math.round((Math.max(0, Number(target.fineOffsetZMm || 0)) + Number(target.depth_mm || 0)) * 10) / 10;
   convertProjectSlotToWall(slot, wall, x, y);
+  // Fica LIGADO ao painel mesmo saindo de cima dele (02/12, Matt: "ele tá no
+  // ar, então deveria continuar selecionado o painel") — salvo no projeto.
+  slot.ocupacaoPainelId = target.id;
   return true;
 }
 
@@ -1000,23 +1003,10 @@ function projectOcupacaoPorNaFrente(slot, target) {
 // deveria estar com amarelo no painel").
 function projectOcupacaoPainelDeApoio(slot) {
   if (!projectWallOcupacaoAtiva() || !slot || isFloorSlot(slot)) return null;
-  const z = Number(slot.fineOffsetZMm || 0);
-  if (z <= 0.5) return null;
-  const wall = Number(slot.wall_index || 0);
-  const x0 = Number(slot.x_mm || 0), y0 = Number(slot.floor_height_mm || 0);
-  const x1 = x0 + Number(slot.width_mm || 0), y1 = y0 + Number(slot.height_mm || 0);
-  let melhor = null;
-  (projectSlots || []).forEach((p) => {
-    if (p === slot || p.oculto || isFloorSlot(p) || !isProjectWallPanelSlot(p)) return;
-    if (Number(p.wall_index || 0) !== wall) return;
-    const frente = Math.max(0, Number(p.fineOffsetZMm || 0)) + Number(p.depth_mm || 0);
-    if (Math.abs(frente - z) > 1) return;
-    const px = Number(p.x_mm || 0), py = Number(p.floor_height_mm || 0);
-    if (x0 < px + Number(p.width_mm || 0) - 1 && x1 > px + 1 && y0 < py + Number(p.height_mm || 0) - 1 && y1 > py + 1) {
-      if (!melhor) melhor = p;
-    }
-  });
-  return melhor;
+  if (slot.ocupacaoPainelId == null || Number(slot.fineOffsetZMm || 0) <= 0.5) return null;
+  const p = (projectSlots || []).find((s) => s.id === slot.ocupacaoPainelId);
+  if (!p || p.oculto || isFloorSlot(p) || Number(p.wall_index || 0) !== Number(slot.wall_index || 0)) return null;
+  return p;
 }
 
 function projectSlotOverlapsNeighbor(slot, xProposto) {

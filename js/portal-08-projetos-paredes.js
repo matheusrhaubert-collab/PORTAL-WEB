@@ -296,6 +296,7 @@ function convertProjectSlotToFloor(slot, xMm, zMm) {
     if (wg) slot.floor_rotation_deg = ((((wg.rotationY * 180) / Math.PI) % 360) + 360) % 360;
   }
   slot.placement = 'floor';
+  slot.ocupacaoPainelId = null; // modo ocupação (02/12): foi pro chão, solta do painel
   slot.floor_x_mm = Number(xMm || 0);
   slot.floor_z_mm = Number(zMm || 0);
   slot.floor_height_mm = 0; // ilha apoia no chão
@@ -2567,7 +2568,7 @@ function attachProject3DEditDrag() {
         + (surface.point.z - wallGeo.originZ) * wallGeo.alongDirZ) * 1000;
       // Modo ocupação (teste 02/12): botão direito na PAREDE volta a encostar
       // na parede (tira o "na frente do painel").
-      if (typeof projectWallOcupacaoAtiva === 'function' && projectWallOcupacaoAtiva()) slot.fineOffsetZMm = 0;
+      if (typeof projectWallOcupacaoAtiva === 'function' && projectWallOcupacaoAtiva()) { slot.fineOffsetZMm = 0; slot.ocupacaoPainelId = null; }
       convertProjectSlotToWall(slot, wallIndex, alongMm - Number(slot.width_mm || 0) / 2, surface.point.y * 1000);
       state.onFloor = false;
       state.dragMode = 'move';
@@ -7578,6 +7579,8 @@ function serializeProjectSlots() {
     // floor_x_mm/floor_z_mm acima: sem chave = projeto salvo antes disso, cai
     // no default 0 na restauração (ver portal-09-projetos-final.js).
     fine_offset_z_mm: Number(slot.fineOffsetZMm || 0),
+    // modo ocupação (teste 02/12): painel em que o módulo está apoiado
+    ocupacao_painel_id: slot.ocupacaoPainelId != null ? slot.ocupacaoPainelId : null,
     fine_offset_y_mm: Number(slot.fineOffsetYMm || 0),
     // Tamponamento com 1" extra pra baixo do chão (01/11, portal-23)
     tamp_floor_extra_mm: Number(slot.tampFloorExtraMm || 0),

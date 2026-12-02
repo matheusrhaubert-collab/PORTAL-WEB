@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-git add "js/portal-06b-projetos-canvas-ia-custo.js" "js/portal-08-projetos-paredes.js" "js/portal-66-parede-ocupacao.js" "portal.html" "subir-parede-ocupacao.bat"
+git add "js/portal-06b-projetos-canvas-ia-custo.js" "js/portal-08-projetos-paredes.js" "js/portal-09-projetos-final.js" "js/portal-66-parede-ocupacao.js" "portal.html" "subir-parede-ocupacao.bat"
 if errorlevel 1 (
   echo Falhou o git add.
   pause
