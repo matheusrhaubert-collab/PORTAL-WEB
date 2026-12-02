@@ -20,7 +20,7 @@
     btn.style.background = on ? '#e6007e' : '#ffffff';
     btn.style.color = on ? '#ffffff' : '#333333';
     btn.title = on
-      ? 'Teste ligado: painel colado na parede ocupa o trecho e o módulo encosta nele. Filler do tamponamento não mexe no módulo. Clique pra voltar à regra antiga.'
+      ? 'Teste ligado: o módulo nunca muda de Z sozinho — bate no painel de lado. Pra pôr na frente do painel: segure o módulo e clique com o botão direito na frente do painel. Clique aqui pra voltar à regra antiga.'
       : 'Clique pra testar a nova regra de ocupação da parede (só neste navegador).';
   }
 

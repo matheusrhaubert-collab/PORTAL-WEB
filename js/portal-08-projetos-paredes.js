@@ -2507,6 +2507,37 @@ function attachProject3DEditDrag() {
     // girava e desmontava tudo) e não tapam a parede/piso atrás deles.
     const idsDoGrupo = [state.slotId].concat((state.groupCoDrag || []).map((m) => m.id));
     const alvoEhDoGrupo = !!(moduleFaceHit && idsDoGrupo.includes(moduleFaceHit.slotId));
+    // MODO OCUPAÇÃO (teste 02/12, ver portal-06b): botão direito na FRENTE de
+    // um painel de parede = módulo vai pra frente do painel, continuando
+    // módulo de parede (arrasta livre pela parede, ímãs normais, salva).
+    const alvoPainel = moduleFaceHit && !alvoEhDoGrupo && !(state.groupCoDrag && state.groupCoDrag.length)
+      && typeof projectOcupacaoAlvoPainel === 'function'
+      ? projectSlots.find((s) => s.id === moduleFaceHit.slotId) : null;
+    if (alvoPainel && projectOcupacaoAlvoPainel(alvoPainel, moduleFaceHit.faceKey) && projectOcupacaoPorNaFrente(slot, alvoPainel)) {
+      const wallIndex = Number(slot.wall_index || 0);
+      state.onFloor = false;
+      state.dragMode = 'move';
+      state.liveWallIndex = wallIndex;
+      state.prevXMm = Number(slot.x_mm || 0);
+      state.prevYMm = Number(slot.floor_height_mm || 0);
+      state.grabOffsetXMm = 0;
+      state.grabOffsetYMm = 0;
+      state.recuoInicialMm = 0;
+      projectActiveWallIndex = wallIndex;
+      refreshProjectWallTabs();
+      refreshProjectWallWidthInput();
+      renderProjectCanvas();
+      state.group = ViewerProjectEdit.findGroupBySlotId(slot.id);
+      const wg = getProjectWallGeometry().find((w) => w.wallIndex === wallIndex);
+      state.depthOffsetM = (state.group && wg)
+        ? (state.group.position.x - wg.originX) * wg.intoDirX + (state.group.position.z - wg.originZ) * wg.intoDirZ
+        : (Number(slot.depth_mm || 0) / 2 + Number(slot.fineOffsetZMm || 0)) / 1000;
+      if (state.group && ViewerProjectEdit.setHoverHighlight) ViewerProjectEdit.setHoverHighlight(state.group);
+      refreshProjectGroupCoDragRefs(state);
+      selectProjectSlot(slot.id);
+      markProjectDirty();
+      return true;
+    }
     if (moduleFaceHit && !alvoEhDoGrupo && !(state.groupCoDrag && state.groupCoDrag.length) && convertProjectSlotToModuleFace(slot, moduleFaceHit.slotId, moduleFaceHit.faceKey)) {
       state.onFloor = true;
       state.dragMode = 'move';
@@ -2534,6 +2565,9 @@ function attachProject3DEditDrag() {
       if (!wallGeo) return false;
       const alongMm = ((surface.point.x - wallGeo.originX) * wallGeo.alongDirX
         + (surface.point.z - wallGeo.originZ) * wallGeo.alongDirZ) * 1000;
+      // Modo ocupação (teste 02/12): botão direito na PAREDE volta a encostar
+      // na parede (tira o "na frente do painel").
+      if (typeof projectWallOcupacaoAtiva === 'function' && projectWallOcupacaoAtiva()) slot.fineOffsetZMm = 0;
       convertProjectSlotToWall(slot, wallIndex, alongMm - Number(slot.width_mm || 0) / 2, surface.point.y * 1000);
       state.onFloor = false;
       state.dragMode = 'move';
