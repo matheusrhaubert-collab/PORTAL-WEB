@@ -751,6 +751,11 @@ FURACAO_LOTE.gerar = async function (batchId, btn, opts) {
         f.quantity, f.holes_count, f.slots_count || 0
       ].join(';'));
     });
+    /* .ban que vieram prontos do PROMOB (erp/js/promob-ban.js, 02/12):
+       lote misto sai num zip só, já com o código PC-… da etiqueta. */
+    if (FURACAO_LOTE._extras && FURACAO_LOTE._extras.files) {
+      FURACAO_LOTE._extras.files.forEach(function (f) { zip.file(f.filename, f.content); indice.push(FURACAO_LOTE._extras.linha(f)); });
+    }
     zip.file('00_indice.txt', indice.join('\r\n') + '\r\n');
 
     const blob = await zip.generateAsync({ type: 'blob' });
