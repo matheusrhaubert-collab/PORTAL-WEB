@@ -702,6 +702,8 @@ function resolveModuleFaceAttachments() {
     slot.attached_slide_up_mm = result.slideUpM * 1000;
     slot.attached_slide_normal_mm = result.slideNormalM * 1000;
     slot.attached_rotation_offset_deg = result.rotationOffsetDeg;
+    // modo ocupação (02/12): painel mexeu e levou o filho pro chão/parede -> prende
+    if (slot.attached_via_ocupacao && typeof projectOcupacaoLimitarNoAmbiente === 'function') projectOcupacaoLimitarNoAmbiente(slot);
   });
 }
 
@@ -3020,8 +3022,9 @@ function handleProjectAttachedFaceMove(state, slot, ev) {
   slot.attached_slide_right_mm = result.slideRightM * 1000;
   slot.attached_slide_up_mm = result.slideUpM * 1000;
   slot.attached_slide_normal_mm = result.slideNormalM * 1000;
+  if (livreOcupacao && typeof projectOcupacaoLimitarNoAmbiente === 'function') projectOcupacaoLimitarNoAmbiente(slot);
   if (state.group) {
-    state.group.position.set(result.xMm / 1000, result.floorHeightMm / 1000, result.zMm / 1000);
+    state.group.position.set(Number(slot.floor_x_mm) / 1000, Number(slot.floor_height_mm) / 1000, Number(slot.floor_z_mm) / 1000);
     ViewerProjectEdit.updateHoverHighlight();
   }
 }
@@ -4394,6 +4397,53 @@ function projectPerfectJoins(slot) {
   });
   return out;
 }
+// Encaixe perfeito pelo MUNDO 3D (02/12, Matt: "aqui não fica verde quando
+// estão conectados" — módulo pendurado em painel é peça de chão por baixo,
+// e a regra acima só olha módulo de parede x módulo de parede). Compara a
+// pose real (group) dos dois: mesmo giro, e encostados lado a lado ou em
+// cima/embaixo, com as mesmas medidas da regra de parede. Vale pra qualquer
+// par em que pelo menos um não é de parede (parede x parede segue acima).
+function projectPerfectJoinsMundo(slot) {
+  const out = [];
+  if (!slot || typeof THREE === 'undefined' || typeof ViewerProjectEdit === 'undefined' || !ViewerProjectEdit.findGroupBySlotId) return out;
+  const pose = (s) => {
+    const g = ViewerProjectEdit.findGroupBySlotId(s.id);
+    if (!g || !g.getWorldPosition) return null;
+    g.updateMatrixWorld(true);
+    const p = g.getWorldPosition(new THREE.Vector3());
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()));
+    return { x: p.x * 1000, y: p.y * 1000, z: p.z * 1000, rot: Math.atan2(f.x, f.z) };
+  };
+  const a = pose(slot);
+  if (!a) return out;
+  const t = PROJECT_JOIN_TOL_MM + 0.5;
+  const eq = (u, v) => Math.abs(Number(u) - Number(v)) <= t;
+  const W = Number(slot.width_mm), H = Number(slot.height_mm), D = Number(slot.depth_mm);
+  const ux = Math.cos(a.rot), uz = -Math.sin(a.rot); // local +X (direita)
+  const nx = Math.sin(a.rot), nz = Math.cos(a.rot);  // local +Z (frente)
+  projectSlots.forEach((o) => {
+    if (o === slot || o.oculto) return;
+    if (slot.placement === 'wall' && o.placement === 'wall') return; // já coberto pela regra de parede
+    const b = pose(o);
+    if (!b) return;
+    let dr = Math.abs(((b.rot - a.rot) * 180 / Math.PI) % 360);
+    if (dr > 180) dr = 360 - dr;
+    if (dr > 0.5) return;
+    const oW = Number(o.width_mm), oH = Number(o.height_mm), oD = Number(o.depth_mm);
+    const vx = b.x - a.x, vz = b.z - a.z, dy = b.y - a.y;
+    const dx = vx * ux + vz * uz, dz = vx * nx + vz * nz;
+    if (!eq(D, oD) || !eq(dz, 0)) return;
+    if (eq(H, oH) && eq(dy, 0)) {
+      if (eq(dx, (W + oW) / 2)) out.push('px');
+      if (eq(dx, -(W + oW) / 2)) out.push('nx');
+    }
+    if (eq(W, oW) && eq(dx, 0)) {
+      if (eq(dy, H)) out.push('py');
+      if (eq(dy, -oH)) out.push('ny');
+    }
+  });
+  return out;
+}
 function refreshProjectJoinHighlight() {
   limparProjectJoinHighlight();
   if (selectedProjectSlotId == null) return;
@@ -4401,7 +4451,7 @@ function refreshProjectJoinHighlight() {
   if (!scene || typeof THREE === 'undefined') return;
   const slot = projectSlots.find((s) => s.id === selectedProjectSlotId);
   if (!slot) return;
-  const faces = projectPerfectJoins(slot);
+  const faces = Array.from(new Set(projectPerfectJoins(slot).concat(projectPerfectJoinsMundo(slot))));
   if (!faces.length) return;
   const baseFrame = getSlotWorldFrame(slot);
   if (!baseFrame) return;

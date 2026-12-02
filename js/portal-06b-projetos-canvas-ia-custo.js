@@ -1014,6 +1014,22 @@ function projectOcupacaoAnexarNoPainel(slot, target, faceKey) {
   if (typeof resolveModuleFaceAttachments === 'function') resolveModuleFaceAttachments();
   return true;
 }
+// Filho de painel não atravessa chão, teto nem parede (02/12, Matt: "do chão
+// e das paredes ele não pode passar, baixo e cima"). Prende a pose dentro do
+// ambiente e regrava o deslize pra bater com a pose presa.
+function projectOcupacaoLimitarNoAmbiente(slot) {
+  if (!slot || !slot.attached_via_ocupacao || !projectWallOcupacaoAtiva()) return false;
+  const h = Number(slot.height_mm || 0);
+  const teto = Number((typeof roomSettings !== 'undefined' && roomSettings && roomSettings.ceiling_mm) || 2600);
+  const y0 = Number(slot.floor_height_mm || 0);
+  const x0 = Number(slot.floor_x_mm || 0), z0 = Number(slot.floor_z_mm || 0);
+  slot.floor_height_mm = Math.max(0, Math.min(Math.max(0, teto - h), y0));
+  if (typeof clampFloorSlotIntoRoom === 'function') clampFloorSlotIntoRoom(slot);
+  const mexeu = Math.abs(slot.floor_height_mm - y0) > 0.05
+    || Math.abs(Number(slot.floor_x_mm || 0) - x0) > 0.05 || Math.abs(Number(slot.floor_z_mm || 0) - z0) > 0.05;
+  if (mexeu && typeof projectAnexadoSegueChao === 'function') projectAnexadoSegueChao(slot);
+  return mexeu;
+}
 function projectOcupacaoDesassociar(slot) {
   if (!slot || slot.attached_to_slot_id == null) return false;
   // fica exatamente onde está (já é peça de chão por baixo), só para de seguir
