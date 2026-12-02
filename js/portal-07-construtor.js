@@ -314,7 +314,8 @@ function rebuildProjectBuilder(reselecionar) {
       folgaDobradica: PROJECT_BUILDER_FOLGA_DOB,
       temFundo: !!projectBuilderZone.temFundo,
       golaFrenteTopo: projectBuilderGolaFrenteTopo(projectSlots.find((s) => s.id === projectBuilderSlotId)),
-      golaRebaixoMm: PROJECT_BUILDER_GOLA_TOPO_MM   // gola do MEIO: a frente de baixo sobe até 40 mm do topo dela
+      golaRebaixoMm: PROJECT_BUILDER_GOLA_TOPO_MM,   // gola do MEIO: a frente de baixo sobe até 40 mm do topo dela
+      alturaModuloMm: Number((projectSlots.find((s) => s.id === projectBuilderSlotId) || {}).height_mm) || 0   // porta lift só na faixa do HK-XS
     });
     // Nada do construtor pode atravessar peça do módulo (travessa de fundo,
     // por exemplo) — ver clipProjectInternalsAgainstCasco. projectBuilderDesenho
@@ -1779,6 +1780,9 @@ function fillProjectBuilderLibGrid() {
     .filter((k) => projectBuilderCat[k].slug !== 'frente_gaveta_externa'
       && projectBuilderCat[k].slug !== 'frente_gaveta_interna')
     .filter((k) => LayoutEngine.cabeNoVao(projectBuilderCat[k], box, projectBuilderWhite[k]))
+    // Porta lift (Blum HK-XS): só em módulo de 240 a 600 mm de altura externa (01/12)
+    .filter((k) => !(LayoutEngine.liftForaDaFaixa && LayoutEngine.liftForaDaFaixa(projectBuilderCat[k],
+      Number((projectSlots.find((sl) => sl.id === projectBuilderSlotId) || {}).height_mm) || 0)))
     // Trash / Spice: largura fixa — só no vão com a largura do gabinete padrão (21/11)
     .filter((k) => !(LayoutEngine.bloqueiaLarguraFixa && LayoutEngine.bloqueiaLarguraFixa(projectBuilderCat[k], box,
       projectBuilderEspessuraCasco(projectSlots.find((sl) => sl.id === projectBuilderSlotId)))))
@@ -3190,8 +3194,10 @@ function rebuildProjectSlotLayoutPieces(slot) {
       folgaDobradica: PROJECT_BUILDER_FOLGA_DOB,
       temFundo: !!zona.temFundo,
       golaFrenteTopo: projectBuilderGolaFrenteTopo(slot),   // mesma regra da janela (gola: porta até 40 mm do topo)
-      golaRebaixoMm: PROJECT_BUILDER_GOLA_TOPO_MM
+      golaRebaixoMm: PROJECT_BUILDER_GOLA_TOPO_MM,
+      alturaModuloMm: Number(slot.height_mm) || 0   // porta lift só na faixa do HK-XS (some fora dela)
     });
+    projectAvisoLiftFora(slot, built.avisos);
     // MESMA regra da janela do construtor (ver clipProjectInternalsAgainstCasco).
     // Precisa estar nos DOIS lugares: a janela desenha, mas é aqui que nascem
     // as peças que vão pro 3D, pro preço e pro plano de corte — se só a janela
@@ -4314,6 +4320,17 @@ function insertProjectBuilderItem(accessoryId, nodeId, qtd) {
   if (!acc || !node) return;
   // Vão travado pela engenharia (locked): estrutura do produto, não opção.
   if (node.locked) return;
+  // Porta lift (Blum AVENTOS HK-XS) só em módulo de 240 a 600 mm de altura
+  // externa (01/12) — LayoutEngine.liftForaDaFaixa, a mesma regra do motor.
+  if (LayoutEngine.liftForaDaFaixa) {
+    const slotLift = projectSlots.find((sl) => sl.id === projectBuilderSlotId);
+    const fora = LayoutEngine.liftForaDaFaixa(acc, Number(slotLift && slotLift.height_mm) || 0);
+    if (fora) {
+      const uni = (document.getElementById('po-unit-select') || {}).value || 'mm';
+      alert(I18n.t('builder.lift_fora_da_faixa', { nome: acc.name || '', min: formatDimension(fora.min, uni), max: formatDimension(fora.max, uni), h: formatDimension(fora.h, uni) }));
+      return;
+    }
+  }
   // Gaveta interna SEM PORTA (2026-10-04) não convive com porta na frente —
   // nem porta em cima dela, nem ela atrás de porta. Regra em
   // LayoutEngine.bloqueiaGavetaSemPorta (a mesma do ERP).
@@ -4518,4 +4535,41 @@ function projectFloorPointMm(clientX, clientY) {
   const p = ViewerProjectEdit.intersectPlaneAtClient(clientX, clientY, { x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
   if (!p) return null;
   return { xMm: p.x * 1000, zMm: p.z * 1000 };
+}
+
+
+// PORTA LIFT FORA DA FAIXA DO HK-XS (2026-12-01). O motor (LayoutEngine.build
+// com alturaModuloMm) não monta a basculante quando a altura externa do módulo
+// sai de 240..600 mm: ela some do desenho, preço, corte e pedido e volta
+// sozinha quando a altura volta pra faixa. Aqui só o aviso, uma vez por
+// mudança (não a cada pointermove do arraste de altura).
+function projectAvisoLiftFora(slot, avisos) {
+  if (!slot) return;
+  const a = (avisos || []).find((x) => x && /^lift_/.test(x.tipo || ''));
+  const chave = a ? (a.tipo + '|' + (a.min || '') + '|' + (a.max || '') + '|' + (a.larguraMax || '')) : '';
+  if (slot._liftForaChave === chave) return;
+  slot._liftForaChave = chave;
+  if (!a) return;
+  clearTimeout(projectAvisoLiftFora._t);
+  projectAvisoLiftFora._t = setTimeout(() => {
+    try {
+      const uni = (document.getElementById('po-unit-select') || {}).value || 'mm';
+      let el = document.getElementById('po-lift-aviso');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'po-lift-aviso';
+        el.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2500;max-width:560px;' +
+          'background:#7a2e1a;color:#fff;padding:12px 16px;border-radius:10px;font-size:14px;line-height:1.4;box-shadow:0 6px 24px rgba(0,0,0,.25);cursor:pointer';
+        el.addEventListener('click', () => { el.style.display = 'none'; });
+        document.body.appendChild(el);
+      }
+      el.textContent = a.tipo === 'lift_fora_da_faixa'
+        ? I18n.t('builder.lift_some', { nome: a.nome || '', min: formatDimension(a.min, uni), max: formatDimension(a.max, uni), h: formatDimension(a.h, uni) })
+        : I18n.t(a.tipo === 'lift_largura' ? 'builder.lift_largura' : 'builder.lift_peso', {
+          nome: a.nome || '', w: formatDimension(a.w, uni), max: formatDimension(a.larguraMax, uni), peso: a.peso, ff: a.ff, ffmax: a.ffMax });
+      el.style.display = 'block';
+      clearTimeout(projectAvisoLiftFora._h);
+      projectAvisoLiftFora._h = setTimeout(() => { el.style.display = 'none'; }, 9000);
+    } catch (e) { /* aviso é só informativo */ }
+  }, 400);
 }

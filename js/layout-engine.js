@@ -257,6 +257,52 @@
       return bw >= num(g) - 40 - LARGURA_FIXA_TOL_MM && bw <= num(g) - 30 + LARGURA_FIXA_TOL_MM;
     });
   }
+  // PORTA LIFT (basculante, Blum AVENTOS HK-XS) SÓ NA FAIXA DE ALTURA DO
+  // MÓDULO (2026-12-01, Matt: "não tem segurança nenhuma pra esse módulo com
+  // essa porta. cria uma segurança pra porta sumir se o módulo ficar maior ou
+  // menor do que o padrão"). A Blum indica o HK-XS pra caixa de 240 a 600 mm
+  // de altura EXTERNA. Fora disso a porta não é montada (some do desenho,
+  // preço, corte e pedido) mas continua gravada na árvore: voltou pra faixa,
+  // ela volta. Faixa por agregado: default_params.lift_kh_min_mm / _max_mm.
+  // Só age com opts.alturaModuloMm (o portal manda; ERP e quem não manda:
+  // igual antes). basculante_inverso (dobradiça embaixo) não usa o HK-XS.
+  var LIFT_KH_MIN_MM = 240, LIFT_KH_MAX_MM = 600;
+  function liftForaDaFaixa(acc, alturaModuloMm) {
+    if (!acc || acc.door_mechanism !== 'basculante') return null;
+    var h = num(alturaModuloMm);
+    if (!(h > 0)) return null;
+    var p = acc.params || {};
+    var mn = num(p.lift_kh_min_mm) || LIFT_KH_MIN_MM;
+    var mx = num(p.lift_kh_max_mm) || LIFT_KH_MAX_MM;
+    return (h < mn - 0.5 || h > mx + 0.5) ? { min: mn, max: mx, h: h } : null;
+  }
+  // PESO/LARGURA DA PORTA LIFT (2026-12-01, 2ª rodada — Matt: "qual largura
+  // pra bater no peso máximo necessário? essa conta deve ser levada em
+  // consideração além do mínimo e máximo"). Fator de força da Blum (mesma
+  // conta de Pricing.liftKitFor): FF = altura do módulo (mm) × (peso da porta
+  // + 2 × 0,3 kg do puxador). O mais forte (20K1501) vai até 1800 por
+  // mecanismo; com 2 (um de cada lado) = 3600. Passou disso, ou da largura
+  // máxima da Blum (1828 mm = 72"), a porta também não é montada.
+  // Por agregado: default_params.lift_ff_max / lift_largura_max_mm.
+  var LIFT_FF_MAX = 3600, LIFT_LARGURA_MAX_MM = 1828, LIFT_PUXADORES_KG = 0.6, LIFT_DENS_PADRAO = 700;
+  function liftExcedePeso(acc, alturaModuloMm, w, h, esp, densKgM3) {
+    if (!acc || acc.door_mechanism !== 'basculante') return null;
+    var kh = num(alturaModuloMm);
+    if (!(kh > 0) || !(w > 0) || !(h > 0)) return null;
+    var p = acc.params || {};
+    var ffMax = num(p.lift_ff_max) || LIFT_FF_MAX;
+    var wMax = num(p.lift_largura_max_mm) || LIFT_LARGURA_MAX_MM;
+    var dens = num(densKgM3) || LIFT_DENS_PADRAO;
+    var e = num(esp) || 19.5;
+    var kgPorMm = h * e * dens / 1e9;              // peso de 1 mm de largura
+    var peso = w * kgPorMm;
+    var ff = kh * (peso + LIFT_PUXADORES_KG);
+    var larguraMaxPeso = (ffMax / kh - LIFT_PUXADORES_KG) / kgPorMm;
+    var larguraMax = Math.floor(Math.max(0, Math.min(wMax, larguraMaxPeso)));
+    if (w <= larguraMax + 0.5) return null;
+    return { tipo: w > wMax + 0.5 && larguraMaxPeso >= wMax ? 'lift_largura' : 'lift_peso', nome: acc.name || '',
+      w: w, larguraMax: larguraMax, peso: Math.round(peso * 10) / 10, ff: Math.round(ff), ffMax: ffMax };
+  }
   function removeFront(node, i) { (node.fronts || []).splice(i, 1); }
   function clearNode(node, what) {
     if (what === 'split') { node.splitAxis = null; node.splitAcc = null; node.children = []; }
@@ -752,7 +798,7 @@
     var folgaDob = num(opts.folgaDobradica) || 2;
     var folgaFundo = FOLGA_CAIXOTE_MECANISMO_MM + (opts.temFundo ? FOLGA_CAIXOTE_FUNDO_MM : 0);
 
-    var out = [], voids = [];
+    var out = [], voids = [], avisos = [];
 
     // FRENTE ABAIXO DO TOPO DO CASCO (2026-10-18, Matt: "as portas do base
     // são 10mm pra baixo do topo pra dar espaço da pedra"). Liga pelo
@@ -1230,6 +1276,11 @@
       (node.fronts || []).forEach(function (f, fi) {
         var acc = cat[f.acc];
         if (!acc) return;
+        var foraLift = liftForaDaFaixa(acc, opts.alturaModuloMm);
+        if (foraLift) {
+          avisos.push({ tipo: 'lift_fora_da_faixa', accKey: f.acc, nome: acc.name || '', min: foraLift.min, max: foraLift.max, h: foraLift.h });
+          return;
+        }
         var p = Object.assign({}, acc.params, f.params || {});
 
         var a = box;
@@ -1828,7 +1879,16 @@
         delete p._gradeVao;
       }
     });
-    return { pieces: out, voids: voids, zona: zona };
+    // porta lift pesada ou larga demais pro HK-XS: sai (ver liftExcedePeso)
+    if (num(opts.alturaModuloMm) > 0) {
+      for (var li = out.length - 1; li >= 0; li--) {
+        var lp = out[li];
+        if (lp.kind !== 'front') continue;
+        var lx = liftExcedePeso(cat[lp.accKey], opts.alturaModuloMm, lp.w, lp.h, lp.d || esp, opts.liftDensidadeKgM3);
+        if (lx) { lx.accKey = lp.accKey; avisos.push(lx); out.splice(li, 1); }
+      }
+    }
+    return { pieces: out, voids: voids, zona: zona, avisos: avisos };
   }
 
   // ------------------------------------------------------------------------
@@ -2381,6 +2441,8 @@
     bloqueiaGavetaSemPorta: bloqueiaGavetaSemPorta,
     bloqueiaStretcherVertical: bloqueiaStretcherVertical,
     bloqueiaLarguraFixa: bloqueiaLarguraFixa,
+    liftForaDaFaixa: liftForaDaFaixa,
+    liftExcedePeso: liftExcedePeso,
     largurasFixasDoVao: largurasFixasDoVao,
     vaoAoLadoDeStretcherVertical: vaoAoLadoDeStretcherVertical,
     removeFront: removeFront,

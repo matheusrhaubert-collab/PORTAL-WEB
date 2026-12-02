@@ -11,8 +11,10 @@
  *                         Conferido em 01/12 com as etiquetas impressas entre uma
  *                         chapa e outra: começando no 1 bate em 20 de 25 chapas;
  *                         começando no 0, só 6.
- *                         Subida de até 6 = chapa(s) cortada(s); pulo pra trás ou
- *                         grande = operador navegando na lista (não conta).
+ *                         Subida de até 6 COM a serra trabalhando (CurrentMachiningId
+ *                         mexeu) ou etiqueta impressa desde a anterior = chapa cortada;
+ *                         subida sem serra e sem etiqueta, pulo pra trás ou grande =
+ *                         operador navegando na lista (não conta).
  *                         O operador pode trocar a ordem: a chapa é achada pelo
  *                         NÚMERO, nunca pela sequência.
  *   - evento 'etiqueta' = trabalho de impressão (paginas = etiquetas: peças + OCn).
@@ -76,7 +78,7 @@ MAQD.load = async function (params) {
 
 // eventos → chapas cortadas, etiquetas, alarmes (na ordem do relógio da máquina)
 MAQD.calcula = function (evs) {
-  let arq = null, etqDesde = 0, semArq = [];
+  let arq = null, etqDesde = 0, semArq = [], trabalhou = false;
   const chapas = [], etq = [], alarmes = [], navegacao = [];
   evs.forEach(function (e) {
     if (e.tipo === 'plano') {
@@ -93,16 +95,23 @@ MAQD.calcula = function (evs) {
       return;
     }
     const m = /CompleteBoardId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
-    if (!m) return;
+    const mq = /CurrentMachiningId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
+    if (!m) { if (mq) trabalhou = true; return; }
     const a = Number(m[1]), b = Number(m[2]);
-    if (b > a && b - a <= 6) {
+    // CHAPA CORTADA DE VERDADE (01/12, Matt: "ele pode ter selecionado mas
+    // cortado não"): a serra trabalhou desde a chapa anterior
+    // (CurrentMachiningId mexeu — 0 -> 1 -> 2 -> 3 -> 0) OU saiu etiqueta.
+    // Só o CompleteBoardId subindo, sem serra e sem etiqueta, é o operador
+    // andando na lista (ex.: 18:19..18:27 de 01/12, 34 -> 39 em 8 min).
+    const cortou = trabalhou || etqDesde > 0 || (mq && Number(mq[1]) > 0);
+    if (b > a && b - a <= 6 && cortou) {
       for (let n = a + 1; n <= b; n++) {
         const c = { t: e.event_at, painel: n, arq: arq, etq: (b - a === 1) ? etqDesde : null };
         chapas.push(c);
         if (!arq) semArq.push(c);
       }
-    } else { navegacao.push({ t: e.event_at, a: a, b: b }); semArq = []; }
-    etqDesde = 0;
+    } else { navegacao.push({ t: e.event_at, a: a, b: b }); if (!(b > a && b - a <= 6)) semArq = []; }
+    etqDesde = 0; trabalhou = false;
   });
   // o mesmo alarme pode chegar de novo (arquivo relido): fica um por horário+texto
   const vistoAl = {};
