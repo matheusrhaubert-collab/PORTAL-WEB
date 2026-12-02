@@ -4464,7 +4464,20 @@ function refreshProjectConnectedFaceHighlight() {
   let posX = 0, posY = 0, posZ = 0;
   let quat = null;
 
-  if (slot.placement === 'wall' && Number.isFinite(Number(slot.wall_index))) {
+  // Modo ocupação (teste 02/12): módulo na frente de painel -> amarelo na
+  // FRENTE do painel, não na parede (a parede ali está ocupada pelo painel).
+  const painelApoio = (typeof projectOcupacaoPainelDeApoio === 'function') ? projectOcupacaoPainelDeApoio(slot) : null;
+  const painelFace = painelApoio ? getModuleFaceGeometry(getSlotWorldFrame(painelApoio), 'pz') : null;
+  if (painelFace) {
+    geom = new THREE.PlaneGeometry(painelFace.width, painelFace.height);
+    const right = new THREE.Vector3(painelFace.right.x, painelFace.right.y, painelFace.right.z);
+    const up = new THREE.Vector3(painelFace.up.x, painelFace.up.y, painelFace.up.z);
+    const normal = new THREE.Vector3().crossVectors(right, up);
+    quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
+    posX = painelFace.center.x + painelFace.normal.x * PROJECT_FACE_HIGHLIGHT_OFFSET_M;
+    posY = painelFace.center.y + painelFace.normal.y * PROJECT_FACE_HIGHLIGHT_OFFSET_M;
+    posZ = painelFace.center.z + painelFace.normal.z * PROJECT_FACE_HIGHLIGHT_OFFSET_M;
+  } else if (slot.placement === 'wall' && Number.isFinite(Number(slot.wall_index))) {
     const wallGeo = getProjectWallGeometry().find((w) => w.wallIndex === Number(slot.wall_index));
     if (!wallGeo) { mat.dispose(); return; }
     // altura DESTA parede (01/11, Matt: "depois que eu subi a parede, a área

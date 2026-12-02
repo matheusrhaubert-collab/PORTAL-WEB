@@ -994,6 +994,31 @@ function projectOcupacaoPorNaFrente(slot, target) {
   return true;
 }
 
+// Painel em que o módulo está APOIADO (modo ocupação): painel colado na
+// parede, mesma parede, cuja frente bate com o Z do módulo e que cruza o
+// módulo na largura e na altura. É ele que fica amarelo (02/12, Matt: "ele
+// deveria estar com amarelo no painel").
+function projectOcupacaoPainelDeApoio(slot) {
+  if (!projectWallOcupacaoAtiva() || !slot || isFloorSlot(slot)) return null;
+  const z = Number(slot.fineOffsetZMm || 0);
+  if (z <= 0.5) return null;
+  const wall = Number(slot.wall_index || 0);
+  const x0 = Number(slot.x_mm || 0), y0 = Number(slot.floor_height_mm || 0);
+  const x1 = x0 + Number(slot.width_mm || 0), y1 = y0 + Number(slot.height_mm || 0);
+  let melhor = null;
+  (projectSlots || []).forEach((p) => {
+    if (p === slot || p.oculto || isFloorSlot(p) || !isProjectWallPanelSlot(p)) return;
+    if (Number(p.wall_index || 0) !== wall) return;
+    const frente = Math.max(0, Number(p.fineOffsetZMm || 0)) + Number(p.depth_mm || 0);
+    if (Math.abs(frente - z) > 1) return;
+    const px = Number(p.x_mm || 0), py = Number(p.floor_height_mm || 0);
+    if (x0 < px + Number(p.width_mm || 0) - 1 && x1 > px + 1 && y0 < py + Number(p.height_mm || 0) - 1 && y1 > py + 1) {
+      if (!melhor) melhor = p;
+    }
+  });
+  return melhor;
+}
+
 function projectSlotOverlapsNeighbor(slot, xProposto) {
   if (isProjectWallStructureSlot(slot)) return false;
   const w = Number(slot.width_mm || 0), h = Number(slot.height_mm || 0);
