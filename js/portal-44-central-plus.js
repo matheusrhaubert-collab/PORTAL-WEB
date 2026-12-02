@@ -999,6 +999,8 @@ function cxFolderPackHtml(itens) {
     if (o._proj) return;
     const pc = pcs[o.id]; const t = pc ? Number(pc.total) || 0 : 0;
     if (t <= 0) return;
+    // entregue / liberado pra coleta = pronto, mesmo com peça de lote substituído sem apontar (L0021 + complemento L0026, 01/12)
+    if (o._s === 'done' || o._s === 'ready') { tot += t; fei += t; return; }
     tot += t; fei += Math.min(t, Number(pc.feitas) || 0);
   });
   if (tot <= 0) return '';
