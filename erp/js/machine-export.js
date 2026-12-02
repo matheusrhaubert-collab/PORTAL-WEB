@@ -648,7 +648,9 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
   const eb = Number(p.edge_banding) || 0;
   /* 01/12 (Matt): traço da fita mais largo (1,2 -> 2,0 mm) e, com fita nos
      4 lados, o quadro inteiro preto com o número em branco. */
-  const EW = 13.6, EH = 9.2, EY = 20.8, GROSSO = 2.0, FINO = 0.25;
+  // 01/12, 2ª rodada (Matt: "deixa ela mais alargada"): 22 mm (era 13,6), sem invadir o lote/chapa
+  const EH = 9.2, EY = 20.8, GROSSO = 2.0, FINO = 0.25;
+  const EW = Math.max(13.6, Math.min(22, blocoEsq - 1.5 - X2));
   const ex = Math.max(X2, (X2 + blocoEsq - 1) / 2 - EW / 2);
   if (eb >= 4) {
     R(ex, EY, EW, EH);
