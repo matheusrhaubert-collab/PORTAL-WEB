@@ -810,7 +810,8 @@
     // receita 1 (migration 145, "Flatbord 1C"): só UM dos dois comprimentos
     // leva fita — peça que nasce cortada ao meio de uma chapa mais larga já
     // fitada nas duas bordas (ver Ripa em [[flatbord_1c_ripa_pareamento]]).
-    const passadas = piece.edge_banding === 2 ? 2 : piece.edge_banding === 4 ? 4 : piece.edge_banding === 1 ? 1 : 0;
+    const ebEf = receitaFita(piece, pieceDims && pieceDims.width_mm, pieceDims && pieceDims.height_mm, pieceDims && pieceDims.depth_mm);
+    const passadas = ebEf === 2 ? 2 : ebEf === 4 ? 4 : ebEf === 1 ? 1 : 0;
     const fita = passadas
       ? passadas * processLabor.fita_passada + num(pieceDims.edge_band_m) * processLabor.fita_metro
       : 0;
@@ -878,8 +879,24 @@
   // cadastrada em cima de W/H/D (a 071 corrigiu as erradas, mas não proibiu
   // as legítimas), e reconstruir um ctx reduzido aqui mudaria o resultado
   // delas sem ninguém pedir.
+  // LATERAL BAIXA "2C" (2026-12-01, Matt, foto do Topcover · Topcover com
+  // porta lift: "a lateral do top cover tá com fita trocada, posição
+  // trocada"). Receita 2 = fita nos 2 COMPRIMENTOS (lado maior). Na lateral
+  // isso só cai na frente/trás enquanto ela é mais ALTA que funda; num módulo
+  // baixo (ex.: 240 de altura, lateral de 201 × 300) o lado maior vira o de
+  // cima/baixo, a fita ia pra lá e a FRENTE ficava sem fita — no desenho e na
+  // peça de verdade (a coladeira passa nos comprimentos). Regra: lateral
+  // (papel left/right) com receita 2 e altura < profundidade sai como 4L
+  // (fita em volta), que garante a frente e vai pro preço, etiqueta,
+  // carrinho e 3D igual. Lateral alta: nada muda.
+  function receitaFita(piece, w, h, d) {
+    const eb = piece ? piece.edge_banding : null;
+    if (eb === 2 && piece && (piece.position_role === 'left' || piece.position_role === 'right')
+      && num(h) > 0 && num(d) > 0 && num(h) < num(d)) return 4;
+    return eb;
+  }
   function edgeBandMeters(piece, ctx) {
-    const receita = piece ? piece.edge_banding : null;
+    const receita = receitaFita(piece, ctx && ctx.w, ctx && ctx.h, ctx && ctx.d);
     if (receita === 0) return 0;
     if (receita === 1 || receita === 2 || receita === 4) {
       const m = pecaNaMaquina(ctx.w, ctx.h, ctx.d, piece.positioning);
@@ -1469,8 +1486,10 @@
       // data-lotes.js), que hoje ZERA isso pra peça de módulo — ver o
       // comentário lá sobre por que 1 nunca pode chegar em erp.batch_pieces
       // (CHECK só aceita 0/2/4).
-      edge_banding: (piece.edge_banding === 0 || piece.edge_banding === 1 ||
-        piece.edge_banding === 2 || piece.edge_banding === 4) ? piece.edge_banding : null,
+      edge_banding: (function () {
+        const eb = receitaFita(piece, pieceDims.width_mm, pieceDims.height_mm, pieceDims.depth_mm);
+        return (eb === 0 || eb === 1 || eb === 2 || eb === 4) ? eb : null;
+      })(),
       is_module: false,
       quantity: qty,
       color_role_id: piece.color_role_id,
@@ -2382,7 +2401,7 @@
     setPurchasedMarkup,
     setPurchasedMarkupByProfile,
     setPurchasedItems,
-    setDefaultDensity, liftKitFor,
+    setDefaultDensity, liftKitFor, receitaFita,
     setModuleHardware,
     setDefaultHingeModel,
     collectPurchasedCost,

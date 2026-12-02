@@ -628,6 +628,11 @@ const Viewer3D = (function () {
 
   function makeBoxMaterials(geometry, part, color, rotateTexture) {
     if (!part || part.edge_banding == null) return null;
+    // lateral baixa 2C sai 4L (Pricing.receitaFita, 01/12) — mesma receita do preço/etiqueta
+    if (typeof Pricing !== 'undefined' && Pricing.receitaFita) {
+      const ebEf = Pricing.receitaFita(part, part.width_mm, part.height_mm, part.depth_mm);
+      if (ebEf !== part.edge_banding) part = Object.assign({}, part, { edge_banding: ebEf });
+    }
     if (typeof Pricing === 'undefined' || !Pricing.pecaNaMaquina) return null;
     const ax = eixosDaGeometria(geometry, part);
     if (!ax) return null;
