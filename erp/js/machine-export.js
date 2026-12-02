@@ -646,12 +646,18 @@ MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
 
   // laminação: retângulo com os lados fitados grossos, centralizado no espaço livre
   const eb = Number(p.edge_banding) || 0;
-  const EW = 13.6, EH = 9.2, EY = 20.8, GROSSO = 1.2, FINO = 0.25;
+  /* 01/12 (Matt): traço da fita mais largo (1,2 -> 2,0 mm) e, com fita nos
+     4 lados, o quadro inteiro preto com o número em branco. */
+  const EW = 13.6, EH = 9.2, EY = 20.8, GROSSO = 2.0, FINO = 0.25;
   const ex = Math.max(X2, (X2 + blocoEsq - 1) / 2 - EW / 2);
-  const hor = eb >= 2 ? GROSSO : FINO, ver = eb >= 4 ? GROSSO : FINO;
-  R(ex, EY, EW, hor); R(ex, EY + EH - hor, EW, hor);
-  R(ex, EY, ver, EH); R(ex + EW - ver, EY, ver, EH);
-  T({ x: ex + EW / 2, y: EY + EH / 2 - 0.547 * 5.2, text: String(eb), sizeMm: 5.2, bold: true, align: 'center', color: eb ? INK : GRAY });
+  if (eb >= 4) {
+    R(ex, EY, EW, EH);
+  } else {
+    const hor = eb >= 2 ? GROSSO : FINO, ver = FINO;
+    R(ex, EY, EW, hor); R(ex, EY + EH - hor, EW, hor);
+    R(ex, EY, ver, EH); R(ex + EW - ver, EY, ver, EH);
+  }
+  T({ x: ex + EW / 2, y: EY + EH / 2 - 0.547 * 5.2, text: String(eb), sizeMm: 5.2, bold: true, align: 'center', color: eb >= 4 ? WHITE : eb ? INK : GRAY });
 
   // coluna da cor
   if (furado) {

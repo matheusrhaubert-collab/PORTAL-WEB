@@ -1,0 +1,361 @@
+/* Legno ERP — Produção → Máquina · dia a dia (#/maquina-dia?dia=AAAA-MM-DD)
+ *
+ * Matt (01/12): "quantos retalhos e quantas chapas inteiras e quantas peças
+ * (não retalhos) foram cortados?" + "já faz um dashboard diário com histórico".
+ * SÓ LEITURA. Dados do monitor da seccionadora (migration 368/369):
+ *   - evento 'plano'    = arquivo que entrou na pasta CUTTING da máquina:
+ *                         ...\Lote_L0031_v2...\Natural Carini_19.5.xml → lote, versão, material
+ *   - evento 'contador' = "CompleteBoardId: a -> b". b é o NÚMERO da chapa concluída
+ *                         DENTRO do arquivo aberto (começa no 1) = painel b do
+ *                         material, a mesma numeração do ERP (LOTES.sheetMachineNo).
+ *                         Conferido em 01/12 com as etiquetas impressas entre uma
+ *                         chapa e outra: começando no 1 bate em 20 de 25 chapas;
+ *                         começando no 0, só 6.
+ *                         Subida de até 6 = chapa(s) cortada(s); pulo pra trás ou
+ *                         grande = operador navegando na lista (não conta).
+ *                         O operador pode trocar a ordem: a chapa é achada pelo
+ *                         NÚMERO, nunca pela sequência.
+ *   - evento 'etiqueta' = trabalho de impressão (paginas = etiquetas: peças + OCn).
+ * Chapa inteira × retalho = `source` da chapa no plano (o plano usa o cadastro de
+ * chapas do ERP), nunca medida cravada aqui.
+ * Etiquetas impressas desde a chapa anterior = etiquetas DESTA chapa (coluna
+ * "Etiquetas", comparada com peças + retalhos gerados do plano).
+ * Chapas antes do 1º arquivo conhecido (monitor instalado com o arquivo já aberto)
+ * ficam com o próximo arquivo que aparecer, se não houve pulo no meio ("deduzido").
+ * PENDENTE: qual arquivo está ABERTO quando há vários na pasta (hoje: o último que entrou).
+ */
+const MAQD = {};
+MAQD.MAQ = 'seccionadora';
+MAQD.DIAS = 30;
+MAQD.COR = { inteira: '#257de0', retalho: '#f47230', nao: '#9ca3af', etq: '#00b894' };
+
+MAQD.diaDe = function (d) { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+MAQD.norm = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9.]/g, ''); };
+MAQD.numTxt = function (n) { const r = Math.round(n * 100) / 100; return Math.abs(r - Math.round(r)) < 1e-9 ? String(Math.round(r)) : String(r); };
+
+// "...\CUTTING\Lote_L0031_v2 - natural\Natural Carini_19.5.xml"
+MAQD.lerArquivo = function (path) {
+  const p = String(path || '').replace(/\//g, '\\');
+  const m = /Lote_([A-Za-z0-9-]+)_v(\d+)/i.exec(p);
+  const nome = p.split('\\').pop().replace(/\.xml$/i, '');
+  return m ? { code: m[1].toUpperCase(), version: Number(m[2]), material: nome, path: p } : { code: null, version: null, material: nome, path: p };
+};
+
+MAQD._todas = async function (monta) {
+  const out = [];
+  for (let de = 0; de < 60000; de += 1000) {
+    const r = await monta().range(de, de + 999);
+    if (r.error) throw r.error;
+    out.push.apply(out, r.data || []);
+    if ((r.data || []).length < 1000) break;
+  }
+  return out;
+};
+
+MAQD.load = async function (params) {
+  const hoje = MAQD.diaDe(Date.now());
+  const dia = (params && /^\d{4}-\d\d-\d\d$/.test(params.dia || '')) ? params.dia : hoje;
+  const ini = new Date(); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - (MAQD.DIAS - 1));
+  const iniDia = new Date(dia + 'T00:00:00');
+  const desde = new Date(Math.min(ini.getTime(), iniDia.getTime()));
+  const erp = LOTES.erp();
+  const evs = await MAQD._todas(function () {
+    return erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ)
+      .in('tipo', ['etiqueta', 'contador', 'plano', 'alarme']).gte('event_at', desde.toISOString())
+      .order('event_at', { ascending: true }).order('id', { ascending: true });
+  });
+  // arquivo que já estava na máquina quando a janela começa
+  const ant = await erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ).eq('tipo', 'plano')
+    .lt('event_at', desde.toISOString()).order('event_at', { ascending: false }).limit(1);
+  const st = await erp.from('machine_status').select('*').eq('machine', MAQD.MAQ).maybeSingle();
+  const d = MAQD.calcula((ant.data || []).concat(evs));
+  await MAQD.casaComPlano(d.chapas);
+  MAQD.resumos(d);
+  return { dia: dia, hoje: hoje, d: d, status: st.data || null, desde: MAQD.diaDe(desde) };
+};
+
+// eventos → chapas cortadas, etiquetas, alarmes (na ordem do relógio da máquina)
+MAQD.calcula = function (evs) {
+  let arq = null, etqDesde = 0, semArq = [];
+  const chapas = [], etq = [], alarmes = [], navegacao = [];
+  evs.forEach(function (e) {
+    if (e.tipo === 'plano') {
+      arq = MAQD.lerArquivo(e.detalhe);
+      semArq.forEach(function (c) { c.arq = arq; c.deduzido = true; });
+      semArq = [];
+      return;
+    }
+    if (e.tipo === 'etiqueta') { const p = /paginas=(\d+)/.exec(e.detalhe || ''); const n = p ? Math.max(1, Number(p[1])) : 1; etq.push({ t: e.event_at, n: n }); etqDesde += n; return; }
+    if (e.tipo === 'alarme') {
+      const m = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)\s+(.*)$/.exec(e.detalhe || '');
+      const t = m ? new Date(m[1].replace(' ', 'T')) : null;
+      alarmes.push({ t: t && !isNaN(t.getTime()) ? t.toISOString() : e.event_at, txt: m ? m[2] : (e.detalhe || '') });
+      return;
+    }
+    const m = /CompleteBoardId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
+    if (!m) return;
+    const a = Number(m[1]), b = Number(m[2]);
+    if (b > a && b - a <= 6) {
+      for (let n = a + 1; n <= b; n++) {
+        const c = { t: e.event_at, painel: n, arq: arq, etq: (b - a === 1) ? etqDesde : null };
+        chapas.push(c);
+        if (!arq) semArq.push(c);
+      }
+    } else { navegacao.push({ t: e.event_at, a: a, b: b }); semArq = []; }
+    etqDesde = 0;
+  });
+  // o mesmo alarme pode chegar de novo (arquivo relido): fica um por horário+texto
+  const vistoAl = {};
+  const alUnicos = alarmes.filter(function (a) { const k = a.t + '|' + a.txt; if (vistoAl[k]) return false; vistoAl[k] = true; return true; });
+  return { chapas: chapas, etq: etq, alarmes: alUnicos, navegacao: navegacao };
+};
+
+// número da chapa + arquivo → chapa do plano do ERP (tipo, peças, retalhos gerados)
+MAQD._planos = {};
+MAQD.casaComPlano = async function (chapas) {
+  const erp = LOTES.erp();
+  const chaves = {};
+  chapas.forEach(function (c) { if (c.arq && c.arq.code) chaves[c.arq.code + '|' + c.arq.version] = c.arq; });
+  for (const k of Object.keys(chaves)) {
+    if (MAQD._planos[k]) continue;
+    try {
+      const a = chaves[k];
+      const b = (await erp.from('batches').select('id, code, name').eq('code', a.code).maybeSingle()).data;
+      if (!b) continue;
+      const p = (await erp.from('cut_plans').select('id, version').eq('batch_id', b.id).eq('version', a.version).maybeSingle()).data;
+      if (!p) continue;
+      const plan = await LOTES.plan(p.id);
+      const mn = LOTES.sheetMachineNo(plan);
+      const porMat = {};
+      plan._sheets.forEach(function (s) {
+        // mesmo nome do arquivo que o ERP gera: MAQUINA_EXPORT (cor sem caracteres proibidos + '_' + espessura)
+        const chave = MAQD.norm(String(s.color_name || '').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ') + '_' + MAQD.numTxt(Number(s.espessura_mm) || 0));
+        (porMat[chave] = porMat[chave] || {})[mn[s.id].n] = s;
+      });
+      MAQD._planos[k] = { batch: b, planId: p.id, porMat: porMat };
+    } catch (e) { console.warn('[maquina-dia] plano', k, e); }
+  }
+  chapas.forEach(function (c) {
+    c.sheet = null;
+    const pl = c.arq && c.arq.code ? MAQD._planos[c.arq.code + '|' + c.arq.version] : null;
+    if (!pl) return;
+    c.batch = pl.batch; c.planId = pl.planId;
+    const mat = pl.porMat[MAQD.norm(c.arq.material)];
+    const s = mat && mat[c.painel];
+    if (!s) return;
+    c.sheet = s;
+    c.tipo = s.source === 'retalho' || s.offcut_id ? 'retalho' : 'inteira';
+    c.pecas = (s._pieces || []).length;
+    c.oc = (s.offcuts_json || []).length;
+    c.medida = Math.round(s.width_mm) + ' × ' + Math.round(s.height_mm);
+  });
+};
+
+MAQD.resumos = function (d) {
+  const dias = {};
+  const dia = function (k) { return dias[k] = dias[k] || { dia: k, inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0, primeira: null, ultima: null, porHora: {}, etqHora: {}, chapas: [] }; };
+  const vistos = {};
+  d.chapas.forEach(function (c) {
+    const r = dia(MAQD.diaDe(c.t)); const h = new Date(c.t).getHours();
+    const tipo = c.sheet ? c.tipo : 'nao';
+    const chave = (c.arq ? c.arq.path : '?') + '#' + c.painel;
+    c.repetida = !!vistos[chave]; vistos[chave] = true;
+    r.chapas.push(c);
+    // mesma chapa do mesmo arquivo de novo (operador voltou na lista): aparece na lista, não soma
+    if (c.repetida) { r.repetidas++; return; }
+    r[tipo]++; r.pecas += c.pecas || 0; r.oc += c.oc || 0;
+    (r.porHora[h] = r.porHora[h] || { inteira: 0, retalho: 0, nao: 0 })[tipo]++;
+    if (!r.primeira || c.t < r.primeira) r.primeira = c.t;
+    if (!r.ultima || c.t > r.ultima) r.ultima = c.t;
+  });
+  d.etq.forEach(function (e) { const r = dia(MAQD.diaDe(e.t)); r.etq += e.n; const h = new Date(e.t).getHours(); r.etqHora[h] = (r.etqHora[h] || 0) + e.n; });
+  d.alarmes.forEach(function (a) { dia(MAQD.diaDe(a.t)).alarmes++; });
+  d.dias = dias;
+};
+
+/* ---------------------------------------------------------------- tela */
+MAQD.render = function (params, x) {
+  const d = x.d;
+  const r = d.dias[x.dia] || { inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0, porHora: {}, etqHora: {}, chapas: [] };
+  const hora = function (iso) { return iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+  const ehHoje = x.dia === x.hoje;
+  const dt = new Date(x.dia + 'T12:00:00');
+  const passo = function (n) { const y = new Date(dt); y.setDate(y.getDate() + n); return MAQD.diaDe(y); };
+  const nav = '<div class="mqd-nav">' +
+    '<a class="erp-btn-secondary erp-btn-sm" href="#/maquina-dia?dia=' + passo(-1) + '" title="Dia anterior">◀</a>' +
+    '<input type="date" id="mqd-dia" value="' + x.dia + '" max="' + x.hoje + '">' +
+    (ehHoje ? '<span class="erp-muted erp-small">atualiza a cada 30 s</span>'
+      : '<a class="erp-btn-secondary erp-btn-sm" href="#/maquina-dia?dia=' + passo(1) + '" title="Próximo dia">▶</a> <a class="erp-btn-secondary erp-btn-sm" href="#/maquina-dia">Hoje</a>') +
+    '</div>';
+  let online = '';
+  if (x.status) {
+    const seg = Math.max(0, Math.round((Date.now() - new Date(x.status.received_at).getTime()) / 1000));
+    online = seg < 90 ? UI.pill('Máquina online', 'erp-pill-ok')
+      : UI.pill('Máquina sem sinal há ' + (seg < 3600 ? Math.round(seg / 60) + ' min' : Math.round(seg / 3600) + ' h'), 'erp-pill-neutral');
+  }
+  const total = r.inteira + r.retalho + r.nao;
+  const ident = r.inteira + r.retalho;
+  const kpis = '<div class="erp-grid erp-grid-4 mqd-kpis">' +
+    UI.kpi('Chapas inteiras', '<span class="mqd-dot" style="background:' + MAQD.COR.inteira + '"></span>' + r.inteira, (total ? total + ' chapas no total' : 'nenhuma chapa') + (r.repetidas ? ' · ' + r.repetidas + ' repetida(s) fora da conta' : '')) +
+    UI.kpi('Retalhos usados', '<span class="mqd-dot" style="background:' + MAQD.COR.retalho + '"></span>' + r.retalho, r.nao ? r.nao + ' chapa(s) sem plano identificado' : 'retalho do estoque cortado como chapa') +
+    UI.kpi('Peças cortadas', String(r.pecas), 'sem contar retalhos gerados') +
+    UI.kpi('Retalhos gerados', String(r.oc), 'sobras que viraram estoque (OC)') +
+    UI.kpi('Etiquetas impressas', String(r.etq), 'peças + retalhos gerados' + (r.pecas + r.oc ? ' · esperado ' + (r.pecas + r.oc) : '')) +
+    UI.kpi('Primeira / última chapa', hora(r.primeira) + ' – ' + hora(r.ultima), r.primeira ? MAQD._horasAtivas(r) + ' com corte' : '—') +
+    UI.kpi('Alarmes', String(r.alarmes), r.alarmes ? 'lista no fim da página' : 'nenhum') +
+    UI.kpi('Peças por chapa', ident ? MAQD.numTxt(Math.round(r.pecas / ident * 10) / 10) : '—', 'média das chapas identificadas') +
+    '</div>';
+  const lista = r.chapas.slice().reverse().map(function (c) {
+    const lote = c.batch ? '<a href="#/lotes/' + UI.esc(c.batch.id) + '">' + UI.esc(c.batch.code) + '</a> v' + c.arq.version
+      : (c.arq && c.arq.code ? UI.esc(c.arq.code) + ' v' + c.arq.version : '?');
+    const tipo = c.sheet
+      ? '<span class="mqd-dot" style="background:' + MAQD.COR[c.tipo] + '"></span>' + (c.tipo === 'retalho' ? 'Retalho' : 'Chapa inteira')
+      : '<span class="erp-muted">não achei no plano</span>';
+    return '<tr><td>' + hora(c.t) + '</td><td>' + lote + '</td><td>' + UI.esc(c.arq ? c.arq.material : '—') + (c.deduzido ? ' <span class="erp-muted erp-small" title="O monitor foi ligado com este arquivo já aberto: deduzido pelo próximo arquivo">(deduzido)</span>' : '') + '</td>' +
+      '<td class="mqd-r">' + c.painel + '</td><td>' + tipo + (c.repetida ? ' <span class="erp-pill erp-pill-warn" title="Mesma chapa do mesmo arquivo de novo (operador voltou na lista). Não soma nos totais.">de novo</span>' : '') + '</td>' +
+      '<td class="mqd-r">' + (c.medida || '—') + '</td><td class="mqd-r">' + (c.sheet ? c.pecas : '—') + '</td><td class="mqd-r">' + (c.sheet ? c.oc : '—') + '</td>' +
+      '<td class="mqd-r">' + MAQD._etqCel(c) + '</td></tr>';
+  }).join('');
+  const tabela = r.chapas.length
+    ? '<div class="mqd-scroll"><table class="erp-table mqd-t"><thead><tr><th>Hora</th><th>Lote</th><th>Material (arquivo)</th><th class="mqd-r">Chapa nº</th><th>Tipo</th><th class="mqd-r">Medida (mm)</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r" title="Etiquetas impressas desde a chapa anterior / esperado (peças + retalhos gerados)">Etiquetas</th></tr></thead><tbody>' + lista + '</tbody></table></div>'
+    : '<div class="erp-empty" style="padding:20px">Nenhuma chapa cortada neste dia.</div>';
+  const alarmes = d.alarmes.filter(function (a) { return MAQD.diaDe(a.t) === x.dia; });
+  const tabAl = alarmes.length ? '<table class="erp-table mqd-t"><tbody>' + alarmes.map(function (a) {
+    return '<tr><td style="width:70px">' + hora(a.t) + '</td><td>' + UI.esc(a.txt) + '</td></tr>';
+  }).join('') + '</tbody></table>' : '';
+  return MAQD._css() +
+    UI.head('Máquina · dia a dia',
+      'Seccionadora — o que foi cortado em cada dia, lido do monitor da máquina. Chapa inteira × retalho e peças vêm do plano de corte do ERP, pelo número da chapa no arquivo da máquina. ' + online, nav) +
+    kpis +
+    UI.panel('Chapas por hora', MAQD._grafHoras(r)) +
+    UI.panel('Histórico (últimos ' + MAQD.DIAS + ' dias)', MAQD._historico(x)) +
+    UI.panel('Chapas cortadas no dia (' + r.chapas.length + ')', tabela) +
+    (tabAl ? UI.panel('Alarmes do dia (' + alarmes.length + ')', tabAl) : '') +
+    '<p class="erp-muted erp-small">O monitor da máquina foi instalado em 01/12/2026 — antes disso não há histórico (e no próprio dia 01/12 as primeiras chapas da manhã ficaram de fora). ' +
+    '"Não achei no plano" = o arquivo da máquina não bateu com um plano salvo no ERP (lote, versão ou material).</p>';
+};
+
+MAQD._etqCel = function (c) {
+  if (c.etq == null) return '<span class="erp-muted">—</span>';
+  if (!c.sheet) return String(c.etq);
+  const esp = c.pecas + c.oc;
+  if (c.etq === esp) return c.etq + ' <span class="mqd-ok" title="bate com o plano">✓</span>';
+  return '<span class="mqd-dif" title="esperado ' + esp + ' (peças + retalhos gerados)">' + c.etq + ' / ' + esp + '</span>';
+};
+
+MAQD._horasAtivas = function (r) { const n = Object.keys(r.porHora).length; return n + (n === 1 ? ' hora' : ' horas'); };
+
+MAQD._hh = function (h) { return String(h).padStart(2, '0') + 'h'; };
+
+// barras empilhadas por hora (inteira / retalho / sem plano) + etiquetas por hora em gráfico próprio (sem segundo eixo)
+MAQD._grafHoras = function (r) {
+  const horas = Object.keys(r.porHora).concat(Object.keys(r.etqHora)).map(Number);
+  if (!horas.length) return '<div class="erp-empty" style="padding:20px">Sem atividade neste dia.</div>';
+  const h0 = Math.max(0, Math.min.apply(null, horas) - 1), h1 = Math.min(23, Math.max.apply(null, horas) + 1);
+  const n = h1 - h0 + 1, W = 900, L = 34, H = 170, colW = (W - L) / n, bw = Math.min(34, colW - 6);
+  const somas = Object.keys(r.porHora).map(function (h) { const p = r.porHora[h]; return p.inteira + p.retalho + p.nao; });
+  const max = Math.max(1, Math.max.apply(null, somas.concat([0])));
+  const maxE = Math.max(1, Math.max.apply(null, Object.keys(r.etqHora).map(function (h) { return r.etqHora[h]; }).concat([0])));
+  const passo = Math.max(1, Math.ceil(max / 4));
+  let g = '';
+  for (let v = 0; v <= max; v += passo) {
+    const y = H - (v / max) * (H - 12);
+    g += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" class="mqd-grid"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" class="mqd-ax" text-anchor="end">' + v + '</text>';
+  }
+  for (let i = 0; i < n; i++) {
+    const h = h0 + i, x = L + i * colW + (colW - bw) / 2, p = r.porHora[h] || { inteira: 0, retalho: 0, nao: 0 };
+    let y = H;
+    ['inteira', 'retalho', 'nao'].forEach(function (k) {
+      if (!p[k]) return;
+      const hh = (p[k] / max) * (H - 12);
+      g += '<rect x="' + x + '" y="' + (y - hh + 1) + '" width="' + bw + '" height="' + Math.max(1, hh - 2) + '" rx="3" fill="' + MAQD.COR[k] + '"/>';
+      y -= hh;
+    });
+    g += '<rect x="' + (L + i * colW) + '" y="0" width="' + colW + '" height="' + H + '" fill="transparent" class="mqd-hit"><title>' + MAQD._hh(h) +
+      ' — chapas inteiras ' + p.inteira + ', retalhos ' + p.retalho + (p.nao ? ', sem plano ' + p.nao : '') + ', etiquetas ' + (r.etqHora[h] || 0) + '</title></rect>';
+    g += '<text x="' + (L + i * colW + colW / 2) + '" y="' + (H + 16) + '" class="mqd-ax" text-anchor="middle">' + MAQD._hh(h) + '</text>';
+  }
+  const H2 = 70;
+  let e = '';
+  for (let i = 0; i < n; i++) {
+    const h = h0 + i, v = r.etqHora[h] || 0;
+    if (!v) continue;
+    const x = L + i * colW + (colW - bw) / 2, hh = (v / maxE) * (H2 - 14);
+    e += '<rect x="' + x + '" y="' + (H2 - hh) + '" width="' + bw + '" height="' + hh + '" rx="3" fill="' + MAQD.COR.etq + '"><title>' + MAQD._hh(h) + ' — ' + v + ' etiquetas</title></rect>' +
+      (hh > 14 ? '<text x="' + (x + bw / 2) + '" y="' + (H2 - hh - 3) + '" class="mqd-ax" text-anchor="middle">' + v + '</text>' : '');
+  }
+  const leg = '<div class="mqd-leg"><span><i style="background:' + MAQD.COR.inteira + '"></i>Chapa inteira</span><span><i style="background:' + MAQD.COR.retalho + '"></i>Retalho</span>' +
+    (r.nao ? '<span><i style="background:' + MAQD.COR.nao + '"></i>Sem plano identificado</span>' : '') + '</div>';
+  return leg + '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" class="mqd-svg" role="img" aria-label="Chapas cortadas por hora">' + g + '</svg>' +
+    '<div class="mqd-sub">Etiquetas impressas por hora</div><svg viewBox="0 0 ' + W + ' ' + (H2 + 4) + '" class="mqd-svg" role="img" aria-label="Etiquetas por hora">' + e + '</svg>';
+};
+
+MAQD._historico = function (x) {
+  const dias = [];
+  const fim = new Date(x.hoje + 'T12:00:00');
+  for (let i = MAQD.DIAS - 1; i >= 0; i--) { const y = new Date(fim); y.setDate(y.getDate() - i); dias.push(MAQD.diaDe(y)); }
+  const vazio = function (k) { return { dia: k, inteira: 0, retalho: 0, nao: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0 }; };
+  const rs = dias.map(function (k) { return x.d.dias[k] || vazio(k); });
+  const max = Math.max(1, Math.max.apply(null, rs.map(function (r) { return r.inteira + r.retalho + r.nao; })));
+  const W = 900, L = 34, H = 120, colW = (W - L) / rs.length, bw = Math.max(6, colW - 6);
+  let g = '<line x1="' + L + '" x2="' + W + '" y1="' + H + '" y2="' + H + '" class="mqd-grid"/>' +
+    '<line x1="' + L + '" x2="' + W + '" y1="10" y2="10" class="mqd-grid"/><text x="' + (L - 6) + '" y="14" class="mqd-ax" text-anchor="end">' + max + '</text>';
+  rs.forEach(function (r, i) {
+    const x0 = L + i * colW, xb = x0 + (colW - bw) / 2;
+    let y = H;
+    ['inteira', 'retalho', 'nao'].forEach(function (k) {
+      if (!r[k]) return;
+      const hh = (r[k] / max) * (H - 10);
+      g += '<rect x="' + xb + '" y="' + (y - hh + 1) + '" width="' + bw + '" height="' + Math.max(1, hh - 2) + '" rx="2" fill="' + MAQD.COR[k] + '"/>';
+      y -= hh;
+    });
+    const dd = new Date(r.dia + 'T12:00:00');
+    g += '<a href="#/maquina-dia?dia=' + r.dia + '"><rect x="' + x0 + '" y="0" width="' + colW + '" height="' + (H + 18) + '" class="mqd-hit" fill="' + (r.dia === x.dia ? 'rgba(37,125,224,.10)' : 'transparent') + '"><title>' +
+      dd.toLocaleDateString('pt-BR') + ' — chapas inteiras ' + r.inteira + ', retalhos ' + r.retalho + ', peças ' + r.pecas + ', etiquetas ' + r.etq + '</title></rect></a>';
+    if (i % 3 === 0 || i === rs.length - 1) g += '<text x="' + (x0 + colW / 2) + '" y="' + (H + 14) + '" class="mqd-ax" text-anchor="middle">' + String(dd.getDate()).padStart(2, '0') + '/' + String(dd.getMonth() + 1).padStart(2, '0') + '</text>';
+  });
+  const comDado = rs.filter(function (r) { return r.inteira + r.retalho + r.nao + r.etq > 0; }).reverse();
+  const linhas = comDado.map(function (r) {
+    return '<tr class="mqd-dia' + (r.dia === x.dia ? ' on' : '') + '" data-dia="' + r.dia + '"><td>' +
+      new Date(r.dia + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</td>' +
+      '<td class="mqd-r">' + r.inteira + '</td><td class="mqd-r">' + r.retalho + '</td><td class="mqd-r">' + r.pecas + '</td><td class="mqd-r">' + r.oc + '</td><td class="mqd-r">' + r.etq + '</td><td class="mqd-r">' + r.alarmes + '</td></tr>';
+  }).join('');
+  const ks = ['inteira', 'retalho', 'pecas', 'oc', 'etq', 'alarmes'];
+  const tot = comDado.reduce(function (a, r) { ks.forEach(function (k) { a[k] += r[k]; }); return a; }, { inteira: 0, retalho: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0 });
+  return '<svg viewBox="0 0 ' + W + ' ' + (H + 20) + '" class="mqd-svg" role="img" aria-label="Chapas por dia">' + g + '</svg>' +
+    (comDado.length
+      ? '<table class="erp-table mqd-t"><thead><tr><th>Dia</th><th class="mqd-r">Chapas inteiras</th><th class="mqd-r">Retalhos usados</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r">Etiquetas</th><th class="mqd-r">Alarmes</th></tr></thead><tbody>' + linhas + '</tbody>' +
+        '<tfoot><tr><td><b>Total</b></td>' + ks.map(function (k) { return '<td class="mqd-r"><b>' + tot[k] + '</b></td>'; }).join('') + '</tr></tfoot></table>'
+      : '');
+};
+
+MAQD._css = function () {
+  return '<style>' +
+    '.mqd-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mqd-nav input{padding:5px 8px}' +
+    '.mqd-kpis{margin-bottom:14px}.mqd-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}' +
+    '.mqd-svg{width:100%;height:auto;display:block}.mqd-grid{stroke:#e5e7eb;stroke-width:1}.mqd-ax{font-size:11px;fill:#6b7280}' +
+    '.mqd-hit:hover{fill:rgba(0,0,0,.04)}' +
+    '.mqd-leg{display:flex;gap:16px;font-size:13px;color:#374151;margin-bottom:6px}.mqd-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}' +
+    '.mqd-sub{font-size:12px;color:#6b7280;margin:10px 0 2px}' +
+    '.mqd-r{text-align:right}.mqd-t td,.mqd-t th{white-space:nowrap}.mqd-scroll{max-height:420px;overflow:auto}' +
+    '.mqd-ok{color:#0a7a2f;font-weight:700}.mqd-dif{color:#b45309;font-weight:600}' +
+    '.mqd-dia{cursor:pointer}.mqd-dia:hover td{background:#f8fafc}.mqd-dia.on td{background:#eff6ff;font-weight:600}' +
+    '</style>';
+};
+
+MAQD.after = function (params, x) {
+  const inp = document.getElementById('mqd-dia');
+  if (inp) inp.addEventListener('change', function () { if (this.value) location.hash = '#/maquina-dia?dia=' + this.value; });
+  document.querySelectorAll('.mqd-dia[data-dia]').forEach(function (tr) {
+    tr.addEventListener('click', function () { location.hash = '#/maquina-dia?dia=' + tr.getAttribute('data-dia'); });
+  });
+  if (MAQD._timer) { clearTimeout(MAQD._timer); MAQD._timer = null; }
+  if (x.dia === x.hoje) {
+    MAQD._timer = setTimeout(function () {
+      if (!/^#\/maquina-dia/.test(location.hash)) return;
+      // lendo lá embaixo: não pula pro topo, tenta de novo daqui a 30 s
+      if (window.scrollY > 120) { MAQD.after(params, x); return; }
+      if (typeof APP !== 'undefined' && typeof APP.render === 'function') APP.render();
+    }, 30000);
+  }
+};
