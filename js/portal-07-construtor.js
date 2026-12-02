@@ -323,6 +323,8 @@ function rebuildProjectBuilder(reselecionar) {
     // da janela, que é exatamente o conjunto de obstáculos que interessa.
     clipProjectInternalsAgainstCasco(projectBuilderBuilt.pieces, projectBuilderDesenho);
     recortarInternosContraCasco(projectBuilderBuilt.pieces, projectBuilderDesenho);
+    // porta lift que o motor não montou (altura/peso/largura fora do HK-XS): avisa já na janela
+    projectAvisoLiftFora(projectSlots.find((s) => s.id === projectBuilderSlotId), projectBuilderBuilt.avisos);
   } catch (e) {
     projectBuilderBuilt = { pieces: [], voids: [], zona: projectBuilderZone };
   }
