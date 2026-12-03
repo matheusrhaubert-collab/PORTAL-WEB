@@ -1038,8 +1038,24 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const s0 = cxState.scope || {};
   const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
   const fb = (a, rot, ok) => '<button type="button" class="cx-mini' + (ok ? ' cx-mini-ok' : '') + '" data-cx="' + a + '" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('folder_tip', { n: ped.length })) + '">' + cEsc(rot) + ' (' + ped.length + ')</button>';
-  const fbtns = !ped.length ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fb('finv', (() => { const ns = [...new Set(ped.map((o) => o.invoice_number).filter(Boolean))]; return ped.every((o) => o.invoice_number) ? ivT('inv') + ' ' + ns.join(', ') + ' ✓' : ivT('inv') + (ns.length ? ' ' + ns.join(', ') : ''); })(), ped.every((o) => o.invoice_number))
-    + (cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
+  // 03/12 (Matt: "no lugar do QB, Gerar invoice; depois a invoice fica ali; um botão só do admin pra invoice manual/trocar"):
+  //   tem invoice em todos → "Invoice 853 ✓" (abre o PDF / a invoice); sem invoice → admin vê "Gerar invoice"
+  //   (QuickBooks conectado = cria lá; senão abre a janela manual); dealer não vê nada até existir.
+  //   ✎ (só admin) = colocar invoice manual ou trocar.
+  const fInvBtns = () => {
+    const ns = [...new Set(ped.map((o) => o.invoice_number).filter(Boolean))];
+    const todas = ped.every((o) => o.invoice_number || o.qbo_invoice_id);
+    const adm = cxAdmin();
+    const gerTxt = { pt: 'Gerar invoice', es: 'Generar factura' }[cxLang()] || 'Create invoice';
+    const manTit = { pt: 'Colocar invoice manual / trocar invoice (administrador)', es: 'Poner factura manual / cambiar factura (administrador)' }[cxLang()] || 'Add manual invoice / replace invoice (admin)';
+    let h = '';
+    if (todas) h += fb('finv', ivT('inv') + ' ' + (ns.join(', ') || '') + ' ✓', true);
+    else if (adm) h += fb(s0.qbo && s0.qbo.connected && !ped.some((o) => o.invoice_number && !o.qbo_invoice_id) ? 'fqb' : 'finvman', gerTxt, false);
+    else if (ns.length) h += fb('finv', ivT('inv') + ' ' + ns.join(', '), false);
+    if (adm) h += '<button type="button" class="cx-mini" data-cx="finvman" data-k="' + cEsc(k) + '" title="' + cEsc(manTit) + '" style="color:#555">✎</button>';
+    return h;
+  };
+  const fbtns = !ped.length ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fInvBtns();
   const semPasta = cxSemPasta(k);
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
   const fechada = cxFolderClosed().has(k);
@@ -1061,7 +1077,6 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + grupo((podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
       + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
       + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
-      + (adm && CX_INVOICE_MANUAL && (() => { const pp = cxFolderOrders(k); return pp.length && pp.some((o) => o.invoice_path); })() ? it('invrep', { pt: 'Trocar invoice', es: 'Cambiar factura' }[cxLang()] || 'Replace invoice') : '')
       + ((meus || adm) && !cxSeller() && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
@@ -2627,6 +2642,9 @@ async function cxQbAction(a, b) {
   const s = cxState.scope;
   if (!s || !cxAdmin()) return;
   if (cxState.qbBusy) return alert(qbT('busy'));
+  if (a === 'qbgroup' && Array.isArray(b) && b.some((id) => { const o = s.orders.find((x) => x.id === id); return o && o.invoice_number && !o.qbo_invoice_id; })) {
+    return alert({ pt: 'Esses pedidos já têm invoice cadastrada (feita direto no QuickBooks). Não vou criar outra.', es: 'Estos pedidos ya tienen factura registrada (hecha en QuickBooks). No se creará otra.' }[cxLang()] || 'These orders already have an invoice on file (made directly in QuickBooks). A new one will not be created.');
+  }
   cxState.qbBusy = true;
   try {
     if (a === 'qbconn') {
@@ -2739,7 +2757,7 @@ async function cxInvoiceManual(ped, trocar) {
     + '<input id="cx-invman-f" type="file" accept="application/pdf,.pdf,image/*" style="width:100%;margin-bottom:8px">'
     + '<div id="cx-invman-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
-    + '<button type="button" id="cx-invman-c" class="cx-mini" style="color:#333">' + cEsc(L[4]) + '</button>'
+    + '<button type="button" id="cx-invman-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(L[4]) + '</button>'
     + '<button type="button" id="cx-invman-s" class="cx-mini cx-mini-ok" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(L[3]) + '</button></div></div>';
   document.body.appendChild(ov);
   const $ = (id) => document.getElementById(id);
@@ -2772,6 +2790,11 @@ async function cxInvoice(ids) {
   if (!s.invOk) return alert(ivT('need316'));
   const ped = ids.map((id) => s.orders.find((o) => o.id === id)).filter(Boolean);
   if (ped.length === 1 && ped[0].invoice_path) return cxSignedOpen('order-invoices', ped[0].invoice_path); // PDF do QuickBooks subido no ERP
+  // invoice criada pelo QuickBooks (sem PDF subido): abre a invoice do QuickBooks (link de pagamento)
+  if (CX_INVOICE_MANUAL && !ped.some((o) => o.invoice_path) && ped.every((o) => o.qbo_invoice_id)) {
+    const lk = (ped.find((o) => o.payment_link) || {}).payment_link;
+    if (lk) return window.open(lk, '_blank');
+  }
   if (CX_INVOICE_MANUAL) return cxInvoiceManual(ped);
   const w = window.open('', '_blank');
   try {
@@ -3307,6 +3330,12 @@ document.addEventListener('click', (e) => {
       if (r.error) return alert(r.error.message);
       cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
     })();
+  }
+  if (a === 'finvman') {
+    e.stopPropagation(); e.preventDefault();
+    const sc = cxState.scope; if (!sc || !cxAdmin()) return;
+    const ped = cxFolderOrders(b.getAttribute('data-k')).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
+    return ped.length ? cxInvoiceManual(ped, true) : undefined;
   }
   if (a === 'finv' || a === 'fqb') {
     e.stopPropagation(); e.preventDefault();
