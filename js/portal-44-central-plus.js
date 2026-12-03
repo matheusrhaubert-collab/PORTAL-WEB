@@ -949,6 +949,56 @@ function cxIsento(o, s) {
   const a = (s.accounts || []).find((x) => x.id === o.account_id);
   return !!(a && a.tax_exempt_status === 'valid' && a.tax_exempt_valid_until && String(a.tax_exempt_valid_until) >= new Date().toISOString().slice(0, 10));
 }
+// VALORES CONGELADOS DEPOIS DA INVOICE (03/12, Matt: "depois que subi uma invoice os valores não podem
+// mudar mais… alterar os antigos de forma administrativa e pontual"). Pedido com invoice manual grava
+// valor base / tax / total do jeito que está na tela; a migration 374 impede mudar depois, só pela
+// RPC admin_set_order_values (✎ no valor base, administrador).
+async function cxCongelaValores(lista) {
+  const sb = supabaseClient;
+  for (const o of lista || []) {
+    if (!o || o._proj || !o.invoice_path || o.qbo_invoice_id || o.tax_amount != null || o._it == null || o._tx == null) continue;
+    const net = Math.round((Number(o._it) - Number(o._tx)) * 100) / 100;
+    const patch = { tax_amount: Number(o._tx), tax_pct: net > 0 ? Math.round(Number(o._tx) / net * 100000) / 1000 : 0, invoice_total: Number(o._it) };
+    if (o.price_net_total == null) Object.assign(patch, { price_list_total: net, price_discount_pct: 0, price_net_total: net });
+    try { const { error } = await sb.from('orders').update(patch).eq('id', o.id); if (!error) Object.assign(o, patch); } catch (e) { /* 374 não rodou ou sem permissão */ }
+  }
+}
+function cxAjustaValores(o) {
+  if (!cxAdmin() || !o || o._proj) return;
+  document.getElementById('cx-ordval')?.remove();
+  const L = { pt: ['Ajustar valores do pedido', 'Valor base', 'Tax', 'Total da invoice', 'Salvar', 'Cancelar', 'Os valores ficam congelados; só o administrador muda por aqui.'], es: ['Ajustar valores del pedido', 'Valor base', 'Impuesto', 'Total de la factura', 'Guardar', 'Cancelar', 'Los valores quedan congelados; solo el administrador los cambia aquí.'] }[cxLang()] || ['Adjust order values', 'Base amount', 'Tax', 'Invoice total', 'Save', 'Cancel', 'Values are frozen; only an admin can change them here.'];
+  const base0 = cxBase(o), tax0 = Number(o._tx) || 0;
+  const ov = document.createElement('div');
+  ov.id = 'cx-ordval';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
+  const inp = (id, v) => '<input id="' + id + '" type="number" step="0.01" min="0" value="' + (v == null ? '' : Number(v).toFixed(2)) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;margin-bottom:12px;text-align:right">';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(380px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+    + '<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(L[0]) + ' ' + cEsc(o.factory_number != null ? String(o.factory_number).padStart(5, '0') : '') + '</h3>'
+    + '<div style="color:#777;font-size:12px;margin-bottom:14px">' + cEsc(L[6]) + '</div>'
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[1]) + '</label>' + inp('cx-ov-n', base0)
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[2]) + '</label>' + inp('cx-ov-t', tax0)
+    + '<div style="display:flex;justify-content:space-between;font-weight:700;margin:4px 0 8px"><span>' + cEsc(L[3]) + '</span><span id="cx-ov-tot"></span></div>'
+    + '<div id="cx-ov-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" id="cx-ov-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(L[5]) + '</button>'
+    + '<button type="button" id="cx-ov-s" class="cx-mini" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(L[4]) + '</button></div></div>';
+  document.body.appendChild(ov);
+  const $ = (id) => document.getElementById(id);
+  const tot = () => { const n = Number($('cx-ov-n').value) || 0, t = Number($('cx-ov-t').value) || 0; $('cx-ov-tot').textContent = cMoney(Math.round((n + t) * 100) / 100); };
+  $('cx-ov-n').oninput = tot; $('cx-ov-t').oninput = tot; tot();
+  $('cx-ov-c').onclick = () => ov.remove();
+  $('cx-ov-s').onclick = async () => {
+    const n = Number($('cx-ov-n').value), t = Number($('cx-ov-t').value);
+    if (!(n >= 0) || !(t >= 0)) { $('cx-ov-err').textContent = '?'; return; }
+    const btn = $('cx-ov-s'); btn.disabled = true;
+    const { data, error } = await supabaseClient.rpc('admin_set_order_values', { p_order: o.id, p_net: n, p_tax: t });
+    if (error) { btn.disabled = false; $('cx-ov-err').textContent = /admin_set_order_values/.test(error.message || '') ? 'Rode a migration 374.' : error.message; return; }
+    Object.assign(o, data || {}, { price_list_total: o.price_list_total == null ? n : o.price_list_total });
+    o._n = Number(o.price_net_total); o._tx = Number(o.tax_amount); o._it = Number(o.invoice_total);
+    ov.remove();
+    mpRender();
+  };
+}
 function cxCalcTax(o, s) {
   const net = o._n != null ? Number(o._n) : (Number(o._l) || 0);
   o._ex = false;
@@ -972,9 +1022,9 @@ function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es:
 function cxTaxCell(o) {
   if (!o || o._proj) return '—';
   const v = o._tx;
-  if (o.qbo_invoice_id && o.tax_amount != null) return Number(o.tax_amount) > 0 ? cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
+  if ((o.qbo_invoice_id || o.invoice_path) && o.tax_amount != null) return Number(o.tax_amount) > 0 ? cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
   if (o._ex) return '<small class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(ivT('exempt')) + ' · est.</small>';
-  return v != null ? '<span class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(cMoney(v)) + ' <small>est.</small></span>' : '—';
+  return v != null ? '<span class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(cMoney(v)) + '</span>' : '—'; // 03/12: sem o "est." escrito (desalinhava a coluna); estimativa = cinza + dica
 }
 // colunas de preço: aba Projetos = fábrica c/ desconto + venda; resto = tabela/desconto/líquido
 // 21/11 (2ª): Matt quer as DUAS colunas em todas as abas — fábrica com desconto à esquerda, venda ao cliente (markup do lojista) ao lado.
@@ -1888,7 +1938,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
     + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + '</td>'
     + '<td>' + inv + '</td>'
-    + (preco ? '<td class="cx-r">' + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
+    + (preco ? '<td class="cx-r">' + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:-14px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
     + '<td class="cx-r"><button type="button" class="cx-more' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button></td></tr>';
   if (!aberto) return linha;
@@ -2745,6 +2795,12 @@ async function cxInvoiceManual(ped, trocar) {
   // do usuário e o seletor de arquivo não abria na 1ª vez.
   document.getElementById('cx-invman')?.remove();
   const L = { pt: ['Invoice do QuickBooks', 'Número da invoice', 'PDF da invoice', 'Salvar', 'Cancelar', 'Escolha o PDF.', 'Salvando…'], es: ['Factura de QuickBooks', 'Número de la factura', 'PDF de la factura', 'Guardar', 'Cancelar', 'Elija el PDF.', 'Guardando…'] }[cxLang()] || ['QuickBooks invoice', 'Invoice number', 'Invoice PDF', 'Save', 'Cancel', 'Choose the PDF.', 'Saving…'];
+  // 03/12 (Matt: "essa tax deve vir do QuickBooks; se divergir, vale a do QuickBooks"): o tax é digitado
+  // da invoice do QuickBooks (total da invoice) e repartido pelos pedidos pelo valor base de cada um.
+  const TX = { pt: ['Tax da invoice (como está no QuickBooks)', 'Valor base dos pedidos:', 'total:', 'Já tem PDF anexado — escolha outro só se for trocar.', 'Digite o tax da invoice do QuickBooks (0 se isento).'], es: ['Impuesto de la factura (como está en QuickBooks)', 'Valor base de los pedidos:', 'total:', 'Ya hay PDF adjunto — elija otro solo para cambiarlo.', 'Escriba el impuesto de la factura de QuickBooks (0 si exento).'] }[cxLang()] || ['Invoice tax (as on QuickBooks)', 'Orders base amount:', 'total:', 'A PDF is already attached — choose another only to replace it.', 'Enter the QuickBooks invoice tax (0 if exempt).'];
+  const netDe = (o) => (o._n != null ? Number(o._n) : Number(cxBase(o)) || 0);
+  const baseTot = Math.round(ped.reduce((t, o) => t + netDe(o), 0) * 100) / 100;
+  const taxGravado = ped.every((o) => o.tax_amount != null) ? Math.round(ped.reduce((t, o) => t + Number(o.tax_amount), 0) * 100) / 100 : null;
   const ov = document.createElement('div');
   ov.id = 'cx-invman';
   ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
@@ -2754,7 +2810,11 @@ async function cxInvoiceManual(ped, trocar) {
     + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[1]) + '</label>'
     + '<input id="cx-invman-n" type="text" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;margin-bottom:12px" value="' + cEsc((ped.find((o) => o.invoice_number) || {}).invoice_number || '') + '">'
     + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[2]) + '</label>'
-    + '<input id="cx-invman-f" type="file" accept="application/pdf,.pdf,image/*" style="width:100%;margin-bottom:8px">'
+    + '<input id="cx-invman-f" type="file" accept="application/pdf,.pdf,image/*" style="width:100%;margin-bottom:12px">'
+    + (comPdf.length ? '<div style="color:#777;font-size:12px;margin:-8px 0 12px">' + cEsc(TX[3]) + '</div>' : '')
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(TX[0]) + '</label>'
+    + '<input id="cx-invman-t" type="number" step="0.01" min="0" value="' + (taxGravado != null ? taxGravado.toFixed(2) : '') + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;margin-bottom:4px;text-align:right">'
+    + '<div style="color:#777;font-size:12px;margin-bottom:8px">' + cEsc(TX[1]) + ' <b>' + cEsc(cMoney(baseTot)) + '</b> · ' + cEsc(TX[2]) + ' <b id="cx-invman-tot">—</b></div>'
     + '<div id="cx-invman-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
     + '<button type="button" id="cx-invman-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(L[4]) + '</button>'
@@ -2762,23 +2822,42 @@ async function cxInvoiceManual(ped, trocar) {
   document.body.appendChild(ov);
   const $ = (id) => document.getElementById(id);
   setTimeout(() => $('cx-invman-n') && $('cx-invman-n').focus(), 30);
+  const totTx = () => { const v = $('cx-invman-t').value; $('cx-invman-tot').textContent = v === '' ? '—' : cMoney(Math.round((baseTot + Number(v)) * 100) / 100); };
+  $('cx-invman-t').oninput = totTx; totTx();
   $('cx-invman-c').onclick = () => ov.remove();
   $('cx-invman-s').onclick = async () => {
     const num = String($('cx-invman-n').value || '').trim();
     const f = $('cx-invman-f').files && $('cx-invman-f').files[0];
-    if (!f) { $('cx-invman-err').textContent = L[5]; return; }
+    const tv = $('cx-invman-t').value;
+    if (!f && !comPdf.length) { $('cx-invman-err').textContent = L[5]; return; }
+    if (tv === '' || !(Number(tv) >= 0)) { $('cx-invman-err').textContent = TX[4]; return; }
     const btn = $('cx-invman-s'); btn.disabled = true; btn.textContent = L[6];
     try {
+      let path = comPdf.length ? comPdf[0].invoice_path : null;
+      if (f) {
       const nome = String(f.name || 'invoice.pdf').replace(/[^A-Za-z0-9._-]+/g, '_');
-      const path = ped[0].id + '/' + Date.now() + '-' + nome;
+      path = ped[0].id + '/' + Date.now() + '-' + nome;
       const up = await supabaseClient.storage.from('order-invoices').upload(path, f, { contentType: f.type || 'application/pdf', upsert: false });
       if (up.error) throw up.error;
+      }
       const agora = new Date().toISOString();
       const patch = { invoice_path: path, invoice_number: num || null, invoice_uploaded_at: agora };
       const { data, error } = await supabaseClient.from('orders').update(patch).in('id', ped.map((o) => o.id)).select('id');
       if (error) throw error;
       if (!data || !data.length) throw new Error('RLS');
       ped.forEach((o) => Object.assign(o, patch));
+      // tax do QuickBooks repartido pelo valor base; o último leva o arredondamento. Grava pela RPC da 374 (congela).
+      const taxTot = Math.round(Number(tv) * 100) / 100;
+      let resto = taxTot;
+      for (let i = 0; i < ped.length; i++) {
+        const o = ped[i], net = netDe(o);
+        const t = i === ped.length - 1 ? Math.round(resto * 100) / 100 : (baseTot > 0 ? Math.round(taxTot * net / baseTot * 100) / 100 : 0);
+        resto -= t;
+        const r = await supabaseClient.rpc('admin_set_order_values', { p_order: o.id, p_net: net, p_tax: t });
+        if (r.error) throw new Error(/admin_set_order_values/.test(r.error.message || '') ? 'Rode a migration 374.' : r.error.message);
+        Object.assign(o, r.data || {});
+        o._n = Number(o.price_net_total); o._tx = Number(o.tax_amount); o._it = Number(o.invoice_total); o._ex = Number(o.tax_amount) === 0;
+      }
       ov.remove();
       mpRender();
     } catch (e) { $('cx-invman-err').textContent = (e && e.message) || String(e); btn.disabled = false; btn.textContent = L[3]; }
@@ -3331,6 +3410,11 @@ document.addEventListener('click', (e) => {
       cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
     })();
   }
+  if (a === 'ordval') {
+    e.stopPropagation(); e.preventDefault();
+    const sc = cxState.scope; const o = sc && sc.orders.find((x) => x.id === b.getAttribute('data-id'));
+    return cxAjustaValores(o);
+  }
   if (a === 'finvman') {
     e.stopPropagation(); e.preventDefault();
     const sc = cxState.scope; if (!sc || !cxAdmin()) return;
@@ -3676,7 +3760,7 @@ function cxCss() {
     + '.cx-fstatus{margin-left:8px;font-weight:400}.cx-fquem{margin-left:8px;font-weight:400;font-size:11.5px;color:#7a6b55}',
     '.cx-table tfoot .cx-tot td{font-weight:700;border-top:2px solid var(--line,#d9d3c8);padding-top:10px;padding-bottom:10px;background:var(--panel-2,#faf8f4)}',
     '.cx-tagp{font-size:10px;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--border,#e0ddd6);border-radius:10px;padding:1px 6px;color:var(--muted,#766f64)}',
-    '#cx-tree{margin:4px 0 12px}.cx-r{text-align:right;white-space:nowrap}.cx-loja{white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}.cx-chip.cx-back{border-style:dashed}',
+    '#cx-tree{margin:4px 0 12px}.cx-r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cx-table th.cx-r{text-align:right!important}.cx-loja{white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}.cx-chip.cx-back{border-style:dashed}',
     '#cx-panel{margin-top:12px}.cx-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}',
     '.cx-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border,#e0ddd6);background:#fff;color:var(--text,#2b2621);border-radius:20px;padding:5px 12px;font-size:13px;margin:0;cursor:pointer}.cx-chip i{width:11px;height:11px;border-radius:50%;display:inline-block}.cx-chip.on{border-color:var(--accent,#8a5a34);box-shadow:0 0 0 1px var(--accent,#8a5a34)}.cx-chip.off{opacity:.45}',
     '#cx-panel .cx-chips .cx-chip:not(.on):not(.off){opacity:1}',
@@ -3703,7 +3787,12 @@ function cxCss() {
     '.cx-table td,.cx-table th{white-space:nowrap}.cx-table .r{text-align:right}.cx-table .cx-addr{white-space:normal;max-width:260px;font-size:12px;color:var(--muted,#766f64)}.cx-table tbody tr{cursor:pointer}.cx-table button{margin:0;padding:3px 10px;font-size:12px}',
     '.cx-stage{display:inline-flex;align-items:center;gap:6px}.cx-stage i{width:10px;height:10px;border-radius:50%;display:inline-block}',
     '.cx-map{height:560px;border-radius:12px;border:1px solid var(--border,#e0ddd6);overflow:hidden;z-index:0}',
-    '@media (max-width:720px){.cx-map{height:420px}.cx-f{min-width:100%}}'
+    '@media (max-width:720px){.cx-map{height:420px}.cx-f{min-width:100%}}',
+    // 03/12 (Matt: "não quero rolar pro lado"): tabela da Central mais enxuta pra caber na tela (~1600 px em vez de ~1975)
+    '.cx-main td,.cx-main th{padding-left:5px!important;padding-right:5px!important}table.cx-main{font-size:12.5px}table.cx-main th{font-size:11px}'
+      + 'table.cx-main td.cx-stcell>.mp-chip:first-child{min-width:104px!important}table.cx-main td.cx-stcell .mp-pack-bar{width:26px!important;min-width:0!important}table.cx-main td.cx-stcell .mp-chip+.mp-chip{margin-left:4px}'
+      + 'table.cx-main td.cx-store{max-width:80px!important}table.cx-main td.cx-quem{max-width:72px!important}table.cx-main td.cx-item{max-width:160px!important}'
+      + 'table.cx-main .cx-pg{font-size:10.5px;padding-left:6px;padding-right:6px}table.cx-main .cx-mini{padding:2px 5px}table.cx-main .cx-orig{font-size:9.5px;padding:1px 5px}'
   ].join('\n');
   document.head.appendChild(st);
 }
