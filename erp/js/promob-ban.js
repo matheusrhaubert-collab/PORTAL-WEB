@@ -128,7 +128,7 @@ PROMOBBAN.paraLote = async function (batchId) {
   const erp = LOTES.erp();
   let pecas = [], from = 0;
   while (true) {
-    const r = await erp.from('batch_pieces').select('id, description, source, order_item_id, reference, module_name, comprimento_mm, largura_mm, espessura_mm').eq('batch_id', batchId).range(from, from + 999);
+    const r = await erp.from('batch_pieces').select('id, description, source, reference, module_name, comprimento_mm, largura_mm, espessura_mm').eq('batch_id', batchId).range(from, from + 999);
     if (r.error) throw r.error;
     pecas = pecas.concat(r.data || []);
     if (!r.data || r.data.length < 1000) break;
