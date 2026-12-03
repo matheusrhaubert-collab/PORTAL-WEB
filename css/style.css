@@ -7033,7 +7033,8 @@ body .cx-main thead th:last-child {
   position: sticky; right: 0; z-index: 2; background: #fff;
   box-shadow: -8px 0 8px -8px rgba(0,0,0,.18);
 }
-body .cx-main tr.cx-frow > td:last-child { background: #f3f2f1; }
+body .cx-main tr.cx-frow > td { background: #efeeec; }
+body .cx-main tr.cx-frow > td:last-child { background: #efeeec; }
 body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 
 /* REPOSICIONAR COMPACTO (02/12/2026, Matt: "tira o scroll dessa aba, é

@@ -936,6 +936,12 @@ async function cxLoadPricing(s, descConta) {
       if (error) break;
       (data || []).forEach((r) => { Object.assign(porId[r.id], r); });
     }
+    // 03/12 (migration 373): 50/50 com 2 invoices — saldo, link do saldo, datas. Sem a 373: segue sem.
+    for (let i = 0; i < ids.length; i += 150) {
+      const r373 = await sb.from('orders').select('id, qbo_balance_invoice_id, qbo_balance_doc_number, qbo_balance_link, qbo_balance_due, qbo_invoice_date, bank_confirmation').in('id', ids.slice(i, i + 150));
+      if (r373.error) break;
+      (r373.data || []).forEach((r) => { if (porId[r.id]) Object.assign(porId[r.id], r); });
+    }
   }
 }
 // tax do pedido: congelado na invoice; senão isento (tax exemption válido) = 0; senão alíquota da fábrica
@@ -1063,8 +1069,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
     + ' <span class="cx-fquem">' + cEsc(String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]) + '</span>'
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-fend">' + dots + '</td></tr>'
-      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="4" class="cx-facts cx-fend">' + fbtns + dots + '</td></tr>');
+    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2"></td><td class="cx-fend">' + dots + '</td></tr>'
+      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
 const FD_TXT = {
@@ -2307,6 +2313,11 @@ async function cxAdminRelease(id, qual) {
   const perdeCedo = false; // 22/11: o desconto de pagamento total não cai mais ao liberar a produção
   // plano 50/50: a entrada deveria estar paga antes da produção (só avisa, quem decide é a fábrica)
   if (qual === 'prod' && o.pay_plan === 'split' && !o.pay_deposit_at && !o.paid_at && !o.qbo_paid_at && !confirm(pyT('rel_dep_q'))) return;
+  // 03/12 (Matt: "só libera coleta depois dos 2 pagos"): coleta só com tudo pago; a fábrica pode forçar
+  if (qual === 'pick' && !(o.paid_at || o.qbo_paid_at)) {
+    const falta = o.qbo_balance_invoice_id ? (o.pay_deposit_at ? cMoney(Number(o.qbo_balance_due) || 0) : cMoney((Number(o.qbo_balance) || 0) + (Number(o.qbo_balance_due) || 0))) : cMoney(o.qbo_balance != null ? Number(o.qbo_balance) : (Number(o._it) || 0));
+    if (!confirm(pyT('pick_lock', { f: falta }))) return;
+  }
   if (perdeCedo && !confirm(pyT('rel_warn', { p: cxPayTerms().e }))) return;
   if (!confirm(cT(qual === 'prod' ? 'rel_prod_q' : qual === 'done' ? 'rel_done_q' : 'rel_pick_q', { n }))) return;
   const agora = new Date().toISOString();
@@ -2855,6 +2866,9 @@ Object.assign(PY_TXT.es, {
   rel_dep_q: 'Este pedido está en el plan 50% + 50% y el ANTICIPO aún no está marcado como pagado.\n\n¿Liberar la producción igual?',
   inv_split: 'Plan: 50% de anticipo ({a}) + 50% antes de cargar ({b}).'
 });
+Object.assign(PY_TXT.pt, { open_dep: 'Pagar a entrada (50%)', open_bal: 'Pagar o saldo (50%)', pick_lock: 'ATENÇÃO: este pedido ainda NÃO está todo pago (falta {f}).\n\nLiberar a coleta mesmo assim?' });
+Object.assign(PY_TXT.en, { open_dep: 'Pay the deposit (50%)', open_bal: 'Pay the balance (50%)', pick_lock: 'WARNING: this order is NOT fully paid yet ({f} missing).\n\nRelease pickup anyway?' });
+Object.assign(PY_TXT.es, { open_dep: 'Pagar el anticipo (50%)', open_bal: 'Pagar el saldo (50%)', pick_lock: 'ATENCIÓN: este pedido aún NO está todo pagado (falta {f}).\n\n¿Liberar la recogida igual?' });
 function pyT(k, v) { const L = PY_TXT[cxLang()] || PY_TXT.en; let t = L[k] != null ? L[k] : (PY_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
 function cxPayTerms() { const t = (cxState.scope || {}).payTerms || {}; return { z: t.zelle_pct != null ? Number(t.zelle_pct) : 3, e: t.early_pct != null ? Number(t.early_pct) : 3, to: t.zelle_to || '', name: t.zelle_name || '' }; }
 function cxPodePagar(o) { const s = cxState.scope || {}; if (CX_INVOICE_MANUAL && !cxAdmin() && !(o && o.qbo_invoice_id)) return false; // 02/12: com invoice do QuickBooks o dealer escolhe a forma de pagamento
@@ -2964,7 +2978,7 @@ function cxPayRender() {
     + (!pago && escolhido && st.metodo === 'wire' ? '<div class="py-how">' + (wire
         ? '<div>' + E(pyT('wto')) + ':</div><pre class="py-wire">' + E(wire) + '</pre><div>' + E(pyT('zmemo')) + ': <b>' + E(o.invoice_number || no) + '</b></div><div class="hint">' + E(pyT('wire_slow')) + '</div>'
         : '<div class="error">' + E(pyT('wto_none')) + '</div>') + comp + '</div>' : '')
-    + (!pago && escolhido && st.metodo === 'link' ? '<div class="py-how">' + (link ? '<button type="button" class="py-go" data-py="openlink">' + E(pyT('open_link')) + '</button>' : '<div class="error">' + E(pyT('link_none')) + '</div>') + '</div>' : '')
+    + (!pago && escolhido && st.metodo === 'link' ? '<div class="py-how">' + (link ? (grupo.some((x) => x.qbo_balance_invoice_id) ? '<button type="button" class="py-go" data-py="openlink"' + (o.pay_deposit_at ? ' disabled' : '') + '>' + E(pyT('open_dep')) + (o.pay_deposit_at ? ' ✓' : '') + '</button> <button type="button" class="py-go" data-py="openbal">' + E(pyT('open_bal')) + '</button>' : '<button type="button" class="py-go" data-py="openlink">' + E(pyT('open_link')) + '</button>') : '<div class="error">' + E(pyT('link_none')) + '</div>') + '</div>' : '')
     + (grupo.some((x) => x.qbo_invoice_id) ? '<p class="hint" style="color:#2f6b3a">' + E(pyT('qbo_warn')) + '</p>' : '')
     + '<div class="py-foot"><button type="button" class="secondary" data-py="inv">' + E(pyT('see_inv')) + '</button>'
     + (cxAdmin() ? (planoGravado === 'split' && o.pay_method && !pago ? '<button type="button" class="secondary" data-py="' + (entradaPaga ? 'undep' : 'dep') + '">' + E(pyT(entradaPaga ? 'undep' : 'dep')) + '</button>' : '')
@@ -3012,6 +3026,7 @@ async function cxPayClick(a, b) {
   if (a === 'close') return fecha();
   if (a === 'inv') return cxInvoice(grupo.map((x) => x.id));
   if (a === 'openlink') { const l = (grupo.find((x) => x.payment_link) || {}).payment_link; if (l) window.open(l, '_blank', 'noopener'); return; }
+  if (a === 'openbal') { const l = (grupo.find((x) => x.qbo_balance_link) || {}).qbo_balance_link; if (l) window.open(l, '_blank', 'noopener'); return; }
   if (a === 'attach') { const t0 = o.receipt_path; cxUploadReceipt(o.id); const iv = setInterval(() => { if (!cxState.pay) return clearInterval(iv); if (o.receipt_path !== t0) { clearInterval(iv); cxPayRender(); } }, 700); setTimeout(() => clearInterval(iv), 180000); return; }
   if (st.busy) return;
   const roda = async (fn) => { st.busy = true; st.err = ''; st.msg = ''; cxPayRender(); try { await fn(); } catch (e) { st.err = (e && e.message) || String(e); } st.busy = false; if (cxState.pay) cxPayRender(); };
@@ -3025,6 +3040,16 @@ async function cxPayClick(a, b) {
     const liga = a === 'markpaid' || a === 'dep'; const col = a === 'dep' || a === 'undep' ? 'pay_deposit_at' : 'paid_at';
     if (!confirm(pyT(a === 'markpaid' ? 'mark_q' : a === 'unmark' ? 'unmark_q' : a === 'dep' ? 'dep_q' : 'undep_q', { n: no }))) return;
     return roda(async () => {
+      // 03/12: pedido com invoice no QuickBooks → o pagamento é registrado LÁ (Receive payment) e a baixa
+      // volta pela mesma RPC do webhook. Sem invoice no QuickBooks: marca só no portal, como antes.
+      if (liga && grupo.some((x) => x.qbo_invoice_id)) {
+        const q = await cxQbCall('qbo-invoice', { action: 'pay', order_ids: grupo.map((x) => x.id), part: a === 'dep' ? 'deposit' : 'auto' });
+        (q.invoices || []).forEach((inv) => grupo.forEach((x) => {
+          if (x.qbo_invoice_id === inv.invoice_id) { x.qbo_balance = inv.balance; if (!(inv.balance > 0)) { if (x.qbo_balance_invoice_id) x.pay_deposit_at = x.pay_deposit_at || new Date().toISOString(); else { x.qbo_paid_at = x.qbo_paid_at || new Date().toISOString(); x.paid_at = x.paid_at || x.qbo_paid_at; } } }
+          if (x.qbo_balance_invoice_id === inv.invoice_id) { x.qbo_balance_due = inv.balance; if (!(inv.balance > 0)) { x.qbo_paid_at = x.qbo_paid_at || new Date().toISOString(); x.paid_at = x.paid_at || x.qbo_paid_at; } }
+        }));
+        return;
+      }
       const agora = liga ? new Date().toISOString() : null; const upd = {}; upd[col] = agora;
       const r = await supabaseClient.from('orders').update(upd).in('id', grupo.map((x) => x.id)).select('id');
       if (r.error) throw r.error;
@@ -3473,7 +3498,7 @@ function cxCss() {
     // faz parte da pasta, tem como deixar a pasta mais evidente"): faixa marrom
     // na esquerda da pasta E dos itens dela, itens recuados com fundo claro, e
     // uma linha grossa fechando a pasta. Item solto não tem faixa nem recuo.
-    '.cx-table tr.cx-frow td{background:rgba(120,116,108,.09);border-top:1px solid #dddad4;font-weight:600;color:#6b665e;cursor:pointer;padding-top:6px;padding-bottom:6px}.cx-table tr.cx-frow td b{font-weight:600}.cx-table tr.cx-frow.cx-frow-0 td.cx-fname b{font-weight:500;font-style:italic}.cx-table tr.cx-frow td.cx-fname{position:relative;white-space:nowrap}'
+    '.cx-table tr.cx-frow td{background:#efeeec;border-top:1px solid #dddad4;font-weight:600;color:#6b665e;cursor:pointer;padding-top:6px;padding-bottom:6px}.cx-table tr.cx-frow td b{font-weight:600}.cx-table tr.cx-frow.cx-frow-0 td.cx-fname b{font-weight:500;font-style:italic}.cx-table tr.cx-frow td.cx-fname{position:relative;white-space:nowrap}'
     + '.cx-table tr.cx-frow td:first-child{box-shadow:inset 3px 0 0 #bdb9b1}'
     + '.cx-table tr.cx-in td{background:transparent}.cx-table tr.cx-in td:first-child{box-shadow:inset 3px 0 0 #dedbd5}'
     + '.cx-table tr.cx-in.cx-in-last td{border-bottom:1px solid #d3cfc8}.cx-table tr.cx-frow.is-closed td{border-bottom:1px solid #d3cfc8}'
