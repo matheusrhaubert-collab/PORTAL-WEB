@@ -1257,7 +1257,7 @@ async function cxFolderAction(v, k) {
 }
 function cxTotalRow(itens, antes, depois, soProj) {
   const precos = cxSomaTds(itens, soProj);
-  return '<tfoot><tr class="cx-tot"><td colspan="' + antes + '">' + cEsc(cT('sum', { n: itens.length })) + '</td>' + precos + (depois ? '<td colspan="' + depois + '"></td>' : '') + '</tr></tfoot>';
+  return '<tfoot><tr class="cx-tot"><td colspan="' + antes + '">' + cEsc(cT('sum', { n: itens.length })) + '</td>' + precos + (depois > 1 ? '<td colspan="' + (depois - 1) + '"></td>' : '') + (depois ? '<td></td>' : '') + '</tr></tfoot>';
 }
 // 21/11: clicar na linha do projeto abre o cartão dele EMBAIXO (como era nas
 // pastas: abrir no editor, 3D, compartilhar, renomear, pasta…). O cartão vem
@@ -1968,7 +1968,7 @@ function cxFlatTable(rows, principal) {
           + '</td></tr>'
         // 28/11: projeto aberto = cartão de etapas (antes: cartão do projeto + botão Perdido embaixo)
         + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
-    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 3 : 4) + '"></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="3"></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
+    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 2 : 3) + '"></td><td></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="2"></td><td></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
 }
 
 // LISTA DA ÁRVORE NO FORMATO DE PASTAS (20/11, Matt: "quando clico aqui o
@@ -3707,7 +3707,7 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
 // apontadas). Nunca recarrega com janela/menu aberto ou com o cursor num campo.
 // Admin: a cada 2 min confere no QuickBooks as invoices em aberto (reserva caso o webhook falhe).
 (function cxAutoAtualiza() {
-  const CHECA_MS = 20000, CHEIO_MS = 180000, QB_MS = 120000;
+  const CHECA_MS = 20000, CHEIO_MS = 600000, QB_MS = 120000; // 03/12: recarga cheia sem mudança 3 → 10 min (Matt: "fica travada uns segundos")
   let marca = null, ultCheio = Date.now(), ultQb = 0, rodando = false;
   const centralAberta = () => { const t = document.getElementById('po-tab-my-orders'); return !!(t && t.offsetParent !== null && document.visibilityState === 'visible'); };
   const ocupado = () => {
@@ -3729,8 +3729,12 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   }
   async function recarrega() {
     const y = window.scrollY;
-    cxState.scope = null; cxState.extraFor = ''; cxState.lostLoaded = false;
+    // 03/12 (Matt: "a pasta fica toda branca e depois entra... só trocar os números"): NÃO zera o
+    // scope — a tela continua com os dados de antes enquanto os novos chegam por trás
+    // (cxLoadScope(true) monta tudo, inclusive preços, e só então troca e redesenha).
+    cxState.lostLoaded = false;
     if (typeof mpLoad === 'function') await mpLoad();
+    if (!ocupado()) await cxLoadScope(true);
     setTimeout(() => { try { window.scrollTo(0, y); } catch (e) { /* sem rolagem */ } }, 50);
   }
   async function passo() {
