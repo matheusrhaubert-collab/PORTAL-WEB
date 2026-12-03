@@ -467,6 +467,11 @@ async function cxLoadScope(force) {
       const fo = await sb.from('orders').select('id, client_folder').not('client_folder', 'is', null).limit(5000);
       if (!fo.error) { const fm = {}; (fo.data || []).forEach((r) => { fm[r.id] = r.client_folder; }); s.orders.forEach((o) => { o.client_folder = fm[o.id] || null; }); s.ordFolderOk = true; }
     } catch (e) { /* sem a 367 */ }
+    // 50% PAGO (379): data que dá início ao prazo quando ainda não houve liberação
+    try {
+      const fh = await sb.from('orders').select('id, pay_half_at, pay_deposit_at, paid_at, qbo_paid_at').or('pay_half_at.not.is.null,pay_deposit_at.not.is.null,paid_at.not.is.null,qbo_paid_at.not.is.null').limit(5000);
+      if (!fh.error) { const hm = {}; (fh.data || []).forEach((r) => { hm[r.id] = r; }); s.orders.forEach((o) => { const r = hm[o.id]; if (r) { o.pay_half_at = r.pay_half_at; if (!o.pay_deposit_at) o.pay_deposit_at = r.pay_deposit_at; if (!o.paid_at) o.paid_at = r.paid_at; if (!o.qbo_paid_at) o.qbo_paid_at = r.qbo_paid_at; } }); }
+    } catch (e) { /* sem a 379 */ }
     const tr = await sb.rpc('account_tree'); s.accounts = tr.error ? [] : (tr.data || []);
     const tm = await sb.rpc('account_team'); (tm.error ? [] : (tm.data || [])).forEach((m) => { s.team[m.user_id] = m; });
     s.users = new Set(s.orders.map((o) => o.client_user_id)).size;
@@ -1953,7 +1958,8 @@ function cxFolderPayHtml(k, ped) {
 // liberação de produção MAIS RECENTE da pasta (finance_released_at); dia da liberação = 0.
 const CX_PRAZO_DIAS = 15;
 function cxFolderProdHtml(ped) {
-  const rels = (ped || []).map((o) => o.finance_released_at).filter(Boolean).map((d) => new Date(d)).filter((d) => !isNaN(d));
+  // início do prazo por pedido: liberação; senão a data em que chegou a 50% pago (379) / entrada / pago
+  const rels = (ped || []).map((o) => o.finance_released_at || o.pay_half_at || o.pay_deposit_at || o.paid_at || o.qbo_paid_at).filter(Boolean).map((d) => new Date(d)).filter((d) => !isNaN(d));
   if (!rels.length || rels.length < ped.length) return '';
   if (ped.every((o) => o.status === 'delivered' || o.delivered_at)) return '';
   const rel = new Date(Math.max.apply(null, rels.map((d) => d.getTime())));
