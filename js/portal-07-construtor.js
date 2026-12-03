@@ -3527,7 +3527,37 @@ function applySlotDoorModelColors(slot) {
     if (!opts.length) return;
     slot.colorOptionsByRole[roleId] = opts;
     const atual = (slot.colorsByRole || {})[roleId];
-    if (!atual || !opts.some((c) => c.id === atual.id)) applyColorToProjectSlot(slot, roleId, opts[0]);
+    const par = projectPainelDaFrente(slot, opts);
+    if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, roleId, par);
+    else if (!atual || !opts.some((c) => c.id === atual.id)) applyColorToProjectSlot(slot, roleId, opts[0]);
+  });
+}
+
+// SHAKER PANEL (migration 375): o painel 1/4" acompanha a cor da PORTA.
+// As cores do papel próprio do modelo se chamam "<cor da porta> · Painel 1/4″";
+// a que começa com o nome da cor de Porta/Frente do slot é o par. Sem par
+// (porta numa cor que não tem painel) = null, fica a escolha de antes.
+function projectPainelDaFrente(slot, opts) {
+  const roleFrente = (colorRolesCache || []).find((r) => r.name === 'Porta/Frente');
+  const frente = roleFrente && (slot.colorsByRole || {})[roleFrente.id];
+  if (!frente || !frente.name) return null;
+  const nome = String(frente.name).toLowerCase();
+  return (opts || []).find((c) => c && c.name && /painel/i.test(c.name)
+    && String(c.name).toLowerCase().startsWith(nome + ' ')) || null;
+}
+// Trocou a cor de Porta/Frente: o painel do modelo vai junto (chamado no fim
+// de applyColorToProjectSlot, portal-06c).
+function projectPainelSegueFrente(slot, roleId) {
+  const roleFrente = (colorRolesCache || []).find((r) => r.name === 'Porta/Frente');
+  if (!roleFrente || roleId !== roleFrente.id) return;
+  const m = projectSlotDoorModel(slot);
+  const ex = m && doorModelExtrasCache[m.child_module_id];
+  if (!ex || !ex.color_options_by_role) return;
+  Object.keys(ex.color_options_by_role).forEach((rid) => {
+    if (rid === roleId) return;
+    const par = projectPainelDaFrente(slot, ex.color_options_by_role[rid]);
+    const atual = (slot.colorsByRole || {})[rid];
+    if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, rid, par);
   });
 }
 

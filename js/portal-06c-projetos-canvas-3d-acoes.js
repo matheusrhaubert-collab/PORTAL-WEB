@@ -270,6 +270,10 @@ function applyColorToProjectSlot(slot, roleId, color) {
     if (!slot.selectedColors) slot.selectedColors = [];
     slot.selectedColors.push(entry);
   }
+  // Shaker Panel: o painel 1/4" acompanha a cor da porta (portal-07)
+  if (typeof projectPainelSegueFrente === 'function') {
+    try { projectPainelSegueFrente(slot, roleId); } catch (e) { /* ok */ }
+  }
 }
 
 function updateProjectSlotColor(slot, roleId, color) {
@@ -804,6 +808,12 @@ function projectDoorModelPreviewSvg(kind) {
   if (kind === 'shaker_vidro') {
     miolo = '<rect x="9" y="9" width="26" height="44" fill="#bcd6dd" fill-opacity="0.85" stroke="#6b6358" stroke-width="1.2"/>'
       + '<path d="M13 46 L29 14" stroke="#ffffff" stroke-opacity="0.8" stroke-width="1.6"/>';
+  }
+  // Shaker Panel (migration 375): mesmo quadro, painel de chapa 1/4" no meio
+  // (rebaixado: tom mais escuro + sombra no topo/esquerda)
+  if (kind === 'shaker_painel') {
+    miolo = '<rect x="9" y="9" width="26" height="44" fill="#e4ddd0" stroke="#6b6358" stroke-width="1.2"/>'
+      + '<path d="M9.6 52.4 L9.6 9.6 L34.4 9.6" fill="none" stroke="#b8ad9b" stroke-width="1.4"/>';
   }
   return '<svg viewBox="0 0 44 62" width="44" height="62" aria-hidden="true">' + ext + miolo + puxador + '</svg>';
 }
