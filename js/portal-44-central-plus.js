@@ -1958,8 +1958,8 @@ function cxFolderPayHtml(k, ped) {
 // liberação de produção MAIS RECENTE da pasta (finance_released_at); dia da liberação = 0.
 const CX_PRAZO_DIAS = 15;
 function cxFolderProdHtml(ped) {
-  // início do prazo por pedido: liberação; senão a data em que chegou a 50% pago (379) / entrada / pago
-  const rels = (ped || []).map((o) => o.finance_released_at || o.pay_half_at || o.pay_deposit_at || o.paid_at || o.qbo_paid_at).filter(Boolean).map((d) => new Date(d)).filter((d) => !isNaN(d));
+  // início do prazo por pedido: data em que chegou a 50% pago (379) / entrada paga / pago total
+  const rels = (ped || []).map((o) => o.pay_half_at || o.pay_deposit_at || o.paid_at || o.qbo_paid_at) /* 03/12: conta do PAGAMENTO (entrada ou total), não da liberação */.filter(Boolean).map((d) => new Date(d)).filter((d) => !isNaN(d));
   if (!rels.length || rels.length < ped.length) return '';
   if (ped.every((o) => o.status === 'delivered' || o.delivered_at)) return '';
   const rel = new Date(Math.max.apply(null, rels.map((d) => d.getTime())));
