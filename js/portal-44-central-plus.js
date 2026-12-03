@@ -495,7 +495,7 @@ async function cxLoadScope(force) {
       if (pr.error) pr = await sb.from('user_projects').select(PB).order('updated_at', { ascending: false }).limit(5000);
       const porId = {}, porPedido = {};
       (pr.data || []).forEach((p) => { porId[p.id] = p; if (p.frozen_order_id) porPedido[p.frozen_order_id] = p; });
-      s.orders.forEach((o) => { const pj = porPedido[o.id] || porId[o.source_project_id]; o._folder = pj && pj.client_folder ? pj.client_folder : (o.client_folder || ''); o._pname = pj ? (pj.name || '') : ''; });
+      s.orders.forEach((o) => { const pj = porPedido[o.id] || porId[o.source_project_id]; /* 03/12: pasta do PEDIDO (367) vale sobre a do projeto */ o._folder = o.client_folder || (pj && pj.client_folder ? pj.client_folder : ''); o._pname = pj ? (pj.name || '') : ''; });
       (pr.data || []).forEach((p) => {
         // PERDIDOS (23/11, Matt: "quero uma coluna por motivo... e que mostre os
         // dados certinhos porque estão todos em branco — valores, cliente,
@@ -1030,7 +1030,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const s0 = cxState.scope || {};
   const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
   const fb = (a, rot, ok) => '<button type="button" class="cx-mini' + (ok ? ' cx-mini-ok' : '') + '" data-cx="' + a + '" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('folder_tip', { n: ped.length })) + '">' + cEsc(rot) + ' (' + ped.length + ')</button>';
-  const fbtns = !ped.length ? '' : fb('finv', ivT('inv') + (ped.every((o) => o.invoice_number) ? ' ✓' : ''), ped.every((o) => o.invoice_number))
+  const fbtns = !ped.length ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fb('finv', ivT('inv') + (ped.every((o) => o.invoice_number) ? ' ✓' : ''), ped.every((o) => o.invoice_number))
     + (cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
   const semPasta = cxSemPasta(k);
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
@@ -1415,7 +1415,8 @@ function cxCartaoEtapas(o) {
         if (!pago2 && !cxSeller()) gPag += it2('clip', o.receipt_path ? ivT('rcpt') + ' ↻' : ivT('rcpt'), ca('rcpt'));
         if (cxAdmin()) gPag += it2('link', pgT(o.payment_link ? 'link_ed' : 'link_new'), ca('setlink'));
         gInv += it2('doc', o.invoice_number ? ivT('inv') + ' ' + o.invoice_number : ivT('inv'), ca('inv'));
-        if (cxAdmin() && sOk.qbo && sOk.qbo.connected) gInv += it2('send', o.qbo_invoice_id ? 'QuickBooks ✓' : 'QuickBooks', ca('qbinv'));
+        // 03/12: invoice do QuickBooks só pela pasta; aqui só "mover pra outra pasta" (separar fase)
+        if ((cxAdmin() || o.client_user_id === cxMe()) && !(o.paid_at || o.qbo_paid_at || o.pay_deposit_at)) gInv += it2('folder', (typeof I18n !== 'undefined' ? I18n.t('fav.folder_btn') : 'Folder'), 'data-cx="ofolder" data-id="' + id + '"');
       }
       gPed += it2('eye', odT('open'), ca('openorder'));
       if (cxPodeVoltar(o)) gPed += it2('rename', (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project'), ca('backproj'));
@@ -1495,6 +1496,8 @@ async function cxOrderFolder(id) {
   const L = { pt: ['Pastas que você já tem', 'Rode a migration 367 no Supabase pra usar pasta em pedido sem projeto.'], en: ['Folders you already have', 'Run migration 367 in Supabase to use folders on orders without a project.'], es: ['Carpetas que ya tienes', 'Ejecuta la migración 367 en Supabase para usar carpetas en pedidos sin proyecto.'] }[cxLang()] || [];
   const ja = [...new Set(s.orders.filter((x) => x.client_user_id === o.client_user_id && x._folder).map((x) => x._folder))].sort().slice(0, 20);
   const atual = o._folder || '';
+  // 03/12: a invoice é da pasta — pedido que já está numa invoice do QuickBooks não troca de pasta por aqui
+  if (o.qbo_invoice_id) return alert({ pt: 'Este pedido já está na invoice ' + (o.invoice_number || o.qbo_invoice_id) + ' do QuickBooks. Separe as fases em pastas ANTES de gerar a invoice.', es: 'Este pedido ya está en la factura ' + (o.invoice_number || o.qbo_invoice_id) + ' de QuickBooks. Separe las fases en carpetas ANTES de generar la factura.' }[cxLang()] || ('This order is already on QuickBooks invoice ' + (o.invoice_number || o.qbo_invoice_id) + '. Split the phases into folders BEFORE creating the invoice.'));
   const resp = prompt(T('fav.folder_prompt') + (ja.length ? '\n\n' + L[0] + ': ' + ja.join(' · ') : ''), atual);
   if (resp === null) return;
   const novo = resp.trim().slice(0, 80);
@@ -2377,6 +2380,9 @@ const SF_TXT = {
     ok: 'Leí y acepto. Revisé el proyecto y asumo la responsabilidad.', next: 'En el siguiente paso usted lee y acepta los Términos y Condiciones del Pedido.', room_other: 'Otro…', send: 'ENVIAR A FÁBRICA', send_next: 'CONTINUAR →', cancel: 'Cancelar', need: 'Complete el PO y la dirección de la obra y marque la aceptación.',
     s_open: 'Abriendo el proyecto…', s_send: 'Creando el pedido…', s_rel: 'Liberando a fábrica…', done: 'Pedido {n} enviado a fábrica.', unsaved: 'El proyecto abierto en el editor tiene cambios sin guardar que se perderán. ¿Continuar?', skipped: '{n} módulo(s) del proyecto no cargaron. Abra el proyecto, revíselo y guárdelo antes de enviar.' }
 };
+Object.assign(SF_TXT.pt, { folder: 'Pasta (fase da obra) *', folder_ph: 'ex.: Smith — Fase 1', folder_hint: 'A invoice é feita por pasta. Quer pagar por partes? Separe em pastas (Fase 1, Fase 2…).' });
+Object.assign(SF_TXT.en, { folder: 'Folder (job phase) *', folder_ph: 'e.g. Smith — Phase 1', folder_hint: 'Invoices are made per folder. Want to pay in parts? Split into folders (Phase 1, Phase 2…).' });
+Object.assign(SF_TXT.es, { folder: 'Carpeta (fase de la obra) *', folder_ph: 'ej.: Smith — Fase 1', folder_hint: 'La factura se hace por carpeta. ¿Quiere pagar por partes? Separe en carpetas (Fase 1, Fase 2…).' });
 function sfT(k, v) { const L = SF_TXT[cxLang()] || SF_TXT.en; let t = L[k] != null ? L[k] : (SF_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x]); }); return t; }
 function cxSendFactoryOpen(id) {
   const o = cxState.scope && cxState.scope.orders.find((x) => x.id === id);
@@ -2389,6 +2395,7 @@ function cxSendFactoryOpen(id) {
   w.innerHTML = '<div class="cx-sf-box" role="dialog" aria-modal="true"><h3>' + cEsc(sfT('title')) + '</h3>'
     + '<p class="cx-sf-sum"><span>' + cEsc(sfT('proj')) + ': <b>' + cEsc(o._pname || o.po_name || '—') + '</b>' + (o._folder ? ' · ' + cEsc(o._folder) : '') + '</span>'
     + (valor && !cxSeller() ? '<span>' + cEsc(sfT('val')) + ': <b>' + cEsc(cMoney(valor)) + '</b></span>' : '') + '</p>'
+    + '<label>' + cEsc(sfT('folder')) + '<input id="cx-sf-folder" list="cx-sf-folders" maxlength="80" value="' + cEsc(o._folder || '') + '" placeholder="' + cEsc(sfT('folder_ph')) + '"><datalist id="cx-sf-folders">' + [...new Set((cxState.scope.orders || []).filter((x) => x.client_user_id === o.client_user_id && x._folder).map((x) => x._folder))].sort().map((n) => '<option value="' + cEsc(n) + '">').join('') + '</datalist><small class="hint">' + cEsc(sfT('folder_hint')) + '</small></label>'
     + '<label>' + cEsc(sfT('po')) + '<input id="cx-sf-po" maxlength="60" value="' + cEsc(o._po || '') + '"></label>'
     // AMBIENTE em lista (22/11, Matt: "coloca um dropdown com todos rooms possíveis, já tínhamos essa
     // informação em algum lugar") — a mesma lista de ambientes da leitura por IA (função
@@ -2409,8 +2416,8 @@ function cxSendFactoryOpen(id) {
   document.body.appendChild(w);
   const $ = (q) => w.querySelector(q);
   const chkOk = () => { const c = $('#cx-sf-chk'); return !c || c.checked; };
-  const pronto = () => { $('#cx-sf-go').disabled = !(chkOk() && $('#cx-sf-po').value.trim() && $('#cx-sf-addr').value.trim()); };
-  ['#cx-sf-chk', '#cx-sf-po', '#cx-sf-addr'].forEach((q) => { const el = $(q); if (!el) return; el.addEventListener('input', pronto); el.addEventListener('change', pronto); });
+  const pronto = () => { $('#cx-sf-go').disabled = !(chkOk() && $('#cx-sf-po').value.trim() && $('#cx-sf-addr').value.trim() && $('#cx-sf-folder').value.trim()); };
+  ['#cx-sf-chk', '#cx-sf-po', '#cx-sf-addr', '#cx-sf-folder'].forEach((q) => { const el = $(q); if (!el) return; el.addEventListener('input', pronto); el.addEventListener('change', pronto); });
   pronto();
   const fecha = () => { if (!w.dataset.busy) w.remove(); };
   $('#cx-sf-cancel').addEventListener('click', fecha);
@@ -2419,7 +2426,7 @@ function cxSendFactoryOpen(id) {
   const salaTroca = () => { const outro = salaSel.value === '_other'; $('#cx-sf-room').style.display = outro ? '' : 'none'; if (outro) $('#cx-sf-room').focus(); };
   salaSel.addEventListener('change', salaTroca); if (salaSel.value === '_other') $('#cx-sf-room').style.display = '';
   const sala = () => (salaSel.value === '_other' ? $('#cx-sf-room').value.trim() : salaSel.value);
-  $('#cx-sf-go').addEventListener('click', () => cxSendFactoryRun(o, w, { po: $('#cx-sf-po').value.trim(), room: sala(), addr: $('#cx-sf-addr').value.trim() }));
+  $('#cx-sf-go').addEventListener('click', () => cxSendFactoryRun(o, w, { po: $('#cx-sf-po').value.trim(), room: sala(), addr: $('#cx-sf-addr').value.trim(), folder: $('#cx-sf-folder').value.trim().slice(0, 80) }));
   setTimeout(() => $('#cx-sf-po').focus(), 30);
 }
 // lista de ambientes (valor gravado = nome em inglês; rótulo = idioma da tela). `palpite` = nome do
@@ -2441,7 +2448,13 @@ async function cxSendFactoryRun(o, w, f) {
   const msg = w.querySelector('#cx-sf-msg');
   const setMsg = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
   const chk = w.querySelector('#cx-sf-chk');
-  if (!f.po || !f.addr || (chk && !chk.checked)) return setMsg(sfT('need'), true);
+  if (!f.po || !f.addr || !f.folder || (chk && !chk.checked)) return setMsg(sfT('need'), true);
+  // 03/12 (Matt: "todo pedido precisa entrar em uma pasta" — a invoice é da pasta): grava a pasta no projeto antes de enviar
+  if (f.folder !== (o._folder || '')) {
+    const up = await supabaseClient.from('user_projects').update({ client_folder: f.folder }).eq('id', o._pid).select('id');
+    if (up.error || !up.data || !up.data.length) return setMsg((up.error && up.error.message) || 'folder', true);
+    o._folder = f.folder;
+  }
   if (typeof projectDirty !== 'undefined' && projectDirty && typeof projectSlots !== 'undefined' && projectSlots.length && !confirm(sfT('unsaved'))) return;
   // TERMOS E CONDIÇÕES completos (22/11, migration 332): o resumo desta janela continua,
   // mas o que vale é o texto inteiro, aceito com o nome digitado. O registro é gravado
@@ -2520,6 +2533,9 @@ const IV_TXT = {
   en: { tax_est: 'Portal estimate. The final value is the one QuickBooks calculates when the invoice is created.', folder_tip: 'All {n} order(s) in this folder on a single invoice', tax: 'Tax', inv_total: 'Invoice total', exempt: 'exempt', set_rate: "Click to set the factory's sales tax rate", rate_q: 'Factory sales tax rate (%). Empty = no tax:', inv: 'Invoice', pay: 'Pay', link: '+ Link', link_q: 'Payment link for this order (empty = remove):', rcpt: 'Receipt', rcpt_ok: '✓ Receipt', rcpt_sent: 'Receipt sent. The factory will check it and release the order.', sel: '{n} order(s) selected · total {v}', group: 'Create grouped invoice', clear: 'Clear selection', folder_tip: 'Show only orders in this folder', title: 'INVOICE', bill: 'Bill to', date: 'Date', po: 'PO', order: 'Order', item: 'Item', qty: 'Qty', amount: 'Amount', sub: 'Subtotal (list)', disc: 'Discount', net: 'Net', taxl: 'Sales tax', total: 'TOTAL', pay_online: 'Pay online', print: 'Print / save PDF', need316: 'Run migration 316 in Supabase to use invoice, link and receipt.', terms: 'Factory cabinets only. Appliances, stone/countertop and installation not included.' },
   es: { tax_est: 'Estimación del portal. El valor final es el que calcula QuickBooks al crear la factura.', folder_tip: 'Los {n} pedido(s) de esta carpeta en una sola factura', tax: 'Tax', inv_total: 'Total factura', exempt: 'exento', set_rate: 'Clic para definir la tasa de sales tax de la fábrica', rate_q: 'Tasa de sales tax de la fábrica (%). Vacío = sin tax:', inv: 'Factura', pay: 'Pagar', link: '+ Link', link_q: 'Link de pago de este pedido (vacío = quitar):', rcpt: 'Comprob.', rcpt_ok: '✓ Comprob.', rcpt_sent: 'Comprobante enviado. La fábrica lo revisará y liberará.', sel: '{n} pedido(s) seleccionado(s) · total {v}', group: 'Generar factura agrupada', clear: 'Limpiar selección', folder_tip: 'Mostrar solo los pedidos de esta carpeta', title: 'INVOICE', bill: 'Facturar a', date: 'Fecha', po: 'PO', order: 'Pedido', item: 'Ítem', qty: 'Cant', amount: 'Valor', sub: 'Subtotal (lista)', disc: 'Descuento', net: 'Neto', taxl: 'Sales tax', total: 'TOTAL', pay_online: 'Pagar en línea', print: 'Imprimir / guardar PDF', need316: 'Ejecute la migration 316 en Supabase para usar factura, link y comprobante.', terms: 'Solo gabinetes de fábrica. No incluye electrodomésticos, piedra/encimera ni instalación.' }
 };
+Object.assign(IV_TXT.pt, { need_folder: 'A invoice é feita por pasta. Em que pasta ficam estes pedidos? (ex.: Smith — Fase 1)', need_folder_btn: 'Colocar numa pasta' });
+Object.assign(IV_TXT.en, { need_folder: 'Invoices are made per folder. Which folder do these orders go in? (e.g. Smith — Phase 1)', need_folder_btn: 'Put in a folder' });
+Object.assign(IV_TXT.es, { need_folder: 'La factura se hace por carpeta. ¿En qué carpeta van estos pedidos? (ej.: Smith — Fase 1)', need_folder_btn: 'Poner en una carpeta' });
 function ivT(k, v) { const L = IV_TXT[cxLang()] || IV_TXT.en; let t = L[k] != null ? L[k] : (IV_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x]); }); return t; }
 function cxInvBtns(o) {
   const s = cxState.scope || {};
@@ -2529,7 +2545,7 @@ function cxInvBtns(o) {
     + (cxPodePagar(o) && !o.paid_at ? b('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? b('paylink', ivT('pay'), ' cx-mini-pay') : '') + (cxAdmin() ? b('setlink', o.payment_link ? '✎ Link' : ivT('link')) : '')
     + (o.receipt_path ? b('rcptview', ivT('rcpt_ok'), ' cx-mini-ok') : '') + (!o.paid_at && !cxSeller() ? b('rcpt', o.receipt_path ? '↻' : ivT('rcpt')) : '')
     // QuickBooks: admin cria a invoice lá e o link volta pro botão Pagar; pago = selo
-    + (cxAdmin() && s.qbo && s.qbo.connected ? b('qbinv', o.qbo_invoice_id ? 'QB ✓' : 'QB', o.qbo_invoice_id ? ' cx-mini-ok' : '') : '')
+    // 03/12: invoice do QuickBooks só pela PASTA (botão QB (n) na linha da pasta)
     + (o.qbo_paid_at ? '<span class="cx-paid" title="QuickBooks">' + cEsc(qbT('paid')) + '</span>'
       : (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005
         ? '<span class="cx-paid cx-paid-p" title="QuickBooks">' + cEsc(qbT('partial', { v: cMoney(o.qbo_balance) })) + '</span>' : ''))
@@ -3223,6 +3239,20 @@ document.addEventListener('click', (e) => {
     e.stopPropagation(); e.preventDefault();
     cxState.fmenu = null; mpRender();
     return cxFolderAction(b.getAttribute('data-v'), b.getAttribute('data-k'));
+  }
+  if (a === 'fsetfold') {
+    // 03/12: pedidos sem pasta → escolher a pasta (a invoice é da pasta)
+    e.stopPropagation(); e.preventDefault();
+    const peds = cxFolderOrders(b.getAttribute('data-k'));
+    const s = cxState.scope; const dono = peds[0] && peds[0].client_user_id;
+    const ja = [...new Set((s.orders || []).filter((x) => x.client_user_id === dono && x._folder).map((x) => x._folder))].sort().slice(0, 20);
+    const nome = prompt(ivT('need_folder') + (ja.length ? '\n\n' + ja.join(' · ') : ''), '');
+    if (!nome || !nome.trim()) return;
+    return (async () => {
+      const r = await supabaseClient.from('orders').update({ client_folder: nome.trim().slice(0, 80) }).in('id', peds.map((x) => x.id)).select('id');
+      if (r.error) return alert(r.error.message);
+      cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
+    })();
   }
   if (a === 'finv' || a === 'fqb') {
     e.stopPropagation(); e.preventDefault();
