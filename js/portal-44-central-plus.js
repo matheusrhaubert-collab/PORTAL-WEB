@@ -1061,6 +1061,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + grupo((podeProposta ? it('proposal', T('fav.folder_proposal_btn')) : '')
       + (temProj && typeof generateProjectTechPlan === 'function' ? it('techplan', fdT('techplan')) : '')
       + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
+      + (adm && CX_INVOICE_MANUAL && (() => { const pp = cxFolderOrders(k); return pp.length && pp.some((o) => o.invoice_path); })() ? it('invrep', { pt: 'Trocar invoice', es: 'Cambiar factura' }[cxLang()] || 'Replace invoice') : '')
       + ((meus || adm) && !cxSeller() && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
@@ -1200,6 +1201,7 @@ async function cxFolderAction(v, k) {
   let stEl = null;
   document.querySelectorAll('.cx-fstatus').forEach((el) => { if (el.getAttribute('data-fst') === k) stEl = el; });
   if (v === 'share') return shareProjectFolder(nome);
+  if (v === 'invrep') { cxState.fmenu = ''; const s = cxState.scope; const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean); if (typeof mpRender === 'function') mpRender(); return ped.length ? cxInvoiceManual(ped, true) : undefined; }
   if (v === 'lost') {
     // só os projetos EM CONSTRUÇÃO da pasta (pedido enviado não é "perdido");
     // a janela de motivo é a mesma do projeto (portal-43), uma vez pra todos.
@@ -2710,7 +2712,7 @@ const IV_MAN_TXT = {
   es: { man_none: 'La fábrica todavía no envió la factura de este pedido.', man_up_q: '¿Subir la factura (PDF de QuickBooks) para {n} pedido(s)?', man_num: 'Número de la factura en QuickBooks (ej.: 1045):', man_ok: 'Factura {n} adjuntada.', man_replace: 'Ya hay una factura adjunta. ¿Abrirla (OK) o cambiar el archivo (Cancelar)?', man_pay: 'Factura manual: la forma de pago con descuento está apagada. Envíe el link de pago (+ Link) o marque como pagado.', man_off: 'Factura manual activada: cree la factura de QuickBooks allí.' }
 };
 Object.keys(IV_MAN_TXT).forEach((l) => { if (IV_TXT[l]) Object.assign(IV_TXT[l], IV_MAN_TXT[l]); });
-async function cxInvoiceManual(ped) {
+async function cxInvoiceManual(ped, trocar) {
   const s = cxState.scope;
   const comPdf = ped.filter((o) => o.invoice_path);
   if (!cxAdmin()) {
@@ -2719,30 +2721,50 @@ async function cxInvoiceManual(ped) {
     for (const o of comPdf) { if (vistos.has(o.invoice_path)) continue; vistos.add(o.invoice_path); await cxSignedOpen('order-invoices', o.invoice_path); }
     return;
   }
-  if (comPdf.length && comPdf.length === ped.length && confirm(ivT('man_replace'))) return cxSignedOpen('order-invoices', comPdf[0].invoice_path);
-  if (!confirm(ivT('man_up_q', { n: ped.length }))) return;
-  const num = prompt(ivT('man_num'), (ped.find((o) => o.invoice_number) || {}).invoice_number || '');
-  if (num === null) return;
-  const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'application/pdf,.pdf,image/*';
-  inp.onchange = async () => {
-    const f = inp.files && inp.files[0]; if (!f) return;
+  // 03/12 (Matt: "clicando de novo deveria só abrir"): invoice já anexada = abre; trocar = ⋯ da pasta › Trocar invoice
+  if (!trocar && comPdf.length && comPdf.length === ped.length) { const vistos = new Set(); for (const o of comPdf) { if (vistos.has(o.invoice_path)) continue; vistos.add(o.invoice_path); await cxSignedOpen('order-invoices', o.invoice_path); } return; }
+  // 03/12: janela própria (número + PDF num passo só). O prompt()+input.click() perdia o clique
+  // do usuário e o seletor de arquivo não abria na 1ª vez.
+  document.getElementById('cx-invman')?.remove();
+  const L = { pt: ['Invoice do QuickBooks', 'Número da invoice', 'PDF da invoice', 'Salvar', 'Cancelar', 'Escolha o PDF.', 'Salvando…'], es: ['Factura de QuickBooks', 'Número de la factura', 'PDF de la factura', 'Guardar', 'Cancelar', 'Elija el PDF.', 'Guardando…'] }[cxLang()] || ['QuickBooks invoice', 'Invoice number', 'Invoice PDF', 'Save', 'Cancel', 'Choose the PDF.', 'Saving…'];
+  const ov = document.createElement('div');
+  ov.id = 'cx-invman';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+    + '<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(L[0]) + '</h3>'
+    + '<div style="color:#777;font-size:12px;margin-bottom:14px">' + cEsc(ivT('man_up_q', { n: ped.length })) + '</div>'
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[1]) + '</label>'
+    + '<input id="cx-invman-n" type="text" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;margin-bottom:12px" value="' + cEsc((ped.find((o) => o.invoice_number) || {}).invoice_number || '') + '">'
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(L[2]) + '</label>'
+    + '<input id="cx-invman-f" type="file" accept="application/pdf,.pdf,image/*" style="width:100%;margin-bottom:8px">'
+    + '<div id="cx-invman-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" id="cx-invman-c" class="cx-mini" style="color:#333">' + cEsc(L[4]) + '</button>'
+    + '<button type="button" id="cx-invman-s" class="cx-mini cx-mini-ok" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(L[3]) + '</button></div></div>';
+  document.body.appendChild(ov);
+  const $ = (id) => document.getElementById(id);
+  setTimeout(() => $('cx-invman-n') && $('cx-invman-n').focus(), 30);
+  $('cx-invman-c').onclick = () => ov.remove();
+  $('cx-invman-s').onclick = async () => {
+    const num = String($('cx-invman-n').value || '').trim();
+    const f = $('cx-invman-f').files && $('cx-invman-f').files[0];
+    if (!f) { $('cx-invman-err').textContent = L[5]; return; }
+    const btn = $('cx-invman-s'); btn.disabled = true; btn.textContent = L[6];
     try {
       const nome = String(f.name || 'invoice.pdf').replace(/[^A-Za-z0-9._-]+/g, '_');
       const path = ped[0].id + '/' + Date.now() + '-' + nome;
       const up = await supabaseClient.storage.from('order-invoices').upload(path, f, { contentType: f.type || 'application/pdf', upsert: false });
       if (up.error) throw up.error;
       const agora = new Date().toISOString();
-      const patch = { invoice_path: path, invoice_number: String(num).trim() || null, invoice_uploaded_at: agora };
+      const patch = { invoice_path: path, invoice_number: num || null, invoice_uploaded_at: agora };
       const { data, error } = await supabaseClient.from('orders').update(patch).in('id', ped.map((o) => o.id)).select('id');
       if (error) throw error;
       if (!data || !data.length) throw new Error('RLS');
       ped.forEach((o) => Object.assign(o, patch));
+      ov.remove();
       mpRender();
-      alert(ivT('man_ok', { n: patch.invoice_number || '' }));
-    } catch (e) { alert((e && e.message) || String(e)); }
+    } catch (e) { $('cx-invman-err').textContent = (e && e.message) || String(e); btn.disabled = false; btn.textContent = L[3]; }
   };
-  inp.click();
 }
 async function cxInvoice(ids) {
   const s = cxState.scope;
