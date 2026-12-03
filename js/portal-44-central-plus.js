@@ -2597,7 +2597,7 @@ async function cxQbAction(a, b) {
     const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : (CX_INVOICE_MANUAL ? o._n : o._it)) || 0), 0);
     if (!ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
     const r = await cxQbCall('qbo-invoice', { order_ids: ped.map((o) => o.id) });
-    ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number && !o.invoice_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
+    ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
     cxSel().clear();
     mpRender();
     const linhas = [qbT(r.existing ? 'done_old' : 'done_new', { d: r.doc_number || r.invoice_id, t: cMoney(r.total) })];
@@ -2771,17 +2771,17 @@ const PY_TXT = {
     net: 'Líquido de fábrica', d_zelle: 'Desconto Zelle ({p}%)', d_early: 'Desconto pagamento antecipado ({p}%)', early_no: 'Pagamento antecipado: não vale mais — a produção já foi liberada.', early_yes: 'Vale enquanto a produção não for liberada: pague e envie o comprovante antes.', tax: 'Sales tax', exempt: 'isento', total: 'Total a pagar',
     confirm: 'Confirmar forma de pagamento', saving: 'Calculando…', chosen: 'Forma escolhida: {m}. Total da invoice: {t}.', close: 'Fechar', zto: 'Envie o Zelle para', zmemo: 'Na mensagem do Zelle escreva', zto_none: 'A fábrica ainda não cadastrou os dados do Zelle. Fale com a fábrica antes de enviar.', attach: 'Anexar comprovante', attached: 'Comprovante enviado ✓ — a fábrica confere e dá a baixa.', open_link: 'Abrir o link de pagamento ↗', see_inv: 'Ver invoice',
     paid: 'Este pedido já consta como PAGO.', mark_paid: 'Marcar como pago', unmark: 'Desfazer pago', mark_q: 'Marcar o pedido {n} como PAGO?\n\nConfira antes se o dinheiro entrou na conta.', unmark_q: 'Tirar a marca de PAGO do pedido {n}?', terms: '✎ Condições', t_z: 'Desconto do Zelle (%):', t_e: 'Desconto do pagamento antecipado (%):', t_to: 'Zelle da fábrica (e-mail ou telefone):', t_name: 'Nome que aparece no Zelle:', clear: 'Tirar forma de pagamento e desconto', clear_q: 'Tirar a forma de pagamento e o desconto deste pedido? A invoice volta ao valor cheio.',
-    qbo_warn: 'Este pedido já tem invoice no QuickBooks: o desconto NÃO foi pra lá. Ajuste a invoice no QuickBooks à mão.', need330: 'Falta rodar a migration 330 no Supabase pra usar o pagamento com desconto.', rel_warn: 'ATENÇÃO: este pedido tem desconto de pagamento antecipado ({p}%) e ainda NÃO consta como pago. Liberando a produção agora, esse desconto sai da invoice.\n\nSe o pagamento já entrou, cancele e marque como pago primeiro (botão Pagar).', inv_line: 'Desconto de pagamento ({p}%)', several: '{n} pedidos nesta invoice' },
+    qbo_warn: 'Invoice no QuickBooks: ao confirmar, o desconto entra lá sozinho (linha "Payment discount").', need330: 'Falta rodar a migration 330 no Supabase pra usar o pagamento com desconto.', rel_warn: 'ATENÇÃO: este pedido tem desconto de pagamento antecipado ({p}%) e ainda NÃO consta como pago. Liberando a produção agora, esse desconto sai da invoice.\n\nSe o pagamento já entrou, cancele e marque como pago primeiro (botão Pagar).', inv_line: 'Desconto de pagamento ({p}%)', several: '{n} pedidos nesta invoice' },
   en: { btn: 'Pay', title: 'Payment', order: 'Order', how: 'How will you pay?', zelle: 'Zelle', zelle_sub: '{p}% discount · goes straight to the bank account, no intermediary', link: 'Payment link', link_sub: 'card or bank, through the link sent by the factory · no Zelle discount', link_none: 'The factory has not added a payment link to this order yet.',
     net: 'Factory net', d_zelle: 'Zelle discount ({p}%)', d_early: 'Early payment discount ({p}%)', early_no: 'Early payment: no longer available — production was already released.', early_yes: 'Valid while production is not released: pay and send the receipt first.', tax: 'Sales tax', exempt: 'exempt', total: 'Total to pay',
     confirm: 'Confirm payment method', saving: 'Calculating…', chosen: 'Method chosen: {m}. Invoice total: {t}.', close: 'Close', zto: 'Send the Zelle to', zmemo: 'In the Zelle memo write', zto_none: 'The factory has not registered its Zelle details yet. Contact the factory before sending.', attach: 'Attach receipt', attached: 'Receipt sent ✓ — the factory checks it and marks the order as paid.', open_link: 'Open the payment link ↗', see_inv: 'View invoice',
     paid: 'This order is already marked as PAID.', mark_paid: 'Mark as paid', unmark: 'Undo paid', mark_q: 'Mark order {n} as PAID?\n\nCheck first that the money reached the account.', unmark_q: 'Remove the PAID mark from order {n}?', terms: '✎ Terms', t_z: 'Zelle discount (%):', t_e: 'Early payment discount (%):', t_to: 'Factory Zelle (e-mail or phone):', t_name: 'Name shown on Zelle:', clear: 'Remove payment method and discount', clear_q: 'Remove the payment method and discount from this order? The invoice goes back to the full amount.',
-    qbo_warn: 'This order already has a QuickBooks invoice: the discount did NOT go there. Adjust the QuickBooks invoice by hand.', need330: 'Migration 330 must be run in Supabase to use payment with discount.', rel_warn: 'WARNING: this order has the early payment discount ({p}%) and is NOT marked as paid yet. Releasing production now removes that discount from the invoice.\n\nIf the payment already arrived, cancel and mark it as paid first (Pay button).', inv_line: 'Payment discount ({p}%)', several: '{n} orders on this invoice' },
+    qbo_warn: 'QuickBooks invoice: when you confirm, the discount is added there automatically ("Payment discount" line).', need330: 'Migration 330 must be run in Supabase to use payment with discount.', rel_warn: 'WARNING: this order has the early payment discount ({p}%) and is NOT marked as paid yet. Releasing production now removes that discount from the invoice.\n\nIf the payment already arrived, cancel and mark it as paid first (Pay button).', inv_line: 'Payment discount ({p}%)', several: '{n} orders on this invoice' },
   es: { btn: 'Pagar', title: 'Pago', order: 'Pedido', how: '¿Cómo va a pagar?', zelle: 'Zelle', zelle_sub: '{p}% de descuento · llega directo a la cuenta, sin intermediario', link: 'Link de pago', link_sub: 'tarjeta o banco, por el link enviado por la fábrica · sin el descuento de Zelle', link_none: 'La fábrica aún no puso un link de pago en este pedido.',
     net: 'Neto de fábrica', d_zelle: 'Descuento Zelle ({p}%)', d_early: 'Descuento pago anticipado ({p}%)', early_no: 'Pago anticipado: ya no aplica — la producción ya fue liberada.', early_yes: 'Vale mientras la producción no sea liberada: pague y envíe el comprobante antes.', tax: 'Sales tax', exempt: 'exento', total: 'Total a pagar',
     confirm: 'Confirmar forma de pago', saving: 'Calculando…', chosen: 'Forma elegida: {m}. Total de la factura: {t}.', close: 'Cerrar', zto: 'Envíe el Zelle a', zmemo: 'En el mensaje del Zelle escriba', zto_none: 'La fábrica aún no registró los datos de Zelle. Contacte a la fábrica antes de enviar.', attach: 'Adjuntar comprobante', attached: 'Comprobante enviado ✓ — la fábrica lo verifica y registra el pago.', open_link: 'Abrir el link de pago ↗', see_inv: 'Ver factura',
     paid: 'Este pedido ya figura como PAGADO.', mark_paid: 'Marcar como pagado', unmark: 'Deshacer pagado', mark_q: '¿Marcar el pedido {n} como PAGADO?\n\nVerifique antes que el dinero llegó a la cuenta.', unmark_q: '¿Quitar la marca de PAGADO del pedido {n}?', terms: '✎ Condiciones', t_z: 'Descuento de Zelle (%):', t_e: 'Descuento de pago anticipado (%):', t_to: 'Zelle de la fábrica (e-mail o teléfono):', t_name: 'Nombre que aparece en Zelle:', clear: 'Quitar forma de pago y descuento', clear_q: '¿Quitar la forma de pago y el descuento de este pedido? La factura vuelve al valor completo.',
-    qbo_warn: 'Este pedido ya tiene factura en QuickBooks: el descuento NO fue allí. Ajuste la factura en QuickBooks a mano.', need330: 'Falta ejecutar la migration 330 en Supabase para usar el pago con descuento.', rel_warn: 'ATENCIÓN: este pedido tiene el descuento de pago anticipado ({p}%) y aún NO figura como pagado. Al liberar la producción ahora, ese descuento sale de la factura.\n\nSi el pago ya llegó, cancele y márquelo como pagado primero (botón Pagar).', inv_line: 'Descuento de pago ({p}%)', several: '{n} pedidos en esta factura' }
+    qbo_warn: 'Factura en QuickBooks: al confirmar, el descuento se agrega allí automáticamente (línea "Payment discount").', need330: 'Falta ejecutar la migration 330 en Supabase para usar el pago con descuento.', rel_warn: 'ATENCIÓN: este pedido tiene el descuento de pago anticipado ({p}%) y aún NO figura como pagado. Al liberar la producción ahora, ese descuento sale de la factura.\n\nSi el pago ya llegó, cancele y márquelo como pagado primero (botón Pagar).', inv_line: 'Descuento de pago ({p}%)', several: '{n} pedidos en esta factura' }
 };
 // 22/11 (migration 333): plano TOTAL × 50/50, wire, "link" passa a se chamar QuickBooks
 Object.assign(PY_TXT.pt, {
@@ -2846,7 +2846,8 @@ Object.assign(PY_TXT.es, {
 });
 function pyT(k, v) { const L = PY_TXT[cxLang()] || PY_TXT.en; let t = L[k] != null ? L[k] : (PY_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
 function cxPayTerms() { const t = (cxState.scope || {}).payTerms || {}; return { z: t.zelle_pct != null ? Number(t.zelle_pct) : 3, e: t.early_pct != null ? Number(t.early_pct) : 3, to: t.zelle_to || '', name: t.zelle_name || '' }; }
-function cxPodePagar(o) { const s = cxState.scope || {}; if (CX_INVOICE_MANUAL && !cxAdmin()) return false; return !!(o && !o._proj && s.invOk && s.payOk && o.status !== 'submitted' && !cxSeller() && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id]))); }
+function cxPodePagar(o) { const s = cxState.scope || {}; if (CX_INVOICE_MANUAL && !cxAdmin() && !(o && o.qbo_invoice_id)) return false; // 02/12: com invoice do QuickBooks o dealer escolhe a forma de pagamento
+ return !!(o && !o._proj && s.invOk && s.payOk && o.status !== 'submitted' && !cxSeller() && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id]))); }
 // todos os pedidos da mesma invoice (a escolha vale pra invoice inteira)
 function cxPayGrupo(o) { const s = cxState.scope; return o.invoice_number ? s.orders.filter((x) => !x._proj && x.invoice_number === o.invoice_number) : [o]; }
 // Líquido de fábrica pra prévia do pagamento. Com invoice já emitida, o número que VALE é o do banco
@@ -2953,7 +2954,7 @@ function cxPayRender() {
         ? '<div>' + E(pyT('wto')) + ':</div><pre class="py-wire">' + E(wire) + '</pre><div>' + E(pyT('zmemo')) + ': <b>' + E(o.invoice_number || no) + '</b></div><div class="hint">' + E(pyT('wire_slow')) + '</div>'
         : '<div class="error">' + E(pyT('wto_none')) + '</div>') + comp + '</div>' : '')
     + (!pago && escolhido && st.metodo === 'link' ? '<div class="py-how">' + (link ? '<button type="button" class="py-go" data-py="openlink">' + E(pyT('open_link')) + '</button>' : '<div class="error">' + E(pyT('link_none')) + '</div>') + '</div>' : '')
-    + (cxAdmin() && grupo.some((x) => x.qbo_invoice_id) && grupo.some((x) => Number(x.pay_discount_amount) > 0) ? '<p class="error">' + E(pyT('qbo_warn')) + '</p>' : '')
+    + (grupo.some((x) => x.qbo_invoice_id) ? '<p class="hint" style="color:#2f6b3a">' + E(pyT('qbo_warn')) + '</p>' : '')
     + '<div class="py-foot"><button type="button" class="secondary" data-py="inv">' + E(pyT('see_inv')) + '</button>'
     + (cxAdmin() ? (planoGravado === 'split' && o.pay_method && !pago ? '<button type="button" class="secondary" data-py="' + (entradaPaga ? 'undep' : 'dep') + '">' + E(pyT(entradaPaga ? 'undep' : 'dep')) + '</button>' : '')
       + '<button type="button" class="secondary" data-py="' + (pago ? 'unmark' : 'markpaid') + '">' + E(pyT(pago ? 'unmark' : 'mark_paid')) + '</button>'
@@ -2965,8 +2966,8 @@ function cxPayRender() {
 async function cxPayEscolher(grupo, metodo, plano) {
   const s = cxState.scope;
   // sem invoice ainda: emite (mesmo número pra todos os pedidos do grupo)
-  if (CX_INVOICE_MANUAL && grupo.some((x) => !x.invoice_issued_at)) throw new Error(ivT('man_pay'));
-  if (grupo.some((x) => !x.invoice_issued_at)) {
+  if (CX_INVOICE_MANUAL && grupo.some((x) => !x.invoice_issued_at && !x.qbo_invoice_id)) throw new Error(ivT('man_pay'));
+  if (!CX_INVOICE_MANUAL && grupo.some((x) => !x.invoice_issued_at)) {
     const r0 = await supabaseClient.rpc('order_stamp_invoice', { p_orders: grupo.map((x) => x.id) });
     if (r0.error) throw r0.error;
     (r0.data && r0.data.orders || []).forEach((r) => { const x = s.orders.find((y) => y.id === r.id); if (x) Object.assign(x, r, { invoice_number: r0.data.invoice_number }); });
@@ -2979,6 +2980,17 @@ async function cxPayEscolher(grupo, metodo, plano) {
   }
   if (r.error) throw r.error;
   (r.data || []).forEach((row) => { const x = s.orders.find((y) => y.id === row.id); if (x) { Object.assign(x, row); if (metodo === 'none') x.pay_plan = null; else if (!row.pay_plan) x.pay_plan = plano || 'full'; cxCalcTax(x, s); } });
+  // 02/12 (Matt: "se ele escolher Zelle e à vista ganha os dois descontos, aí a invoice deve mudar"):
+  // invoice no QuickBooks → refaz a linha de desconto lá com o que o banco acabou de gravar.
+  const qid = grupo.map((x) => x.qbo_invoice_id).find(Boolean);
+  if (qid) {
+    try {
+      const q = await cxQbCall('qbo-invoice', { action: 'update', order_ids: grupo.map((x) => x.id) });
+      grupo.forEach((x) => { x.qbo_balance = q.balance; });
+    } catch (e) {
+      alert(({ pt: 'A forma de pagamento foi salva, mas a invoice do QuickBooks não foi atualizada: ', es: 'La forma de pago se guardó, pero la factura de QuickBooks no se actualizó: ' }[cxLang()] || 'The payment choice was saved, but the QuickBooks invoice was not updated: ') + ((e && e.message) || e));
+    }
+  }
 }
 async function cxPayClick(a, b) {
   const s = cxState.scope; const st = cxState.pay; if (!st || !s) return;
