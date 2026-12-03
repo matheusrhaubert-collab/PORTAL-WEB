@@ -1149,6 +1149,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   return '<tr class="cx-frow' + (fechada ? ' is-closed' : '') + (semPasta ? ' cx-frow-0' : '') + '" data-cx="ftoggle" data-k="' + cEsc(k) + '">'
     + '<td colspan="' + (enx ? 7 : 4) + '" class="cx-fname"><span class="cx-fchev">' + (fechada ? '▸' : '▾') + '</span> 📁 <b>' + cEsc(nome) + '</b> <span class="cx-fn">' + itens.length + '</span>'
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
+    // nome do DEALER (loja) na pasta (03/12, Matt: "preciso o nome do dealer na pasta pra me localizar olhando geral")
+    + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore">' + cEsc(lj) + '</span>' : ''; })()
     + ' <span class="cx-fquem">' + cEsc(String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]) + '</span>'
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
     + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
@@ -1942,7 +1944,29 @@ function cxFolderPayHtml(k, ped) {
     else if (cxPodePagar(o0)) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="payopen" data-id="' + cEsc(o0.id) + '">' + cEsc(fpT('pay')) + '</button>';
     else { const lk = (ped.find((o) => o.payment_link) || {}).payment_link; if (lk) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="paylink" data-id="' + cEsc((ped.find((o) => o.payment_link) || o0).id) + '">' + cEsc(fpT('pay')) + '</button>'; }
   } else if (cxAdmin()) h += ' <button type="button" class="cx-mini" data-cx="fpreg" data-k="' + kk + '" title="' + cEsc(fpT('reg')) + '" style="color:#555">✎</button>';
-  return '<div class="cx-fpw">' + h + '</div>';
+  const prod = tot > 0 && pago >= tot * 0.5 - 0.005 ? cxFolderProdHtml(ped) : ''; // 03/12: prazo corre com 50% pago (entrada)
+  return prod ? '<div class="cx-fpflex"><div class="cx-fpw">' + h + '</div>' + prod + '</div>' : '<div class="cx-fpw">' + h + '</div>';
+}
+// DIAS EM PRODUÇÃO + ENTREGA PREVISTA na linha da pasta (03/12, Matt: "depois que o pagamento for
+// confirmado quero que a data de entrega prevista apareça (15 dias corridos depois) e maior só um
+// número de dias em produção 1, 2, 3... sempre conta um dia depois da liberação"). Conta a partir da
+// liberação de produção MAIS RECENTE da pasta (finance_released_at); dia da liberação = 0.
+const CX_PRAZO_DIAS = 15;
+function cxFolderProdHtml(ped) {
+  const rels = (ped || []).map((o) => o.finance_released_at).filter(Boolean).map((d) => new Date(d)).filter((d) => !isNaN(d));
+  if (!rels.length || rels.length < ped.length) return '';
+  if (ped.every((o) => o.status === 'delivered' || o.delivered_at)) return '';
+  const rel = new Date(Math.max.apply(null, rels.map((d) => d.getTime())));
+  const d0 = new Date(rel.getFullYear(), rel.getMonth(), rel.getDate());
+  const hoje = new Date(); const h0 = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const n = Math.max(0, Math.round((h0 - d0) / 86400000));
+  const ent = new Date(d0.getTime()); ent.setDate(ent.getDate() + CX_PRAZO_DIAS);
+  const L = cxLang();
+  const tx = { pt: ['dias em produção', 'dia em produção', 'liberado hoje', 'Entrega prevista'], es: ['días en producción', 'día en producción', 'liberado hoy', 'Entrega prevista'] }[L] || ['days in production', 'day in production', 'released today', 'Expected delivery'];
+  const atraso = h0 > ent;
+  const dt = ent.toLocaleDateString(L === 'pt' ? 'pt-BR' : L === 'es' ? 'es' : 'en-US', { month: 'short', day: '2-digit' });
+  return '<span class="cx-fprod" title="' + cEsc(cDate(rel)) + '">' + (n ? '<b>' + n + '</b><small>' + cEsc(n === 1 ? tx[1] : tx[0]) + '</small>' : '<small>' + cEsc(tx[2]) + '</small>') + '</span>'
+    + '<span class="cx-fent' + (atraso ? ' is-late' : '') + '"><small>' + cEsc(tx[3]) + '</small><b>' + cEsc(dt) + '</b></span>';
 }
 // somatório de Pago / Saldo no rodapé (03/12, Matt: "somatório aqui") — só pedidos com invoice
 function cxPayTotHtml(rows) {
@@ -3893,6 +3917,8 @@ function cxCss() {
       + 'table.cx-main td.cx-stcell>.mp-chip:first-child{min-width:104px!important}table.cx-main td.cx-stcell .mp-pack-bar{width:26px!important;min-width:0!important}table.cx-main td.cx-stcell .mp-chip+.mp-chip{margin-left:4px}'
       + 'table.cx-main td.cx-store{max-width:80px!important}table.cx-main td.cx-quem{max-width:72px!important}table.cx-main td.cx-item{max-width:160px!important}'
       + 'table.cx-main .cx-pg{font-size:10.5px;padding-left:6px;padding-right:6px}table.cx-main .cx-mini{padding:2px 5px}table.cx-main .cx-orig{font-size:9.5px;padding:1px 5px}'
+      + '.cx-fstore{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;background:#3d3730;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.2px;vertical-align:middle;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '.cx-fpflex{display:flex;align-items:center;gap:14px}.cx-fprod{display:inline-flex;align-items:baseline;gap:5px;color:#2f6f4f}.cx-fprod b{font-size:20px;font-weight:800;line-height:1}.cx-fprod small,.cx-fent small{font-size:11px;font-weight:500;color:#6b665e}.cx-fent{display:inline-flex;flex-direction:column;line-height:1.15}.cx-fent b{font-size:13px;font-weight:700;color:#3d3730}.cx-fent.is-late b{color:#b3261e}'
       + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpw{display:grid;grid-template-columns:108px 128px max-content;align-items:center;column-gap:8px}td.cx-fpay .cx-fpv{color:#2f6f4f;text-align:right;font-variant-numeric:tabular-nums}td.cx-fpay .cx-fpd{color:#9a5b12}td.cx-fpay .cx-fpall{grid-column:1 / span 2;text-align:left}td.cx-fpay .cx-mini{margin:0;justify-self:start}'
   ].join('\n');
   document.head.appendChild(st);

@@ -133,14 +133,53 @@
       c.payers = []; c.payersErr = false;
       if (!c.acc) return;
       try { const r = await supabaseClient.from('account_payers').select('*').eq('account_id', c.acc.id).order('created_at'); if (!r.error) c.payers = r.data || []; else c.payersErr = true; } catch (e) { c.payersErr = true; }
+      // cliente do QuickBooks ligado à loja (migration 378)
+      c.qbc = null;
+      try { const r = await supabaseClient.from('accounts').select('qbo_customer_id, qbo_customer_name').eq('id', c.acc.id).maybeSingle(); if (!r.error && r.data) c.qbc = r.data; } catch (e) { /* sem a 378 */ }
     };
     window.pcTaxDocsHtml = function (c, fab) {
       const h = origH.apply(this, arguments);
       if (c.payersErr) return h;
       const lista = (c.payers || []).map((p) => '<span style="display:inline-flex;gap:4px;align-items:center;border:1px solid #ddd;border-radius:12px;padding:2px 8px;margin:2px;font-size:12px">' + E(p.payer_name) + ' <small style="color:#888">' + E(T(p.source === 'learned' ? 'learned' : 'manual')) + '</small>' + (fab ? ' <a href="#" data-pgp="del" data-id="' + E(p.id) + '" style="color:#9a2b1e">' + E(T('del')) + '</a>' : '') + '</span>').join('');
-      return h + '<div style="margin:8px 0 4px"><b style="font-size:13px">' + E(T('payers')) + '</b><p class="hint" style="margin:2px 0">' + E(T('payers_hint')) + '</p>' + lista + ' <button type="button" class="secondary" data-pgp="add">' + E(T('add')) + '</button></div>';
+      // 03/12 (Matt: "colocar esse cadastro no cadastro do dealer, pra sempre dar match"): cliente do QuickBooks da loja
+      const QC = { pt: ['Cliente no QuickBooks', 'Não ligado — a invoice não é gerada até escolher.', 'Escolher cliente', 'Trocar', 'Desligar'], es: ['Cliente en QuickBooks', 'Sin vincular — la factura no se genera hasta elegirlo.', 'Elegir cliente', 'Cambiar', 'Desvincular'] }[lang()] || ['QuickBooks customer', 'Not linked — no invoice is created until one is chosen.', 'Choose customer', 'Change', 'Unlink'];
+      const qbBloco = !fab || !c.qbc ? '' : '<div style="margin:8px 0 4px"><b style="font-size:13px">' + E(QC[0]) + '</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">'
+        + (c.qbc.qbo_customer_id ? '<span style="border:1px solid #9fd3b6;color:#1f7a4d;border-radius:12px;padding:2px 10px;font-size:13px">✓ ' + E(c.qbc.qbo_customer_name || ('#' + c.qbc.qbo_customer_id)) + '</span><button type="button" class="secondary" data-pgq="pick">' + E(QC[3]) + '</button><a href="#" data-pgq="unlink" style="color:#9a2b1e;font-size:12px">' + E(QC[4]) + '</a>'
+          : '<span class="hint" style="color:#9a5b12">' + E(QC[1]) + '</span><button type="button" data-pgq="pick">' + E(QC[2]) + '</button>') + '</div></div>';
+      return h + qbBloco + '<div style="margin:8px 0 4px"><b style="font-size:13px">' + E(T('payers')) + '</b><p class="hint" style="margin:2px 0">' + E(T('payers_hint')) + '</p>' + lista + ' <button type="button" class="secondary" data-pgp="add">' + E(T('add')) + '</button></div>';
     };
     window.pcTaxDocsHtml.__pgd = true;
+    // escolher / desligar o cliente do QuickBooks da loja
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-pgq]'); if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      const c = pcAtual(); if (!c || !c.acc) return;
+      const call = async (body) => { const { data, error } = await supabaseClient.functions.invoke('qbo-invoice', { body }); if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (x) { /* */ } throw new Error(m); } if (data && data.error) throw new Error(data.error); return data || {}; };
+      try {
+        const a = b.getAttribute('data-pgq');
+        if (a === 'unlink') { if (!confirm('OK?')) return; await call({ action: 'unlink_customer', account_id: c.acc.id }); }
+        else if (a === 'pick') {
+          const q = prompt({ pt: 'Buscar cliente no QuickBooks (parte do nome):', es: 'Buscar cliente en QuickBooks (parte del nombre):' }[lang()] || 'Search QuickBooks customer (part of the name):', c.acc.trade_name || c.acc.legal_name || '');
+          if (q === null) return;
+          const r = await call({ action: 'customers', q: q.trim() });
+          const lst = r.customers || [];
+          if (!lst.length) return alert({ pt: 'Nenhum cliente encontrado.', es: 'Ningún cliente encontrado.' }[lang()] || 'No customer found.');
+          document.getElementById('pg-qbc')?.remove();
+          const ov = document.createElement('div'); ov.id = 'pg-qbc';
+          ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
+          ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(520px,94vw);max-height:80vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222"><h3 style="margin:0 0 10px;font-size:16px">QuickBooks</h3>'
+            + lst.map((x) => '<button type="button" data-pgqc="' + E(x.id) + '" style="display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#222;cursor:pointer"><b>' + E(x.name) + '</b>' + (x.company && x.company !== x.name ? ' <span style="color:#777">· ' + E(x.company) + '</span>' : '') + (x.email ? '<br><small style="color:#888">' + E(x.email) + '</small>' : '') + '</button>').join('')
+            + '<div style="text-align:right;margin-top:8px"><button type="button" data-pgqc="" style="color:#333;background:#fff;border:1px solid #ccc;border-radius:6px;padding:6px 12px">Cancel</button></div></div>';
+          document.body.appendChild(ov);
+          const cid = await new Promise((ok) => ov.addEventListener('click', (ev) => { const x = ev.target.closest('[data-pgqc]'); if (x) ok(x.getAttribute('data-pgqc')); }));
+          ov.remove();
+          if (!cid) return;
+          await call({ action: 'link_customer', account_id: c.acc.id, customer_id: cid });
+        }
+        await window.pcTaxDocsLoad(c);
+        if (typeof mePersonRender === 'function') mePersonRender();
+      } catch (err) { alert((err && err.message) || String(err)); }
+    }, true);
     document.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-pgp]'); if (!b) return;
       e.preventDefault(); e.stopPropagation();
