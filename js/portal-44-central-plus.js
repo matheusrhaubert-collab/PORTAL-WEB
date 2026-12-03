@@ -1871,11 +1871,16 @@ function cxFlatTable(rows, principal) {
     : '<th class="mp-th-sort' + (st.col === col ? ' is-sorted' : '') + (r ? ' cx-r' : '') + (comFiltro[col] ? ' cx-th-on' : '') + '" data-cx="' + (menu ? 'hmenu' : 'gsort') + '" data-col="' + col + '">'
       + (comFiltro[col] ? '<i class="cx-th-dot"></i>' : '') + cEsc(rot) + ' ' + (st.col === col ? (st.dir < 0 ? '↓' : '↑') : (menu ? '▾' : '↕')) + '</th>';
   const max = principal ? 400 : 200;
+  // ABRIR/FECHAR TODAS AS PASTAS (03/12, Matt: "botão pequeno na esquerda superior")
+  const fksAll = principal ? Array.from(new Set(rows.map(cxFolderKey).filter(Boolean))) : [];
+  const todasFech = fksAll.length && fksAll.every((k) => cxFolderClosed().has(k));
+  const fbAll = !fksAll.length ? '' : '<button type="button" class="cx-fall" data-cx="ftoggleall" title="' + cEsc(cxLang() === 'pt' ? (todasFech ? 'Abrir todas as pastas' : 'Fechar todas as pastas') : cxLang() === 'es' ? (todasFech ? 'Abrir todas las carpetas' : 'Cerrar todas las carpetas') : (todasFech ? 'Expand all folders' : 'Collapse all folders')) + '">' + (todasFech ? '▸' : '▾') + '</button>';
+  const thNum = th('num', cT('c_no')).replace(/^<th[^>]*>/, (m) => m + fbAll);
   return '<div class="cx-inner"><table class="mp-table cx-table' + (principal ? ' cx-main' : '') + '"><thead><tr>'
     + (enx
-      ? th('num', cT('c_no')) + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item')) + th('origem', cT('c_origin'), 0, 1) + th('etapa', cT('c_stage'), 0, 1) + '<th>' + cEsc(odT('next')) + '</th>'
+      ? thNum + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item')) + th('origem', cT('c_origin'), 0, 1) + th('etapa', cT('c_stage'), 0, 1) + '<th>' + cEsc(odT('next')) + '</th>'
         + '<th>' + cEsc(ivT('inv')) + '</th>' + (preco ? '<th class="cx-r">' + cEsc(ivT('tax')) + '</th>' + th('it', ivT('inv_total'), 1) : cxSeller() ? th('v', cT('sale'), 1) : '') + '<th>' + cEsc(odT('pay_col')) + '</th>' + th('upd', cT('c_date'), 0, 1) + '<th></th></tr></thead><tbody>'
-      : th('num', cT('c_no')) + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item'))
+      : thNum + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item'))
         + (preco ? cxPrecoThs(th, soProj) : cxSeller() ? th('v', cT('sale'), 1) : '')
         + th('etapa', cT('c_stage'), 0, 1) + '<th>' + cEsc(odT('next')) + '</th>' + th('upd', cT('c_date'), 0, 1) + '<th></th></tr></thead><tbody>')
     + (() => {
@@ -3043,7 +3048,7 @@ async function cxPayClick(a, b) {
       // 03/12: pedido com invoice no QuickBooks → o pagamento é registrado LÁ (Receive payment) e a baixa
       // volta pela mesma RPC do webhook. Sem invoice no QuickBooks: marca só no portal, como antes.
       if (liga && grupo.some((x) => x.qbo_invoice_id)) {
-        const q = await cxQbCall('qbo-invoice', { action: 'pay', order_ids: grupo.map((x) => x.id), part: a === 'dep' ? 'deposit' : 'auto' });
+        const q = await cxQbCall('qbo-invoice', { action: 'pay', order_ids: grupo.map((x) => x.id), part: a === 'dep' ? 'deposit' : 'full' });
         (q.invoices || []).forEach((inv) => grupo.forEach((x) => {
           if (x.qbo_invoice_id === inv.invoice_id) { x.qbo_balance = inv.balance; if (!(inv.balance > 0)) { if (x.qbo_balance_invoice_id) x.pay_deposit_at = x.pay_deposit_at || new Date().toISOString(); else { x.qbo_paid_at = x.qbo_paid_at || new Date().toISOString(); x.paid_at = x.paid_at || x.qbo_paid_at; } } }
           if (x.qbo_balance_invoice_id === inv.invoice_id) { x.qbo_balance_due = inv.balance; if (!(inv.balance > 0)) { x.qbo_paid_at = x.qbo_paid_at || new Date().toISOString(); x.paid_at = x.paid_at || x.qbo_paid_at; } }
@@ -3236,6 +3241,14 @@ document.addEventListener('click', (e) => {
     e.stopPropagation(); e.preventDefault();
     const id = b.getAttribute('data-id'); const ab = cxOrdOpen();
     if (ab.has(id)) ab.delete(id); else { ab.add(id); const oo = cxState.scope && cxState.scope.orders.find((x) => x.id === id); if (oo && !oo._proj && oo.source_project_id) cxProjCardLoad(oo.source_project_id); }
+    return mpRender();
+  }
+  if (a === 'ftoggleall') {
+    const fc = cxFolderClosed();
+    const ks = Array.from(new Set(cxNetRows().map(cxFolderKey).filter(Boolean)));
+    const fechar = ks.some((k) => !fc.has(k));
+    ks.forEach((k) => { if (fechar) fc.add(k); else fc.delete(k); });
+    cxState.fmenu = null;
     return mpRender();
   }
   if (a === 'ftoggle') {
@@ -3498,7 +3511,8 @@ function cxCss() {
     // faz parte da pasta, tem como deixar a pasta mais evidente"): faixa marrom
     // na esquerda da pasta E dos itens dela, itens recuados com fundo claro, e
     // uma linha grossa fechando a pasta. Item solto não tem faixa nem recuo.
-    '.cx-table tr.cx-frow td{background:#efeeec;border-top:1px solid #dddad4;font-weight:600;color:#6b665e;cursor:pointer;padding-top:6px;padding-bottom:6px}.cx-table tr.cx-frow td b{font-weight:600}.cx-table tr.cx-frow.cx-frow-0 td.cx-fname b{font-weight:500;font-style:italic}.cx-table tr.cx-frow td.cx-fname{position:relative;white-space:nowrap}'
+    '.cx-fall{border:1px solid #d3cfc8;background:#fff;color:#6b665e;border-radius:5px;width:20px;height:20px;padding:0;margin:0 6px 0 0;font-size:11px;line-height:18px;cursor:pointer;vertical-align:middle}.cx-fall:hover{background:#efeeec}'
+    + '.cx-table tr.cx-frow td{background:#efeeec;border-top:1px solid #dddad4;font-weight:600;color:#6b665e;cursor:pointer;padding-top:6px;padding-bottom:6px}.cx-table tr.cx-frow td b{font-weight:600}.cx-table tr.cx-frow.cx-frow-0 td.cx-fname b{font-weight:500;font-style:italic}.cx-table tr.cx-frow td.cx-fname{position:relative;white-space:nowrap}'
     + '.cx-table tr.cx-frow td:first-child{box-shadow:inset 3px 0 0 #bdb9b1}'
     + '.cx-table tr.cx-in td{background:transparent}.cx-table tr.cx-in td:first-child{box-shadow:inset 3px 0 0 #dedbd5}'
     + '.cx-table tr.cx-in.cx-in-last td{border-bottom:1px solid #d3cfc8}.cx-table tr.cx-frow.is-closed td{border-bottom:1px solid #d3cfc8}'
