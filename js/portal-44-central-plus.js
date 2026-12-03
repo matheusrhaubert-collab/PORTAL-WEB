@@ -1944,6 +1944,16 @@ function cxFolderPayHtml(k, ped) {
   } else if (cxAdmin()) h += ' <button type="button" class="cx-mini" data-cx="fpreg" data-k="' + kk + '" title="' + cEsc(fpT('reg')) + '" style="color:#555">✎</button>';
   return '<div class="cx-fpw">' + h + '</div>';
 }
+// somatório de Pago / Saldo no rodapé (03/12, Matt: "somatório aqui") — só pedidos com invoice
+function cxPayTotHtml(rows) {
+  if (cxSeller()) return '';
+  const com = (rows || []).filter((o) => !o._proj && (o.invoice_number || o.qbo_invoice_id));
+  if (!com.length) return '';
+  const tot = com.reduce((t, o) => t + (Number(o._it) || 0), 0);
+  const pago = Math.round(com.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
+  const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
+  return '<div class="cx-fpw"><span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span><span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span></div>';
+}
 function cxFolderPayReg(k) {
   const s = cxState.scope; if (!s || !cxAdmin()) return;
   const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean);
@@ -2124,7 +2134,7 @@ function cxFlatTable(rows, principal) {
           + '</td></tr>'
         // 28/11: projeto aberto = cartão de etapas (antes: cartão do projeto + botão Perdido embaixo)
         + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
-    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 2 : 3) + '"></td><td></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="2"></td><td></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
+    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 2 : 3) + '"></td><td></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="2" class="cx-fpay">' + cxPayTotHtml(rows) + '</td><td></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
 }
 
 // LISTA DA ÁRVORE NO FORMATO DE PASTAS (20/11, Matt: "quando clico aqui o
