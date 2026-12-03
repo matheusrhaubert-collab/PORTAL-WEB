@@ -1014,7 +1014,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
   const fb = (a, rot, ok) => '<button type="button" class="cx-mini' + (ok ? ' cx-mini-ok' : '') + '" data-cx="' + a + '" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('folder_tip', { n: ped.length })) + '">' + cEsc(rot) + ' (' + ped.length + ')</button>';
   const fbtns = !ped.length ? '' : fb('finv', ivT('inv') + (ped.every((o) => o.invoice_number) ? ' ✓' : ''), ped.every((o) => o.invoice_number))
-    + (!CX_INVOICE_MANUAL && cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
+    + (cxAdmin() && s0.qbo && s0.qbo.connected ? fb('fqb', 'QB' + (ped.every((o) => o.qbo_invoice_id) ? ' ✓' : ''), ped.every((o) => o.qbo_invoice_id)) : '');
   const semPasta = cxSemPasta(k);
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
   const fechada = cxFolderClosed().has(k);
@@ -2500,7 +2500,7 @@ function cxInvBtns(o) {
     + (cxPodePagar(o) && !o.paid_at ? b('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? b('paylink', ivT('pay'), ' cx-mini-pay') : '') + (cxAdmin() ? b('setlink', o.payment_link ? '✎ Link' : ivT('link')) : '')
     + (o.receipt_path ? b('rcptview', ivT('rcpt_ok'), ' cx-mini-ok') : '') + (!o.paid_at && !cxSeller() ? b('rcpt', o.receipt_path ? '↻' : ivT('rcpt')) : '')
     // QuickBooks: admin cria a invoice lá e o link volta pro botão Pagar; pago = selo
-    + (!CX_INVOICE_MANUAL && cxAdmin() && s.qbo && s.qbo.connected ? b('qbinv', o.qbo_invoice_id ? 'QB ✓' : 'QB', o.qbo_invoice_id ? ' cx-mini-ok' : '') : '')
+    + (cxAdmin() && s.qbo && s.qbo.connected ? b('qbinv', o.qbo_invoice_id ? 'QB ✓' : 'QB', o.qbo_invoice_id ? ' cx-mini-ok' : '') : '')
     + (o.qbo_paid_at ? '<span class="cx-paid" title="QuickBooks">' + cEsc(qbT('paid')) + '</span>'
       : (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005
         ? '<span class="cx-paid cx-paid-p" title="QuickBooks">' + cEsc(qbT('partial', { v: cMoney(o.qbo_balance) })) + '</span>' : ''))
@@ -2585,15 +2585,17 @@ async function cxQbAction(a, b) {
     if (!ped.length) return;
     const lojas = Array.from(new Set(ped.map((o) => o.account_id || '')));
     if (lojas.length !== 1 || !lojas[0]) return alert(qbT('one_store'));
-    if (CX_INVOICE_MANUAL) return alert(ivT('man_off'));
-    // a invoice do portal primeiro (congela tax/total e dá o número INV-…)
-    const st = await supabaseClient.rpc('order_stamp_invoice', { p_orders: ped.map((o) => o.id) });
-    if (st.error) throw st.error;
-    ((st.data && st.data.orders) || []).forEach((r) => { const o = s.orders.find((x) => x.id === r.id); if (o) { Object.assign(o, r, { invoice_number: st.data.invoice_number }); cxCalcTax(o, s); } });
-    const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : o._it) || 0), 0);
+    // 02/12: com invoice MANUAL a numeração é do QuickBooks — não emite a invoice do portal antes
+    if (!CX_INVOICE_MANUAL) {
+      // a invoice do portal primeiro (congela tax/total e dá o número INV-…)
+      const st = await supabaseClient.rpc('order_stamp_invoice', { p_orders: ped.map((o) => o.id) });
+      if (st.error) throw st.error;
+      ((st.data && st.data.orders) || []).forEach((r) => { const o = s.orders.find((x) => x.id === r.id); if (o) { Object.assign(o, r, { invoice_number: st.data.invoice_number }); cxCalcTax(o, s); } });
+    }
+    const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : (CX_INVOICE_MANUAL ? o._n : o._it)) || 0), 0);
     if (!ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
     const r = await cxQbCall('qbo-invoice', { order_ids: ped.map((o) => o.id) });
-    ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
+    ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number && !o.invoice_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
     cxSel().clear();
     mpRender();
     const linhas = [qbT(r.existing ? 'done_old' : 'done_new', { d: r.doc_number || r.invoice_id, t: cMoney(r.total) })];
