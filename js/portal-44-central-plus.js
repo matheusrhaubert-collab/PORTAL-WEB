@@ -1932,16 +1932,17 @@ function cxFolderPayHtml(k, ped) {
   const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
   const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
   const kk = cEsc(k);
+  // 03/12 (Matt: "alinha, deixa tudo sempre alinhado"): grade fixa — Pago | Saldo | botão, iguais em todas as pastas
   let h = saldo <= 0.005
-    ? '<span class="cx-pg cx-pg-ok">' + cEsc(fpT('all')) + '</span>'
-    : '<span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span> <span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span>';
+    ? '<span class="cx-fpv cx-fpall"><span class="cx-pg cx-pg-ok">' + cEsc(fpT('all')) + '</span></span>'
+    : '<span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span><span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span>';
   const o0 = ped[0];
   if (saldo > 0.005) {
     if (cxAdmin()) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="fpreg" data-k="' + kk + '">' + cEsc(fpT('reg')) + '</button>';
     else if (cxPodePagar(o0)) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="payopen" data-id="' + cEsc(o0.id) + '">' + cEsc(fpT('pay')) + '</button>';
     else { const lk = (ped.find((o) => o.payment_link) || {}).payment_link; if (lk) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="paylink" data-id="' + cEsc((ped.find((o) => o.payment_link) || o0).id) + '">' + cEsc(fpT('pay')) + '</button>'; }
   } else if (cxAdmin()) h += ' <button type="button" class="cx-mini" data-cx="fpreg" data-k="' + kk + '" title="' + cEsc(fpT('reg')) + '" style="color:#555">✎</button>';
-  return h;
+  return '<div class="cx-fpw">' + h + '</div>';
 }
 function cxFolderPayReg(k) {
   const s = cxState.scope; if (!s || !cxAdmin()) return;
@@ -2061,6 +2062,8 @@ function cxFlatTable(rows, principal) {
   const max = principal ? 400 : 200;
   // ABRIR/FECHAR TODAS AS PASTAS (03/12, Matt: "botão pequeno na esquerda superior")
   const fksAll = principal ? Array.from(new Set(rows.map(cxFolderKey).filter(Boolean))) : [];
+  // 03/12 (Matt: "abre sempre com as pastas fechadas"): pasta que aparece pela 1ª vez nesta tela nasce fechada
+  { const vistas = cxState.foldSeen || (cxState.foldSeen = new Set()); fksAll.forEach((k) => { if (!vistas.has(k)) { vistas.add(k); cxFolderClosed().add(k); } }); }
   const todasFech = fksAll.length && fksAll.every((k) => cxFolderClosed().has(k));
   const fbAll = !fksAll.length ? '' : '<button type="button" class="cx-fall" data-cx="ftoggleall" title="' + cEsc(cxLang() === 'pt' ? (todasFech ? 'Abrir todas as pastas' : 'Fechar todas as pastas') : cxLang() === 'es' ? (todasFech ? 'Abrir todas las carpetas' : 'Cerrar todas las carpetas') : (todasFech ? 'Expand all folders' : 'Collapse all folders')) + '">' + (todasFech ? '▸' : '▾') + '</button>';
   const thNum = th('num', cT('c_no')).replace(/^<th[^>]*>/, (m) => m + fbAll);
@@ -3880,7 +3883,7 @@ function cxCss() {
       + 'table.cx-main td.cx-stcell>.mp-chip:first-child{min-width:104px!important}table.cx-main td.cx-stcell .mp-pack-bar{width:26px!important;min-width:0!important}table.cx-main td.cx-stcell .mp-chip+.mp-chip{margin-left:4px}'
       + 'table.cx-main td.cx-store{max-width:80px!important}table.cx-main td.cx-quem{max-width:72px!important}table.cx-main td.cx-item{max-width:160px!important}'
       + 'table.cx-main .cx-pg{font-size:10.5px;padding-left:6px;padding-right:6px}table.cx-main .cx-mini{padding:2px 5px}table.cx-main .cx-orig{font-size:9.5px;padding:1px 5px}'
-      + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpv{color:#2f6f4f}td.cx-fpay .cx-fpd{color:#9a5b12;margin-left:6px}td.cx-fpay .cx-mini{margin-left:6px}'
+      + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpw{display:grid;grid-template-columns:108px 128px max-content;align-items:center;column-gap:8px}td.cx-fpay .cx-fpv{color:#2f6f4f;text-align:right;font-variant-numeric:tabular-nums}td.cx-fpay .cx-fpd{color:#9a5b12}td.cx-fpay .cx-fpall{grid-column:1 / span 2;text-align:left}td.cx-fpay .cx-mini{margin:0;justify-self:start}'
   ].join('\n');
   document.head.appendChild(st);
 }
