@@ -100,7 +100,7 @@ window.LEGNO_ORDER_TERMS = {
     let d = null;
     try { const r = await supabaseClient.rpc('order_terms_parties', { p_user: owner || null }); if (!r.error) d = r.data; } catch (e) { /* sem a 335 */ }
     d = d || {};
-    return { seller: d.seller || { legal_name: 'Legno Cabinets LLC' }, buyer: d.buyer || null };
+    return { seller: d.seller || { legal_name: 'Legno Cabinets Corp' }, buyer: d.buyer || null };
   }
   function linhasParte(x) {
     if (!x) return [];
