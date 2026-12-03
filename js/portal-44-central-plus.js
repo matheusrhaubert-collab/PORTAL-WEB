@@ -961,6 +961,14 @@ function cxCalcTax(o, s) {
 // QuickBooks"). Com invoice no QuickBooks = o tax que o QuickBooks calculou (gravado no pedido pela
 // qbo-invoice / 372). Sem invoice lá ainda = estimativa do portal, marcada "est." (vira o valor do
 // QuickBooks quando a invoice nasce; se diferir, vale o do QuickBooks).
+// VALOR BASE antes do tax (03/12, Matt: "preciso valor base aqui antes do tax")
+function cxBase(o) {
+  if (!o || o._proj) return null;
+  if (o._it != null) return Number(o._it) - (Number(o._tx) || 0);
+  return o._n != null ? Number(o._n) : null;
+}
+function cxBaseSum(itens) { return itens.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0); }
+function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es: 'Valor base' })[cxLang()] || 'Base amount') + '</th>'; }
 function cxTaxCell(o) {
   if (!o || o._proj) return '—';
   const v = o._tx;
@@ -1069,7 +1077,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
     + ' <span class="cx-fquem">' + cEsc(String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]) + '</span>'
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2"></td><td class="cx-fend">' + dots + '</td></tr>'
+    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2"></td><td class="cx-fend">' + dots + '</td></tr>'
       : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
@@ -1206,6 +1214,30 @@ async function cxFolderAction(v, k) {
   }
   let lista;
   try { lista = await cxFolderProjects(itens); } catch (e) { alert((e && e.message) || String(e)); return; }
+  // PASTA SÓ DE PEDIDOS (PROMOB, orders.client_folder — 03/12, Matt: "não dá simplesmente pra deletar a pasta"):
+  // excluir = desfazer a pasta (os pedidos vão pra "Sem pasta", nada é apagado); renomear = troca o nome nos pedidos.
+  const ordFol = itens.filter((o) => !o._proj && o.client_folder === nome);
+  if (ordFol.length && !lista.length && (v === 'delete' || v === 'rename')) {
+    const L = cxLang();
+    let novo = null;
+    if (v === 'delete') {
+      const q = { pt: 'Excluir a pasta "{p}"?\n\nOs {n} pedido(s) dela vão pra "Sem pasta". Nenhum pedido é apagado.', es: '¿Eliminar la carpeta "{p}"?\n\nSus {n} pedido(s) pasan a "Sin carpeta". No se borra ningún pedido.' }[L] || 'Delete folder "{p}"?\n\nIts {n} order(s) go to "No folder". No order is deleted.';
+      if (!confirm(q.replace('{p}', nome).replace('{n}', ordFol.length))) return;
+    } else {
+      const r = prompt(typeof I18n !== 'undefined' ? I18n.t('fav.folder_rename_prompt') : 'New folder name', nome);
+      if (r === null) return;
+      novo = r.trim().slice(0, 80);
+      if (!novo || novo === nome) return;
+    }
+    try {
+      const ids = ordFol.map((o) => o.id);
+      const { data, error } = await supabaseClient.from('orders').update({ client_folder: novo }).in('id', ids).select('id');
+      if (error) throw error;
+      if (!data || data.length < ids.length) throw new Error(({ pt: 'Só {a} de {b} pedido(s) foram alterados (permissão).', es: 'Solo {a} de {b} pedido(s) se cambiaron (permiso).' }[L] || 'Only {a} of {b} order(s) changed (permission).').replace('{a}', (data || []).length).replace('{b}', ids.length));
+    } catch (e) { alert((e && e.message) || String(e)); }
+    cxState.fmenu = null; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
+    return;
+  }
   if (v === 'rename') { await renameProjectFolder(nome, lista); cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); return; }
   if (v === 'delete') return deleteProjectFolder(nome, lista);
   if (v === 'prices') { if (window.LegnoAtualizaPrecos) window.LegnoAtualizaPrecos.abrir(lista, nome); return; }
@@ -1839,7 +1871,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
     + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + '</td>'
     + '<td>' + inv + '</td>'
-    + (preco ? '<td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
+    + (preco ? '<td class="cx-r">' + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
     + '<td class="cx-r"><button type="button" class="cx-more' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button></td></tr>';
   if (!aberto) return linha;
@@ -1882,7 +1914,7 @@ function cxFlatTable(rows, principal) {
   return '<div class="cx-inner"><table class="mp-table cx-table' + (principal ? ' cx-main' : '') + '"><thead><tr>'
     + (enx
       ? thNum + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item')) + th('origem', cT('c_origin'), 0, 1) + th('etapa', cT('c_stage'), 0, 1) + '<th>' + cEsc(odT('next')) + '</th>'
-        + '<th>' + cEsc(ivT('inv')) + '</th>' + (preco ? '<th class="cx-r">' + cEsc(ivT('tax')) + '</th>' + th('it', ivT('inv_total'), 1) : cxSeller() ? th('v', cT('sale'), 1) : '') + '<th>' + cEsc(odT('pay_col')) + '</th>' + th('upd', cT('c_date'), 0, 1) + '<th></th></tr></thead><tbody>'
+        + '<th>' + cEsc(ivT('inv')) + '</th>' + (preco ? cxBaseTh() + '<th class="cx-r">' + cEsc(ivT('tax')) + '</th>' + th('it', ivT('inv_total'), 1) : cxSeller() ? th('v', cT('sale'), 1) : '') + '<th>' + cEsc(odT('pay_col')) + '</th>' + th('upd', cT('c_date'), 0, 1) + '<th></th></tr></thead><tbody>'
       : thNum + th('loja', cT('c_store')) + th('quem', cT('col_seller'), 0, 1) + th('nome', cT('c_item'))
         + (preco ? cxPrecoThs(th, soProj) : cxSeller() ? th('v', cT('sale'), 1) : '')
         + th('etapa', cT('c_stage'), 0, 1) + '<th>' + cEsc(odT('next')) + '</th>' + th('upd', cT('c_date'), 0, 1) + '<th></th></tr></thead><tbody>')
@@ -1936,7 +1968,7 @@ function cxFlatTable(rows, principal) {
           + '</td></tr>'
         // 28/11: projeto aberto = cartão de etapas (antes: cartão do projeto + botão Perdido embaixo)
         + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
-    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 3 : 4) + '"></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="3"></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
+    }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 3 : 4) + '"></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="3"></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
 }
 
 // LISTA DA ÁRVORE NO FORMATO DE PASTAS (20/11, Matt: "quando clico aqui o

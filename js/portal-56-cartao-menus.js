@@ -368,7 +368,13 @@ button.cu-tut:hover{background:#f6f2ec;border-color:#b8ac9c}
     const b = e.target.closest && e.target.closest('[data-cu-tut]'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
     const tit = { pt: 'Central de Pedidos — como funciona', en: 'Order Center — how it works', es: 'Central de Pedidos — cómo funciona' }[lang()] || 'Order Center — how it works';
-    if (window.LegnoBoasVindas && LegnoBoasVindas.abreVideoCentral) LegnoBoasVindas.abreVideoCentral(tit);
+    // 03/12 (Matt: "esse botão não funciona"): mostra que está carregando e avisa se o vídeo não abrir
+    const falha = { pt: 'Não consegui abrir o vídeo agora. Tente de novo em alguns segundos.', en: 'Could not open the video right now. Please try again in a few seconds.', es: 'No pude abrir el video ahora. Intenta de nuevo en unos segundos.' }[lang()] || 'Could not open the video right now.';
+    if (!(window.LegnoBoasVindas && LegnoBoasVindas.abreVideoCentral)) { alert(falha); return; }
+    if (b.dataset.busy) return;
+    b.dataset.busy = '1'; b.style.opacity = '.6'; b.style.cursor = 'wait';
+    Promise.resolve(LegnoBoasVindas.abreVideoCentral(tit)).then((ok) => { if (ok === false) alert(falha); }, () => alert(falha))
+      .then(() => { delete b.dataset.busy; b.style.opacity = ''; b.style.cursor = ''; });
   });
   window.addEventListener('resize', fecha);
   document.addEventListener('scroll', (e) => { const p = document.getElementById('lcm-pop'); if (p && !p.contains(e.target)) fecha(); }, true);
