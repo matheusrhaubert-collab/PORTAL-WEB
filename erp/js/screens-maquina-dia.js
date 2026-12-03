@@ -77,43 +77,54 @@ MAQD.load = async function (params) {
 };
 
 // eventos → chapas cortadas, etiquetas, alarmes (na ordem do relógio da máquina)
+// 02/12 (Matt: "cortamos umas 30 chapas, esses números estão errados"): a CHAPA
+// passou a ser contada pela SERRA, não pelo CompleteBoardId. CurrentMachiningId
+// = tira em corte dentro da chapa (0 -> 1 -> 2 ... -> 0); cada volta pro 0 = uma
+// chapa (ou retalho) que passou inteira pela serra. Em 02/12 o operador andou na
+// lista o dia todo (3 -> 0 -> 4 -> 5 -> 13 -> ... -> 35) e o CompleteBoardId dava
+// 58 "chapas"; a serra deu 41 voltas. O CompleteBoardId só serve pra dizer QUAL
+// chapa foi: o 1º a -> b (subida de até 6) logo depois da volta (até 2 min).
 MAQD.calcula = function (evs) {
-  let arq = null, etqDesde = 0, semArq = [], trabalhou = false;
+  let arq = null, arqEm = null, semArq = [], ciclo = null, espera = null;
   const chapas = [], etq = [], alarmes = [], navegacao = [];
   evs.forEach(function (e) {
     if (e.tipo === 'plano') {
-      arq = MAQD.lerArquivo(e.detalhe);
-      semArq.forEach(function (c) { c.arq = arq; c.deduzido = true; });
+      arq = MAQD.lerArquivo(e.detalhe); arqEm = e.event_at;
+      semArq.forEach(function (c) { c.arq = arq; c.arqEm = arqEm; c.deduzido = true; });
       semArq = [];
       return;
     }
-    if (e.tipo === 'etiqueta') { const p = /paginas=(\d+)/.exec(e.detalhe || ''); const n = p ? Math.max(1, Number(p[1])) : 1; etq.push({ t: e.event_at, n: n }); etqDesde += n; return; }
+    if (e.tipo === 'etiqueta') { const p = /paginas=(\d+)/.exec(e.detalhe || ''); const n = p ? Math.max(1, Number(p[1])) : 1; etq.push({ t: e.event_at, n: n }); if (ciclo) ciclo.etq += n; return; }
     if (e.tipo === 'alarme') {
       const m = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)\s+(.*)$/.exec(e.detalhe || '');
       const t = m ? new Date(m[1].replace(' ', 'T')) : null;
       alarmes.push({ t: t && !isNaN(t.getTime()) ? t.toISOString() : e.event_at, txt: m ? m[2] : (e.detalhe || '') });
       return;
     }
-    const m = /CompleteBoardId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
     const mq = /CurrentMachiningId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
-    if (!m) { if (mq) trabalhou = true; return; }
-    const a = Number(m[1]), b = Number(m[2]);
-    // CHAPA CORTADA DE VERDADE (01/12, Matt: "ele pode ter selecionado mas
-    // cortado não"): a serra trabalhou desde a chapa anterior
-    // (CurrentMachiningId mexeu — 0 -> 1 -> 2 -> 3 -> 0) OU saiu etiqueta.
-    // Só o CompleteBoardId subindo, sem serra e sem etiqueta, é o operador
-    // andando na lista (ex.: 18:19..18:27 de 01/12, 34 -> 39 em 8 min).
-    const cortou = trabalhou || etqDesde > 0 || (mq && Number(mq[1]) > 0);
-    if (b > a && b - a <= 6 && cortou) {
-      for (let n = a + 1; n <= b; n++) {
-        const c = { t: e.event_at, painel: n, arq: arq, etq: (b - a === 1) ? etqDesde : null };
+    const m = /CompleteBoardId:\s*(\d+)\s*->\s*(\d+)/.exec(e.detalhe || '');
+    if (mq) {
+      const b = Number(mq[2]);
+      if (b > 0) {
+        if (!ciclo) ciclo = { ini: e.event_at, tiras: b, etq: 0 };
+        else ciclo.tiras = Math.max(ciclo.tiras, b);
+      } else if (ciclo) {
+        const c = { t: e.event_at, ini: ciclo.ini, tiras: ciclo.tiras, painel: null, arq: arq, arqEm: arqEm, etq: ciclo.etq };
         chapas.push(c);
         if (!arq) semArq.push(c);
+        espera = c; ciclo = null;
       }
-    } else { navegacao.push({ t: e.event_at, a: a, b: b }); if (!(b > a && b - a <= 6)) semArq = []; }
-    etqDesde = 0; trabalhou = false;
+    }
+    if (m) {
+      const a = Number(m[1]), b = Number(m[2]);
+      if (espera && b > a && b - a <= 6 && new Date(e.event_at) - new Date(espera.t) <= 120000) espera.painel = b;
+      else navegacao.push({ t: e.event_at, a: a, b: b });
+      espera = null;
+    }
   });
-  // o mesmo alarme pode chegar de novo (arquivo relido): fica um por horário+texto
+  // arquivo antigo (> 12 h antes da chapa): a máquina não avisou o arquivo novo
+  // (monitor só vê arquivo que ENTRA na pasta CUTTING) -> não casa com plano nenhum
+  chapas.forEach(function (c) { c.arqVelho = !!(c.arq && c.arqEm && new Date(c.t) - new Date(c.arqEm) > 12 * 3600000); });
   const vistoAl = {};
   const alUnicos = alarmes.filter(function (a) { const k = a.t + '|' + a.txt; if (vistoAl[k]) return false; vistoAl[k] = true; return true; });
   return { chapas: chapas, etq: etq, alarmes: alUnicos, navegacao: navegacao };
@@ -124,7 +135,7 @@ MAQD._planos = {};
 MAQD.casaComPlano = async function (chapas) {
   const erp = LOTES.erp();
   const chaves = {};
-  chapas.forEach(function (c) { if (c.arq && c.arq.code) chaves[c.arq.code + '|' + c.arq.version] = c.arq; });
+  chapas.forEach(function (c) { if (c.arq && c.arq.code && !c.arqVelho) chaves[c.arq.code + '|' + c.arq.version] = c.arq; });
   for (const k of Object.keys(chaves)) {
     if (MAQD._planos[k]) continue;
     try {
@@ -147,7 +158,7 @@ MAQD.casaComPlano = async function (chapas) {
   chapas.forEach(function (c) {
     c.sheet = null;
     const pl = c.arq && c.arq.code ? MAQD._planos[c.arq.code + '|' + c.arq.version] : null;
-    if (!pl) return;
+    if (!pl || c.arqVelho || c.painel == null) return;
     c.batch = pl.batch; c.planId = pl.planId;
     const mat = pl.porMat[MAQD.norm(c.arq.material)];
     const s = mat && mat[c.painel];
@@ -167,11 +178,8 @@ MAQD.resumos = function (d) {
   d.chapas.forEach(function (c) {
     const r = dia(MAQD.diaDe(c.t)); const h = new Date(c.t).getHours();
     const tipo = c.sheet ? c.tipo : 'nao';
-    const chave = (c.arq ? c.arq.path : '?') + '#' + c.painel;
-    c.repetida = !!vistos[chave]; vistos[chave] = true;
+    c.repetida = false; // contada pela serra: passou de novo = cortou de novo
     r.chapas.push(c);
-    // mesma chapa do mesmo arquivo de novo (operador voltou na lista): aparece na lista, não soma
-    if (c.repetida) { r.repetidas++; return; }
     r[tipo]++; r.pecas += c.pecas || 0; r.oc += c.oc || 0;
     (r.porHora[h] = r.porHora[h] || { inteira: 0, retalho: 0, nao: 0 })[tipo]++;
     if (!r.primeira || c.t < r.primeira) r.primeira = c.t;
@@ -205,9 +213,9 @@ MAQD.render = function (params, x) {
   const total = r.inteira + r.retalho + r.nao;
   const ident = r.inteira + r.retalho;
   const kpis = '<div class="erp-grid erp-grid-4 mqd-kpis">' +
-    UI.kpi('Chapas inteiras', '<span class="mqd-dot" style="background:' + MAQD.COR.inteira + '"></span>' + r.inteira, (total ? total + ' chapas no total' : 'nenhuma chapa') + (r.repetidas ? ' · ' + r.repetidas + ' repetida(s) fora da conta' : '')) +
-    UI.kpi('Retalhos usados', '<span class="mqd-dot" style="background:' + MAQD.COR.retalho + '"></span>' + r.retalho, r.nao ? r.nao + ' chapa(s) sem plano identificado' : 'retalho do estoque cortado como chapa') +
-    UI.kpi('Peças cortadas', String(r.pecas), 'sem contar retalhos gerados') +
+    UI.kpi('Chapas cortadas', String(total), total ? 'voltas completas da serra (chapa ou retalho)' : 'nenhuma chapa') +
+    UI.kpi('Inteiras / retalhos', '<span class="mqd-dot" style="background:' + MAQD.COR.inteira + '"></span>' + r.inteira + ' / <span class="mqd-dot" style="background:' + MAQD.COR.retalho + '"></span>' + r.retalho, r.nao ? r.nao + ' sem plano identificado (arquivo da máquina não informado)' : 'pelo plano de corte do ERP') +
+    UI.kpi('Peças cortadas', ident ? String(r.pecas) : '—', r.nao ? 'só das chapas identificadas no plano' : 'sem contar retalhos gerados') +
     UI.kpi('Retalhos gerados', String(r.oc), 'sobras que viraram estoque (OC)') +
     UI.kpi('Etiquetas impressas', String(r.etq), 'peças + retalhos gerados' + (r.pecas + r.oc ? ' · esperado ' + (r.pecas + r.oc) : '')) +
     UI.kpi('Primeira / última chapa', hora(r.primeira) + ' – ' + hora(r.ultima), r.primeira ? MAQD._horasAtivas(r) + ' com corte' : '—') +
@@ -216,17 +224,17 @@ MAQD.render = function (params, x) {
     '</div>';
   const lista = r.chapas.slice().reverse().map(function (c) {
     const lote = c.batch ? '<a href="#/lotes/' + UI.esc(c.batch.id) + '">' + UI.esc(c.batch.code) + '</a> v' + c.arq.version
-      : (c.arq && c.arq.code ? UI.esc(c.arq.code) + ' v' + c.arq.version : '?');
+      : (c.arq && c.arq.code && !c.arqVelho ? UI.esc(c.arq.code) + ' v' + c.arq.version : '?');
     const tipo = c.sheet
       ? '<span class="mqd-dot" style="background:' + MAQD.COR[c.tipo] + '"></span>' + (c.tipo === 'retalho' ? 'Retalho' : 'Chapa inteira')
       : '<span class="erp-muted">não achei no plano</span>';
-    return '<tr><td>' + hora(c.t) + '</td><td>' + lote + '</td><td>' + UI.esc(c.arq ? c.arq.material : '—') + (c.deduzido ? ' <span class="erp-muted erp-small" title="O monitor foi ligado com este arquivo já aberto: deduzido pelo próximo arquivo">(deduzido)</span>' : '') + '</td>' +
-      '<td class="mqd-r">' + c.painel + '</td><td>' + tipo + (c.repetida ? ' <span class="erp-pill erp-pill-warn" title="Mesma chapa do mesmo arquivo de novo (operador voltou na lista). Não soma nos totais.">de novo</span>' : '') + '</td>' +
+    return '<tr><td>' + hora(c.t) + '</td><td>' + lote + '</td><td>' + (c.arqVelho ? '<span class="erp-muted" title="A máquina não avisou arquivo novo; o último foi de ' + UI.esc(new Date(c.arqEm).toLocaleString('pt-BR')) + '">não informado</span>' : UI.esc(c.arq ? c.arq.material : '—')) + (c.deduzido ? ' <span class="erp-muted erp-small" title="O monitor foi ligado com este arquivo já aberto: deduzido pelo próximo arquivo">(deduzido)</span>' : '') + '</td>' +
+      '<td class="mqd-r">' + (c.painel == null ? '—' : c.painel) + '</td><td class="mqd-r">' + c.tiras + '</td><td>' + tipo + (c.repetida ? ' <span class="erp-pill erp-pill-warn" title="Mesma chapa do mesmo arquivo de novo (operador voltou na lista). Não soma nos totais.">de novo</span>' : '') + '</td>' +
       '<td class="mqd-r">' + (c.medida || '—') + '</td><td class="mqd-r">' + (c.sheet ? c.pecas : '—') + '</td><td class="mqd-r">' + (c.sheet ? c.oc : '—') + '</td>' +
       '<td class="mqd-r">' + MAQD._etqCel(c) + '</td></tr>';
   }).join('');
   const tabela = r.chapas.length
-    ? '<div class="mqd-scroll"><table class="erp-table mqd-t"><thead><tr><th>Hora</th><th>Lote</th><th>Material (arquivo)</th><th class="mqd-r">Chapa nº</th><th>Tipo</th><th class="mqd-r">Medida (mm)</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r" title="Etiquetas impressas desde a chapa anterior / esperado (peças + retalhos gerados)">Etiquetas</th></tr></thead><tbody>' + lista + '</tbody></table></div>'
+    ? '<div class="mqd-scroll"><table class="erp-table mqd-t"><thead><tr><th>Hora</th><th>Lote</th><th>Material (arquivo)</th><th class="mqd-r">Chapa nº</th><th class="mqd-r" title="Tiras cortadas nesta passada da serra">Tiras</th><th>Tipo</th><th class="mqd-r">Medida (mm)</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r" title="Etiquetas impressas desde a chapa anterior / esperado (peças + retalhos gerados)">Etiquetas</th></tr></thead><tbody>' + lista + '</tbody></table></div>'
     : '<div class="erp-empty" style="padding:20px">Nenhuma chapa cortada neste dia.</div>';
   const alarmes = d.alarmes.filter(function (a) { return MAQD.diaDe(a.t) === x.dia; });
   const tabAl = alarmes.length ? '<table class="erp-table mqd-t"><tbody>' + alarmes.map(function (a) {

@@ -1177,7 +1177,10 @@ function pcEl() {
         ov.style.display = 'none'; return;
       }
       if (e.target.closest('[data-pc="save"]')) mePersonSave();
+      const bd = e.target.closest('[data-pcdoc]');
+      if (bd) pcTaxDocAction(bd.getAttribute('data-pcdoc'), bd.getAttribute('data-id'));
     });
+    ov.addEventListener('change', (e) => { if (e.target && e.target.id === 'pc-taxfile' && e.target.files && e.target.files[0]) pcTaxDocUpload(e.target.files[0]); });
     const suja = (e) => { if (meState.pc && e.target.closest('.pc-box')) meState.pc.dirty = true; };
     ov.addEventListener('input', suja); ov.addEventListener('change', suja);
     document.body.appendChild(ov);
@@ -1210,11 +1213,94 @@ async function mePersonOpen(arg) {
     } else if (p.account_id) {
       const a = await supabaseClient.from('accounts').select('*').eq('id', p.account_id).maybeSingle();
       if (a.error) c.err = a.error.message; else c.acc = a.data;
+      await pcTaxDocsLoad(c);
     }
   } catch (e) { c.err = (e && e.message) || String(e); }
   // aceite da Política de Privacidade (23/11, migration 337) — só leitura na ficha
   try { if (window.LegnoDataTerms && !p.is_admin) c.dt = await window.LegnoDataTerms.statusDe(userId); } catch (eDt) { c.dt = null; }
   if (meState.pc === c) mePersonRender();
+}
+// CERTIFICADO DE TAX EXEMPTION NA FICHA DA EMPRESA (02/12, Matt: "quero o documento e validade no
+// cadastro de cada empresa no portal" — o QuickBooks decide o tax da invoice; a isenção é passada pra lá
+// à mão). Documento em account_documents (kind tax_exempt, bucket privado account-docs, migration 306);
+// validar/recusar = RPC admin_set_tax_exempt (307), que também atualiza a validade da loja.
+const PCTX_TXT = {
+  pt: { cert: 'Certificado (documento)', none: 'Nenhum certificado enviado.', open: 'Abrir', ok: 'Validar com a validade acima', no: 'Recusar', up: '+ Enviar certificado (PDF ou foto)', st_pending: 'Em conferência', st_valid: 'Válido', st_rejected: 'Recusado', st_expired: 'Vencido', st_superseded: 'Substituído', until: 'válido até {d}', qb: 'Depois de validar, marque a isenção no cliente do QuickBooks: é o QuickBooks que decide o tax da invoice.', need_until: 'Preencha a Validade (campo acima) antes de validar.', why: 'Motivo da recusa:', big: 'Arquivo maior que 20 MB.', type: 'Envie PDF, JPG, PNG ou WEBP.', sent: 'Certificado enviado. A fábrica confere e valida.' },
+  en: { cert: 'Certificate (document)', none: 'No certificate uploaded.', open: 'Open', ok: 'Validate with the date above', no: 'Reject', up: '+ Upload certificate (PDF or photo)', st_pending: 'Under review', st_valid: 'Valid', st_rejected: 'Rejected', st_expired: 'Expired', st_superseded: 'Replaced', until: 'valid until {d}', qb: 'After validating, mark the exemption on the QuickBooks customer: QuickBooks decides the invoice tax.', need_until: 'Fill in Valid until (field above) before validating.', why: 'Reason for rejecting:', big: 'File larger than 20 MB.', type: 'Upload a PDF, JPG, PNG or WEBP.', sent: 'Certificate uploaded. The factory will review it.' },
+  es: { cert: 'Certificado (documento)', none: 'Ningún certificado enviado.', open: 'Abrir', ok: 'Validar con la fecha de arriba', no: 'Rechazar', up: '+ Enviar certificado (PDF o foto)', st_pending: 'En revisión', st_valid: 'Válido', st_rejected: 'Rechazado', st_expired: 'Vencido', st_superseded: 'Reemplazado', until: 'válido hasta {d}', qb: 'Después de validar, marque la exención en el cliente de QuickBooks: QuickBooks decide el tax de la factura.', need_until: 'Complete la Validez (campo de arriba) antes de validar.', why: 'Motivo del rechazo:', big: 'Archivo de más de 20 MB.', type: 'Envíe PDF, JPG, PNG o WEBP.', sent: 'Certificado enviado. La fábrica lo revisa.' }
+};
+function pctxT(k, v) { const L = PCTX_TXT[meLang()] || PCTX_TXT.en; let t = L[k] || PCTX_TXT.en[k] || k; Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x]); }); return t; }
+async function pcTaxDocsLoad(c) {
+  c.docs = [];
+  if (!c.acc) return;
+  try {
+    const r = await supabaseClient.from('account_documents').select('id, name, storage_path, status, valid_until, created_at, review_note')
+      .eq('account_id', c.acc.id).eq('kind', 'tax_exempt').order('created_at', { ascending: false }).limit(6);
+    if (!r.error) c.docs = r.data || [];
+  } catch (e) { /* sem a 306 */ }
+}
+function pcTaxDocsHtml(c, fab) {
+  const docs = c.docs || [];
+  const cor = { valid: '#23793c', pending: '#8a5a00', rejected: '#9a2b1e', expired: '#9a2b1e', superseded: '#888' };
+  const lin = docs.map((d) => '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #eee">'
+    + '<span style="flex:1;min-width:180px">📄 ' + mEsc(d.name || 'certificate') + ' <small style="color:#888">' + mEsc(new Date(d.created_at).toLocaleDateString()) + '</small></span>'
+    + '<b style="color:' + (cor[d.status] || '#555') + '">' + mEsc(pctxT('st_' + d.status)) + (d.valid_until ? ' · ' + mEsc(pctxT('until', { d: d.valid_until })) : '') + '</b>'
+    + '<button type="button" class="secondary" data-pcdoc="open" data-id="' + mEsc(d.id) + '">' + mEsc(pctxT('open')) + '</button>'
+    + (fab && (d.status === 'pending' || d.status === 'rejected' || d.status === 'expired') ? '<button type="button" data-pcdoc="ok" data-id="' + mEsc(d.id) + '">' + mEsc(pctxT('ok')) + '</button>' : '')
+    + (fab && (d.status === 'pending' || d.status === 'valid') ? '<button type="button" class="secondary" data-pcdoc="no" data-id="' + mEsc(d.id) + '">' + mEsc(pctxT('no')) + '</button>' : '')
+    + (d.review_note ? '<small style="flex-basis:100%;color:#9a2b1e">' + mEsc(d.review_note) + '</small>' : '')
+    + '</div>').join('');
+  return '<div style="margin:6px 0 4px"><b style="font-size:13px">' + mEsc(pctxT('cert')) + '</b>'
+    + (lin || '<p class="hint" style="margin:4px 0">' + mEsc(pctxT('none')) + '</p>')
+    + '<label class="secondary" style="display:inline-block;margin-top:6px;cursor:pointer;padding:6px 10px;border:1px solid #ccc;border-radius:6px">' + mEsc(pctxT('up')) + '<input id="pc-taxfile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" style="display:none"></label>'
+    + (c.docMsg ? '<p class="me-msg ok">' + mEsc(c.docMsg) + '</p>' : '')
+    + (fab ? '<p class="hint">' + mEsc(pctxT('qb')) + '</p>' : '') + '</div>';
+}
+async function pcTaxDocReload(c) {
+  const a = await supabaseClient.from('accounts').select('*').eq('id', c.acc.id).maybeSingle();
+  if (!a.error && a.data) c.acc = a.data;
+  await pcTaxDocsLoad(c);
+  if (meState.pc === c) mePersonRender();
+}
+async function pcTaxDocAction(acao, id) {
+  const c = meState.pc; if (!c || !c.acc) return;
+  const d = (c.docs || []).find((x) => x.id === id); if (!d) return;
+  const v = (k) => { const e = document.getElementById('pc-' + k); return e ? String(e.value).trim() : ''; };
+  try {
+    if (acao === 'open') {
+      const r = await supabaseClient.storage.from('account-docs').createSignedUrl(d.storage_path, 600);
+      if (r.error) throw r.error;
+      window.open(r.data.signedUrl, '_blank', 'noopener'); return;
+    }
+    if (acao === 'ok') {
+      const ate = v('tax_exempt_valid_until');
+      if (!ate) return alert(pctxT('need_until'));
+      const r = await supabaseClient.rpc('admin_set_tax_exempt', { p_document: id, p_valid: true, p_valid_until: ate, p_state: v('tax_exempt_state') || null, p_number: v('tax_exempt_number') || null, p_note: null });
+      if (r.error) throw r.error;
+    }
+    if (acao === 'no') {
+      const motivo = prompt(pctxT('why'), ''); if (motivo === null) return;
+      const r = await supabaseClient.rpc('admin_set_tax_exempt', { p_document: id, p_valid: false, p_valid_until: null, p_state: null, p_number: null, p_note: motivo });
+      if (r.error) throw r.error;
+    }
+    c.dirty = false;
+    await pcTaxDocReload(c);
+  } catch (e) { alert((e && e.message) || String(e)); }
+}
+async function pcTaxDocUpload(file) {
+  const c = meState.pc; if (!c || !c.acc) return;
+  if (file.size > 20 * 1024 * 1024) return alert(pctxT('big'));
+  if (!/^(application\/pdf|image\/(jpeg|png|webp))$/.test(file.type || '')) return alert(pctxT('type'));
+  try {
+    const nome = String(file.name || 'certificate').replace(/[^\w.\-]+/g, '_').slice(-80);
+    const path = c.acc.id + '/tax-' + Date.now() + '-' + nome;
+    const up = await supabaseClient.storage.from('account-docs').upload(path, file, { contentType: file.type, upsert: false });
+    if (up.error) throw up.error;
+    const ins = await supabaseClient.from('account_documents').insert({ account_id: c.acc.id, kind: 'tax_exempt', name: file.name, storage_path: path, mime: file.type, size_bytes: file.size });
+    if (ins.error) throw ins.error;
+    c.docMsg = pctxT('sent');
+    await pcTaxDocReload(c);
+  } catch (e) { alert((e && e.message) || String(e)); }
 }
 function mePersonRender() {
   const c = meState.pc; if (!c) return;
@@ -1269,7 +1355,7 @@ function mePersonRender() {
       + '</div><h4>' + mEsc(pcT('tax')) + '</h4><div class="pc-grid">'
       + (fab ? ('<label class="pc-f"><span>' + mEsc(pcT('tstatus')) + '</span><select id="pc-tax_exempt_status">' + ['none', 'pending', 'valid', 'expired', 'rejected'].map((v) => '<option value="' + v + '"' + (v === tx ? ' selected' : '') + '>' + mEsc(pcT('ts_' + v)) + '</option>').join('') + '</select></label>'
       + inp('tax_exempt_valid_until', pcT('tuntil'), a.tax_exempt_valid_until || '', 'date') + inp('tax_exempt_state', pcT('tstate'), a.tax_exempt_state) + inp('tax_exempt_number', pcT('tnum'), a.tax_exempt_number)) : ro(pcT('tstatus'), mEsc(pcT('ts_' + tx))) + ro(pcT('tuntil'), mEsc(a.tax_exempt_valid_until || '—')) + ro(pcT('tstate'), mEsc(a.tax_exempt_state || '—')) + ro(pcT('tnum'), mEsc(a.tax_exempt_number || '—')))
-      + '</div>';
+      + '</div>' + pcTaxDocsHtml(c, fab);
   } else {
     h += '<p class="hint">' + mEsc(pcT('nostore')) + '</p><div class="pc-grid">'
       + inp('p_store_name', pcT('pstore'), pf.store_name, 'text', { w: 'w2' }) + inp('p_store_phone', pcT('phone'), pf.store_phone, 'tel')
