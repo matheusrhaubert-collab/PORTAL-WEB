@@ -2793,7 +2793,7 @@ Object.assign(PY_TXT.pt, {
   plan_split: '50% de entrada + 50% antes de carregar', plan_split_sub: 'sem o desconto de pagamento total',
   zelle_sub: 'direto na conta, sem intermediário · envie o comprovante',
   wire: 'Wire (transferência bancária)', wire_sub: 'envie o comprovante · pode levar alguns dias úteis pra entrar na conta da fábrica',
-  link: 'QuickBooks', link_sub: 'cartão ou banco, pelo link enviado pela fábrica · sem desconto de forma de pagamento', link_none: 'A fábrica ainda não colocou o link do QuickBooks neste pedido.',
+  link: 'QuickBooks (cartão, PayPal, Venmo)', link_sub: 'cartão, débito em conta (ACH), PayPal ou Venmo, pelo link da invoice · sem desconto de forma de pagamento', link_none: 'A fábrica ainda não colocou o link do QuickBooks neste pedido.',
   d_zelle: 'Desconto Zelle / Wire ({p}%)', d_early: 'Desconto pagamento total antecipado ({p}%)',
   dep_now: 'Entrada (50%) — agora', dep_later: 'Saldo (50%) — antes de carregar',
   wto: 'Dados pra enviar o wire', wto_none: 'A fábrica ainda não cadastrou os dados do wire. Fale com a fábrica antes de enviar.',
@@ -2813,7 +2813,7 @@ Object.assign(PY_TXT.en, {
   plan_split: '50% deposit + 50% before loading', plan_split_sub: 'no full-payment discount',
   zelle_sub: 'straight to the account, no intermediary · send the receipt',
   wire: 'Wire transfer', wire_sub: 'send the receipt · may take a few business days to reach the factory account',
-  link: 'QuickBooks', link_sub: 'card or bank, through the link sent by the factory · no payment-method discount', link_none: 'The factory has not added the QuickBooks link to this order yet.',
+  link: 'QuickBooks (card, PayPal, Venmo)', link_sub: 'card, bank (ACH), PayPal or Venmo, through the invoice link · no payment-method discount', link_none: 'The factory has not added the QuickBooks link to this order yet.',
   d_zelle: 'Zelle / Wire discount ({p}%)', d_early: 'Full payment in advance discount ({p}%)',
   dep_now: 'Deposit (50%) — now', dep_later: 'Balance (50%) — before loading',
   wto: 'Wire instructions', wto_none: 'The factory has not registered the wire details yet. Contact the factory before sending.',
@@ -2833,7 +2833,7 @@ Object.assign(PY_TXT.es, {
   plan_split: '50% de anticipo + 50% antes de cargar', plan_split_sub: 'sin el descuento de pago total',
   zelle_sub: 'directo a la cuenta, sin intermediario · envíe el comprobante',
   wire: 'Wire (transferencia bancaria)', wire_sub: 'envíe el comprobante · puede tardar algunos días hábiles en llegar a la cuenta de la fábrica',
-  link: 'QuickBooks', link_sub: 'tarjeta o banco, por el enlace enviado por la fábrica · sin descuento por forma de pago', link_none: 'La fábrica aún no puso el enlace de QuickBooks en este pedido.',
+  link: 'QuickBooks (tarjeta, PayPal, Venmo)', link_sub: 'tarjeta, débito bancario (ACH), PayPal o Venmo, por el enlace de la factura · sin descuento por forma de pago', link_none: 'La fábrica aún no puso el enlace de QuickBooks en este pedido.',
   d_zelle: 'Descuento Zelle / Wire ({p}%)', d_early: 'Descuento pago total anticipado ({p}%)',
   dep_now: 'Anticipo (50%) — ahora', dep_later: 'Saldo (50%) — antes de cargar',
   wto: 'Datos para enviar el wire', wto_none: 'La fábrica aún no registró los datos del wire. Hable con la fábrica antes de enviar.',
@@ -3586,4 +3586,59 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   };
   aplica();
   setInterval(aplica, 2000);
+})();
+
+// ---------- CENTRAL SE ATUALIZA SOZINHA (02/12, Matt: "não quero ficar apertando refresh… a Central toda") ----------
+// A cada 20 s (aba visível, Central aberta) lê uma "impressão digital" leve dos pedidos e projetos que
+// a pessoa enxerga; mudou algo (pagamento, etapa, invoice, link, projeto salvo…) → recarrega a Central
+// inteira, mantendo a rolagem. A cada 3 min recarrega mesmo sem mudança (pega o Packing % das peças
+// apontadas). Nunca recarrega com janela/menu aberto ou com o cursor num campo.
+// Admin: a cada 2 min confere no QuickBooks as invoices em aberto (reserva caso o webhook falhe).
+(function cxAutoAtualiza() {
+  const CHECA_MS = 20000, CHEIO_MS = 180000, QB_MS = 120000;
+  let marca = null, ultCheio = Date.now(), ultQb = 0, rodando = false;
+  const centralAberta = () => { const t = document.getElementById('po-tab-my-orders'); return !!(t && t.offsetParent !== null && document.visibilityState === 'visible'); };
+  const ocupado = () => {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    if (document.querySelector('#cx-pay, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #po-help-modal.open')) return true;
+    try { if (cxState.fmenu || cxState.qbBusy || cxState.scopeBusy || cxState.pay) return true; } catch (e) { /* sem estado */ }
+    return false;
+  };
+  async function impressao() {
+    const sb = supabaseClient;
+    let cols = 'id, status, paid_at, qbo_paid_at, qbo_balance, qbo_invoice_id, finance_released_at, pickup_released_at, delivered_at, invoice_number, payment_link, pay_method, pay_deposit_at, receipt_path';
+    let r = await sb.from('orders').select(cols).limit(3000);
+    if (r.error) r = await sb.from('orders').select('id, status, paid_at, finance_released_at, pickup_released_at, delivered_at').limit(3000);
+    if (r.error) return null;
+    const p = await sb.from('user_projects').select('id, updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).limit(1);
+    const ord = (r.data || []).map((o) => Object.values(o).join('|')).sort().join('#');
+    return ord + '§' + (p.count || 0) + '§' + ((p.data && p.data[0] && p.data[0].updated_at) || '');
+  }
+  async function recarrega() {
+    const y = window.scrollY;
+    cxState.scope = null; cxState.extraFor = ''; cxState.lostLoaded = false;
+    if (typeof mpLoad === 'function') await mpLoad();
+    setTimeout(() => { try { window.scrollTo(0, y); } catch (e) { /* sem rolagem */ } }, 50);
+  }
+  async function passo() {
+    if (rodando || typeof supabaseClient === 'undefined' || !centralAberta() || ocupado()) return;
+    rodando = true;
+    try {
+      const s = cxState.scope;
+      // admin: QuickBooks em aberto → confere o saldo lá (o webhook é o caminho normal)
+      if (s && cxAdmin() && s.qbo && s.qbo.connected && Date.now() - ultQb > QB_MS) {
+        ultQb = Date.now();
+        const ids = (s.orders || []).filter((o) => !o._proj && o.qbo_invoice_id && !o.qbo_paid_at && !o.paid_at).map((o) => o.id);
+        for (let i = 0; i < ids.length; i += 60) { try { await cxQbCall('qbo-invoice', { action: 'sync', order_ids: ids.slice(i, i + 60) }); } catch (e) { break; } }
+      }
+      const m = await impressao();
+      if (m == null) return;
+      const mudou = marca !== null && m !== marca;
+      marca = m;
+      if ((mudou || Date.now() - ultCheio > CHEIO_MS) && !ocupado()) { ultCheio = Date.now(); await recarrega(); }
+    } catch (e) { /* tenta de novo no próximo ciclo */ } finally { rodando = false; }
+  }
+  setInterval(passo, CHECA_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(passo, 500); });
 })();
