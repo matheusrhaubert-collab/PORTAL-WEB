@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-01.4 chapa-tira'
+$VERSAO = '2026-12-02.5 chapa-tira-simplecut'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -213,6 +213,36 @@ function LeMaquina {
       while ($pnl -and $pnl.NodeType -ne 'Element') { $pnl = $pnl.NextSibling }
       $cortes = @($x.SelectNodes('//part') | ForEach-Object { $_.GetAttribute('cut') }) -join ','
       $det = $nm + ' | chapa ' + $pnl.GetAttribute('l') + ' x ' + $pnl.GetAttribute('w') + ' | esp ' + $pnl.GetAttribute('thickness') + ' | qtd ' + $pnl.GetAttribute('num') + ' | material ' + $pnl.GetAttribute('material') + ' | cortes ' + $cortes
+      Evento 'corte_manual' $det (Ts (Get-Item $f).LastWriteTime)
+    } catch { $script:sigs[$k] = '' }
+  }
+  # corte simples (02/12) - Data\SimpleCut\1 e 2: comprimentos e quantidades (INI)
+  foreach ($nm in '1', '2') {
+    $f = Join-Path $ps ('Data\SimpleCut\' + $nm)
+    $k = 'sc_' + $nm
+    if (-not (MudouArq $f $k)) { continue }
+    if (-not $mem[$k]) { $mem[$k] = '1'; continue }   # 1a vez so marca
+    try {
+      $t = LeTexto $f
+      $ls = @{}; $qs = @{}; $mat = @{}
+      $sec = ''
+      foreach ($ln in ($t -split "`r?`n")) {
+        $ln = $ln.Trim()
+        if ($ln -match '^\[(.+)\]$') { $sec = $Matches[1]; continue }
+        if ($ln -match '^([A-Za-z]+)(\d*)=(.*)$') {
+          if ($sec -eq 'Length') { $ls[$Matches[2]] = $Matches[3] }
+          elseif ($sec -eq 'Quantity') { $qs[$Matches[2]] = $Matches[3] }
+          elseif ($sec -eq 'Material') { $mat[$Matches[1]] = $Matches[3] }
+        }
+      }
+      $itens = @()
+      foreach ($i in 1..10) {
+        $l = 0.0; $q = 0
+        [void][double]::TryParse([string]$ls["$i"], [Globalization.NumberStyles]::Any, [Globalization.CultureInfo]::InvariantCulture, [ref]$l)
+        [void][int]::TryParse([string]$qs["$i"], [ref]$q)
+        if ($l -gt 0 -and $q -gt 0) { $itens += ('' + $l + ' x ' + $q) }
+      }
+      $det = 'SimpleCut ' + $nm + ' | chapa ' + $mat['Length'] + ' x ' + $mat['Width'] + ' | refilo ' + $mat['Trim'] + ' | cortes ' + ($itens -join ', ')
       Evento 'corte_manual' $det (Ts (Get-Item $f).LastWriteTime)
     } catch { $script:sigs[$k] = '' }
   }
