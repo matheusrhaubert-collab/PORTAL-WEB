@@ -310,22 +310,22 @@
   // solta (slots que ainda NÃO estão no projeto): carrega catálogo de
   // agregados/modelos e refaz as peças do Construtor antes da foto.
   async function hydrateLayoutOf(list) {
-    if (!list.some((s) => s.layout || s.doorModelId || s.drawerModelId)) return;
+    if (!list.some((s) => s.layout || (typeof projectSlotUsaModeloPorta === 'function' ? projectSlotUsaModeloPorta(s) : s.doorModelId) || s.drawerModelId)) return;
     try { if (typeof ensureAccessoryCatalog === 'function') await ensureAccessoryCatalog(); } catch (e) { /* ok */ }
     try {
       if (list.some((s) => s.drawerModelId) && typeof ensureProjectDrawerModels === 'function') {
         await ensureProjectDrawerModels();
         await Promise.all(list.map((s) => { const m = projectSlotDrawerModel(s); return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null; }));
       }
-      if (list.some((s) => s.doorModelId) && typeof ensureProjectDoorModels === 'function') {
+      if (list.some((s) => projectSlotUsaModeloPorta(s)) && typeof ensureProjectDoorModels === 'function') {
         await ensureProjectDoorModels();
-        await Promise.all(list.map((s) => { const m = projectSlotDoorModel(s); return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null; }));
+        await Promise.all(list.map((s) => projectSlotCarregaModelos(s)));
       }
     } catch (e) { /* segue com o padrão */ }
     list.forEach((slot) => {
       try {
         if (slot.layout && typeof rebuildProjectSlotLayoutPieces === 'function') rebuildProjectSlotLayoutPieces(slot);
-        else if (slot.doorModelId && typeof applySlotDoorModelColors === 'function') applySlotDoorModelColors(slot);
+        else if (projectSlotUsaModeloPorta(slot) && typeof applySlotDoorModelColors === 'function') applySlotDoorModelColors(slot);
       } catch (e) { /* ok */ }
     });
   }

@@ -3491,19 +3491,72 @@ function catalogDoorModelRow(orig, m, ex) {
   };
 }
 
+// MODELO POR PORTA (2026-12-03, Matt: "no mesmo móvel um modelo em cima e
+// outro embaixo — 2 cliques na porta e trocar o modelo só da porta").
+// slot.doorModelPorPeca = { <chave da frente>: <door_models.id> | '' (Flat) }.
+// Sem a chave = segue o modelo do módulo (slot.doorModelId).
+// Chave: módulo pronto = id da linha do cadastro; Construtor = 'f:<nodeId>:<n>'
+// (n = ordem da frente dentro do vão — não muda quando outro vão ganha peça).
+function projectSlotTemModeloPorPeca(slot) {
+  return !!(slot && slot.doorModelPorPeca && Object.keys(slot.doorModelPorPeca).length);
+}
+function projectDoorModelById(id) {
+  if (!id) return null;
+  const m = (projectDoorModelsCache || []).find((x) => x.id === id);
+  return (m && m.child_module_id && m.slug !== 'flat') ? m : null;
+}
+// { m, ex, proprio } do modelo desta frente. m null = Flat.
+function projectModeloDaFrente(slot, chave) {
+  const per = (slot && slot.doorModelPorPeca) || {};
+  const proprio = chave != null && Object.prototype.hasOwnProperty.call(per, chave);
+  const m = proprio ? projectDoorModelById(per[chave]) : projectSlotDoorModel(slot);
+  const ex = m ? doorModelExtrasCache[m.child_module_id] || null : null;
+  return { m: ex ? m : null, ex, proprio };
+}
+// Carrega a engenharia de todos os modelos do slot (módulo + por porta).
+function projectSlotCarregaModelos(slot) {
+  const ids = [slot && slot.doorModelId].concat(Object.values((slot && slot.doorModelPorPeca) || {}));
+  return Promise.all(ids.map((id) => {
+    const m = projectDoorModelById(id);
+    return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null;
+  }));
+}
+// Slot usa algum modelo de porta (no módulo ou só numa porta)?
+function projectSlotUsaModeloPorta(slot) {
+  return !!(slot && (slot.doorModelId || projectSlotTemModeloPorPeca(slot)));
+}
+// Todos os modelos em uso no slot (módulo + por porta), já carregados.
+function projectSlotModelosEmUso(slot) {
+  const out = [];
+  const add = (m) => { if (m && doorModelExtrasCache[m.child_module_id] && !out.some((x) => x.id === m.id)) out.push(m); };
+  add(projectSlotDoorModel(slot));
+  Object.values((slot && slot.doorModelPorPeca) || {}).forEach((id) => add(projectDoorModelById(id)));
+  return out;
+}
+
 // cabeGaveta(p): só no nível de cima (precisa da medida do slot pra avaliar a
 // fórmula) — frente de gaveta aninhada em sub-módulo fica Flat.
-function swapCatalogDoorRows(list, m, ex, cabeGaveta) {
+// modeloDe(p) -> { m, ex, proprio } (modelo por porta); cabe(p, ex) mede a frente.
+function swapCatalogDoorRows(list, modeloDe, cabe, nivelDeCima) {
   let mudou = false;
   const out = (list || []).map((p) => {
     if (!p) return p;
-    if (isCatalogHingedFrontRow(p)) { mudou = true; return catalogDoorModelRow(p, m, ex); }
-    if (cabeGaveta && doorModelAplicaGaveta(m) && isCatalogDrawerFrontRow(p) && cabeGaveta(p)) {
-      mudou = true;
-      return Object.assign(catalogDoorModelRow(p, m, ex), { slide_distance_mm: p.slide_distance_mm != null ? p.slide_distance_mm : null });
+    if (isCatalogHingedFrontRow(p)) {
+      const r = modeloDe(p);
+      if (!r.m) return p;
+      if (r.proprio && cabe && !cabe(p, r.ex)) return p;      // porta grande demais pro modelo dela
+      mudou = true; return catalogDoorModelRow(p, r.m, r.ex);
+    }
+    if (nivelDeCima && cabe && isCatalogDrawerFrontRow(p)) {
+      const r = modeloDe(p);
+      if (r.m && doorModelAplicaGaveta(r.m) && cabe(p, r.ex)) {
+        mudou = true;
+        return Object.assign(catalogDoorModelRow(p, r.m, r.ex), { slide_distance_mm: p.slide_distance_mm != null ? p.slide_distance_mm : null });
+      }
+      return p;
     }
     if (p.is_module && p.position_role !== 'front' && Array.isArray(p.child_pieces)) {
-      const filhos = swapCatalogDoorRows(p.child_pieces, m, ex);
+      const filhos = swapCatalogDoorRows(p.child_pieces, modeloDe, null, false);
       if (filhos !== p.child_pieces) { mudou = true; return Object.assign({}, p, { child_pieces: filhos }); }
     }
     return p;
@@ -3516,19 +3569,18 @@ function swapCatalogDoorRows(list, m, ex, cabeGaveta) {
 const catalogDoorSwapCache = new WeakMap();
 function applySlotDoorModelToCatalogPieces(slot, pieces) {
   if (!Array.isArray(pieces)) return pieces;
-  const m = projectSlotDoorModel(slot);
-  const ex = m && doorModelExtrasCache[m.child_module_id];
-  if (!m || !ex) return pieces;                       // Flat / engenharia carregando
+  const usados = projectSlotModelosEmUso(slot);
+  if (!usados.length) return pieces;                  // Flat / engenharia carregando
   const W = Number(slot.width_mm) || 0, H = Number(slot.height_mm) || 0, D = Number(slot.depth_mm) || 0;
-  const dims = doorModelAplicaGaveta(m) ? [W, H, D].join('x') : '';
+  const chaveCache = [slot.doorModelId || '', JSON.stringify(slot.doorModelPorPeca || {}), usados.map((m) => m.id).join(','), W, H, D].join('|');
   const hit = catalogDoorSwapCache.get(pieces);
-  if (hit && hit.modelId === m.id && hit.ex === ex && hit.dims === dims) return hit.out;
+  if (hit && hit.chave === chaveCache && hit.exs.every((ex, k) => ex === doorModelExtrasCache[usados[k].child_module_id])) return hit.out;
   let cabe = null;
-  if (doorModelAplicaGaveta(m) && typeof Pricing !== 'undefined' && Pricing.calculatePiece) {
+  if (typeof Pricing !== 'undefined' && Pricing.calculatePiece) {
     let body = { W, H, D }, E = 19.5;
     try { body = Pricing.resolveBodyDims(pieces, { W, H, D }).bodyDims || body; } catch (e) { /* usa o slot */ }
     try { E = Number(Pricing.cascoThicknessMm(pieces, slot.colorsByRole || {}, slot.pieceColorOverrides)) || E; } catch (e) { /* padrão */ }
-    cabe = (p) => {
+    cabe = (p, ex) => {
       try {
         if (Pricing.isPieceVisible && !Pricing.isPieceVisible(p, { W, H, D })) return false;
         const d = Pricing.calculatePiece(p, body, undefined, undefined, { E });
@@ -3536,8 +3588,8 @@ function applySlotDoorModelToCatalogPieces(slot, pieces) {
       } catch (e) { return false; }
     };
   }
-  const out = swapCatalogDoorRows(pieces, m, ex, cabe);
-  catalogDoorSwapCache.set(pieces, { modelId: m.id, ex, dims, out });
+  const out = swapCatalogDoorRows(pieces, (p) => projectModeloDaFrente(slot, p.id), cabe, true);
+  catalogDoorSwapCache.set(pieces, { chave: chaveCache, exs: usados.map((m) => doorModelExtrasCache[m.child_module_id]), out });
   return out;
 }
 
@@ -3574,24 +3626,30 @@ function slotCatalogHingedFrontDims(slot) {
 // slot. Engenharia ainda não carregada = fica Flat por enquanto (o seletor
 // carrega e recalcula). Sem porta de giro / sem módulo-pieces novo: devolve
 // o MESMO array.
+function projectChaveFrenteLayout(pieces, i) {
+  const p = pieces[i];
+  if (!p || p.kind !== 'front') return null;
+  let n = 0;
+  for (let k = 0; k < i; k++) { const q = pieces[k]; if (q && q.kind === 'front' && q.nodeId === p.nodeId) n += 1; }
+  return 'f:' + p.nodeId + ':' + n;
+}
 function applySlotDoorModelToPieces(slot, pieces) {
   if (typeof parseDoorModelKey !== 'function' || !Array.isArray(pieces)) return pieces;
-  const m = projectSlotDoorModel(slot);
-  const alvo = (m && doorModelExtrasCache[m.child_module_id]) ? m.child_module_id : null;
-  const ex = alvo ? doorModelExtrasCache[alvo] : null;
+  const algum = !!projectSlotDoorModel(slot) || projectSlotTemModeloPorPeca(slot);
   let mudou = false;
-  const out = pieces.map((p) => {
+  const out = pieces.map((p, i) => {
     if (!p || !p.accKey) return p;
     const k = parseDoorModelKey(p.accKey);
     const orig = k ? k.accKey : p.accKey;
-    if (!k && !alvo) return p;                 // Flat e peça nunca trocada: intocada
+    if (!k && !algum) return p;                // Flat e peça nunca trocada: intocada
     const base = Object.assign({}, p, { accKey: orig });
-    const recebe = !!alvo && projectPecaRecebeModelo(base, m, ex);
-    // nunca trocada e não recebe: intocada. Trocada antes e não recebe mais
-    // (frente de gaveta que ficou pequena, modelo só de porta): volta Flat.
-    if (!k && !recebe) return p;
-    if (k && !recebe && !isPortaGiroPiece(base) && !isFrenteGavetaPiece(base)) return p;
-    const novo = recebe ? doorModelKey(alvo, orig) : orig;
+    const ehPorta = isPortaGiroPiece(base), ehGaveta = isFrenteGavetaPiece(base);
+    if (!ehPorta && !ehGaveta) return p;
+    const r = projectModeloDaFrente(slot, projectChaveFrenteLayout(pieces, i));
+    let recebe = !!r.m && projectPecaRecebeModelo(base, r.m, r.ex);
+    // modelo escolhido SÓ nesta porta: porta grande demais pro modelo = Flat
+    if (recebe && r.proprio && ehPorta && !doorModelCabeMedida(r.ex, Number(p.w) || 0, Number(p.h) || 0)) recebe = false;
+    const novo = recebe ? doorModelKey(r.m.child_module_id, orig) : orig;
     if (novo === p.accKey) return p;
     mudou = true;
     return Object.assign({}, p, { accKey: novo });
@@ -3603,18 +3661,38 @@ function applySlotDoorModelToPieces(slot, pieces) {
 // as opções vêm do module_colors do módulo de engenharia; a 1ª entra como
 // escolhida se o slot ainda não tem cor nesse papel.
 function applySlotDoorModelColors(slot) {
-  const m = projectSlotDoorModel(slot);
-  const ex = m && doorModelExtrasCache[m.child_module_id];
-  if (!ex || !ex.color_options_by_role) return;
-  slot.colorOptionsByRole = slot.colorOptionsByRole || {};
-  Object.keys(ex.color_options_by_role).forEach((roleId) => {
-    const opts = ex.color_options_by_role[roleId] || [];
-    if (!opts.length) return;
-    slot.colorOptionsByRole[roleId] = opts;
-    const atual = (slot.colorsByRole || {})[roleId];
-    const par = projectPainelDaFrente(slot, opts);
-    if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, roleId, par);
-    else if (!atual || !opts.some((c) => c.id === atual.id)) applyColorToProjectSlot(slot, roleId, opts[0]);
+  projectSlotModelosEmUso(slot).forEach((m) => {
+    const ex = doorModelExtrasCache[m.child_module_id];
+    if (!ex || !ex.color_options_by_role) return;
+    slot.colorOptionsByRole = slot.colorOptionsByRole || {};
+    Object.keys(ex.color_options_by_role).forEach((roleId) => {
+      const opts = ex.color_options_by_role[roleId] || [];
+      if (!opts.length) return;
+      slot.colorOptionsByRole[roleId] = opts;
+      const atual = (slot.colorsByRole || {})[roleId];
+      const par = projectPainelDaFrente(slot, opts);
+      if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, roleId, par);
+      else if (!atual || !opts.some((c) => c.id === atual.id)) applyColorToProjectSlot(slot, roleId, opts[0]);
+    });
+  });
+}
+// Papéis de cor que eram de um modelo que o slot NÃO usa mais (nem no módulo,
+// nem em nenhuma porta) saem do slot. `antes` = modelos em uso antes da troca.
+function projectSlotLimpaPapeisDeModelos(slot, antes) {
+  const doModulo = collectUsedColorRoleIds(slot.pieces || []);
+  const agora = new Set();
+  projectSlotModelosEmUso(slot).forEach((m) => {
+    const ex = doorModelExtrasCache[m.child_module_id];
+    Object.keys((ex && ex.color_options_by_role) || {}).forEach((r) => agora.add(r));
+  });
+  (antes || []).forEach((m) => {
+    const ex = doorModelExtrasCache[m.child_module_id];
+    Object.keys((ex && ex.color_options_by_role) || {}).forEach((roleId) => {
+      if (doModulo.has(roleId) || agora.has(roleId)) return;
+      if (slot.colorsByRole) delete slot.colorsByRole[roleId];
+      if (slot.colorOptionsByRole) delete slot.colorOptionsByRole[roleId];
+      slot.selectedColors = (slot.selectedColors || []).filter((sc) => sc.role_id !== roleId);
+    });
   });
 }
 
@@ -3635,14 +3713,15 @@ function projectPainelDaFrente(slot, opts) {
 function projectPainelSegueFrente(slot, roleId) {
   const roleFrente = (colorRolesCache || []).find((r) => r.name === 'Porta/Frente');
   if (!roleFrente || roleId !== roleFrente.id) return;
-  const m = projectSlotDoorModel(slot);
-  const ex = m && doorModelExtrasCache[m.child_module_id];
-  if (!ex || !ex.color_options_by_role) return;
-  Object.keys(ex.color_options_by_role).forEach((rid) => {
-    if (rid === roleId) return;
-    const par = projectPainelDaFrente(slot, ex.color_options_by_role[rid]);
-    const atual = (slot.colorsByRole || {})[rid];
-    if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, rid, par);
+  projectSlotModelosEmUso(slot).forEach((m) => {
+    const ex = doorModelExtrasCache[m.child_module_id];
+    if (!ex || !ex.color_options_by_role) return;
+    Object.keys(ex.color_options_by_role).forEach((rid) => {
+      if (rid === roleId) return;
+      const par = projectPainelDaFrente(slot, ex.color_options_by_role[rid]);
+      const atual = (slot.colorsByRole || {})[rid];
+      if (par && (!atual || atual.id !== par.id)) applyColorToProjectSlot(slot, rid, par);
+    });
   });
 }
 
@@ -3734,7 +3813,7 @@ async function setProjectSlotDoorModel(slot, modelId, opts) {
   const lote = !!(opts && opts.lote);
   await ensureProjectDoorModels();
   const m = (projectDoorModelsCache || []).find((x) => x.id === modelId) || null;
-  const anterior = projectSlotDoorModel(slot);
+  const antesEmUso = projectSlotModelosEmUso(slot);
   if (!lote && typeof pushProjectUndoState === 'function') pushProjectUndoState();
   if (m && m.child_module_id && m.slug !== 'flat') {
     try { await loadDoorModelExtras(m.child_module_id); } catch (e) { console.error('[modelo de porta]', e); return; }
@@ -3743,20 +3822,8 @@ async function setProjectSlotDoorModel(slot, modelId, opts) {
   } else {
     slot.doorModelId = null;
   }
-  // papéis que eram só do modelo anterior (e não do módulo) saem do slot
-  const exAnt = anterior && doorModelExtrasCache[anterior.child_module_id];
-  const novo = projectSlotDoorModel(slot);
-  const exNovo = novo && doorModelExtrasCache[novo.child_module_id];
-  if (exAnt && exAnt.color_options_by_role) {
-    const doModulo = collectUsedColorRoleIds(slot.pieces || []);
-    Object.keys(exAnt.color_options_by_role).forEach((roleId) => {
-      if (doModulo.has(roleId)) return;
-      if (exNovo && exNovo.color_options_by_role && exNovo.color_options_by_role[roleId]) return;
-      if (slot.colorsByRole) delete slot.colorsByRole[roleId];
-      if (slot.colorOptionsByRole) delete slot.colorOptionsByRole[roleId];
-      slot.selectedColors = (slot.selectedColors || []).filter((sc) => sc.role_id !== roleId);
-    });
-  }
+  // papéis que eram só do modelo anterior (e não do módulo nem de outra porta) saem do slot
+  projectSlotLimpaPapeisDeModelos(slot, antesEmUso);
   // Módulo pronto não passa por projectLayoutRowsForSlot (sem Construtor):
   // as cores próprias do modelo (perfil/vidro) entram aqui.
   try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ }
@@ -3778,6 +3845,8 @@ async function setAllProjectDoorModels(modelId) {
   if (typeof pushProjectUndoState === 'function') pushProjectUndoState();
   let bloq = 0;
   for (const s of alvos) {
+    // "em todos" = todas as portas: some o modelo escolhido porta a porta
+    if (s.doorModelPorPeca) s.doorModelPorPeca = null;
     try { if ((await setProjectSlotDoorModel(s, modelId, { lote: true })) === 'bloq') bloq += 1; }
     catch (e) { console.error('[troca de modelo de porta]', e); }
   }
@@ -3786,6 +3855,71 @@ async function setAllProjectDoorModels(modelId) {
   markProjectDirty();
   return bloq;
 }
+// Frente selecionada (duplo clique) -> { chave, tipo: 'porta'|'gaveta', w, h }
+// ou null se a peça não é porta de giro / frente de gaveta trocável.
+function projectFrenteDaPeca(slot, pieceId) {
+  if (!slot || pieceId == null) return null;
+  const pid = String(pieceId);
+  // Construtor: 'lay:<nodeId>:<i>' (+ ':<filho>' quando já é modelo)
+  let m = /^lay:([^:]+):(\d+)/.exec(pid);
+  if (m && Array.isArray(slot._layoutGeometry)) {
+    const geo = slot._layoutGeometry, i = Number(m[2]), p = geo[i];
+    if (!p || p.nodeId !== m[1]) return null;
+    const base = Object.assign({}, p, { accKey: (parseDoorModelKey(p.accKey) || { accKey: p.accKey }).accKey });
+    const tipo = isPortaGiroPiece(base) ? 'porta' : isFrenteGavetaPiece(base) ? 'gaveta' : null;
+    return tipo ? { chave: projectChaveFrenteLayout(geo, i), tipo, w: Number(p.w) || 0, h: Number(p.h) || 0 } : null;
+  }
+  // Módulo pronto: id da linha (ou 'dm:<id>:<filho>' quando já é modelo)
+  m = /^dm:([^:]+):/.exec(pid);
+  const id = m ? m[1] : pid;
+  const W = Number(slot.width_mm) || 0, H = Number(slot.height_mm) || 0, D = Number(slot.depth_mm) || 0;
+  let achou = null;
+  (function anda(list, deCima) {
+    (list || []).some((p) => {
+      if (!p || achou) return !!achou;
+      if (String(p.id) === id && (isCatalogHingedFrontRow(p) || (deCima && isCatalogDrawerFrontRow(p)))) {
+        let w = 0, h = 0;
+        if (deCima && typeof Pricing !== 'undefined') {
+          try {
+            let body = { W, H, D }, E = 19.5;
+            try { body = Pricing.resolveBodyDims(slot.pieces || [], { W, H, D }).bodyDims || body; } catch (e) { /* slot */ }
+            try { E = Number(Pricing.cascoThicknessMm(slot.pieces || [], slot.colorsByRole || {}, slot.pieceColorOverrides)) || E; } catch (e) { /* 19.5 */ }
+            const d = Pricing.calculatePiece(p, body, undefined, undefined, { E });
+            w = Number(d.width_mm) || 0; h = Number(d.height_mm) || 0;
+          } catch (e) { /* sem medida: não trava */ }
+        }
+        achou = { chave: p.id, tipo: isCatalogHingedFrontRow(p) ? 'porta' : 'gaveta', w, h };
+        return true;
+      }
+      if (p.is_module && p.position_role !== 'front' && Array.isArray(p.child_pieces)) anda(p.child_pieces, false);
+      return !!achou;
+    });
+  })(slot.pieces || [], true);
+  return achou;
+}
+// modelId: id do modelo | '' = Flat só nesta porta | null = volta a seguir o módulo
+async function setProjectSlotPieceDoorModel(slot, pieceId, modelId) {
+  const f = projectFrenteDaPeca(slot, pieceId);
+  if (!f) return;
+  await ensureProjectDoorModels();
+  const m = projectDoorModelById(modelId);
+  if (m) {
+    try { await loadDoorModelExtras(m.child_module_id); } catch (e) { console.error('[modelo da porta]', e); return; }
+  }
+  const antesEmUso = projectSlotModelosEmUso(slot);
+  if (typeof pushProjectUndoState === 'function') pushProjectUndoState();
+  const mapa = Object.assign({}, slot.doorModelPorPeca || {});
+  if (modelId === null || modelId === undefined) delete mapa[f.chave];
+  else mapa[f.chave] = m ? m.id : '';
+  slot.doorModelPorPeca = Object.keys(mapa).length ? mapa : null;
+  projectSlotLimpaPapeisDeModelos(slot, antesEmUso);
+  try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ }
+  try { recomputeProjectSlotPricing(slot); } catch (e) { console.error('[modelo da porta] preço:', e); }
+  renderProjectCanvas();
+  renderProjectConfigPanel();
+  markProjectDirty();
+}
+
 async function setAllProjectDrawerModels(modelId) {
   await ensureProjectDrawerModels();
   const alvos = (projectSlots || []).filter((s) => projectSlotHasDrawerBody(s));
@@ -4314,7 +4448,7 @@ function hydrateProjectLayoutPieces() {
   ensureProjectDrillingCatalog();
   // + módulo pronto com modelo de porta (14/10): sem layout, mas precisa da
   // engenharia do modelo carregada pra reabrir com a porta certa.
-  if (!projectSlots.some((s) => s.layout || s.doorModelId || s.drawerModelId)) return;
+  if (!projectSlots.some((s) => s.layout || projectSlotUsaModeloPorta(s) || s.drawerModelId)) return;
   (async () => {
     await ensureAccessoryCatalog();
     // MODELO DE GAVETA (migration 203): mesma ideia do modelo de porta abaixo.
@@ -4329,19 +4463,16 @@ function hydrateProjectLayoutPieces() {
     }
     // MODELO DE PORTA (migration 188): engenharia carregada antes do rebuild,
     // senão o projeto reabre com a porta Flat até o próximo recálculo.
-    if (projectSlots.some((s) => s.doorModelId)) {
+    if (projectSlots.some((s) => projectSlotUsaModeloPorta(s))) {
       try {
         await ensureProjectDoorModels();
-        await Promise.all(projectSlots.map((s) => {
-          const m = projectSlotDoorModel(s);
-          return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null;
-        }));
+        await Promise.all(projectSlots.map((s) => projectSlotCarregaModelos(s)));
       } catch (e) { /* segue Flat */ }
     }
     projectSlots.forEach((slot) => {
       if (!slot.layout && !slot.doorModelId && !slot.drawerModelId) return;
       if (slot.layout) rebuildProjectSlotLayoutPieces(slot);
-      if (!slot.layout && slot.doorModelId) { try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ } }
+      if (!slot.layout && projectSlotUsaModeloPorta(slot)) { try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ } }
       try { recomputeProjectSlotPricing(slot); } catch (e) { /* catálogo mudou; o slot fica com o preço de antes */ }
     });
     renderProjectCanvas();

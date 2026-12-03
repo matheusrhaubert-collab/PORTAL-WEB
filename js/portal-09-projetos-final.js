@@ -1247,7 +1247,7 @@ async function deleteProjectFolder(folder, rows) {
 // no envio em lote o pedido não pode sair antes.
 async function projectWaitInteriorsReady() {
   try { if (typeof ensureProjectDrillingCatalog === 'function') await ensureProjectDrillingCatalog(); } catch (e) { /* preço cai pro furos_equivalentes */ }
-  if (!projectSlots.some((s) => s.layout || s.doorModelId || s.drawerModelId)) return;
+  if (!projectSlots.some((s) => s.layout || (typeof projectSlotUsaModeloPorta === 'function' ? projectSlotUsaModeloPorta(s) : s.doorModelId) || s.drawerModelId)) return;
   if (typeof ensureAccessoryCatalog === 'function') await ensureAccessoryCatalog();
   if (projectSlots.some((s) => s.drawerModelId) && typeof ensureProjectDrawerModels === 'function') {
     try {
@@ -1255,15 +1255,15 @@ async function projectWaitInteriorsReady() {
       await Promise.all(projectSlots.map((s) => { const m = projectSlotDrawerModel(s); return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null; }));
     } catch (e) { /* segue Standard */ }
   }
-  if (projectSlots.some((s) => s.doorModelId) && typeof ensureProjectDoorModels === 'function') {
+  if (projectSlots.some((s) => projectSlotUsaModeloPorta(s)) && typeof ensureProjectDoorModels === 'function') {
     try {
       await ensureProjectDoorModels();
-      await Promise.all(projectSlots.map((s) => { const m = projectSlotDoorModel(s); return m ? loadDoorModelExtras(m.child_module_id).catch(() => null) : null; }));
+      await Promise.all(projectSlots.map((s) => projectSlotCarregaModelos(s)));
     } catch (e) { /* segue Flat */ }
   }
   projectSlots.forEach((slot) => {
     if (slot.layout && !(slot.layoutPieces || []).length) { try { rebuildProjectSlotLayoutPieces(slot); } catch (e) { /* o envio acusa */ } }
-    if (!slot.layout && slot.doorModelId) { try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ } }
+    if (!slot.layout && projectSlotUsaModeloPorta(slot)) { try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ } }
   });
 }
 
@@ -1632,6 +1632,8 @@ async function buildProjectSlotsFromConfigs(slotConfigs) {
       layout: cfg.layout || null,
       // Modelo de porta (migration 188) — sem a chave = Flat (padrão).
       doorModelId: cfg.door_model_id || null,
+      // Modelo só de uma porta (2026-12-03) — { chave: modelId | '' }
+      doorModelPorPeca: cfg.door_model_por_peca || null,
       // Modelo de gaveta (migration 203) — sem a chave = Standard.
       drawerModelId: cfg.drawer_model_id || null,
       // Puxador (2026-11-13) — sem a chave = sem puxador.

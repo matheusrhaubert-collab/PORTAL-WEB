@@ -7672,6 +7672,8 @@ function serializeProjectSlots() {
     layout: slot.layout || null,
     // Modelo de porta (migration 188) — null = Flat (padrão). Cabe no jsonb.
     door_model_id: slot.doorModelId || null,
+    // Modelo só de uma porta (2026-12-03) — { chave: modelId | '' }. Cabe no jsonb.
+    door_model_por_peca: slot.doorModelPorPeca || null,
     // Modelo de gaveta (migration 203) — null = Standard. Cabe no jsonb.
     drawer_model_id: slot.drawerModelId || null,
     // Puxador (2026-11-13) — { itemId, doorPos, drawerPos } ou null. Cabe no jsonb.

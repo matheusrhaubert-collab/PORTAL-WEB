@@ -5388,17 +5388,27 @@ function renderProjectPieceToolbar() {
     levaPuxador = !!(slot && typeof handleFrontKindById === 'function' && typeof projectHandleModels === 'function' && projectHandleModels().length
       && handleFrontKindById(projectSlotAllPiecesBeforeRemoval(slot), projectSelectedPiece.pieceId));
   } catch (e) { levaPuxador = false; }
+  // MODELO SÓ DESTA PORTA/FRENTE (2026-12-03) — ver toggleProjectPieceModelMenu
+  let frenteModelo = null;
+  try {
+    frenteModelo = (slot && typeof projectFrenteDaPeca === 'function' && (projectDoorModelsCache || []).length > 1)
+      ? projectFrenteDaPeca(slot, projectSelectedPiece.pieceId) : null;
+  } catch (e) { frenteModelo = null; }
   bar.innerHTML = `
     <span class="po-proj-piece-toolbar-name">${projectSelectedPiece.reference || I18n.t('project.piece_label')}</span>
     <button type="button" class="secondary" data-acao="remover" title="${I18n.t('project.piece_remove')}">🗑</button>
     <button type="button" class="secondary" data-acao="desfazer" title="${I18n.t('project.piece_reset')}"${temAjuste ? '' : ' disabled'}>↺</button>
     <button type="button" class="secondary" data-acao="dinheiro" title="${I18n.t('project.piece_money_title')}">$</button>
+    ${frenteModelo ? `<button type="button" class="secondary" data-acao="modelo" title="${I18n.t('project.piece_model_title')}">${I18n.t('project.piece_model_btn')} ▾</button>` : ''}
     ${levaPuxador ? `<button type="button" class="secondary" data-acao="puxador" title="${I18n.t('project.piece_handle_title')}">${I18n.t('project.handle_label')} ▾</button>` : ''}
     <button type="button" class="secondary" data-acao="ok" title="${I18n.t('project.piece_done')}">✓</button>
-    <div class="po-proj-piece-handle-menu" style="display:none"></div>`;
+    <div class="po-proj-piece-handle-menu" style="display:none"></div>
+    <div class="po-proj-piece-handle-menu po-proj-piece-model-menu" style="display:none"></div>`;
   bar.style.display = 'flex';
   const btnPux = bar.querySelector('[data-acao="puxador"]');
   if (btnPux) btnPux.addEventListener('click', () => toggleProjectPieceHandleMenu(bar, slot));
+  const btnMod = bar.querySelector('[data-acao="modelo"]');
+  if (btnMod) btnMod.addEventListener('click', () => toggleProjectPieceModelMenu(bar, slot, frenteModelo));
   bar.querySelector('[data-acao="remover"]').addEventListener('click', () => removeSelectedProjectPiece());
   bar.querySelector('[data-acao="desfazer"]').addEventListener('click', () => resetSelectedProjectPieceAdjustment());
   // orçamento só desta peça (2026-10-12) — ver openMoneyModalForPiece (portal-06b)
@@ -6154,7 +6164,57 @@ document.addEventListener('pointercancel', (ev) => { if (projectCanto45Drag) end
 // abre embaixo da barrinha da peça: "Igual ao módulo", "Sem puxador" e os
 // modelos. Grava em slot.handle.porPeca[pieceId] (setProjectSlotPieceHandle,
 // portal-07); posição/sentido continuam os do módulo.
+// MODELO SÓ DESTA PORTA/FRENTE (2026-12-03, Matt: "no mesmo móvel um modelo
+// em cima e outro embaixo — 2 cliques na porta e trocar o modelo só da
+// porta"). Lista: Igual ao módulo / Flat / modelos (frente de gaveta: só os
+// que trocam gaveta). Modelo que não cabe na medida da frente fica apagado.
+// Grava em slot.doorModelPorPeca (setProjectSlotPieceDoorModel, portal-07).
+function toggleProjectPieceModelMenu(bar, slot, frente) {
+  const menu = bar.querySelector('.po-proj-piece-model-menu');
+  if (!menu || !slot || !frente || !projectSelectedPiece) return;
+  const outro = bar.querySelector('.po-proj-piece-handle-menu:not(.po-proj-piece-model-menu)');
+  if (outro) outro.style.display = 'none';
+  if (menu.style.display !== 'none') { menu.style.display = 'none'; return; }
+  const per = slot.doorModelPorPeca || {};
+  const proprio = Object.prototype.hasOwnProperty.call(per, frente.chave);
+  const atual = proprio ? (per[frente.chave] || '') : null;      // null = segue o módulo
+  const doModulo = projectSlotDoorModel(slot);
+  const item = (valor, rotulo, visual, marcado, desligado, dica) => `<button type="button" class="po-proj-piece-handle-opt${marcado ? ' selected' : ''}" data-v="${valor}"${desligado ? ' disabled style="opacity:.4;cursor:not-allowed"' : ''}${dica ? ` title="${dica}"` : ''}>${visual || ''}<span>${rotulo}</span></button>`;
+  const mini = (kind) => `<span style="display:inline-block;width:22px;height:31px;overflow:hidden">${projectDoorModelPreviewSvg(kind).replace('width="44" height="62"', 'width="22" height="31"')}</span>`;
+  const modelos = (projectDoorModelsCache || []).filter((dm) => dm.child_module_id && dm.slug !== 'flat'
+    && (frente.tipo === 'porta' || doorModelAplicaGaveta(dm)));
+  const cabe = (dm) => {
+    const ex = doorModelExtrasCache[dm.child_module_id];
+    return !ex || !(frente.w > 0 && frente.h > 0) || doorModelCabeMedida(ex, frente.w, frente.h);
+  };
+  menu.innerHTML = `<span class="po-proj-handle-grupo-titulo">${I18n.t('project.piece_model_title')}</span>`
+    + item('__modulo', I18n.t('project.piece_handle_same') + ' · ' + (doModulo ? escapeHtmlCutlist(doModulo.name) : 'Flat'), '', atual === null)
+    + item('', I18n.t('project.piece_model_flat'), mini('flat'), atual === '')
+    + modelos.map((dm) => {
+      const ok = cabe(dm);
+      return item(dm.id, escapeHtmlCutlist(dm.name), mini(dm.preview || 'shaker'), atual === dm.id, !ok, ok ? '' : I18n.t('project.piece_model_nao_cabe'));
+    }).join('');
+  menu.style.display = 'flex';
+  // engenharia ainda não carregada: carrega pra saber se cabe e redesenha
+  const faltando = modelos.filter((dm) => !doorModelExtrasCache[dm.child_module_id]);
+  if (faltando.length) {
+    Promise.all(faltando.map((dm) => loadDoorModelExtras(dm.child_module_id).catch(() => null))).then(() => {
+      if (menu.style.display !== 'none') { menu.style.display = 'none'; toggleProjectPieceModelMenu(bar, slot, frente); }
+    });
+  }
+  menu.querySelectorAll('button[data-v]').forEach((b) => b.addEventListener('click', async () => {
+    if (b.disabled) return;
+    const v = b.dataset.v;
+    const pid = projectSelectedPiece && projectSelectedPiece.pieceId;
+    // a peça muda de id quando vira/deixa de ser modelo: sai do modo peça
+    clearProjectPieceSelection();
+    await setProjectSlotPieceDoorModel(slot, pid, v === '__modulo' ? null : v);
+  }));
+}
+
 function toggleProjectPieceHandleMenu(bar, slot) {
+  const menuMod = bar.querySelector('.po-proj-piece-model-menu');
+  if (menuMod) menuMod.style.display = 'none';
   const menu = bar.querySelector('.po-proj-piece-handle-menu');
   if (!menu || !slot || !projectSelectedPiece) return;
   if (menu.style.display !== 'none') { menu.style.display = 'none'; return; }
