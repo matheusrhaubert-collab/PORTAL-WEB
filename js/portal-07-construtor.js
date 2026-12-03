@@ -3313,6 +3313,64 @@ function isPortaGiroAccKey(key) {
   return !!(acc && acc.door_mechanism === 'porta_giro');
 }
 
+// FRENTE DE GAVETA no modelo (2026-12-03, Matt, Shaker Panel: "frente de
+// gaveta também — um só modelo mas troca tudo"). Só modelo com
+// door_models.aplica_frente_gaveta = true (migration 375) troca frente de
+// gaveta; Glass Aluminium / Shaker Glass continuam só nas portas (regra de
+// 02/10: frente de gaveta não leva vidro). Frente fora da faixa de medida da
+// engenharia (ex.: mais baixa que 150 mm) fica Flat.
+function doorModelAplicaGaveta(m) {
+  return !!(m && m.aplica_frente_gaveta);
+}
+function isFrenteGavetaPiece(p) {
+  if (!p || p.kind !== 'front' || p.opening_type !== 'slide_out') return false;
+  const k = (typeof parseDoorModelKey === 'function') ? parseDoorModelKey(p.accKey) : null;
+  const acc = accessoryCatalogCache && accessoryCatalogCache[k ? k.accKey : p.accKey];
+  return !!(acc && acc.door_mechanism === 'frente_gaveta');
+}
+function doorModelCabeMedida(ex, w, h) {
+  const lp = (ex && ex.locked_presets) || {};
+  const n = (v, d) => { const x = Number(v); return v != null && v !== '' && isFinite(x) && x > 0 ? x : d; };
+  const minW = n(lp.ownWidthMinMm, 0), maxW = n(lp.ownWidthMaxMm, Infinity);
+  const minH = n(lp.ownHeightMinMm, 0), maxH = n(lp.ownHeightMaxMm, Infinity);
+  return w >= minW - 0.5 && w <= maxW + 0.5 && h >= minH - 0.5 && h <= maxH + 0.5;
+}
+// Esta peça do Construtor recebe o modelo m? (porta de giro sempre; frente de
+// gaveta só no modelo que aplica e dentro da medida)
+function projectPecaRecebeModelo(p, m, ex) {
+  if (isPortaGiroPiece(p)) return true;
+  return doorModelAplicaGaveta(m) && isFrenteGavetaPiece(p) && doorModelCabeMedida(ex, Number(p.w) || 0, Number(p.h) || 0);
+}
+// Frente de gaveta do CADASTRO (módulo pronto): linha comum (não módulo),
+// que desliza e se chama frente/front ("Front Drawer 3", "Frente de gaveta").
+function isCatalogDrawerFrontRow(p) {
+  return !!p && !p._doorModelSwap && !p.is_module && p.opening_type === 'slide_out'
+    && (p.origin || 'fabricacao') !== 'comprado'
+    && /(front|frente)/i.test(String(p.reference || '') + ' ' + String(p.component_reference || ''));
+}
+// Slot tem alguma frente que um modelo troca? (porta de giro OU frente de
+// gaveta, se existe modelo que aplica em gaveta) — decide se o seletor aparece.
+function projectSlotHasFrenteTrocavel(slot) {
+  if (projectSlotHasPortaGiro(slot)) return true;
+  if (!projectDoorModelsCache) {
+    // modelos ainda não carregados: carrega e redesenha o painel do módulo
+    try {
+      ensureProjectDoorModels().then(() => {
+        if (typeof renderProjectConfigPanel === 'function' && typeof selectedProjectSlotId !== 'undefined' && selectedProjectSlotId) renderProjectConfigPanel();
+      });
+    } catch (e) { /* ok */ }
+    return false;
+  }
+  if (!projectDoorModelsCache.some(doorModelAplicaGaveta)) return false;
+  return ((slot && slot._layoutGeometry) || []).some((p) => isFrenteGavetaPiece(p))
+    || ((slot && slot.pieces) || []).some((p) => isCatalogDrawerFrontRow(p));
+}
+// Modelo que faz sentido mostrar pra este slot (só gaveta = só modelo que troca gaveta)
+function doorModelServeNoSlot(slot, dm) {
+  if (!dm || !dm.child_module_id || dm.slug === 'flat') return true;
+  return projectSlotHasPortaGiro(slot) || doorModelAplicaGaveta(dm);
+}
+
 // Slot tem porta de abrir giro? (decide se o seletor aparece no painel)
 function projectSlotHasPortaGiro(slot) {
   return ((slot && slot._layoutGeometry) || []).some((p) => isPortaGiroPiece(p))
@@ -3433,11 +3491,17 @@ function catalogDoorModelRow(orig, m, ex) {
   };
 }
 
-function swapCatalogDoorRows(list, m, ex) {
+// cabeGaveta(p): só no nível de cima (precisa da medida do slot pra avaliar a
+// fórmula) — frente de gaveta aninhada em sub-módulo fica Flat.
+function swapCatalogDoorRows(list, m, ex, cabeGaveta) {
   let mudou = false;
   const out = (list || []).map((p) => {
     if (!p) return p;
     if (isCatalogHingedFrontRow(p)) { mudou = true; return catalogDoorModelRow(p, m, ex); }
+    if (cabeGaveta && doorModelAplicaGaveta(m) && isCatalogDrawerFrontRow(p) && cabeGaveta(p)) {
+      mudou = true;
+      return Object.assign(catalogDoorModelRow(p, m, ex), { slide_distance_mm: p.slide_distance_mm != null ? p.slide_distance_mm : null });
+    }
     if (p.is_module && p.position_role !== 'front' && Array.isArray(p.child_pieces)) {
       const filhos = swapCatalogDoorRows(p.child_pieces, m, ex);
       if (filhos !== p.child_pieces) { mudou = true; return Object.assign({}, p, { child_pieces: filhos }); }
@@ -3455,10 +3519,25 @@ function applySlotDoorModelToCatalogPieces(slot, pieces) {
   const m = projectSlotDoorModel(slot);
   const ex = m && doorModelExtrasCache[m.child_module_id];
   if (!m || !ex) return pieces;                       // Flat / engenharia carregando
+  const W = Number(slot.width_mm) || 0, H = Number(slot.height_mm) || 0, D = Number(slot.depth_mm) || 0;
+  const dims = doorModelAplicaGaveta(m) ? [W, H, D].join('x') : '';
   const hit = catalogDoorSwapCache.get(pieces);
-  if (hit && hit.modelId === m.id && hit.ex === ex) return hit.out;
-  const out = swapCatalogDoorRows(pieces, m, ex);
-  catalogDoorSwapCache.set(pieces, { modelId: m.id, ex, out });
+  if (hit && hit.modelId === m.id && hit.ex === ex && hit.dims === dims) return hit.out;
+  let cabe = null;
+  if (doorModelAplicaGaveta(m) && typeof Pricing !== 'undefined' && Pricing.calculatePiece) {
+    let body = { W, H, D }, E = 19.5;
+    try { body = Pricing.resolveBodyDims(pieces, { W, H, D }).bodyDims || body; } catch (e) { /* usa o slot */ }
+    try { E = Number(Pricing.cascoThicknessMm(pieces, slot.colorsByRole || {}, slot.pieceColorOverrides)) || E; } catch (e) { /* padrão */ }
+    cabe = (p) => {
+      try {
+        if (Pricing.isPieceVisible && !Pricing.isPieceVisible(p, { W, H, D })) return false;
+        const d = Pricing.calculatePiece(p, body, undefined, undefined, { E });
+        return doorModelCabeMedida(ex, Number(d.width_mm) || 0, Number(d.height_mm) || 0);
+      } catch (e) { return false; }
+    };
+  }
+  const out = swapCatalogDoorRows(pieces, m, ex, cabe);
+  catalogDoorSwapCache.set(pieces, { modelId: m.id, ex, dims, out });
   return out;
 }
 
@@ -3499,14 +3578,20 @@ function applySlotDoorModelToPieces(slot, pieces) {
   if (typeof parseDoorModelKey !== 'function' || !Array.isArray(pieces)) return pieces;
   const m = projectSlotDoorModel(slot);
   const alvo = (m && doorModelExtrasCache[m.child_module_id]) ? m.child_module_id : null;
+  const ex = alvo ? doorModelExtrasCache[alvo] : null;
   let mudou = false;
   const out = pieces.map((p) => {
     if (!p || !p.accKey) return p;
     const k = parseDoorModelKey(p.accKey);
     const orig = k ? k.accKey : p.accKey;
     if (!k && !alvo) return p;                 // Flat e peça nunca trocada: intocada
-    if (!isPortaGiroPiece(Object.assign({}, p, { accKey: orig }))) return p;
-    const novo = alvo ? doorModelKey(alvo, orig) : orig;
+    const base = Object.assign({}, p, { accKey: orig });
+    const recebe = !!alvo && projectPecaRecebeModelo(base, m, ex);
+    // nunca trocada e não recebe: intocada. Trocada antes e não recebe mais
+    // (frente de gaveta que ficou pequena, modelo só de porta): volta Flat.
+    if (!k && !recebe) return p;
+    if (k && !recebe && !isPortaGiroPiece(base) && !isFrenteGavetaPiece(base)) return p;
+    const novo = recebe ? doorModelKey(alvo, orig) : orig;
     if (novo === p.accKey) return p;
     mudou = true;
     return Object.assign({}, p, { accKey: novo });
@@ -3688,7 +3773,7 @@ async function setProjectSlotDoorModel(slot, modelId, opts) {
    gaveta trocável. Um undo só. Devolve quantos ficaram de fora (bloqueio). */
 async function setAllProjectDoorModels(modelId) {
   await ensureProjectDoorModels();
-  const alvos = (projectSlots || []).filter((s) => projectSlotHasPortaGiro(s));
+  const alvos = (projectSlots || []).filter((s) => projectSlotHasFrenteTrocavel(s));
   if (!alvos.length) return 0;
   if (typeof pushProjectUndoState === 'function') pushProjectUndoState();
   let bloq = 0;

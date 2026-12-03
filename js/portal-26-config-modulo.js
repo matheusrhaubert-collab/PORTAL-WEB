@@ -316,9 +316,9 @@ function quoteOptionsPanelHtml(slot) {
   const lado = (typeof projectDoorSideBlock === 'function') ? projectDoorSideBlock(slot) : '';
   if (lado) html += `<div class="po-qopt-section">${lado}</div>`;
   // Modelo de porta
-  if (projectSlotHasPortaGiro(slot) && (projectDoorModelsCache || []).length > 1) {
+  if ((typeof projectSlotHasFrenteTrocavel === 'function' ? projectSlotHasFrenteTrocavel(slot) : projectSlotHasPortaGiro(slot)) && (projectDoorModelsCache || []).length > 1) {
     const atual = projectSlotDoorModel(slot);
-    const cards = projectDoorModelsCache.map((dm) => {
+    const cards = projectDoorModelsCache.filter((dm) => typeof doorModelServeNoSlot !== 'function' || doorModelServeNoSlot(slot, dm)).map((dm) => {
       const ehFlat = !dm.child_module_id || dm.slug === 'flat';
       const id = ehFlat ? null : dm.id;
       const sel = (atual ? atual.id : null) === id;

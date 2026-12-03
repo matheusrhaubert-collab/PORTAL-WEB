@@ -993,7 +993,7 @@ function renderProjectConfigPanel() {
   // Só aparece se o módulo tem porta de abrir giro (Construtor) e existe mais
   // de um modelo cadastrado. Padrão = Flat (slot.doorModelId null).
   let doorModelBlock = '';
-  if (typeof projectSlotHasPortaGiro === 'function' && projectSlotHasPortaGiro(slot)) {
+  if (typeof projectSlotHasFrenteTrocavel === 'function' ? projectSlotHasFrenteTrocavel(slot) : (typeof projectSlotHasPortaGiro === 'function' && projectSlotHasPortaGiro(slot))) {
     if (!projectDoorModelsCache) {
       ensureProjectDoorModels().then(() => { if (selectedProjectSlotId === slot.id) renderProjectConfigPanel(); });
     } else if (projectDoorModelsCache.length > 1) {
@@ -1004,7 +1004,7 @@ function renderProjectConfigPanel() {
         Promise.all(faltando.map((dm) => loadDoorModelExtras(dm.child_module_id).catch(() => null)))
           .then(() => { if (selectedProjectSlotId === slot.id) renderProjectConfigPanel(); });
       }
-      const cards = projectDoorModelsCache.map((dm) => {
+      const cards = projectDoorModelsCache.filter((dm) => typeof doorModelServeNoSlot !== 'function' || doorModelServeNoSlot(slot, dm)).map((dm) => {
         const ehFlat = !dm.child_module_id || dm.slug === 'flat';
         const sel = efetivo ? efetivo.id === dm.id : ehFlat;
         // bloqueado: porta do módulo maior que o limite do modelo (ex.: vidro > 2600 mm)
@@ -5574,7 +5574,7 @@ document.addEventListener('keydown', (ev) => {
 async function renderProjectSideModelPanel() {
   const box = document.getElementById('po-proj-side-model-panel');
   if (!box || typeof ensureProjectDoorModels !== 'function') return;
-  const comPorta = (projectSlots || []).filter((s) => projectSlotHasPortaGiro(s));
+  const comPorta = (projectSlots || []).filter((s) => (typeof projectSlotHasFrenteTrocavel === 'function' ? projectSlotHasFrenteTrocavel(s) : projectSlotHasPortaGiro(s)));
   const comGaveta = (projectSlots || []).filter((s) => typeof projectSlotHasDrawerBody === 'function' && projectSlotHasDrawerBody(s));
   // PUXADOR EM TODOS (2026-11-15, Matt: "quando não seleciono nada quero poder
   // decidir os puxadores pra habilitarem em todos os módulos").

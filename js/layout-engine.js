@@ -2252,7 +2252,11 @@
         position_role: 'free',
         color_role_id: acc.color_role_id || null,
         opening_type: p.opening_type || 'none',
-        slides_per_unit: p.opening_type === 'slide_out' ? 2 : 0,
+        // FRENTE de gaveta com modelo (Shaker Panel, 2026-12-03) vira peça-
+        // módulo também: slide_distance_mm = "é só o painel da frente" — não
+        // conta corrediça de novo (mesma regra da linha-componente acima).
+        slides_per_unit: (p.opening_type === 'slide_out' && p.slide_distance_mm == null) ? 2 : 0,
+        slide_distance_mm: p.slide_distance_mm != null ? num(p.slide_distance_mm) : null,
         // Gaveta interna sem porta (2026-10-04) — ver emitGavetaInterna.
         slide_recuo_extra_mm: num(p.slide_recuo_extra_mm) || 0,
         folga_corredica_mm: p.folga_corredica_mm != null ? num(p.folga_corredica_mm) : null,
