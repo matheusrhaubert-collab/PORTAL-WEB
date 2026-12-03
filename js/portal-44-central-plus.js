@@ -1800,7 +1800,9 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const inv = !temInv ? '—' : (o.invoice_number ? '<span class="cx-invtx">' + cEsc(o.invoice_number) + '</span>' : '<span class="cx-invtx cx-invtx0">—</span>') + (o.qbo_invoice_id ? '<small class="cx-est" title="QuickBooks">QB</small>' : '');
   const pago = !!(o.paid_at || o.qbo_paid_at);
   const parcial = !pago && o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005;
-  const pag = !temInv ? '—' : cxPagSelo(o);
+  // 02/12 (Matt: "coloca esse botão de novo ali"): botão Pay de volta na linha, ao lado do selo
+  const payBtn = (!temInv || pago) ? '' : cxPodePagar(o) ? ' ' + mini('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? ' ' + mini('paylink', ivT('pay'), ' cx-mini-pay') : '';
+  const pag = !temInv ? '—' : cxPagSelo(o) + payBtn;
   const pagAntigo = !temInv ? '—'
     : pago ? '<span class="cx-paid">' + cEsc(odT('paid')) + '</span>'
       : (cxPodePagar(o) ? mini('payopen', pyT('btn') + (o.pay_method ? ' · ' + pyT(o.pay_method).split(' (')[0] : '') + (o.pay_plan === 'split' ? (o.pay_deposit_at ? ' · 50% ✓' : ' · 50/50') : ''), ' cx-mini-pay') : o.payment_link ? mini('paylink', ivT('pay'), ' cx-mini-pay') : '')
