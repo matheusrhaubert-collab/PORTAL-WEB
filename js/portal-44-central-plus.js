@@ -898,6 +898,14 @@ async function cxLoadPricing(s, descConta) {
       if (error) { s.invOk = false; break; }
       (data || []).forEach((r) => { Object.assign(porId[r.id], r); });
     }
+    // valor pago (migration 375) — sem ela, fica só pago/não pago
+    s.paidOk = false;
+    for (let i = 0; s.invOk && i < ids.length; i += 150) {
+      const { data, error } = await sb.from('orders').select('id, amount_paid').in('id', ids.slice(i, i + 150));
+      if (error) break;
+      s.paidOk = true;
+      (data || []).forEach((r) => { porId[r.id].amount_paid = r.amount_paid; });
+    }
   }
   // PAGAMENTO (migration 330): condições da fábrica + escolha de cada pedido. Sem a 330, s.payOk = false.
   s.payOk = false; s.payTerms = null;
@@ -1143,7 +1151,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
     + ' <span class="cx-fquem">' + cEsc(String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]) + '</span>'
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2"></td><td class="cx-fend">' + dots + '</td></tr>'
+    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
       : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
@@ -1905,6 +1913,83 @@ function cxPagSelo(o) {
   if (o.pay_deposit_at) return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('half')) + '</span>';
   return '<span class="cx-pg cx-pg-wait"' + (o.receipt_path ? ' title="' + cEsc(pgT('rcpt')) + '"' : '') + '>' + cEsc(pgT('wait')) + (o.receipt_path ? ' · ✓' : '') + '</span>';
 }
+// PAGAMENTO NA LINHA DA PASTA (03/12): pago e saldo da invoice + botão de pagar / registrar.
+function cxPagoDe(o) {
+  const it = Number(o._it) || 0;
+  if (o.paid_at || o.qbo_paid_at) return it;
+  if (o.qbo_invoice_id && o.qbo_balance != null) return Math.max(0, it - Number(o.qbo_balance));
+  return Math.min(it, Number(o.amount_paid) || 0);
+}
+const FP_TXT = { pt: { paid: 'Pago', due: 'Saldo', all: 'Pago ✓', pay: 'Pagar', reg: 'Registrar pagamento', t: 'Registrar pagamento da invoice', tot: 'Total da invoice', sofar: 'Total já pago (some tudo que entrou)', save: 'Salvar', cancel: 'Cancelar', need: 'Rode a migration 375.' },
+  en: { paid: 'Paid', due: 'Due', all: 'Paid ✓', pay: 'Pay', reg: 'Record payment', t: 'Record invoice payment', tot: 'Invoice total', sofar: 'Total paid so far (everything received)', save: 'Save', cancel: 'Cancel', need: 'Run migration 375.' },
+  es: { paid: 'Pagado', due: 'Saldo', all: 'Pagado ✓', pay: 'Pagar', reg: 'Registrar pago', t: 'Registrar pago de la factura', tot: 'Total de la factura', sofar: 'Total ya pagado (todo lo recibido)', save: 'Guardar', cancel: 'Cancelar', need: 'Ejecute la migration 375.' } };
+function fpT(k) { return (FP_TXT[cxLang()] || FP_TXT.en)[k] || k; }
+function cxFolderPayHtml(k, ped) {
+  const s = cxState.scope || {};
+  if (!ped || !ped.length || cxSeller() || cxSemPasta(k)) return '';
+  if (!ped.every((o) => o.invoice_number || o.qbo_invoice_id)) return '';
+  const tot = Math.round(ped.reduce((t, o) => t + (Number(o._it) || 0), 0) * 100) / 100;
+  const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
+  const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
+  const kk = cEsc(k);
+  let h = saldo <= 0.005
+    ? '<span class="cx-pg cx-pg-ok">' + cEsc(fpT('all')) + '</span>'
+    : '<span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span> <span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span>';
+  const o0 = ped[0];
+  if (saldo > 0.005) {
+    if (cxAdmin()) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="fpreg" data-k="' + kk + '">' + cEsc(fpT('reg')) + '</button>';
+    else if (cxPodePagar(o0)) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="payopen" data-id="' + cEsc(o0.id) + '">' + cEsc(fpT('pay')) + '</button>';
+    else { const lk = (ped.find((o) => o.payment_link) || {}).payment_link; if (lk) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="paylink" data-id="' + cEsc((ped.find((o) => o.payment_link) || o0).id) + '">' + cEsc(fpT('pay')) + '</button>'; }
+  } else if (cxAdmin()) h += ' <button type="button" class="cx-mini" data-cx="fpreg" data-k="' + kk + '" title="' + cEsc(fpT('reg')) + '" style="color:#555">✎</button>';
+  return h;
+}
+function cxFolderPayReg(k) {
+  const s = cxState.scope; if (!s || !cxAdmin()) return;
+  const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean);
+  if (!ped.length) return;
+  if (!s.paidOk) return alert(fpT('need'));
+  const tot = Math.round(ped.reduce((t, o) => t + (Number(o._it) || 0), 0) * 100) / 100;
+  const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
+  document.getElementById('cx-fpreg')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'cx-fpreg';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(400px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+    + '<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(fpT('t')) + ' ' + cEsc([...new Set(ped.map((o) => o.invoice_number).filter(Boolean))].join(', ')) + '</h3>'
+    + '<div style="display:flex;justify-content:space-between;margin:12px 0"><span>' + cEsc(fpT('tot')) + '</span><b>' + cEsc(cMoney(tot)) + '</b></div>'
+    + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(fpT('sofar')) + '</label>'
+    + '<input id="cx-fp-v" type="number" step="0.01" min="0" value="' + pago.toFixed(2) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;text-align:right">'
+    + '<div style="display:flex;justify-content:space-between;margin:10px 0 4px"><span>' + cEsc(fpT('due')) + '</span><b id="cx-fp-s"></b></div>'
+    + '<div id="cx-fp-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" id="cx-fp-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(fpT('cancel')) + '</button>'
+    + '<button type="button" id="cx-fp-ok" class="cx-mini" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(fpT('save')) + '</button></div></div>';
+  document.body.appendChild(ov);
+  const $ = (id) => document.getElementById(id);
+  const upd = () => { $('cx-fp-s').textContent = cMoney(Math.max(0, Math.round((tot - (Number($('cx-fp-v').value) || 0)) * 100) / 100)); };
+  $('cx-fp-v').oninput = upd; upd(); setTimeout(() => $('cx-fp-v').select(), 30);
+  $('cx-fp-c').onclick = () => ov.remove();
+  $('cx-fp-ok').onclick = async () => {
+    const v = Number($('cx-fp-v').value);
+    if (!(v >= 0)) { $('cx-fp-err').textContent = '?'; return; }
+    const btn = $('cx-fp-ok'); btn.disabled = true;
+    // reparte pelo total de cada pedido; o último leva o arredondamento; pedido quitado ganha paid_at
+    let resto = Math.min(v, tot); const agora = new Date().toISOString();
+    try {
+      for (let i = 0; i < ped.length; i++) {
+        const o = ped[i], it = Number(o._it) || 0;
+        let a = i === ped.length - 1 ? resto : (tot > 0 ? Math.round(Math.min(v, tot) * it / tot * 100) / 100 : 0);
+        a = Math.round(Math.min(a, it) * 100) / 100; resto -= a;
+        const quitado = a >= it - 0.005;
+        const patch = { amount_paid: a, paid_at: quitado ? (o.paid_at || agora) : null };
+        const { error } = await supabaseClient.from('orders').update(patch).eq('id', o.id);
+        if (error) throw error;
+        Object.assign(o, patch);
+      }
+      ov.remove(); mpRender();
+    } catch (e) { $('cx-fp-err').textContent = (e && e.message) || String(e); btn.disabled = false; }
+  };
+}
 function cxOrdOpen() { return cxState.ordOpen || (cxState.ordOpen = new Set()); }
 // linha da aba Orders: só o que decide (etapa, invoice, total, pagamento)
 function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
@@ -1921,7 +2006,8 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const parcial = !pago && o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005;
   // 02/12 (Matt: "coloca esse botão de novo ali"): botão Pay de volta na linha, ao lado do selo
   const payBtn = (!temInv || pago) ? '' : cxPodePagar(o) ? ' ' + mini('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? ' ' + mini('paylink', ivT('pay'), ' cx-mini-pay') : '';
-  const pag = !temInv ? '—' : cxPagSelo(o) + payBtn;
+  // 03/12 (Matt: "o pagamento deve ficar na pasta, na linha da invoice"): pedido em pasta não mostra pagamento
+  const pag = !temInv ? '—' : (!cxSemPasta(cxFolderKey(o)) ? '' : cxPagSelo(o) + payBtn);
   const pagAntigo = !temInv ? '—'
     : pago ? '<span class="cx-paid">' + cEsc(odT('paid')) + '</span>'
       : (cxPodePagar(o) ? mini('payopen', pyT('btn') + (o.pay_method ? ' · ' + pyT(o.pay_method).split(' (')[0] : '') + (o.pay_plan === 'split' ? (o.pay_deposit_at ? ' · 50% ✓' : ' · 50/50') : ''), ' cx-mini-pay') : o.payment_link ? mini('paylink', ivT('pay'), ' cx-mini-pay') : '')
@@ -1938,7 +2024,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
     + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + '</td>'
     + '<td>' + inv + '</td>'
-    + (preco ? '<td class="cx-r">' + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:-14px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
+    + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
     + '<td class="cx-r"><button type="button" class="cx-more' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button></td></tr>';
   if (!aberto) return linha;
@@ -3410,6 +3496,7 @@ document.addEventListener('click', (e) => {
       cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
     })();
   }
+  if (a === 'fpreg') { e.stopPropagation(); e.preventDefault(); return cxFolderPayReg(b.getAttribute('data-k')); }
   if (a === 'ordval') {
     e.stopPropagation(); e.preventDefault();
     const sc = cxState.scope; const o = sc && sc.orders.find((x) => x.id === b.getAttribute('data-id'));
@@ -3793,6 +3880,7 @@ function cxCss() {
       + 'table.cx-main td.cx-stcell>.mp-chip:first-child{min-width:104px!important}table.cx-main td.cx-stcell .mp-pack-bar{width:26px!important;min-width:0!important}table.cx-main td.cx-stcell .mp-chip+.mp-chip{margin-left:4px}'
       + 'table.cx-main td.cx-store{max-width:80px!important}table.cx-main td.cx-quem{max-width:72px!important}table.cx-main td.cx-item{max-width:160px!important}'
       + 'table.cx-main .cx-pg{font-size:10.5px;padding-left:6px;padding-right:6px}table.cx-main .cx-mini{padding:2px 5px}table.cx-main .cx-orig{font-size:9.5px;padding:1px 5px}'
+      + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpv{color:#2f6f4f}td.cx-fpay .cx-fpd{color:#9a5b12;margin-left:6px}td.cx-fpay .cx-mini{margin-left:6px}'
   ].join('\n');
   document.head.appendChild(st);
 }
