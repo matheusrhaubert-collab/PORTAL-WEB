@@ -261,6 +261,7 @@ LOTES_UI._llTotalHtml = function () {
   setTimeout(LOTES_UI._llTotalAtualiza, 0);
   setTimeout(LOTES_UI._llCortadas, 0);
   setTimeout(LOTES_UI._llFurar, 0);
+  setTimeout(LOTES_UI._llNomes, 0);
   return '<div class="ll-total" id="ll-total"></div>';
 };
 LOTES_UI._llTotalAtualiza = function () {
@@ -387,6 +388,53 @@ LOTES_UI.llFurarCalc = async function (btn) {
   LOTES_UI._llFurar();
 };
 
+/* NOME DO LOTE EDITÁVEL ATÉ GERAR ETIQUETAS (03/12, Matt: "quero editar os nomes
+   antes de gerar etiquetas, depois trava"). Migration 382: cut_plans.labels_at
+   (gravado ao abrir as etiquetas ou mandar pra máquina) + gatilho que recusa
+   trocar o nome depois. Sem a 382: edita sempre (sem trava). */
+LOTES_UI._llNomes = async function () {
+  const cels = Array.prototype.slice.call(document.querySelectorAll('[data-nm-b]')); if (!cels.length) return;
+  let travado = {};
+  try {
+    const ids = cels.map(function (c) { return c.getAttribute('data-nm-b'); });
+    const r = await LOTES.erp().from('cut_plans').select('batch_id, labels_at').in('batch_id', ids).not('labels_at', 'is', null);
+    if (!r.error) (r.data || []).forEach(function (x) { travado[x.batch_id] = true; });
+  } catch (e) { /* sem a 382 */ }
+  cels.forEach(function (el) {
+    const id = el.getAttribute('data-nm-b');
+    if (travado[id]) { el.insertAdjacentHTML('beforeend', ' <span class="erp-muted" title="Etiquetas já geradas — nome travado">🔒</span>'); return; }
+    el.insertAdjacentHTML('beforeend', ' <button type="button" class="ll-nm-ed" title="Editar nome (até gerar etiquetas)" onclick="event.stopPropagation();LOTES_UI.llNomeEdita(\'' + id + '\', this)">✎</button>');
+  });
+};
+LOTES_UI.llNomeEdita = async function (id, btn) {
+  const el = btn.closest('[data-nm-b]'); const atual = (el && el.getAttribute('title')) || '';
+  const novo = prompt('Nome do lote (pode mudar até gerar as etiquetas):', atual);
+  if (novo === null) return;
+  const nome = novo.trim().slice(0, 120);
+  if (nome === atual) return;
+  const { error } = await LOTES.erp().from('batches').update({ name: nome || null }).eq('id', id);
+  if (error) { alert(error.message); return; }
+  if (el) {
+    el.setAttribute('title', nome);
+    el.innerHTML = (nome ? UI.esc(nome) : '<span class="erp-muted">—</span>') + ' <button type="button" class="ll-nm-ed" title="Editar nome (até gerar etiquetas)" onclick="event.stopPropagation();LOTES_UI.llNomeEdita(\'' + id + '\', this)">✎</button>';
+    const row = el.closest('.ll-lote'); if (row) row.setAttribute('data-name', nome);
+  }
+};
+// marca labels_at quando as etiquetas são geradas (tela de etiquetas ou mandar pra máquina)
+LOTES_UI._marcaEtiquetas = function (planId) {
+  if (!planId) return;
+  try { LOTES.erp().from('cut_plans').update({ labels_at: new Date().toISOString() }).eq('id', planId).is('labels_at', null).then(function () {}, function () {}); } catch (e) { /* sem a 382 */ }
+};
+LOTES_UI._etqInstala = function () {
+  if (!LOTES_UI._maqOk && typeof MAQUINA_EXPORT !== 'undefined' && MAQUINA_EXPORT.gerar) {
+    LOTES_UI._maqOk = true;
+    const o2 = MAQUINA_EXPORT.gerar;
+    MAQUINA_EXPORT.gerar = async function (planId) { const r = await o2.apply(this, arguments); LOTES_UI._marcaEtiquetas(planId); return r; };
+  }
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { LOTES_UI._etqInstala(); });
+else setTimeout(LOTES_UI._etqInstala, 0);
+
 LOTES_UI.list = function (params, d) {
   /* LISTA EM LINHAS (22/11, Matt: "quero só uma linha embaixo da outra, e um
      botão lá no final abrindo pra baixo mostrando os pedidos do lote... status
@@ -419,7 +467,7 @@ LOTES_UI.list = function (params, d) {
       (vis ? '' : ' style="display:none"') + '>' +
       '<div class="ll-row" onclick="LOTES_UI.abreLinha(\'' + b.id + '\')">' +
         '<span class="ll-code"><a href="#/lotes/' + b.id + '" onclick="event.stopPropagation()">' + UI.esc(b.code) + '</a></span>' +
-        '<span class="ll-name" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
+        '<span class="ll-name" data-nm-b="' + b.id + '" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
         '<span class="ll-date erp-muted" title="' + (libTs ? 'Liberado pra produção (pedido mais antigo do lote)' : 'Nenhum pedido do lote liberado pra produção') + '">' + (libTs ? UI.date(b._liberado) : '—') + '</span>' +
         '<span class="ll-dias" title="Dias corridos desde a liberação">' + (dias == null ? '<span class="erp-muted">—</span>' : '<b>' + dias + '</b>') + '</span>' +
         num(nPed, '') +
@@ -2065,6 +2113,7 @@ LOTES_UI.lpTodos = function (abrir) {
 
 LOTES_UI.labelsLoad = async function (p) {
   const plan = await LOTES.plan(p.id);
+  LOTES_UI._marcaEtiquetas(p.id);   // 382: etiquetas geradas = nome do lote trava
   /* Bolinha preta = peça vai pra furadeira (FURACAO_LOTE.marcarPecasFuradas).
      Falhar aqui não pode impedir de imprimir etiqueta — sai sem bolinha e
      com aviso na tela. */
@@ -2484,7 +2533,7 @@ LOTES_UI._cssLista = function () {
     '.ll-head .ll-n.ll-h,.ll-head .ll-dias.ll-h{text-align:right}.ll-head .ll-pills{justify-content:flex-end}' +
     '.ll-frow{padding-top:0!important}.ll-fi{width:100%;box-sizing:border-box;border:1px solid #ddd5c9;border-radius:5px;padding:3px 6px;font-size:12px;background:#fdfcfa}.ll-n .ll-fi,.ll-dias .ll-fi{text-align:right}' +
     '.ll-vz{visibility:visible;border:0!important;background:none!important}.ll-limpa{border:0;background:none;color:#8a8073;cursor:pointer;font-size:13px;padding:0 4px}' +
-    '.ll-ct b{color:#257de0}.ll-fu b{color:#6a3fa0}.ll-fu-calc{border:1px solid #cfc7ba;background:#fff;color:#6a3fa0;border-radius:5px;font-size:11px;padding:1px 6px;cursor:pointer}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
+    '.ll-ct b{color:#257de0}.ll-fu b{color:#6a3fa0}.ll-nm-ed{border:0;background:none;color:#8a8073;cursor:pointer;padding:0 2px;font-size:12px}.ll-nm-ed:hover{color:#2b2621}.ll-fu-calc{border:1px solid #cfc7ba;background:#fff;color:#6a3fa0;border-radius:5px;font-size:11px;padding:1px 6px;cursor:pointer}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
     '.ll-total{border-top:2px solid #3a332a;margin-top:4px;background:#f6f2ec;border-radius:0 0 10px 10px}.ll-total .ll-row:hover{background:none}.ll-total .ll-code{font-size:14px}' +
     '@media(max-width:1100px){.ll-date,.ll-name{display:none}}';
   document.head.appendChild(st);
