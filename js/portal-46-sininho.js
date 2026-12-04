@@ -30,9 +30,9 @@ const SINO_MAX = 40;
 const sinoState = { itens: [], carregando: false, aberto: false, timer: null, uid: null, erro: '' };
 
 const SINO_TXT = {
-  pt: { tip: 'Avisos da fábrica', titulo: 'Avisos', vazio: 'Nada novo nos últimos {n} dias.', user: 'Novo cadastro', order: 'Novo pedido', ticket: 'Nova solicitação', ver_ticket: 'Abrir solicitações', project: 'Novo projeto', sem_perfil: 'sem perfil', sem_loja: 'sem loja', agora: 'agora', min: 'há {n} min', h: 'há {n} h', d: 'há {n} d', novo: 'novo', ver_pessoas: 'Abrir Pessoas', ver_central: 'Abrir Central', s_submitted: 'aguardando aprovação', s_approved: 'aprovado', s_other: 'em andamento' },
-  en: { tip: 'Factory alerts', titulo: 'Alerts', vazio: 'Nothing new in the last {n} days.', user: 'New sign-up', order: 'New order', ticket: 'New ticket', ver_ticket: 'Open tickets', project: 'New project', sem_perfil: 'no profile', sem_loja: 'no store', agora: 'now', min: '{n} min ago', h: '{n} h ago', d: '{n} d ago', novo: 'new', ver_pessoas: 'Open People', ver_central: 'Open Order Center', s_submitted: 'waiting approval', s_approved: 'approved', s_other: 'in progress' },
-  es: { tip: 'Avisos de la fábrica', titulo: 'Avisos', vazio: 'Nada nuevo en los últimos {n} días.', user: 'Nuevo registro', order: 'Nuevo pedido', ticket: 'Nueva solicitud', ver_ticket: 'Abrir solicitudes', project: 'Nuevo proyecto', sem_perfil: 'sin perfil', sem_loja: 'sin tienda', agora: 'ahora', min: 'hace {n} min', h: 'hace {n} h', d: 'hace {n} d', novo: 'nuevo', ver_pessoas: 'Abrir Personas', ver_central: 'Abrir Central', s_submitted: 'esperando aprobación', s_approved: 'aprobado', s_other: 'en curso' }
+  pt: { tip: 'Avisos da fábrica', titulo: 'Avisos', vazio: 'Nada novo nos últimos {n} dias.', user: 'Novo cadastro', order: 'Novo pedido', ticket: 'Nova solicitação', reply: 'Resposta da fábrica', ver_ticket: 'Abrir solicitações', project: 'Novo projeto', sem_perfil: 'sem perfil', sem_loja: 'sem loja', agora: 'agora', min: 'há {n} min', h: 'há {n} h', d: 'há {n} d', novo: 'novo', ver_pessoas: 'Abrir Pessoas', ver_central: 'Abrir Central', s_submitted: 'aguardando aprovação', s_approved: 'aprovado', s_other: 'em andamento' },
+  en: { tip: 'Factory alerts', titulo: 'Alerts', vazio: 'Nothing new in the last {n} days.', user: 'New sign-up', order: 'New order', ticket: 'New ticket', reply: 'Factory reply', ver_ticket: 'Open tickets', project: 'New project', sem_perfil: 'no profile', sem_loja: 'no store', agora: 'now', min: '{n} min ago', h: '{n} h ago', d: '{n} d ago', novo: 'new', ver_pessoas: 'Open People', ver_central: 'Open Order Center', s_submitted: 'waiting approval', s_approved: 'approved', s_other: 'in progress' },
+  es: { tip: 'Avisos de la fábrica', titulo: 'Avisos', vazio: 'Nada nuevo en los últimos {n} días.', user: 'Nuevo registro', order: 'Nuevo pedido', ticket: 'Nueva solicitud', reply: 'Respuesta de la fábrica', ver_ticket: 'Abrir solicitudes', project: 'Nuevo proyecto', sem_perfil: 'sin perfil', sem_loja: 'sin tienda', agora: 'ahora', min: 'hace {n} min', h: 'hace {n} h', d: 'hace {n} d', novo: 'nuevo', ver_pessoas: 'Abrir Personas', ver_central: 'Abrir Central', s_submitted: 'esperando aprobación', s_approved: 'aprobado', s_other: 'en curso' }
 };
 function sinoT(k, n) {
   let l = 'en';
@@ -43,12 +43,15 @@ function sinoT(k, n) {
 function sinoEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function sinoOn() {
   try { if (localStorage.getItem('legno_sino_off') === '1') return false; } catch (e) { /* segue */ }
-  return window.LEGNO_IS_ADMIN === true && typeof currentUser !== 'undefined' && !!currentUser && typeof supabaseClient !== 'undefined';
+  // 03/12: todo login tem sino — o admin vê cadastros/pedidos/projetos/solicitações; os outros, só
+  // a RESPOSTA da fábrica às solicitações DELES (Matt: "deve mandar sininho só pra ele")
+  return typeof currentUser !== 'undefined' && !!currentUser && typeof supabaseClient !== 'undefined';
 }
 function sinoChave() { return 'legno_sino_visto_' + sinoState.uid; }
 function sinoVisto() {
   let v = null;
   try { v = localStorage.getItem(sinoChave()); } catch (e) { /* sem storage */ }
+  if (!v && window.LEGNO_IS_ADMIN !== true) return '2000-01-01T00:00:00.000Z'; // não-admin: tudo da janela conta como novo até abrir o sino
   if (!v) { v = new Date().toISOString(); try { localStorage.setItem(sinoChave(), v); } catch (e) { /* ok */ } }
   return v;
 }
@@ -87,6 +90,24 @@ async function sinoCarregar() {
   const me = currentUser.id; sinoState.uid = me;
   const desde = new Date(Date.now() - SINO_DIAS * 86400000).toISOString();
   const itens = []; const emails = {};
+  sinoState.modoAdmin = window.LEGNO_IS_ADMIN === true;
+  if (!sinoState.modoAdmin) {
+    // NÃO-ADMIN: só a resposta da fábrica às MINHAS solicitações (portal-51 / migration 351)
+    try {
+      const { data, error } = await supabaseClient.from('support_tickets')
+        .select('id, ticket_no, title, description, admin_reply, status, updated_at')
+        .eq('user_id', me).not('admin_reply', 'is', null).gte('updated_at', desde)
+        .order('updated_at', { ascending: false }).limit(SINO_MAX);
+      if (!error) (data || []).forEach((tk) => {
+        const no = tk.ticket_no != null ? '#' + String(tk.ticket_no).padStart(5, '0') + ' ' : '';
+        itens.push({ tipo: 'reply', id: tk.id, t: new Date(tk.updated_at).toISOString(), titulo: no + String(tk.admin_reply || '').split('\n')[0], sub: tk.title || String(tk.description || '').split('\n')[0] || '' });
+      });
+    } catch (e) { /* sem a 351 */ }
+    sinoState.itens = itens;
+    sinoState.carregando = false;
+    sinoPinta();
+    return;
+  }
   try {
     const { data, error } = await supabaseClient.rpc('admin_people');
     if (!error && Array.isArray(data)) {
@@ -145,7 +166,7 @@ function sinoBotao() {
   let btn = document.getElementById('po-sino-btn');
   if (!sinoOn()) { if (btn) btn.style.display = 'none'; sinoFecha(); return null; }
   if (!btn) {
-    const ref = document.getElementById('po-company-btn') || document.getElementById('po-margins-btn');
+    const ref = document.getElementById('po-company-btn') || document.getElementById('po-margins-btn') || document.getElementById('po-sup-btn');
     if (!ref || !ref.parentNode) return null;
     sinoCss();
     btn = document.createElement('button');
@@ -173,7 +194,7 @@ function sinoPainel() {
       const it = e.target.closest ? e.target.closest('.sn-it') : null; if (!it) return;
       const tipo = it.getAttribute('data-tipo');
       sinoFecha();
-      if (tipo === 'ticket') { if (window.LegnoSuporte && window.LegnoSuporte.abrir) window.LegnoSuporte.abrir('lista'); return; }
+      if (tipo === 'ticket' || tipo === 'reply') { if (window.LegnoSuporte && window.LegnoSuporte.abrir) window.LegnoSuporte.abrir('lista'); return; }
       if (tipo === 'user') { if (window.LegnoMinhaEmpresa && window.LegnoMinhaEmpresa.abrir) window.LegnoMinhaEmpresa.abrir('pessoas'); return; }
       const tab = document.querySelector('.portal-tab-btn[data-tab="po-tab-my-orders"]'); if (tab) tab.click();
     });
@@ -184,7 +205,7 @@ function sinoPainel() {
     + (sinoState.itens.length ? sinoState.itens.map((i) => {
       const novo = i.t > visto;
       return '<div class="sn-it' + (novo ? ' novo' : '') + '" data-tipo="' + i.tipo + '" title="' + sinoEsc(sinoT(i.tipo === 'user' ? 'ver_pessoas' : i.tipo === 'ticket' ? 'ver_ticket' : 'ver_central')) + '">'
-        + '<div class="sn-ic">' + (i.tipo === 'user' ? '👤' : i.tipo === 'project' ? '📐' : i.tipo === 'ticket' ? '🛟' : '📦') + '</div>'
+        + '<div class="sn-ic">' + (i.tipo === 'user' ? '👤' : i.tipo === 'project' ? '📐' : i.tipo === 'ticket' ? '🛟' : i.tipo === 'reply' ? '💬' : '📦') + '</div>'
         + '<div class="sn-tx"><b>' + sinoEsc(sinoT(i.tipo)) + (novo ? '<i class="sn-tag">' + sinoEsc(sinoT('novo')) + '</i>' : '') + '</b><span>' + sinoEsc(i.titulo) + '</span>' + (i.sub ? '<small>' + sinoEsc(i.sub) + '</small>' : '') + '</div>'
         + '<div class="sn-q">' + sinoEsc(sinoHa(i.t)) + '</div></div>';
     }).join('') : '<div class="sn-vazio">' + sinoEsc(sinoState.erro || sinoT('vazio', SINO_DIAS)) + '</div>');

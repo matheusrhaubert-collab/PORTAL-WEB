@@ -421,10 +421,20 @@ async function supSalvaAdmin(id) {
   const patch = {};
   if (sel) patch.status = sel.value;
   if (rep) patch.admin_reply = rep.value.trim() || null;
-  const { error } = await supabaseClient.from('support_tickets').update(patch).eq('id', id);
-  if (error) { alert(supT('erro', { e: error.message })); return; }
+  const btn = document.querySelector('#po-sup [data-sup-rep="' + id + '"]');
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  const { data, error } = await supabaseClient.from('support_tickets').update(patch).eq('id', id).select('id');
+  if (error || !data || !data.length) { if (btn) { btn.disabled = false; btn.textContent = supT('salvar'); } alert(supT('erro', { e: (error && error.message) || 'RLS' })); return; }
   const r = (supState.lista || []).find((x) => x.id === id); if (r) Object.assign(r, patch);
   supRender(); supMostraArquivos(id);
+  // 03/12 (Matt: "dei save e nada mudou"): confirmação visível; o cliente recebe no sininho dele (portal-46)
+  const b2 = document.querySelector('#po-sup [data-sup-rep="' + id + '"]');
+  if (b2) {
+    let L = 'en'; try { L = String((typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en').slice(0, 2); } catch (e) { /* en */ }
+    b2.textContent = patch.admin_reply ? ({ pt: '✓ Salvo · cliente avisado', es: '✓ Guardado · cliente avisado' }[L] || '✓ Saved · customer notified') : ({ pt: '✓ Salvo', es: '✓ Guardado' }[L] || '✓ Saved');
+    b2.style.background = '#2f6f4f';
+    setTimeout(() => { if (b2.isConnected) { b2.textContent = supT('salvar'); b2.style.background = ''; } }, 2500);
+  }
 }
 
 (function supBoot() {
