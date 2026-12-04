@@ -1629,6 +1629,80 @@ window.LegnoCentralValorManual = function (mapa) {
   if (cxState.scope) cxAplicaValorManual(cxState.scope);
   if (typeof mpRender === 'function') mpRender();
 };
+// ESCOLHER PASTA COM BUSCA (04/12, Matt: "quando estou colocando o nome da pasta quero que busque as
+// pastas conforme vou escrevendo"). Substitui os prompt() de pasta: campo + lista das pastas que o
+// DONO já tem (projetos e pedidos), filtrada a cada letra. Clique/Enter na lista = essa pasta;
+// Enter sem escolher = o que foi digitado (pasta nova). Devolve Promise<string|null> (null = cancelou).
+window.legnoPedePasta = async function legnoPedePasta(opts) {
+  opts = opts || {};
+  const L = (typeof cxLang === 'function' ? cxLang() : ((typeof I18n !== 'undefined' && I18n.lang) || 'en'));
+  const TX = { pt: { t: 'Pasta', ph: 'Digite pra buscar ou criar…', nova: 'Nova pasta', none: 'Nenhuma pasta com esse nome', ok: 'OK', c: 'Cancelar', sem: 'Sem pasta' },
+    es: { t: 'Carpeta', ph: 'Escriba para buscar o crear…', nova: 'Nueva carpeta', none: 'Ninguna carpeta con ese nombre', ok: 'OK', c: 'Cancelar', sem: 'Sin carpeta' } }[String(L).slice(0, 2)]
+    || { t: 'Folder', ph: 'Type to search or create…', nova: 'New folder', none: 'No folder with that name', ok: 'OK', c: 'Cancel', sem: 'No folder' };
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const nomes = new Set((opts.lista || []).filter(Boolean));
+  try {
+    const sb = typeof supabaseClient !== 'undefined' ? supabaseClient : null;
+    let dono = opts.dono;
+    if (!dono && sb) { const u = await sb.auth.getUser(); dono = u && u.data && u.data.user && u.data.user.id; }
+    if (sb && dono) {
+      const [p, o] = await Promise.all([
+        sb.from('user_projects').select('client_folder').eq('client_user_id', dono).not('client_folder', 'is', null).limit(2000),
+        sb.from('orders').select('client_folder').eq('client_user_id', dono).not('client_folder', 'is', null).limit(2000)
+      ]);
+      ((p && p.data) || []).concat((o && o.data) || []).forEach((r) => { if (r.client_folder) nomes.add(String(r.client_folder)); });
+    }
+  } catch (e) { /* sem banco: fica com a lista recebida */ }
+  const todas = [...nomes].sort((a, b) => a.localeCompare(b));
+  const sem = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return new Promise((resolve) => {
+    document.getElementById('lg-pasta')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'lg-pasta';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:12vh';
+    ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+      + '<h3 style="margin:0 0 10px;font-size:16px">' + esc(opts.titulo || TX.t) + '</h3>'
+      + '<input id="lg-pasta-in" type="text" autocomplete="off" maxlength="80" placeholder="' + esc(TX.ph) + '" style="width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #bbb;border-radius:6px;font-size:14px">'
+      + '<div id="lg-pasta-ls" style="max-height:280px;overflow:auto;margin-top:6px;border:1px solid #eee;border-radius:6px"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">'
+      + (opts.permiteVazio ? '<button type="button" id="lg-pasta-0" style="margin-right:auto;color:#555;background:#fff;border:1px solid #ccc;border-radius:6px;padding:7px 12px;cursor:pointer">' + esc(TX.sem) + '</button>' : '')
+      + '<button type="button" id="lg-pasta-c" style="color:#333;background:#fff;border:1px solid #ccc;border-radius:6px;padding:7px 14px;cursor:pointer">' + esc(TX.c) + '</button>'
+      + '<button type="button" id="lg-pasta-ok" style="color:#fff;background:#2f6f4f;border:1px solid #2f6f4f;border-radius:6px;padding:7px 16px;cursor:pointer">' + esc(TX.ok) + '</button></div></div>';
+    document.body.appendChild(ov);
+    const inp = ov.querySelector('#lg-pasta-in'), ls = ov.querySelector('#lg-pasta-ls');
+    let itens = [], ativo = -1;
+    const fim = (v) => { ov.remove(); document.removeEventListener('keydown', esc_, true); resolve(v); };
+    const esc_ = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(null); } };
+    document.addEventListener('keydown', esc_, true);
+    const desenha = () => {
+      const q = sem(inp.value.trim());
+      itens = todas.filter((n) => !q || sem(n).includes(q))
+        .sort((a, b) => (sem(a).startsWith(q) ? 0 : 1) - (sem(b).startsWith(q) ? 0 : 1) || a.localeCompare(b));
+      const exato = todas.some((n) => sem(n) === q);
+      const linhas = itens.map((n, i) => '<div data-i="' + i + '" style="padding:7px 10px;cursor:pointer;' + (i === ativo ? 'background:#eef4f0;' : '') + (n === opts.atual ? 'font-weight:600;' : '') + '">📁 ' + esc(n) + '</div>');
+      if (q && !exato) linhas.push('<div data-nova="1" style="padding:7px 10px;cursor:pointer;color:#2f6f4f;border-top:1px solid #eee">+ ' + esc(TX.nova) + ': <b>' + esc(inp.value.trim()) + '</b></div>');
+      if (!linhas.length) linhas.push('<div style="padding:7px 10px;color:#999">' + esc(TX.none) + '</div>');
+      ls.innerHTML = linhas.join('');
+    };
+    inp.value = opts.atual || '';
+    desenha();
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    inp.oninput = () => { ativo = -1; desenha(); };
+    inp.onkeydown = (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); ativo = Math.min(itens.length - 1, ativo + 1); desenha(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); ativo = Math.max(-1, ativo - 1); desenha(); }
+      else if (e.key === 'Enter') { e.preventDefault(); fim(ativo >= 0 ? itens[ativo] : inp.value.trim().slice(0, 80)); }
+    };
+    ls.onmousedown = (e) => {
+      const d = e.target.closest('[data-i],[data-nova]'); if (!d) return;
+      e.preventDefault();
+      fim(d.hasAttribute('data-nova') ? inp.value.trim().slice(0, 80) : itens[Number(d.getAttribute('data-i'))]);
+    };
+    ov.querySelector('#lg-pasta-ok').onclick = () => fim(inp.value.trim().slice(0, 80));
+    ov.querySelector('#lg-pasta-c').onclick = () => fim(null);
+    const z = ov.querySelector('#lg-pasta-0'); if (z) z.onclick = () => fim('');
+  });
+};
 // Pasta de pedido SEM projeto no portal (PROMOB) — 30/11. Grava orders.client_folder (367).
 async function cxOrderFolder(id) {
   const T = (k, v) => (typeof I18n !== 'undefined' ? I18n.t(k, v) : k);
@@ -1639,7 +1713,7 @@ async function cxOrderFolder(id) {
   const atual = o._folder || '';
   // 03/12: a invoice é da pasta — pedido que já está numa invoice do QuickBooks não troca de pasta por aqui
   if (o.qbo_invoice_id) return alert({ pt: 'Este pedido já está na invoice ' + (o.invoice_number || o.qbo_invoice_id) + ' do QuickBooks. Separe as fases em pastas ANTES de gerar a invoice.', es: 'Este pedido ya está en la factura ' + (o.invoice_number || o.qbo_invoice_id) + ' de QuickBooks. Separe las fases en carpetas ANTES de generar la factura.' }[cxLang()] || ('This order is already on QuickBooks invoice ' + (o.invoice_number || o.qbo_invoice_id) + '. Split the phases into folders BEFORE creating the invoice.'));
-  const resp = prompt(T('fav.folder_prompt') + (ja.length ? '\n\n' + L[0] + ': ' + ja.join(' · ') : ''), atual);
+  const resp = await window.legnoPedePasta({ titulo: T('fav.folder_prompt'), atual, dono: o.client_user_id, lista: ja, permiteVazio: true });
   if (resp === null) return;
   const novo = resp.trim().slice(0, 80);
   if (novo === atual) return;
@@ -1702,7 +1776,8 @@ async function cxProjAction(a, o) {
     if (a === 'v3d') { await full(); await view3DFavoriteProject(proj); return; }
     if (a === 'rename' || a === 'folder') {
       const atual = a === 'rename' ? (o._pname || '') : (o._folder || '');
-      const resp = prompt(T(a === 'rename' ? 'project.name_prompt' : 'fav.folder_prompt'), atual);
+      const resp = a === 'rename' ? prompt(T('project.name_prompt'), atual)
+        : await window.legnoPedePasta({ titulo: T('fav.folder_prompt'), atual, dono: o.client_user_id, permiteVazio: true });
       if (resp === null) return;
       const novo = resp.trim().slice(0, a === 'rename' ? 120 : 80);
       if (novo === atual || (a === 'rename' && !novo)) return;
@@ -3568,9 +3643,9 @@ document.addEventListener('click', (e) => {
     const peds = cxFolderOrders(b.getAttribute('data-k'));
     const s = cxState.scope; const dono = peds[0] && peds[0].client_user_id;
     const ja = [...new Set((s.orders || []).filter((x) => x.client_user_id === dono && x._folder).map((x) => x._folder))].sort().slice(0, 20);
-    const nome = prompt(ivT('need_folder') + (ja.length ? '\n\n' + ja.join(' · ') : ''), '');
-    if (!nome || !nome.trim()) return;
     return (async () => {
+      const nome = await window.legnoPedePasta({ titulo: ivT('need_folder'), atual: '', dono, lista: ja });
+      if (!nome || !nome.trim()) return;
       const r = await supabaseClient.from('orders').update({ client_folder: nome.trim().slice(0, 80) }).in('id', peds.map((x) => x.id)).select('id');
       if (r.error) return alert(r.error.message);
       cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();

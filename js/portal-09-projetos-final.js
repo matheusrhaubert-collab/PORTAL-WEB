@@ -828,7 +828,9 @@ async function loadProjectFavoritesList() {
     card.querySelector('.po-proj-fav-view3d').addEventListener('click', () => view3DFavoriteProject(proj));
     const folderBtn = card.querySelector('.po-proj-fav-folder');
     if (folderBtn) folderBtn.addEventListener('click', async () => {
-      const resp = prompt(I18n.t('fav.folder_prompt'), proj.client_folder || '');
+      const resp = typeof window.legnoPedePasta === 'function'
+        ? await window.legnoPedePasta({ titulo: I18n.t('fav.folder_prompt'), atual: proj.client_folder || '', dono: proj.client_user_id, permiteVazio: true })
+        : prompt(I18n.t('fav.folder_prompt'), proj.client_folder || '');
       if (resp === null) return;
       const novo = resp.trim().slice(0, 80) || null;
       if (novo === (proj.client_folder || null)) return;
