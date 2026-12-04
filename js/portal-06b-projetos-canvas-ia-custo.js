@@ -3947,7 +3947,9 @@ function renderMoneyFabrica(body, rel) {
   });
   Object.keys(rel.fita).sort().forEach((cor) => {
     const f = rel.fita[cor];
-    html += linha(I18n.t('money.row_edgeband') + escapeHtmlCutlist(cor), f.m.toFixed(2) + ' m', f.custo);
+    html += linha(I18n.t('money.row_edgeband') + escapeHtmlCutlist(cor)
+      + (f.semPreco ? ' <span style="color:#b3261e;font-weight:600">\u26a0 ' + escapeHtmlCutlist(({ pt: 'sem preço de fita 1 1/2" — cadastre em ERP › Cadastro de cores', es: 'sin precio de canto 1 1/2" — regístrelo en ERP › Colores' })[String((I18n.lang || 'en')).slice(0, 2)] || 'no 1 1/2" edgeband price — set it in ERP › Colors') + '</span>' : ''),
+      f.m.toFixed(2) + ' m', f.custo);
   });
   // Dobradiça/corrediça QUEBRADA POR MODELO (2026-08-19, Matt: "nao esta
   // especificando qual corredica nem tamanho") — uma linha por modelo
@@ -4664,7 +4666,10 @@ function collectProjectCostReport(slots) {
       }
 
       if ((Number(p.edge_band_m) || 0) > 0) {
-        const f = rel.fita[cor] || (rel.fita[cor] = { m: 0, custo: 0 });
+        // 04/12: fita LARGA do painel 1 1/2" duplado em linha própria (e com aviso se a cor não tem preço)
+        const chaveF = p.duplado ? cor + ' \u2014 1 1/2"' : cor;
+        const f = rel.fita[chaveF] || (rel.fita[chaveF] = { m: 0, custo: 0 });
+        if (p.duplado && p.duplado_fita_sem_preco) f.semPreco = true;
         f.m += (Number(p.edge_band_m) || 0) * qtd;
         f.custo += Number(p.edge_cost) || 0;
       }

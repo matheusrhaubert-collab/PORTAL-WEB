@@ -1314,8 +1314,8 @@
     // maior (mais cara); cobrando duplo mais 4 lados de fita especial".
     //   chapa = 2 × (comprimento + 20) × (largura + 20) — as 2 flatbords;
     //   fita  = metro dos 4 lados da peça FINAL × preço da fita larga da cor
-    //           (colors.edge_wide_price_per_linear_m; sem preço = fita normal,
-    //           marcado em duplado_fita_sem_preco pra aparecer no $ Fábrica);
+    //           (colors.edge_wide_price_per_linear_m; sem preço = $0 e
+    //           marcado em duplado_fita_sem_preco pra aparecer o aviso);
     //   duplagem (colar + refilar) entra na mão de obra, mais abaixo.
     // A peça desenhada/vendida é a final (39 mm = 2 × E pela fórmula).
     const ehDuplado = !!piece.duplado && !materialCor && !soMaoDeObra && !comprado;
@@ -1325,7 +1325,9 @@
       const areaChapa = 2 * (mq.comprimento + DUPLADO_SOBRA_MM) * (mq.largura + DUPLADO_SOBRA_MM) / 1000000;
       const precoLarga = num(corParaChapa.edge_wide_price_per_linear_m);
       sheet_cost = areaChapa * corParaChapa.sheet_price_per_m2 * qty;
-      edge_cost = pieceDims.edge_band_m * (precoLarga > 0 ? precoLarga : corParaChapa.edge_price_per_linear_m) * qty;
+      // 04/12 (Matt: "usa sempre a certa; se tiver zero mostra a mensagem e eu corrijo"): só a fita
+      // larga. Sem preço cadastrado = $0 + duplado_fita_sem_preco (aviso no $ Fábrica e no projeto).
+      edge_cost = pieceDims.edge_band_m * (precoLarga > 0 ? precoLarga : 0) * qty;
       dupladoInfo = { area_chapa_m2: areaChapa, fita_sem_preco: !(precoLarga > 0) };
     }
     // Mão de obra: por processo (migration 090) ou pela labor do componente,

@@ -62,6 +62,7 @@
     recomputeProjectSlotPricing = function (slot) {
       const r = orig.apply(this, arguments);
       try { confere(slot); } catch (e) { /* */ }
+      try { confereFitaLarga(slot); } catch (e) { /* */ }
       return r;
     };
   }
@@ -83,6 +84,36 @@
       } catch (e) { /* */ }
       return r;
     };
+  }
+  // FITA 1 1/2" SEM PREÇO (04/12, Matt: "não tenta adivinhar nenhum preço, isso é sério"): o painel
+  // duplado cobra SÓ a fita larga da cor; sem preço cadastrado ela sai $0 e o administrador é avisado
+  // (uma vez por cor na sessão) pra cadastrar em ERP › Cadastro de cores.
+  const fitaAvisada = new Set();
+  function semPrecoFita(lista, out) {
+    (lista || []).forEach((p) => { if (!p) return; if (p.duplado_fita_sem_preco) out.add(p); if (p.child_breakdown) semPrecoFita(p.child_breakdown, out); });
+    return out;
+  }
+  function confereFitaLarga(slot) {
+    if (window.LEGNO_IS_ADMIN !== true || !slot || !slot.result) return;
+    if (!semPrecoFita(slot.result.breakdown, new Set()).size) return;
+    const cores = Object.values(slot.colorsByRole || {}).map((c) => c && c.name).filter(Boolean);
+    const chave = cores.join('|') || '?';
+    if (fitaAvisada.has(chave)) return;
+    fitaAvisada.add(chave);
+    const L = lang();
+    const msg = { pt: 'Painel 1 1/2" duplado sem preço de fita 1 1/2" na cor ' + (cores[0] || '') + '. A fita está saindo $0 — cadastre o preço em ERP › Cadastro de cores.',
+      es: 'Panel 1 1/2" doble sin precio de canto 1 1/2" en el color ' + (cores[0] || '') + '. El canto sale $0 — registre el precio en ERP › Colores.' }[L]
+      || ('1 1/2" laminated panel has no 1 1/2" edgeband price for ' + (cores[0] || 'this color') + '. The edgeband is priced at $0 — set the price in ERP › Colors.');
+    setTimeout(() => {
+      document.getElementById('po-fita-larga-aviso')?.remove();
+      const ov = document.createElement('div');
+      ov.id = 'po-fita-larga-aviso';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
+      ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222;border-top:5px solid #b3261e"><h3 style="margin:0 0 8px;font-size:17px">\u26a0 ' + (L === 'pt' ? 'Preço faltando' : L === 'es' ? 'Precio faltante' : 'Missing price') + '</h3><p style="margin:0 0 14px;line-height:1.45"></p><div style="text-align:right"><button type="button" style="color:#fff;background:#b3261e;border:0;border-radius:6px;padding:8px 18px;cursor:pointer">OK</button></div></div>';
+      ov.querySelector('p').textContent = msg;
+      ov.querySelector('button').onclick = () => ov.remove();
+      document.body.appendChild(ov);
+    }, 80);
   }
   window.LegnoOversize = { marca, ehOver };
 })();
