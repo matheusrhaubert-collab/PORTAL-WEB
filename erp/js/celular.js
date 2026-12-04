@@ -548,7 +548,8 @@ CEL.STATUS_RET = { disponivel: 'Em estoque', reservado: 'Reservado', consumido: 
 CEL.telaRetalho = function () {
   CEL.tela = 'retalho';
   CEL.render(CEL.topo('Retalho') + CEL.leitorHtml() + '<div id="rt-res" class="cel-card" style="display:none"></div><div id="rt-acao"></div>' +
-    '<button class="cel-go gray" onclick="CEL.retNovo()">＋ Novo retalho</button>');
+    '<button class="cel-go gray" onclick="CEL.retNovo()">＋ Novo retalho</button>' +
+    '<button class="cel-go blue" onclick="CEL.retConsulta()">🔍 Consultar retalhos</button>');
   CEL._religa = function () { CEL.ligarCamera(CEL.retLe); };
   CEL._religa();
 };
@@ -683,7 +684,8 @@ CEL.boot();
 CEL.COL_RESP = 'cel_coleta_resp';
 CEL.telaColeta = async function () {
   CEL.tela = 'coleta'; CEL._religa = null; CEL.col = null;
-  CEL.render(CEL.topo('Coleta') + '<div class="cel-dig"><input id="cl-busca" placeholder="buscar invoice, cliente ou loja" oninput="CEL.colLista()" style="text-transform:none"></div><div id="cl-lista" class="cel-lista"><div class="cel-msg">Carregando invoices…</div></div>');
+  if (!CEL.colAba) CEL.colAba = 'lib';
+  CEL.render(CEL.topo('Coleta') + '<div class="cel-chips" id="cl-abas"></div><div class="cel-dig"><input id="cl-busca" placeholder="buscar invoice, cliente ou loja" oninput="CEL.colLista()" style="text-transform:none"></div><div id="cl-lista" class="cel-lista"><div class="cel-msg">Carregando invoices…</div></div>');
   const { data, error } = await DATA.sb().rpc('erp_pickup_open_invoices');
   if (error) { CEL.$('cl-lista').innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(/erp_pickup_open_invoices/.test(error.message || '') ? 'Falta rodar a migration 383 no Supabase.' : CEL.erro(error)) + '</div></div>'; return; }
   CEL.colInvs = data || [];
@@ -692,8 +694,15 @@ CEL.telaColeta = async function () {
 CEL.colLista = function () {
   const el = CEL.$('cl-lista'); if (!el) return;
   const q = ((CEL.$('cl-busca') || {}).value || '').toLowerCase().trim();
-  const lista = (CEL.colInvs || []).filter(function (r) { return !q || [r.invoice_number, r.client, r.store, r.po].join(' ').toLowerCase().indexOf(q) >= 0; });
-  if (!lista.length) { el.innerHTML = '<div class="cel-msg">Nenhuma invoice esperando coleta.</div>'; return; }
+  // abas LIBERADAS / NÃO LIBERADAS (03/12, Matt)
+  const todas = CEL.colInvs || [];
+  const nLib = todas.filter(function (r) { return r.pickup_released; }).length;
+  const ab = CEL.$('cl-abas');
+  if (ab) ab.innerHTML = '<button class="cel-chip' + (CEL.colAba === 'lib' ? ' on' : '') + '" onclick="CEL.colAba=\'lib\';CEL.colLista()">Liberadas (' + nLib + ')</button>' +
+    '<button class="cel-chip' + (CEL.colAba === 'nao' ? ' on' : '') + '" onclick="CEL.colAba=\'nao\';CEL.colLista()">Não liberadas (' + (todas.length - nLib) + ')</button>';
+  const lista = todas.filter(function (r) { return (CEL.colAba === 'nao') === !r.pickup_released; })
+    .filter(function (r) { return !q || [r.invoice_number, r.client, r.store, r.po].join(' ').toLowerCase().indexOf(q) >= 0; });
+  if (!lista.length) { el.innerHTML = '<div class="cel-msg">' + (CEL.colAba === 'nao' ? 'Nenhuma invoice esperando liberação.' : 'Nenhuma coleta liberada agora.') + '</div>'; return; }
   el.innerHTML = lista.map(function (r) {
     const i = CEL.colInvs.indexOf(r);
     const sel = r.pickup_released ? (r.paid ? '<small style="color:#9fd8b4">coleta liberada · pago</small>' : '<small style="color:#f0c36a">coleta liberada · falta pagar</small>') : '<small style="color:#f0a39c">coleta NÃO liberada</small>';
@@ -876,4 +885,50 @@ CEL.colPdf = async function (d) {
   const n = doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(8); doc.setTextColor(150, 142, 130); doc.text('Invoice ' + d.inv.invoice_number + ' · ' + dt + ' · page ' + p + '/' + n, W / 2, 274, { align: 'center' }); }
   return doc.output('blob');
+};
+
+/* CONSULTAR RETALHOS (03/12, Matt: "escolhe a cor lá em cima e consulta todos os retalhos
+ * em disponibilidade e os em estoque porém já comprometidos com próximos planos").
+ * Disponível = status disponivel; Comprometido = status reservado (consumed_by_plan_id =
+ * plano que vai usar). Só leitura. */
+CEL.retConsulta = async function () {
+  CEL.tela = 'retalho-consulta'; CEL._religa = null;
+  CEL.render(CEL.topo('Consultar retalhos') + '<div class="cel-form"><label>Cor<select id="rc-cor" onchange="CEL.retConsLista()"><option value="">Carregando…</option></select></label></div><div id="rc-lista" class="cel-lista"></div>');
+  const r = await CEL.erp().from('offcuts').select('id, code, color_id, color_name, espessura_mm, width_mm, height_mm, status, location, consumed_by_plan_id, created_at').in('status', ['disponivel', 'reservado']).limit(3000);
+  if (r.error) { CEL.$('rc-lista').innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(CEL.erro(r.error)) + '</div></div>'; return; }
+  CEL.retTodos = r.data || [];
+  const pids = Array.from(new Set(CEL.retTodos.map(function (o) { return o.consumed_by_plan_id; }).filter(Boolean)));
+  CEL.retPlanos = {};
+  if (pids.length) {
+    try {
+      const p = await CEL.erp().from('cut_plans').select('id, code, version, batch_id, batches(code)').in('id', pids);
+      (p.data || []).forEach(function (x) { CEL.retPlanos[x.id] = x.code || ((x.batches && x.batches.code) ? x.batches.code + ' v' + x.version : 'plano'); });
+    } catch (e) { /* sem nome do plano */ }
+  }
+  const cores = {};
+  CEL.retTodos.forEach(function (o) { const k = o.color_name || '—'; cores[k] = (cores[k] || 0) + 1; });
+  let ult = ''; try { ult = localStorage.getItem('cel_ret_cons_cor') || ''; } catch (e) { /* ok */ }
+  const nomes = Object.keys(cores).sort(function (a, b) { return a.localeCompare(b); });
+  CEL.$('rc-cor').innerHTML = '<option value="">— escolha a cor —</option>' + nomes.map(function (n) { return '<option value="' + CEL.esc(n) + '"' + (n === ult ? ' selected' : '') + '>' + CEL.esc(n) + ' (' + cores[n] + ')</option>'; }).join('');
+  CEL.retConsLista();
+};
+CEL.retConsLista = function () {
+  const el = CEL.$('rc-lista'); if (!el) return;
+  const cor = (CEL.$('rc-cor') || {}).value || '';
+  try { localStorage.setItem('cel_ret_cons_cor', cor); } catch (e) { /* ok */ }
+  if (!cor) { el.innerHTML = '<div class="cel-msg">Escolha a cor lá em cima.</div>'; return; }
+  const da = (CEL.retTodos || []).filter(function (o) { return (o.color_name || '—') === cor; })
+    .sort(function (a, b) { return (b.width_mm * b.height_mm) - (a.width_mm * a.height_mm); });
+  const item = function (o) {
+    const plano = o.status === 'reservado' ? (CEL.retPlanos[o.consumed_by_plan_id] || 'próximo plano') : '';
+    return '<div class="cel-item"><div><b>' + CEL.mm(o.width_mm) + ' × ' + CEL.mm(o.height_mm) + ' mm · ' + CEL.mm(o.espessura_mm) + '</b>' +
+      '<small>' + CEL.esc(o.code) + (o.location ? ' · 📍 ' + CEL.esc(o.location) : '') + (plano ? ' · vai pro ' + CEL.esc(plano) : '') + '</small></div></div>';
+  };
+  const disp = da.filter(function (o) { return o.status === 'disponivel'; });
+  const res = da.filter(function (o) { return o.status === 'reservado'; });
+  const m2 = function (l) { return (l.reduce(function (t, o) { return t + o.width_mm * o.height_mm; }, 0) / 1e6).toFixed(2).replace('.', ','); };
+  el.innerHTML = '<div class="cel-card ok" style="margin:6px 0 8px"><div class="s">Disponíveis: <b>' + disp.length + '</b> · ' + m2(disp) + ' m²</div></div>' +
+    (disp.length ? disp.map(item).join('') : '<div class="cel-msg">Nenhum disponível.</div>') +
+    '<div class="cel-card warn" style="margin:14px 0 8px"><div class="s">Comprometidos com próximos planos: <b>' + res.length + '</b> · ' + m2(res) + ' m²</div></div>' +
+    (res.length ? res.map(item).join('') : '<div class="cel-msg">Nenhum comprometido.</div>');
 };
