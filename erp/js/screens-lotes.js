@@ -120,14 +120,14 @@ LOTES_UI.listLoad = async function () {
      Conta erp.piece_scans por batch_id (1 linha = 1 unidade apontada),
      paginando de 1000 em 1000. Falhou = fica sem número ('—'). */
   try {
-    const erp = LOTES.erp(); const ap = {}; let ok = true;
+    const erp = LOTES.erp(); const ap = {}; const ult = {}; let ok = true;
     for (let de = 0; de < 200000; de += 1000) {
-      const r = await erp.from('piece_scans').select('batch_id').range(de, de + 999);
+      const r = await erp.from('piece_scans').select('batch_id, scanned_at').range(de, de + 999);
       if (r.error) { ok = false; console.warn('[lotes] apontadas', r.error); break; }
-      (r.data || []).forEach(function (x) { ap[x.batch_id] = (ap[x.batch_id] || 0) + 1; });
+      (r.data || []).forEach(function (x) { ap[x.batch_id] = (ap[x.batch_id] || 0) + 1; if (x.scanned_at && (!ult[x.batch_id] || x.scanned_at > ult[x.batch_id])) ult[x.batch_id] = x.scanned_at; });
       if ((r.data || []).length < 1000) break;
     }
-    if (ok) batches.forEach(function (b) { b._apont = ap[b.id] || 0; });
+    if (ok) batches.forEach(function (b) { b._apont = ap[b.id] || 0; b._ultApont = ult[b.id] || null; });
   } catch (e) { console.warn('[lotes] apontadas', e); }
   /* 100% APONTADO = sai de "Em produção" (01/12, Matt: "por que não tá saindo
      dessa lista mesmo 100% apontadas as peças?"). Lote com peça e todas as
@@ -137,7 +137,7 @@ LOTES_UI.listLoad = async function () {
   batches.forEach(function (b) {
     if (b._finalizado || typeof b._apont !== 'number') return;
     const pc = (b.batch_pieces || []).reduce(function (s, p) { return s + (Number(p.quantity) || 0); }, 0);
-    if (pc > 0 && b._apont >= pc) { b._finalizado = true; b._finalPorApont = true; }
+    if (pc > 0 && b._apont >= pc) { b._finalizado = true; b._finalPorApont = true; b._fimDias = b._ultApont; }
   });
   return { batches: batches };
 };
@@ -167,9 +167,9 @@ LOTES_UI.LL_COLS = [
   { k: 'ch', rot: 'Chapas', cls: 'll-n', tipo: 'n' },
   { k: 'sit', rot: 'Situação', cls: 'll-pills', tipo: 't' }
 ];
-LOTES_UI._llDias = function (d) {
+LOTES_UI._llDias = function (d, ate) {
   const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const h = new Date(); const b = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  const h = ate || new Date(); const b = new Date(h.getFullYear(), h.getMonth(), h.getDate());
   return Math.max(0, Math.round((b - a) / 86400000));
 };
 LOTES_UI._llHeadHtml = function () {
@@ -458,7 +458,10 @@ LOTES_UI.list = function (params, d) {
     const apont = temAp ? Math.min(b._apont, pieces) : null;
     const falta = temAp ? Math.max(0, pieces - b._apont) : null;
     const libTs = b._liberado ? new Date(b._liberado) : null;
-    const dias = libTs ? LOTES_UI._llDias(libTs) : null;
+    // DIAS TRAVADOS (03/12, Matt: "os dias devem ficar travados depois do apontamento 100%"):
+    // lote 100% apontado conta até o ÚLTIMO apontamento, não até hoje
+    const fimTs = b._fimDias ? new Date(b._fimDias) : null;
+    const dias = libTs ? LOTES_UI._llDias(libTs, fimTs) : null;
     const nPed = (b.batch_orders || []).length;
     return '<div class="ll-lote' + (aberto ? ' is-on' : '') + '" data-ll="' + b.id + '" data-fin="' + (b._finalizado ? 1 : 0) + '"' +
       ' data-ped="' + (b.batch_orders || []).length + '" data-pc="' + pieces + '" data-ap="' + (temAp ? apont : '') + '" data-ft="' + (temAp ? falta : '') + '" data-ch="' + (last ? (last.total_sheets || 0) : 0) + '"' +
@@ -469,7 +472,7 @@ LOTES_UI.list = function (params, d) {
         '<span class="ll-code"><a href="#/lotes/' + b.id + '" onclick="event.stopPropagation()">' + UI.esc(b.code) + '</a></span>' +
         '<span class="ll-name" data-nm-b="' + b.id + '" title="' + UI.esc(b.name || '') + '">' + (b.name ? UI.esc(b.name) : '<span class="erp-muted">—</span>') + '</span>' +
         '<span class="ll-date erp-muted" title="' + (libTs ? 'Liberado pra produção (pedido mais antigo do lote)' : 'Nenhum pedido do lote liberado pra produção') + '">' + (libTs ? UI.date(b._liberado) : '—') + '</span>' +
-        '<span class="ll-dias" title="Dias corridos desde a liberação">' + (dias == null ? '<span class="erp-muted">—</span>' : '<b>' + dias + '</b>') + '</span>' +
+        '<span class="ll-dias" title="' + (fimTs ? 'Travado: da liberação até o último apontamento (' + UI.date(b._fimDias) + ')' : 'Dias corridos desde a liberação') + '">' + (dias == null ? '<span class="erp-muted">—</span>' : '<b>' + dias + '</b>') + '</span>' +
         num(nPed, '') +
         num(pieces, '') +
         '<span class="ll-n ll-ct" data-ct-b="' + b.id + '" title="Peças cortadas segundo a seccionadora (informação interna; não muda o Faltam, que é do apontamento)"><b class="erp-muted">…</b></span>' +
