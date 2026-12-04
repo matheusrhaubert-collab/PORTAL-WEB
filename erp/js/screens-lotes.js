@@ -161,6 +161,7 @@ LOTES_UI.LL_COLS = [
   { k: 'ped', rot: 'Pedidos', cls: 'll-n', tipo: 'n' },
   { k: 'pc', rot: 'Peças', cls: 'll-n', tipo: 'n' },
   { k: 'ct', rot: 'Cortadas', cls: 'll-n', tipo: 'n' },
+  { k: 'fu', rot: 'Furar', cls: 'll-n', tipo: 'n' },
   { k: 'ap', rot: 'Apontadas', cls: 'll-n', tipo: 'n' },
   { k: 'ft', rot: 'Faltam', cls: 'll-n', tipo: 'n' },
   { k: 'ch', rot: 'Chapas', cls: 'll-n', tipo: 'n' },
@@ -259,6 +260,7 @@ LOTES_UI._llAplica = function () {
 LOTES_UI._llTotalHtml = function () {
   setTimeout(LOTES_UI._llTotalAtualiza, 0);
   setTimeout(LOTES_UI._llCortadas, 0);
+  setTimeout(LOTES_UI._llFurar, 0);
   return '<div class="ll-total" id="ll-total"></div>';
 };
 LOTES_UI._llTotalAtualiza = function () {
@@ -266,7 +268,7 @@ LOTES_UI._llTotalAtualiza = function () {
   const vis = Array.prototype.filter.call(document.querySelectorAll('.ll-lote'), function (x) { return x.style.display !== 'none'; });
   if (!vis.length) { el.style.display = 'none'; return; }
   el.style.display = '';
-  let ped = 0, pc = 0, ap = 0, ft = 0, ch = 0, ct = 0, semAp = false, semCt = false;
+  let ped = 0, pc = 0, ap = 0, ft = 0, ch = 0, ct = 0, fu = 0, semAp = false, semCt = false;
   vis.forEach(function (x) {
     ped += Number(x.getAttribute('data-ped')) || 0;
     pc += Number(x.getAttribute('data-pc')) || 0;
@@ -274,6 +276,7 @@ LOTES_UI._llTotalAtualiza = function () {
     ap += Number(x.getAttribute('data-ap')) || 0;
     if (x.getAttribute('data-ct') == null || x.getAttribute('data-ct') === '') semCt = true;
     ct += Number(x.getAttribute('data-ct')) || 0;
+    fu += Number(x.getAttribute('data-fu')) || 0;
     ft += Number(x.getAttribute('data-ft')) || 0;
     ch += Number(x.getAttribute('data-ch')) || 0;
   });
@@ -283,7 +286,7 @@ LOTES_UI._llTotalAtualiza = function () {
     '<span class="ll-code">Total</span>' +
     '<span class="ll-name erp-muted">' + vis.length + ' lote' + (vis.length === 1 ? '' : 's') + '</span>' +
     '<span class="ll-date"></span><span class="ll-dias"></span>' +
-    n(f(ped), '') + n(f(pc), '') + n(semCt ? '—' : f(ct), '', ' ll-ct') +
+    n(f(ped), '') + n(f(pc), '') + n(semCt ? '—' : f(ct), '', ' ll-ct') + n(f(fu), '', ' ll-fu') +
     n(semAp ? '—' : f(ap), '', ' ll-ap') + n(semAp ? '—' : f(ft), '', ' ll-ft') +
     n(f(ch), '') +
     '<span class="ll-pills"></span><span class="ll-more" style="visibility:hidden"></span></div>';
@@ -308,6 +311,37 @@ LOTES_UI._llCortadas = async function () {
     if (row) row.setAttribute('data-ct', v);
   });
   LOTES_UI._llTotalAtualiza();
+};
+
+/* PEÇAS PRA FURAR (03/12, Matt: "mais uma coluna mostrando quantas pra furar").
+   Mesma conta das etiquetas (bolinha F): FURACAO_LOTE.marcarPecasFuradas no
+   plano MAIS NOVO do lote (inclui .ban do PROMOB). É pesado (lê os pedidos e
+   calcula a furação), então só roda pros lotes EM PRODUÇÃO e guarda por plano
+   na memória da tela (LOTES_UI._furCache). Finalizados ficam '—'. */
+LOTES_UI._llFurar = async function () {
+  const cels = Array.prototype.slice.call(document.querySelectorAll('[data-fu-b]'));
+  const cache = LOTES_UI._furCache || (LOTES_UI._furCache = {});
+  for (let i = 0; i < cels.length; i++) {
+    const el = cels[i]; const row = el.closest('.ll-lote');
+    const planId = el.getAttribute('data-fu-plan'); const batchId = el.getAttribute('data-fu-b');
+    if (!planId || (row && row.getAttribute('data-fin') === '1')) { el.innerHTML = '<b class="erp-muted">—</b>'; if (row) row.setAttribute('data-fu', ''); continue; }
+    let n = cache[planId];
+    if (n == null) {
+      try {
+        const plan = await LOTES.plan(planId);
+        n = 0;
+        if (plan && plan._pieces && plan._pieces.length && typeof FURACAO_LOTE !== 'undefined') {
+          await FURACAO_LOTE.marcarPecasFuradas(batchId, plan._pieces);
+          n = plan._pieces.filter(function (p) { return p._furado; }).length;
+        }
+        cache[planId] = n;
+      } catch (e) { console.warn('[lotes] furar', e); n = null; }
+    }
+    if (!el.isConnected) return;
+    el.innerHTML = n == null ? '<b class="erp-muted">—</b>' : '<b>' + n + '</b>';
+    if (row) row.setAttribute('data-fu', n == null ? '' : n);
+    LOTES_UI._llTotalAtualiza();
+  }
 };
 
 LOTES_UI.list = function (params, d) {
@@ -348,6 +382,7 @@ LOTES_UI.list = function (params, d) {
         num(nPed, '') +
         num(pieces, '') +
         '<span class="ll-n ll-ct" data-ct-b="' + b.id + '" title="Peças cortadas segundo a seccionadora (informação interna; não muda o Faltam, que é do apontamento)"><b class="erp-muted">…</b></span>' +
+        '<span class="ll-n ll-fu" data-fu-b="' + b.id + '" data-fu-plan="' + (last ? last.id : '') + '" title="Peças que vão pra furadeira (as que têm .ban, pelo plano mais novo)"><b class="erp-muted">' + (last && !b._finalizado ? '…' : '—') + '</b></span>' +
         '<span class="ll-n ll-ap"><b>' + (temAp ? apont : '—') + '</b></span>' +
         '<span class="ll-n ll-ft' + (temAp && falta === 0 && pieces > 0 ? ' is-zero' : '') + '"><b>' + (temAp ? falta : '—') + '</b></span>' +
         num(last ? last.total_sheets : '—', '') +
@@ -2403,7 +2438,7 @@ LOTES_UI._cssLista = function () {
     '.ll-head .ll-n.ll-h,.ll-head .ll-dias.ll-h{text-align:right}.ll-head .ll-pills{justify-content:flex-end}' +
     '.ll-frow{padding-top:0!important}.ll-fi{width:100%;box-sizing:border-box;border:1px solid #ddd5c9;border-radius:5px;padding:3px 6px;font-size:12px;background:#fdfcfa}.ll-n .ll-fi,.ll-dias .ll-fi{text-align:right}' +
     '.ll-vz{visibility:visible;border:0!important;background:none!important}.ll-limpa{border:0;background:none;color:#8a8073;cursor:pointer;font-size:13px;padding:0 4px}' +
-    '.ll-ct b{color:#257de0}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
+    '.ll-ct b{color:#257de0}.ll-fu b{color:#6a3fa0}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
     '.ll-total{border-top:2px solid #3a332a;margin-top:4px;background:#f6f2ec;border-radius:0 0 10px 10px}.ll-total .ll-row:hover{background:none}.ll-total .ll-code{font-size:14px}' +
     '@media(max-width:1100px){.ll-date,.ll-name{display:none}}';
   document.head.appendChild(st);
