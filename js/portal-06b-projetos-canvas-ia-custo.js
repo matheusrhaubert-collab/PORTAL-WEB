@@ -3941,7 +3941,7 @@ function renderMoneyFabrica(body, rel) {
     + Object.keys(rel.fita).reduce((s, k) => s + rel.fita[k].custo, 0)
     + fer.dobradica.custo + fer['corrediça'].custo + totalFerMontagem + totalPecasCompradas;
   const totalMO = rel.labor.corte + rel.labor.fita + rel.labor.furacao
-    + rel.labor.usinagem + rel.labor.antiga + rel.labor.montagem;
+    + rel.labor.usinagem + rel.labor.antiga + rel.labor.montagem + (rel.labor.duplagem || 0);
 
   const subtotal = (rot, valor) => (
     '<tr class="po-money-subtotal"><td>' + rot + '</td><td></td>'
@@ -4012,6 +4012,9 @@ function renderMoneyFabrica(body, rel) {
   // dinheiro que na verdade é de uma labor antiga, indivisível.
   if (rel.labor.montagem > 0) {
     html += linha(I18n.t('money.labor_assembly'), '', rel.labor.montagem);
+  }
+  if ((rel.labor.duplagem || 0) > 0) {
+    html += linha(({ pt: 'Montar duplado', es: 'Armar panel doble' })[String(I18n.lang || 'en').slice(0, 2)] || 'Laminated panel assembly', '', rel.labor.duplagem);
   }
   if (rel.labor.antiga > 0) {
     html += linha(I18n.t('money.labor_legacy'), '', rel.labor.antiga);
@@ -4690,6 +4693,7 @@ function collectProjectCostReport(slots) {
         rel.labor.fita += Number(p.labor_breakdown.fita) || 0;
         rel.labor.furacao += Number(p.labor_breakdown.furacao) || 0;
         rel.labor.usinagem += Number(p.labor_breakdown.usinagem) || 0;
+        rel.labor.duplagem = (rel.labor.duplagem || 0) + (Number(p.labor_breakdown.duplagem) || 0);
       } else if (!(Number(p.width_mm) > 0) && !(Number(p.height_mm) > 0)) {
         // peça SÓ de mão de obra (migration 198, "Montagem de porta") — linha
         // própria, não "peça fora do modelo por processo" (Matt, 2026-10-12:

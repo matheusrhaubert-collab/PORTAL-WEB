@@ -801,7 +801,8 @@
     // máquina, não `w*h` cru — que pegaria a espessura como face e daria
     // 0,04 m² numa peça de 1,12.
     const areaM2 = num(pieceDims.area_m2);
-    const corte = processLabor.corte_peca + processLabor.corte_m2 * areaM2;
+    // PAINEL DUPLADO (04/12, Matt): o corte conta 3 peças — as 2 flatbords + o refilo da peça final.
+    const corte = (processLabor.corte_peca + processLabor.corte_m2 * areaM2) * (piece.duplado ? 3 : 1);
 
     // FITA — por passada + por metro. `edge_banding` já É a contagem de
     // passadas (0, 1, 2 ou 4 bordas = 0, 1, 2 ou 4 passadas na coladeira),
@@ -1602,7 +1603,8 @@
       labor_breakdown: proc
         ? {
           corte: proc.corte * qty, fita: proc.fita * qty,
-          furacao: proc.furacao * qty, usinagem: proc.usinagem * qty
+          furacao: proc.furacao * qty, usinagem: proc.usinagem * qty,
+          duplagem: ehDuplado ? duplagem_cost : 0   // "Montar duplado" (já dentro do labor_cost)
         }
         : null,
       hinge_cost: hinge_cost,
