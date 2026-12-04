@@ -136,6 +136,27 @@ MAQD.calcula = function (evs) {
 };
 
 // número da chapa + arquivo → chapa do plano do ERP (tipo, peças, retalhos gerados)
+// peças cortadas por lote (03/12, coluna "Cortadas" da lista de lotes): todas as
+// passadas dos últimos MAQD.DIAS_LOTE dias casadas com o plano, somadas por batch_id.
+MAQD.DIAS_LOTE = 45;
+MAQD.pecasPorLote = async function () {
+  const c = MAQD._porLote;
+  if (c && Date.now() - c.t < 60000) return c.v;
+  const desde = new Date(); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - MAQD.DIAS_LOTE);
+  const erp = LOTES.erp();
+  const evs = await MAQD._todas(function () {
+    return erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ)
+      .in('tipo', ['etiqueta', 'contador', 'plano', 'alarme']).gte('event_at', desde.toISOString())
+      .order('event_at', { ascending: true }).order('id', { ascending: true });
+  });
+  const d = MAQD.calcula(evs);
+  await MAQD.casaComPlano(d.chapas);
+  const v = {};
+  d.chapas.forEach(function (ch) { if (ch.sheet && ch.batch) v[ch.batch.id] = (v[ch.batch.id] || 0) + (ch.pecas || 0); });
+  MAQD._porLote = { t: Date.now(), v: v };
+  return v;
+};
+
 MAQD._planos = {};
 // plano salvo -> { batch, planId, criado, status, porMat: { material: { nº da chapa: sheet } } }
 MAQD._carregaPlano = async function (p, batch) {
