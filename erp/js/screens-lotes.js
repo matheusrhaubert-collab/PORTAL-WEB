@@ -947,7 +947,9 @@ LOTES_UI.detail = function (params, d) {
           '<td>' + fita + '</td>' +
           '<td class="n"><b>' + r.quantity + '</b></td>' +
           '<td>' + etq + '</td>' +
-          '<td class="mu" style="font-size:11px">' + (r.source === 'manual'
+          '<td class="mu" style="font-size:11px">' + (r.duplado_role === 'blank' ? '<b style="color:#7a4f1d">duplado ' + UI.esc(r.duplado_code || '') + '</b>'
+            : r.duplado_role === 'final' ? '<b style="color:#7a4f1d">1 1/2" final</b>'
+            : r.source === 'manual'
             ? 'manual <button class="lp-x" title="Remover peça manual" onclick="LOTES_UI.removerPeca(\'' + r.id + '\')">✕</button>'
             : (r.source === 'cutting_list' ? 'planilha' : 'módulo')) + '</td>' +
         '</tr>';
@@ -955,9 +957,10 @@ LOTES_UI.detail = function (params, d) {
       return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
         (g.duplada ? ' style="border-color:#e0c47a;background:#fffdf5"' : '') + '>' +
         '<summary>' + swG(g.color, 46) +
-          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
+          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + (g.duplado39 ? '🧱 PAINEL 1 1/2" DUPLADO · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
             '<div class="lp-sub">' + g.rows.length + ' linhas · fita ' + g.edge_m.toFixed(2).replace('.', ',') + ' m' +
-              (g.duplada ? ' · peças coladas (2 chapas) — separadas do resto da cor, fora do plano por padrão' : '') + '</div></div>' +
+              (g.duplada ? ' · peças coladas (2 chapas) — separadas do resto da cor, fora do plano por padrão' : '') +
+              (g.duplado39 ? ' · peça final — cada uma sai no plano do refilo (D0001…), não no plano da cor' : '') + '</div></div>' +
           (semCor ? UI.pill('sem cor — não entra no nesting', 'erp-pill-danger') : '') +
           '<div class="lp-num"><b>' + g.qty + '</b><span>peças</span></div>' +
           '<div class="lp-num"><b>' + LOTES_UI.m2(g.area_m2).replace(' m²', '') + '</b><span>m²</span></div>' +
@@ -1267,7 +1270,11 @@ LOTES_UI.planNew = function (params, d) {
   LOTES_UI._state = { batch: b, groups: d.groups, sizes: d.sizes, paramList: d.paramList };
   LOTES_UI._draft = null;
 
-  const usable = d.groups.filter(function (g) { return g.color_id; });
+  /* Painel 1 1/2" duplado (385): a peça FINAL não entra no nesting — sai no
+     plano do refilo, um por duplado (erp/js/duplados.js). As 2 flatbords dela
+     (source manual, duplado_role 'blank') entram normal no grupo da cor. */
+  const usable = d.groups.filter(function (g) { return g.color_id && !g.duplado39; });
+  const dup39 = d.groups.filter(function (g) { return g.duplado39; });
   const sizeOptions = d.sizes.map(function (s) {
     return '<option value="' + s.id + '">' + UI.esc(s.name) + ' — ' + LOTES_UI.mm(s.width_mm) + ' × ' + LOTES_UI.mm(s.height_mm) + ' mm</option>';
   }).join('');
@@ -1302,6 +1309,9 @@ LOTES_UI.planNew = function (params, d) {
     (semCor.length ? '<div class="erp-error"><div class="erp-error-title">' + semCor.length +
       ' grupo(s) sem cor ficam de fora</div><div class="erp-error-detail">Sem cor não dá pra saber a chapa. ' +
       'Volte no lote e corrija a peça, ou siga sem ela.</div></div>' : '') +
+    (dup39.length ? '<div class="erp-note" style="margin:10px 0">🧱 <b>Painel 1 1/2" duplado</b>: ' +
+      dup39.reduce(function (n, g) { return n + g.qty; }, 0) + ' peça(s) final(is) ficam fora deste plano — cada uma sai no plano do refilo dela. ' +
+      'Antes de gerar, use <b>Preparar duplados</b> na tela do lote: ele busca no estoque de refugo e cria as 2 flatbords (+20 mm, sem fita) que entram aqui junto com a cor.</div>' : '') +
     LOTES_UI.paramsPanel(d.paramList) +
     UI.panel('Materiais deste lote',
       '<table class="erp-table"><thead><tr><th>Cor</th><th class="erp-num">Esp. (mm)</th><th class="erp-num">Peças</th>' +

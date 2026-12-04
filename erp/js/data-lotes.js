@@ -344,7 +344,9 @@ LOTES.flattenBreakdown = function (breakdown, multiplier, out, nomeDoPai, emGave
       // Inclinação da peça (ou do conjunto pai) — vira ' INCLINADA' no nome
       // em explodeOrders. tilt_parent_ids: fallback pro pedido antigo.
       tilt_angle_deg: (Number(p.tilt_angle_deg) || 0) || herdado.tilt || 0,
-      tilt_parent_ids: herdado.ids
+      tilt_parent_ids: herdado.ids,
+      // Painel 1 1/2" duplado (migration 385) — vira duplado_role 'final' no lote
+      duplado: !!p.duplado
     });
   });
   return out;
@@ -591,7 +593,12 @@ LOTES.explodeOrders = async function (orderIds) {
         description: leaf.description,
         comprimento_mm: dims.comprimento_mm,
         largura_mm: dims.largura_mm,
-        espessura_mm: LOTES.espessuraDaCor(color, dims.espessura_mm),
+        /* PAINEL 1 1/2" DUPLADO (04/12, migration 385): a peça do pedido é a
+           FINAL (2 chapas coladas) — espessura 2× a da cor. As 2 flatbords
+           (+20 mm, sem fita) saem pelo botão "Preparar duplados" do lote
+           (erp/js/duplados.js), depois de olhar o estoque de refugo. */
+        espessura_mm: leaf.duplado ? 2 * LOTES.espessuraDaCor(color, dims.espessura_mm / 2) : LOTES.espessuraDaCor(color, dims.espessura_mm),
+        duplado_role: leaf.duplado ? 'final' : undefined,
         quantity: leaf.quantity,
         color_id: color ? color.id : (sc ? sc.color_id : null),
         color_name: sc ? sc.color_name : null,
@@ -756,11 +763,21 @@ LOTES.explodeOrders = async function (orderIds) {
    Lotes
    ============================================================ */
 LOTES.batches = async function () {
-  const { data, error } = await LOTES.erp()
-    .from('batches')
-    .select('*, batch_orders(order_id), batch_pieces(id, quantity), cut_plans(id, version, total_sheets, created_at)')
-    .order('created_at', { ascending: false }).limit(200);
+  const sel = function (extra) {
+    return LOTES.erp().from('batches')
+      .select('*, batch_orders(order_id), batch_pieces(id, quantity' + extra + '), cut_plans(id, version, total_sheets, created_at' + extra.replace('duplado_role', 'kind') + ')')
+      .order('created_at', { ascending: false }).limit(200);
+  };
+  /* duplado_role (migration 385): as 2 flatbords do painel 1 1/2" não contam
+     como peça do lote (não têm código, não são apontadas); plano do refilo
+     (kind 'duplado') não é o "plano do lote". Sem a 385 cai na consulta antiga. */
+  let { data, error } = await sel(', duplado_role');
+  if (error) ({ data, error } = await sel(''));
   if (error) throw error;
+  (data || []).forEach(function (b) {
+    b.batch_pieces = (b.batch_pieces || []).filter(function (p) { return p.duplado_role !== 'blank'; });
+    b.cut_plans = (b.cut_plans || []).filter(function (p) { return p.kind !== 'duplado'; });
+  });
   return data || [];
 };
 
@@ -784,7 +801,11 @@ LOTES.batch = async function (id) {
   batch._pieces = (pieces.data || []).map(function (p) {
     return Object.assign({}, p, { comprimento_mm: LOTES.mmCorte(p.comprimento_mm), largura_mm: LOTES.mmCorte(p.largura_mm) });
   });
-  batch._plans = plans.data || [];
+  /* Plano do REFILO do painel 1 1/2" (migration 385, kind 'duplado', código
+     D0001, versão negativa) não é o plano do lote: fica em _dupPlans. Telas
+     que procuram código de peça (Apontar) olham os dois. */
+  batch._plans = (plans.data || []).filter(function (p) { return p.kind !== 'duplado'; });
+  batch._dupPlans = (plans.data || []).filter(function (p) { return p.kind === 'duplado'; });
   batch._orderIds = (orders.data || []).map(function (r) { return r.order_id; });
 
   /* Os pedidos vêm de public — leitura, nunca cópia. */
@@ -1041,11 +1062,13 @@ LOTES.groupPieces = function (pieces, colors) {
   const map = new Map();
   (pieces || []).forEach(function (p) {
     const dup = LOTES.ehDuplada(p);
-    const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm) + (dup ? '|duplada' : '');
+    const d39 = p.duplado_role === 'final';   // painel 1 1/2" (migration 385)
+    const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm) + (dup ? '|duplada' : '') + (d39 ? '|duplado39' : '');
     if (!map.has(key)) {
       map.set(key, {
         key: key,
         duplada: dup,
+        duplado39: d39,
         color_id: p.color_id || null,
         color: p.color_id ? (colorById[p.color_id] || null) : null,
         color_name: p.color_name || (colorById[p.color_id] && colorById[p.color_id].name) || 'Sem cor definida',
@@ -1067,7 +1090,7 @@ LOTES.groupPieces = function (pieces, colors) {
     g.edge_m += Number(p.edge_band_m) || 0;
   });
   return Array.from(map.values()).sort(function (a, b) {
-    return (a.duplada ? 1 : 0) - (b.duplada ? 1 : 0) ||
+    return (a.duplada ? 1 : 0) - (b.duplada ? 1 : 0) || (a.duplado39 ? 1 : 0) - (b.duplado39 ? 1 : 0) ||
       String(a.color_name).localeCompare(String(b.color_name)) || a.espessura_mm - b.espessura_mm;
   });
 };
@@ -1381,7 +1404,7 @@ LOTES.savePlan = async function (opts) {
 
       const piecesPayload = sh.placed.map(function (p) {
         const m = p.piece.meta || {};
-        return {
+        return Object.assign({
           plan_id: plan.id,
           sheet_id: sheetRow.id,
           batch_piece_id: m.id || null,
@@ -1408,7 +1431,7 @@ LOTES.savePlan = async function (opts) {
           // Vínculo com o(s) order_item(s) de origem (migration 158) — o
           // visor 3D da peça (#/peca/:codigo) lê isto pra reabrir o módulo.
           order_item_ids: m.order_item_ids || []
-        };
+        }, m.duplado_code ? { duplado_code: m.duplado_code } : {});   // flatbord do duplado (385): etiqueta DUPLADO
       });
       if (piecesPayload.length) {
         const { error: ePieces } = await erp.from('cut_plan_pieces').insert(piecesPayload);

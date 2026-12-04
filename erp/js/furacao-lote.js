@@ -491,7 +491,7 @@ FURACAO_LOTE.coletar = async function (batchId, avisar, opts) {
 FURACAO_LOTE._pecasDoPlano = async function (batchId) {
   const erp = LOTES.erp();
   const { data: planos, error: ep } = await erp.from('cut_plans')
-    .select('id, version, code').eq('batch_id', batchId)
+    .select('id, version, code').eq('batch_id', batchId).gt('version', 0)   // refilo do duplado (385) tem versão negativa
     .order('version', { ascending: false }).limit(1);
   if (ep) throw ep;
   const plano = planos && planos[0];

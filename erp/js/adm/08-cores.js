@@ -143,6 +143,7 @@ function renderColors() {
       <td>${c.name}${c.thickness_mm ? ` <span class="badge" title="Espessura da chapa (migration 160)">${c.thickness_mm} mm</span>` : ''}</td>
       <td>$${Number(c.sheet_price_per_m2).toFixed(2)} / m²</td>
       <td>$${Number(c.edge_price_per_linear_m).toFixed(2)} / m</td>
+      <td>${Number(c.edge_wide_price_per_linear_m) > 0 ? '$' + Number(c.edge_wide_price_per_linear_m).toFixed(2) + ' / m' : '<span class="hint">—</span>'}</td>
       <td>${c.stock_in_house ? '<span class="badge">stock in house</span>' : (c.skip_cutting_plan ? '<span class="badge">cor especial</span>' : (sheetSize ? sheetSize.name : '<span class="hint">— nenhum —</span>'))}</td>
       <td>${c.active ? '<span class="badge">ativa</span>' : '<span class="badge">inativa</span>'}</td>
       <td>
@@ -219,6 +220,9 @@ window.editColor = function (id) {
   document.getElementById('color-name').value = c.name;
   document.getElementById('color-sheet-price').value = c.sheet_price_per_m2;
   document.getElementById('color-edge-price').value = c.edge_price_per_linear_m;
+  // Fita larga do painel 1 1/2" duplado (migration 385) — vazio = usa a normal
+  const ew = document.getElementById('color-edge-wide-price');
+  if (ew) ew.value = (c.edge_wide_price_per_linear_m === null || c.edge_wide_price_per_linear_m === undefined) ? '' : c.edge_wide_price_per_linear_m;
   document.getElementById('color-active').checked = c.active;
   document.getElementById('color-swatch-hex').value = c.swatch_hex || '#cccccc';
   // Substrato (migration 088) — cor antiga vem sem a coluna preenchida; o
@@ -316,6 +320,9 @@ document.getElementById('color-form').addEventListener('submit', async (e) => {
   // (senão um ERP com tela antiga em cache zeraria o vínculo do vidro).
   const selItem = document.getElementById('color-purchased-item');
   if (selItem) payload.purchased_item_id = selItem.value || null;
+  // Migration 385 — fita larga do painel duplado (só manda se o campo existe)
+  const ewIn = document.getElementById('color-edge-wide-price');
+  if (ewIn) payload.edge_wide_price_per_linear_m = ewIn.value === '' ? null : parseFloat(ewIn.value);
   const selRender = document.getElementById('color-render-kind');
   if (selRender) payload.render_kind = selRender.value || null;
   if (id) {

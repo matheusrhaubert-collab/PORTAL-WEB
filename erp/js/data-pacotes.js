@@ -54,6 +54,14 @@ PACOTES_DB.pecasDoLote = async function (batchId, avisar) {
       rows = rows.concat(data || []);
       if (!data || data.length < 1000) break;
     }
+    /* Painel 1 1/2" duplado (385): a flatbord (etiqueta DUPLADO) não vai pro
+       volume; a peça FINAL sai do plano do refilo (um por duplado). */
+    rows = rows.filter(function (r) { return !r.duplado_code; });
+    for (const dp of (b._dupPlans || [])) {
+      const { data, error } = await erp.from('cut_plan_pieces').select('*').eq('plan_id', dp.id);
+      if (error) throw error;
+      rows = rows.concat(data || []);
+    }
     rows.forEach(function (r) {
       const bp = r.batch_piece_id ? bpPorId[r.batch_piece_id] : null;
       const orderId = (bp && bp.order_id) || null;

@@ -1647,7 +1647,8 @@ async function loadPricingMarkup() {
     const campos = ['labor_corte_peca_id', 'labor_corte_metro_id',
       'labor_fita_passada_id', 'labor_fita_metro_id',
       'labor_furacao_peca_id', 'labor_furacao_furo_id',
-      'labor_usinagem_peca_id', 'labor_usinagem_metro_id'];
+      'labor_usinagem_peca_id', 'labor_usinagem_metro_id',
+      'labor_duplagem_peca_id', 'labor_duplagem_m2_id'];
     const ids = campos.map((k) => data[k]).filter(Boolean);
     if (ids.length && Pricing.setProcessLabor) {
       const { data: labs } = await supabaseClient
@@ -1664,7 +1665,9 @@ async function loadPricingMarkup() {
         corte_peca: preco(data.labor_corte_peca_id), corte_m2: preco(data.labor_corte_metro_id),
         fita_passada: preco(data.labor_fita_passada_id), fita_metro: preco(data.labor_fita_metro_id),
         furacao_peca: preco(data.labor_furacao_peca_id), furacao_furo: preco(data.labor_furacao_furo_id),
-        usinagem_peca: preco(data.labor_usinagem_peca_id), usinagem_metro: preco(data.labor_usinagem_metro_id)
+        usinagem_peca: preco(data.labor_usinagem_peca_id), usinagem_metro: preco(data.labor_usinagem_metro_id),
+        // painel 1 1/2" duplado (migration 385): colar + refilar
+        duplagem_peca: preco(data.labor_duplagem_peca_id), duplagem_m2: preco(data.labor_duplagem_m2_id)
       });
     }
   } catch (e) { console.warn('[labor por processo]', e); }

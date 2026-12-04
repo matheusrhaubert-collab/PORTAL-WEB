@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 01:46:55
-cache: 202612040146
-mensagem: coleta pelo celular: fotos, rubrica, PDF; Central e ERP; lote: nome editavel, coluna Furar, dias travados
+﻿data: 2026-12-04 11:33:18
+cache: 202612041133
+mensagem: painel 1 1/2 duplado: modulos, preco (2x chapa + fita larga + duplagem), preparar duplados, estoque, plano do refilo

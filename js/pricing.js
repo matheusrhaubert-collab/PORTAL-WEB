@@ -432,7 +432,8 @@
     corte_peca: 0, corte_m2: 0,   // corte_m2: era corte_metro (perímetro) até 2026-08-15
     fita_passada: 0, fita_metro: 0,
     furacao_peca: 0, furacao_furo: 0,
-    usinagem_peca: 0, usinagem_metro: 0
+    usinagem_peca: 0, usinagem_metro: 0,
+    duplagem_peca: 0, duplagem_m2: 0   // painel 1 1/2" duplado (migration 385)
   };
   function setProcessLabor(v) {
     processLabor = {
@@ -442,7 +443,8 @@
       corte_m2: num((v && v.corte_m2) != null && v.corte_m2 !== undefined ? v.corte_m2 : (v && v.corte_metro)),
       fita_passada: num(v && v.fita_passada), fita_metro: num(v && v.fita_metro),
       furacao_peca: num(v && v.furacao_peca), furacao_furo: num(v && v.furacao_furo),
-      usinagem_peca: num(v && v.usinagem_peca), usinagem_metro: num(v && v.usinagem_metro)
+      usinagem_peca: num(v && v.usinagem_peca), usinagem_metro: num(v && v.usinagem_metro),
+      duplagem_peca: num(v && v.duplagem_peca), duplagem_m2: num(v && v.duplagem_m2)
     };
   }
   function num(x) { const n = parseFloat(x); return isFinite(n) ? n : 0; }
@@ -1224,6 +1226,9 @@
   // qual dos dois cada '19.5' antigo queria dizer. Hoje isso não acontece
   // (Matt, 24/09: só o casco é plywood; porta nunca é), por isso a regra é
   // "E = a chapa desta peça" e o casco só entra como fallback.
+  // Sobra de cada flatbord do painel duplado: 20 mm a mais na largura e no
+  // comprimento (10 mm por lado, tirados no refilo depois da colagem).
+  const DUPLADO_SOBRA_MM = 20;
   function thicknessForPiece(piece, effectiveColors, cascoE) {
     const color = effectiveColors && piece && piece.color_role_id ? effectiveColors[piece.color_role_id] : null;
     if (color) return colorThicknessMm(color) || DEFAULT_THICKNESS_MM;
@@ -1301,8 +1306,28 @@
     // peça; área = os 2 maiores lados (a espessura é sempre o menor).
     const itemDaCor = (color && color.purchased_item_id) ? (purchasedItemsById[color.purchased_item_id] || null) : null;
     const materialCor = itemDaCor ? materialDaCor(itemDaCor, pieceDims) : null;
-    const sheet_cost = materialCor ? 0 : pieceDims.area_m2 * corParaChapa.sheet_price_per_m2 * qty;
-    const edge_cost = materialCor ? 0 : pieceDims.edge_band_m * corParaChapa.edge_price_per_linear_m * qty;
+    let sheet_cost = materialCor ? 0 : pieceDims.area_m2 * corParaChapa.sheet_price_per_m2 * qty;
+    let edge_cost = materialCor ? 0 : pieceDims.edge_band_m * corParaChapa.edge_price_per_linear_m * qty;
+    // PAINEL 1 1/2" DUPLADO (2026-12-04, migration 385, components.duplado).
+    // Matt: "2 flatbords de 3/4 sem fita, 20 mm maior na largura e no
+    // comprimento, coladas e refiladas 10 mm de cada lado; 4 lados com a fita
+    // maior (mais cara); cobrando duplo mais 4 lados de fita especial".
+    //   chapa = 2 × (comprimento + 20) × (largura + 20) — as 2 flatbords;
+    //   fita  = metro dos 4 lados da peça FINAL × preço da fita larga da cor
+    //           (colors.edge_wide_price_per_linear_m; sem preço = fita normal,
+    //           marcado em duplado_fita_sem_preco pra aparecer no $ Fábrica);
+    //   duplagem (colar + refilar) entra na mão de obra, mais abaixo.
+    // A peça desenhada/vendida é a final (39 mm = 2 × E pela fórmula).
+    const ehDuplado = !!piece.duplado && !materialCor && !soMaoDeObra && !comprado;
+    let dupladoInfo = null;
+    if (ehDuplado) {
+      const mq = pecaNaMaquina(pieceDims.width_mm, pieceDims.height_mm, pieceDims.depth_mm, piece.positioning);
+      const areaChapa = 2 * (mq.comprimento + DUPLADO_SOBRA_MM) * (mq.largura + DUPLADO_SOBRA_MM) / 1000000;
+      const precoLarga = num(corParaChapa.edge_wide_price_per_linear_m);
+      sheet_cost = areaChapa * corParaChapa.sheet_price_per_m2 * qty;
+      edge_cost = pieceDims.edge_band_m * (precoLarga > 0 ? precoLarga : corParaChapa.edge_price_per_linear_m) * qty;
+      dupladoInfo = { area_chapa_m2: areaChapa, fita_sem_preco: !(precoLarga > 0) };
+    }
     // Mão de obra: por processo (migration 090) ou pela labor do componente,
     // NUNCA as duas. Os 62 componentes antigos apontam pra uma labor que já
     // embute cortar+fitar+furar; somar processos em cima cobraria duas vezes.
@@ -1319,9 +1344,11 @@
     const ledAntigoM = (!proc && piece.origin !== 'comprado') ? ledMetros(piece, pieceDims) : 0;
     const ledAntigo = ledAntigoM > 0
       ? (processLabor.usinagem_peca + ledAntigoM * processLabor.usinagem_metro) : 0;
-    const custoUnitario = proc
+    const duplagem_cost = ehDuplado
+      ? (processLabor.duplagem_peca + processLabor.duplagem_m2 * num(pieceDims.area_m2)) * qty : 0;
+    const custoUnitario = (proc
       ? proc.total * qty
-      : ((piece.labor_cost_per_unit || 0) + ledAntigo) * qty;
+      : ((piece.labor_cost_per_unit || 0) + ledAntigo) * qty) + duplagem_cost;
 
     // COMPRADO x FABRICADO (migration 119). A peça comprada (um pé, um
     // puxador — peça de verdade, com posição e desenho, mas que a fábrica
@@ -1505,6 +1532,12 @@
       // Inclinação (18/11, Matt: prateleira inclinada tem que sair com o nome
       // na etiqueta) — o lote (data-lotes) põe ' INCLINADA' no nome da peça.
       tilt_angle_deg: Number(piece.tilt_angle_deg) || undefined,
+      // Painel 1 1/2" duplado (migration 385): o lote (data-lotes) põe a
+      // espessura 2× a da cor e prepara as 2 flatbords (+20 mm, sem fita).
+      duplado: ehDuplado ? true : undefined,
+      duplado_area_chapa_m2: dupladoInfo ? dupladoInfo.area_chapa_m2 : undefined,
+      duplado_fita_sem_preco: dupladoInfo && dupladoInfo.fita_sem_preco ? true : undefined,
+      duplagem_cost: ehDuplado ? duplagem_cost : undefined,
       positioning: piece.positioning || null,
       area_m2: pieceDims.area_m2,
       edge_band_m: pieceDims.edge_band_m,
@@ -2389,6 +2422,7 @@
     // Migration 090 — preços dos quatro processos (corte, fita 2C, fita 4L,
     // furação). Chamado uma vez, logo depois de carregar pricing_settings.
     setProcessLabor,
+    DUPLADO_SOBRA_MM,
     setHoleCounts,
     processLaborFor,
     ledComprimentoMm, ledMetros, ledEixos, ledLayout, ledLayoutDaPeca, ledNormaliza, ledLista,

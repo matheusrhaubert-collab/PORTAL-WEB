@@ -589,7 +589,41 @@ MAQUINA_EXPORT._quadroRedondo = function (x, y, w, h, R, t) {
   return o;
 };
 
+/* ETIQUETA DA FLATBORD DO DUPLADO (04/12, migration 385). Matt: "etiqueta
+   diferente só dizendo lote, número ID e DUPLADO bem grande, sem código de
+   barras". As 2 flatbords de 3/4 (+20 mm, sem fita) do painel 1 1/2" vão pra
+   mesa de colagem; o número D0001 é o MESMO do plano do refilo (onde sai a
+   etiqueta final do pedido, com código). Sem QR de propósito: a flatbord não
+   é apontada. */
+MAQUINA_EXPORT._buildDupladoLabelOps = function (p, labelNumber, sheetIndexNo) {
+  const ops = [];
+  const W = 76.2, H = 50.8, INK = [20, 20, 20], WHITE = [255, 255, 255], GRAY = [110, 105, 96];
+  const larg = function (t, s, b, f) { return EMF.estimateTextWidthMm(String(t || ''), s, b, f); };
+  const T = function (o) { if (o.text) ops.push(Object.assign({ type: 'text' }, o)); };
+  const R = function (x, y, w, h) { ops.push({ type: 'rect', x: x, y: y, w: w, h: h }); };
+  const bw = 0.8;
+  R(0, 0, W, bw); R(0, H - bw, W, bw); R(0, 0, bw, H); R(W - bw, 0, bw, H);
+  // faixa preta com DUPLADO bem grande
+  R(0, 0, W, 17);
+  let sD = 13; while (sD > 6 && larg('DUPLADO', sD, 900, 'Arial Black') > W - 6) sD -= 0.2;
+  T({ x: W / 2, y: 8.5 - 0.55 * sD, text: 'DUPLADO', sizeMm: sD, bold: 900, face: 'Arial Black', align: 'center', color: WHITE });
+  // número do duplado (= nome do plano do refilo)
+  const cod = String(p.duplado_code || '');
+  let sC = 12; while (sC > 5 && larg(cod, sC, true, 'Arial') > W - 6) sC -= 0.2;
+  T({ x: W / 2, y: 19.2, text: cod, sizeMm: sC, bold: true, align: 'center', color: INK });
+  // lote + chapa
+  T({ x: 2.6, y: 34.2, text: 'Lote ' + String(p._lote || ''), sizeMm: 4.2, bold: true, color: INK });
+  T({ x: W - 2.6, y: 34.6, text: 'chapa ' + (sheetIndexNo || '?'), sizeMm: 3.2, align: 'right', color: GRAY });
+  // cor + medida (pequeno, pra conferir a peça na mesa)
+  const dm = LOTES.dimsPeca(p);
+  const rod = String(p.color_name || '') + ' · ' + LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' · sem fita';
+  let sR = 2.8; while (sR > 1.6 && larg(rod, sR, false, 'Arial') > W - 5.2) sR -= 0.1;
+  T({ x: 2.6, y: 42.6, text: rod, sizeMm: sR, color: GRAY });
+  return ops;
+};
+
 MAQUINA_EXPORT._buildLabelOps = function (p, labelNumber, sheetIndexNo) {
+  if (p && p.duplado_code) return MAQUINA_EXPORT._buildDupladoLabelOps(p, labelNumber, sheetIndexNo);
   const ops = [];
   const W = 76.2, H = 50.8;
   const WHITE = [255, 255, 255], GRAY = [124, 118, 108], DARK = [58, 55, 48], INK = [42, 40, 34], PO = [90, 85, 72];
@@ -916,6 +950,8 @@ MAQUINA_EXPORT._montarArquivos = function (plan) {
 
 MAQUINA_EXPORT._nomePasta = function (plan) {
   const codeBatch = (plan._batch && plan._batch.code) || plan.batch_id;
+  // plano do refilo do painel 1 1/2" (385): a pasta leva o número do duplado
+  if (plan.kind === 'duplado') return sanitizeFilePart('Duplado_' + (plan.code || '') + '_Lote_' + codeBatch);
   return sanitizeFilePart('Lote_' + codeBatch + '_v' + plan.version);
 };
 

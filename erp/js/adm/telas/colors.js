@@ -11,7 +11,7 @@ ADM_TELAS['tab-colors'] = `
     <h2>Cores / Materiais</h2>
     <div id="colors-error" class="error" style="display:none;"></div>
     <table>
-      <thead><tr><th>Textura</th><th>Nome</th><th>Chapa (m²)</th><th>Fita (m)</th><th>Tamanho de chapa</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Textura</th><th>Nome</th><th>Chapa (m²)</th><th>Fita (m)</th><th>Fita 1 1/2" (m)</th><th>Tamanho de chapa</th><th>Status</th><th></th></tr></thead>
       <tbody id="colors-tbody"></tbody>
     </table>
 
@@ -22,6 +22,7 @@ ADM_TELAS['tab-colors'] = `
         <div><label>Nome da cor/material</label><input id="color-name" required /></div>
         <div><label>Preço chapa ($/m²)</label><input id="color-sheet-price" type="number" step="0.01" required /></div>
         <div><label>Preço fita ($/m linear)</label><input id="color-edge-price" type="number" step="0.01" required /></div>
+        <div><label title="Fita larga do painel 1 1/2&quot; duplado (39 mm). Vazio = usa o preço da fita normal.">Preço fita 1 1/2" duplado ($/m)</label><input id="color-edge-wide-price" type="number" step="0.01" placeholder="vazio = fita normal" /></div>
       </div>
       <label>Textura (imagem da chapa — usada no site e no visualizador 3D)</label>
       <input id="color-texture-file" type="file" accept="image/*" />

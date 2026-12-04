@@ -41,7 +41,8 @@ function aplicarLaborPorProcesso(settings) {
     corte_peca: g('labor_corte_peca_id'), corte_m2: g('labor_corte_metro_id'),
     fita_passada: g('labor_fita_passada_id'), fita_metro: g('labor_fita_metro_id'),
     furacao_peca: g('labor_furacao_peca_id'), furacao_furo: g('labor_furacao_furo_id'),
-    usinagem_peca: g('labor_usinagem_peca_id'), usinagem_metro: g('labor_usinagem_metro_id')
+    usinagem_peca: g('labor_usinagem_peca_id'), usinagem_metro: g('labor_usinagem_metro_id'),
+    duplagem_peca: g('labor_duplagem_peca_id'), duplagem_m2: g('labor_duplagem_m2_id')   // migration 385
   });
 }
 

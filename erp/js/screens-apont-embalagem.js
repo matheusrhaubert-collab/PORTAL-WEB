@@ -180,7 +180,7 @@ APEMB.abrirLote = async function (batchId) {
 APEMB.carregarPecas = async function (batchId, avisar) {
   const erp = LOTES.erp();
   const { data: planos, error: ep } = await erp.from('cut_plans').select('id, version, code')
-    .eq('batch_id', batchId).order('version', { ascending: false }).limit(1);
+    .eq('batch_id', batchId).gt('version', 0).order('version', { ascending: false }).limit(1);   // > 0: plano do refilo do duplado tem versão negativa (385)
   if (ep) throw ep;
   const plano = planos && planos[0];
   const out = [];
@@ -196,6 +196,15 @@ APEMB.carregarPecas = async function (batchId, avisar) {
       rows = rows.concat(data || []);
       if (!data || data.length < 1000) break;
     }
+    /* Painel 1 1/2" duplado (385): flatbord DUPLADO fora; peça final vem dos planos do refilo */
+    rows = rows.filter(function (r) { return !r.duplado_code; });
+    try {
+      const dps = await erp.from('cut_plans').select('id').eq('batch_id', batchId).eq('kind', 'duplado');
+      for (const dp of (dps.data || [])) {
+        const r2 = await erp.from('cut_plan_pieces').select('*').eq('plan_id', dp.id);
+        if (!r2.error) rows = rows.concat(r2.data || []);
+      }
+    } catch (e) { /* sem a 385 */ }
     // medidas W/H/D do módulo montado: order_items do pedido (melhor esforço;
     // sem coluna/sem acesso, a tela estima pelas peças)
     const dimsOI = {};

@@ -318,7 +318,7 @@ APONTAR.carrega = async function (batchId) {
     for (const lt of lotes) {
       const sc = await APONTAR._todas(function () { return erp.from('piece_scans').select('*').eq('batch_id', lt.id); });
       scans = scans.concat(sc);
-      const pl = (lt._plans || []).map(function (p) { return p.id; });
+      const pl = (lt._plans || []).concat(lt._dupPlans || []).map(function (p) { return p.id; });   // + refilo dos duplados (385)
       planos.push.apply(planos, pl);
       for (const planoId of pl) {
         const c = await APONTAR._todas(function () { return erp.from('cut_plan_pieces').select('piece_code, batch_piece_id').eq('plan_id', planoId); });
@@ -329,7 +329,10 @@ APONTAR.carrega = async function (batchId) {
         const n = Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') + ' · ' : '';
         pedNome[o.id] = n + (o.po_name || o.client_name || 'Pedido');
       });
-      (lt._pieces || []).forEach(function (p) { p._batchId = lt.id; p._batchCode = lt.code; todasPecas.push(p); });
+      (lt._pieces || []).forEach(function (p) {
+        if (p.duplado_role === 'blank') return;   // flatbord do duplado (385): sem código, não se aponta
+        p._batchId = lt.id; p._batchCode = lt.code; todasPecas.push(p);
+      });
     }
     const pecas = todasPecas.slice().sort(function (a, b) {
       const pa = pedNome[a.order_id] || a.po_name || '', pb = pedNome[b.order_id] || b.po_name || '';
