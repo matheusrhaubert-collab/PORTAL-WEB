@@ -475,6 +475,8 @@ LOTES_UI.novo = function (params, d) {
         (taken ? '<div class="erp-xs erp-muted">já está em <a href="#/lotes/' + o._batch_id + '">outro lote</a></div>' : ''),
       dealer: o._store ? '<span class="erp-strong">' + UI.esc(o._store) + '</span>' : '<span class="erp-muted erp-xs">—</span>',
       client: UI.esc(DATA.clientLabel(o)),
+      // nº da INVOICE (03/12, Matt: "coloca número da invoice aqui em projetos liberados pra fazer lote")
+      inv: (o.invoice_number || o.qbo_doc_number) ? '<span class="erp-strong">' + UI.esc(o.invoice_number || o.qbo_doc_number) + '</span>' : '<span class="erp-muted erp-xs">—</span>',
       pecas: '<div class="ln-pc" data-pc="' + o.id + '"><span class="erp-muted erp-xs">…</span></div>',
       type: UI.pill(t.label, t.pill),
       status: UI.pill('Aprovado', 'erp-pill-ok') +
@@ -514,6 +516,7 @@ LOTES_UI.novo = function (params, d) {
         { key: 'order', label: 'Pedido' },
         { key: 'dealer', label: 'Dealer' },
         { key: 'client', label: 'Cliente' },
+        { key: 'inv', label: 'Invoice' },
         { key: 'pecas', label: 'Peças e cores' },
         { key: 'type', label: 'Tipo' },
         { key: 'status', label: 'Status' },
