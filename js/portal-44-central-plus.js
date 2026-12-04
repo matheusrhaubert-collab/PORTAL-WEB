@@ -4031,3 +4031,45 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   setInterval(passo, CHECA_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(passo, 500); });
 })();
+
+// OCULTAR VALORES (03/12, Matt: "um olho no cabeçalho dos preços, pro dealer ocultar quando está na
+// frente do cliente... posso ocultar e desocultar"). Só desfoca na TELA (classe no body); lembrado
+// neste navegador (localStorage legno_cx_ocultar). O olho entra no 1º título de preço da tabela.
+(function cxOlhoValores() {
+  const CHAVE = 'legno_cx_ocultar';
+  let off = false;
+  try { off = localStorage.getItem(CHAVE) === '1'; } catch (e) { /* sem storage */ }
+  const css = document.createElement('style');
+  css.textContent = 'body.cx-money-off .cx-main td.cx-r,body.cx-money-off .cx-main .cx-fpay,body.cx-money-off .cx-main tfoot td,body.cx-money-off #cx-tree .cx-ci-q small,body.cx-money-off #cx-tree .cx-dd-q,body.cx-money-off .cx-foot>.hint,body.cx-money-off .cx-main tr.cx-ordexp,body.cx-money-off .cx-main tr.cx-projexp .lc-money'
+    + '{filter:blur(7px);user-select:none;pointer-events:none}'
+    + '.cx-eye{border:0;background:none;padding:0 4px 0 0;margin:0;cursor:pointer;color:#8a8378;vertical-align:middle;line-height:0}.cx-eye:hover{color:#3d3730}.cx-eye svg{width:16px;height:16px}';
+  document.head.appendChild(css);
+  const OLHO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const FECHADO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
+  const tit = () => { const L = (typeof cxLang === 'function' ? cxLang() : 'en'); return off ? ({ pt: 'Mostrar valores', es: 'Mostrar valores' }[L] || 'Show amounts') : ({ pt: 'Ocultar valores', es: 'Ocultar valores' }[L] || 'Hide amounts'); };
+  const aplica = () => {
+    document.body.classList.toggle('cx-money-off', off);
+    document.querySelectorAll('.cx-eye').forEach((b) => { b.innerHTML = off ? FECHADO : OLHO; b.title = tit(); });
+  };
+  const poe = () => {
+    document.querySelectorAll('.cx-main thead tr').forEach((tr) => {
+      if (tr.querySelector('.cx-eye')) return;
+      const th = tr.querySelector('th.cx-r'); if (!th) return;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'cx-eye';
+      b.innerHTML = off ? FECHADO : OLHO; b.title = tit();
+      th.insertBefore(b, th.firstChild);
+    });
+  };
+  // captura: o título de preço também ordena a coluna — o clique no olho não pode ordenar
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.cx-eye'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    off = !off;
+    try { localStorage.setItem(CHAVE, off ? '1' : '0'); } catch (er) { /* sem storage */ }
+    aplica();
+  }, true);
+  const vigia = () => { try { poe(); } catch (e) { /* sem tabela */ } };
+  new MutationObserver(vigia).observe(document.documentElement, { childList: true, subtree: true });
+  if (document.body) aplica(); else document.addEventListener('DOMContentLoaded', aplica);
+  vigia();
+})();
