@@ -1425,7 +1425,7 @@ LOTES.savePlan = async function (opts) {
           espessura_mm: g.group.espessura_mm,
           width_mm: LOTES.mmCorte(clean.w),
           height_mm: LOTES.mmCorte(clean.h),
-          status: 'disponivel',
+          status: 'aguardando',   // 384: só vira disponível quando a chapa é cortada
           origin_plan_id: plan.id,
           origin_sheet_id: sheetRow.id,
           notes: 'Sobra da chapa ' + index + ' do plano ' + plan.code
@@ -1436,10 +1436,11 @@ LOTES.savePlan = async function (opts) {
 
   /* Baixa dos retalhos usados */
   if (consumedOffcutIds.length) {
+    // 384: fica RESERVADO (comprometido) até a chapa ser cortada; aí vira consumido
     const { error: eCons } = await erp.from('offcuts').update({
-      status: 'consumido',
+      status: 'reservado',
       consumed_by_plan_id: plan.id,
-      consumed_at: new Date().toISOString(),
+      consumed_at: null,
       updated_at: new Date().toISOString()
     }).in('id', consumedOffcutIds);
     if (eCons) throw eCons;
@@ -1447,7 +1448,11 @@ LOTES.savePlan = async function (opts) {
 
   /* Entrada das sobras novas */
   if (newOffcuts.length) {
-    const { error: eNew } = await erp.from('offcuts').insert(newOffcuts);
+    let { error: eNew } = await erp.from('offcuts').insert(newOffcuts);
+    // sem a migration 384 o banco não conhece 'aguardando': entra como antes (disponível)
+    if (eNew && /check|status/i.test(eNew.message || '')) {
+      ({ error: eNew } = await erp.from('offcuts').insert(newOffcuts.map(function (o) { return Object.assign({}, o, { status: 'disponivel' }); })));
+    }
     if (eNew) throw eNew;
   }
 

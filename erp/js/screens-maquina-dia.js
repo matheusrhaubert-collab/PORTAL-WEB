@@ -72,6 +72,7 @@ MAQD.load = async function (params) {
   const st = await erp.from('machine_status').select('*').eq('machine', MAQD.MAQ).maybeSingle();
   const d = MAQD.calcula((ant.data || []).concat(evs));
   await MAQD.casaComPlano(d.chapas);
+  MAQD.confirmaRetalhos(d.chapas);
   MAQD.resumos(d);
   return { dia: dia, hoje: hoje, d: d, status: st.data || null, desde: MAQD.diaDe(desde) };
 };
@@ -151,10 +152,33 @@ MAQD.pecasPorLote = async function () {
   });
   const d = MAQD.calcula(evs);
   await MAQD.casaComPlano(d.chapas);
+  MAQD.confirmaRetalhos(d.chapas);
   const v = {};
   d.chapas.forEach(function (ch) { if (ch.sheet && ch.batch) v[ch.batch.id] = (v[ch.batch.id] || 0) + (ch.pecas || 0); });
   MAQD._porLote = { t: Date.now(), v: v };
   return v;
+};
+
+/* RETALHO CONFIRMADO PELA MÁQUINA (03/12, migration 384): passada casada com a chapa
+   pelas ETIQUETAS (porEtq = certeza) -> as sobras dessa chapa entram no estoque
+   (aguardando -> disponível) e o retalho usado nela sai (reservado -> consumido).
+   Roda sempre que o ERP lê as passadas (lista de lotes, Máquina · dia a dia). */
+MAQD._retOk = {};
+MAQD.confirmaRetalhos = function (chapas) {
+  const ids = [];
+  // PRECISÃO (Matt: "isso deve ser muito preciso"): só confirma quando as etiquetas da passada
+  // batem com a chapa (porEtq) E (o arquivo foi o informado pela máquina OU a chapa tem 3+
+  // etiquetas — com 1–2 etiquetas qualquer retalho "bate"). Sem certeza: fica pro
+  // "Marcar como cortado" manual.
+  (chapas || []).forEach(function (c) {
+    if (!c.sheet || !c.porEtq) return;
+    const esp = (c.sheet._pieces || []).length + (c.sheet.offcuts_json || []).length;
+    if (c.arqDeduzido && esp < 3) return;
+    (c.sheetIds || []).forEach(function (id) { if (!MAQD._retOk[id] && !c.sheet.cut_at) ids.push(id); });
+  });
+  if (!ids.length) return;
+  ids.forEach(function (id) { MAQD._retOk[id] = true; });
+  try { LOTES.erp().rpc('offcuts_sheets_cut', { p_sheets: ids }).then(function (r) { if (r.error) console.warn('[maquina-dia] retalhos', r.error.message); }, function () {}); } catch (e) { /* sem a 384 */ }
 };
 
 MAQD._planos = {};
@@ -193,6 +217,8 @@ MAQD._casaChapa = function (c, porN) {
 MAQD._aplica = function (c, pl, mat, r) {
   c.batch = pl.batch; c.planId = pl.planId;
   c.sheet = r.s; c.nChapa = r.n; c.k = r.k; c.porEtq = r.porEtq;
+  // chapas da passada (pilha = k chapas seguidas) — usadas pra confirmar os retalhos (384)
+  c.sheetIds = []; for (let i = 0; i < (r.k || 1); i++) { const sh = mat.n[r.n + i]; if (sh && sh.id) c.sheetIds.push(sh.id); }
   // 03/12: casou com outro plano/material que não o informado -> mostra o achado (senão a linha dizia "L0031 v4 Cashemere")
   const outro = c.arq && (c.arq.code !== pl.batch.code || c.arq.version !== pl.version || MAQD.norm(c.arq.material) !== MAQD.norm(mat.nome));
   if (!c.arq || c.arqVelho || outro) { c.arqDeduzido = true; c.arqTxt = mat.nome; c.arqLote = pl.batch.code + ' v' + pl.version; }

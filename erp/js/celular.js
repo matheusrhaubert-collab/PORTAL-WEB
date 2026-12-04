@@ -894,7 +894,7 @@ CEL.colPdf = async function (d) {
 CEL.retConsulta = async function () {
   CEL.tela = 'retalho-consulta'; CEL._religa = null;
   CEL.render(CEL.topo('Consultar retalhos') + '<div class="cel-form"><label>Cor<select id="rc-cor" onchange="CEL.retConsLista()"><option value="">Carregando…</option></select></label></div><div id="rc-lista" class="cel-lista"></div>');
-  const r = await CEL.erp().from('offcuts').select('id, code, color_id, color_name, espessura_mm, width_mm, height_mm, status, location, consumed_by_plan_id, created_at').in('status', ['disponivel', 'reservado']).limit(3000);
+  const r = await CEL.erp().from('offcuts').select('id, code, color_id, color_name, espessura_mm, width_mm, height_mm, status, location, consumed_by_plan_id, created_at').in('status', ['disponivel', 'reservado', 'aguardando']).limit(3000);
   if (r.error) { CEL.$('rc-lista').innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(CEL.erro(r.error)) + '</div></div>'; return; }
   CEL.retTodos = r.data || [];
   const pids = Array.from(new Set(CEL.retTodos.map(function (o) { return o.consumed_by_plan_id; }).filter(Boolean)));
@@ -906,7 +906,7 @@ CEL.retConsulta = async function () {
     } catch (e) { /* sem nome do plano */ }
   }
   const cores = {};
-  CEL.retTodos.forEach(function (o) { const k = o.color_name || '—'; cores[k] = (cores[k] || 0) + 1; });
+  CEL.retTodos.forEach(function (o) { if (o.status === 'aguardando') return; const k = o.color_name || '—'; cores[k] = (cores[k] || 0) + 1; });
   let ult = ''; try { ult = localStorage.getItem('cel_ret_cons_cor') || ''; } catch (e) { /* ok */ }
   const nomes = Object.keys(cores).sort(function (a, b) { return a.localeCompare(b); });
   CEL.$('rc-cor').innerHTML = '<option value="">— escolha a cor —</option>' + nomes.map(function (n) { return '<option value="' + CEL.esc(n) + '"' + (n === ult ? ' selected' : '') + '>' + CEL.esc(n) + ' (' + cores[n] + ')</option>'; }).join('');
@@ -922,13 +922,28 @@ CEL.retConsLista = function () {
   const item = function (o) {
     const plano = o.status === 'reservado' ? (CEL.retPlanos[o.consumed_by_plan_id] || 'próximo plano') : '';
     return '<div class="cel-item"><div><b>' + CEL.mm(o.width_mm) + ' × ' + CEL.mm(o.height_mm) + ' mm · ' + CEL.mm(o.espessura_mm) + '</b>' +
-      '<small>' + CEL.esc(o.code) + (o.location ? ' · 📍 ' + CEL.esc(o.location) : '') + (plano ? ' · vai pro ' + CEL.esc(plano) : '') + '</small></div></div>';
+      '<small>' + CEL.esc(o.code) + (o.location ? ' · 📍 ' + CEL.esc(o.location) : '') + (plano ? ' · vai pro ' + CEL.esc(plano) : '') + '</small></div>' +
+      (o.status === 'disponivel' ? '<button title="Tirar do estoque" onclick="CEL.retConsTira(\'' + o.id + '\')" style="color:#f0a39c">🗑</button>' : '') + '</div>';
   };
   const disp = da.filter(function (o) { return o.status === 'disponivel'; });
   const res = da.filter(function (o) { return o.status === 'reservado'; });
+  const agu = da.filter(function (o) { return o.status === 'aguardando'; });
   const m2 = function (l) { return (l.reduce(function (t, o) { return t + o.width_mm * o.height_mm; }, 0) / 1e6).toFixed(2).replace('.', ','); };
   el.innerHTML = '<div class="cel-card ok" style="margin:6px 0 8px"><div class="s">Disponíveis: <b>' + disp.length + '</b> · ' + m2(disp) + ' m²</div></div>' +
     (disp.length ? disp.map(item).join('') : '<div class="cel-msg">Nenhum disponível.</div>') +
     '<div class="cel-card warn" style="margin:14px 0 8px"><div class="s">Comprometidos com próximos planos: <b>' + res.length + '</b> · ' + m2(res) + ' m²</div></div>' +
-    (res.length ? res.map(item).join('') : '<div class="cel-msg">Nenhum comprometido.</div>');
+    (res.length ? res.map(item).join('') : '<div class="cel-msg">Nenhum comprometido.</div>') +
+    (agu.length ? '<div class="cel-card" style="margin:14px 0 8px"><div class="s">Ainda vão sair do corte (planos não cortados): <b>' + agu.length + '</b> · ' + m2(agu) + ' m²</div></div>' + agu.map(item).join('') : '');
+};
+
+// tirar do estoque um retalho NÃO comprometido (03/12, Matt). Vira 'descartado' (fica no
+// histórico do ERP, dá pra reativar lá); comprometido com plano não tem o botão.
+CEL.retConsTira = async function (id) {
+  const o = (CEL.retTodos || []).find(function (x) { return x.id === id; }); if (!o) return;
+  if (o.status !== 'disponivel') return;
+  if (!confirm('Tirar do estoque o retalho ' + o.code + ' (' + CEL.mm(o.width_mm) + ' × ' + CEL.mm(o.height_mm) + ' mm)?')) return;
+  const { error } = await CEL.erp().from('offcuts').update({ status: 'descartado', updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'disponivel');
+  if (error) { alert('Não deu: ' + CEL.erro(error)); return; }
+  CEL.retTodos = CEL.retTodos.filter(function (x) { return x.id !== id; });
+  CEL.retConsLista();
 };

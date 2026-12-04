@@ -533,7 +533,7 @@ MAT.retEstoque = function (o) { return o.status === 'disponivel' || o.status ===
 MAT.retTopo = function () {
   const s = MAT._ret, all = MAT._d.offcuts || [];
   const est = all.filter(MAT.retEstoque);
-  const hist = all.length - est.length;
+  const hist = all.filter(function (o) { return !MAT.retEstoque(o) && o.status !== 'aguardando'; }).length;
   const area = est.reduce(function (t, o) { return t + (o.width_mm / 1000) * (o.height_mm / 1000); }, 0);
   return '<div class="ret-bar">' +
       '<div class="ret-seg">' +
@@ -578,7 +578,7 @@ MAT.retVal = function (o, k) {
 MAT.retLinhas = function () {
   const s = MAT._ret;
   let rows = (MAT._d.offcuts || []).filter(function (o) {
-    return s.aba === 'estoque' ? MAT.retEstoque(o) : !MAT.retEstoque(o);
+    return s.aba === 'estoque' ? MAT.retEstoque(o) : (!MAT.retEstoque(o) && o.status !== 'aguardando'); // 384: aguardando corte não aparece em nenhuma das duas
   });
   const q = s.busca.trim().toLowerCase();
   if (q) rows = rows.filter(function (o) {

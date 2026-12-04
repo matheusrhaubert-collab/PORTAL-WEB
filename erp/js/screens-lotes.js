@@ -37,6 +37,7 @@ LOTES_UI.PLAN_STATUS = {
 };
 
 LOTES_UI.OFFCUT_STATUS = {
+  aguardando: { label: 'Aguardando corte', pill: 'erp-pill-neutral' },   // 384: sobra de plano ainda não cortado
   disponivel: { label: 'Disponível', pill: 'erp-pill-ok' },
   reservado:  { label: 'Reservado',  pill: 'erp-pill-warn' },
   consumido:  { label: 'Consumido',  pill: 'erp-pill-neutral' },
