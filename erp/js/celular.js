@@ -72,6 +72,7 @@ CEL.home = function () {
       '<button class="cel-big c-rt" onclick="CEL.telaRetalho()"><span>▭</span>Retalho</button>' +
       '<button class="cel-big c-bp" onclick="CEL.telaBuscar()"><span>⌕</span>Buscar no projeto</button>' +
       '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
+      (DATA.isAdmin ? '<button class="cel-big c-dia" onclick="CEL.telaDia()"><span>📊</span>Acompanhamento</button>' : '') +
     '</div>');
 };
 
@@ -946,4 +947,70 @@ CEL.retConsTira = async function (id) {
   if (error) { alert('Não deu: ' + CEL.erro(error)); return; }
   CEL.retTodos = CEL.retTodos.filter(function (x) { return x.id !== id; });
   CEL.retConsLista();
+};
+
+/* ACOMPANHAMENTO DIÁRIO — só administrador (04/12, Matt: "botão só pra adm de
+ * acompanhamento diário, com peças apontadas, entradas de pedidos pagos").
+ * Dia escolhido (hoje por padrão, ‹ › muda): peças apontadas (por lote), pedidos
+ * pagos (entrada/total, com valor), pedidos liberados pra produção e coletas.
+ * Só leitura. Datas no fuso do celular. */
+CEL.telaDia = function (desloc) {
+  if (!DATA.isAdmin) return CEL.home();
+  CEL.tela = 'dia'; CEL._religa = null;
+  if (desloc == null) CEL.diaRef = new Date(); else { const d = new Date(CEL.diaRef || new Date()); d.setDate(d.getDate() + desloc); CEL.diaRef = d; }
+  const d = CEL.diaRef;
+  const hoje = new Date(); const ehHoje = d.toDateString() === hoje.toDateString();
+  CEL.render(CEL.topo('Acompanhamento') +
+    '<div style="display:flex;align-items:center;gap:8px;margin:0 14px 6px">' +
+      '<button class="cel-chip" onclick="CEL.telaDia(-1)">‹</button>' +
+      '<div style="flex:1;text-align:center;font-size:18px;font-weight:700">' + (ehHoje ? 'Hoje · ' : '') + d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</div>' +
+      '<button class="cel-chip" onclick="CEL.telaDia(1)"' + (ehHoje ? ' disabled style="opacity:.3"' : '') + '>›</button>' +
+    '</div><div id="dia-res"><div class="cel-msg">Carregando…</div></div>' +
+    '<button class="cel-link" onclick="CEL.telaDia(0)">↻ atualizar</button>');
+  CEL.diaCarrega(d);
+};
+CEL.diaCarrega = async function (d) {
+  const ini = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const fim = new Date(ini.getTime() + 86400000);
+  const a = ini.toISOString(), b = fim.toISOString();
+  const sb = DATA.sb(); const erp = CEL.erp();
+  const din = function (v) { return '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const no = function (o) { return String(o.factory_number || '').padStart(5, '0'); };
+  let html = '';
+  // 1) peças apontadas
+  try {
+    let ap = []; for (let de = 0; de < 50000; de += 1000) { const r = await erp.from('piece_scans').select('batch_id').gte('scanned_at', a).lt('scanned_at', b).range(de, de + 999); if (r.error) throw r.error; ap = ap.concat(r.data || []); if ((r.data || []).length < 1000) break; }
+    const por = {}; ap.forEach(function (x) { por[x.batch_id] = (por[x.batch_id] || 0) + 1; });
+    const ids = Object.keys(por); const cod = {};
+    if (ids.length) { const r = await erp.from('batches').select('id, code, name').in('id', ids); (r.data || []).forEach(function (x) { cod[x.id] = x.code + (x.name ? ' · ' + x.name : ''); }); }
+    html += '<div class="cel-card ok"><div class="k">PEÇAS APONTADAS</div><div class="t">' + ap.length + '</div>' +
+      ids.sort(function (x, y) { return por[y] - por[x]; }).map(function (id) { return '<div class="s">' + CEL.esc(cod[id] || 'lote') + ' — <b>' + por[id] + '</b></div>'; }).join('') + '</div>';
+  } catch (e) { html += '<div class="cel-card err"><div class="s">Peças: ' + CEL.esc(CEL.erro(e)) + '</div></div>'; }
+  // 2) pedidos pagos no dia (total ou entrada/50%)
+  try {
+    const cols = 'id, factory_number, po_name, client_name, account_id, invoice_number, invoice_total, price_net_total, amount_paid, paid_at, qbo_paid_at, pay_deposit_at, pay_half_at, finance_released_at';
+    let r = await sb.from('orders').select(cols).or('paid_at.gte.' + a + ',qbo_paid_at.gte.' + a + ',pay_deposit_at.gte.' + a + ',pay_half_at.gte.' + a + ',finance_released_at.gte.' + a).limit(1000);
+    if (r.error) r = await sb.from('orders').select(cols.replace(', pay_half_at', '')).or('paid_at.gte.' + a + ',qbo_paid_at.gte.' + a + ',pay_deposit_at.gte.' + a + ',finance_released_at.gte.' + a).limit(1000);
+    if (r.error) throw r.error;
+    const no_dia = function (v) { return v && v >= a && v < b; };
+    const os = r.data || [];
+    const accIds = Array.from(new Set(os.map(function (o) { return o.account_id; }).filter(Boolean))); const loja = {};
+    if (accIds.length) { const ra = await sb.from('accounts').select('id, trade_name, legal_name').in('id', accIds); (ra.data || []).forEach(function (x) { loja[x.id] = x.trade_name || x.legal_name; }); }
+    const tot = function (o) { return Number(o.invoice_total) || Number(o.price_net_total) || 0; };
+    const pagos = os.filter(function (o) { return no_dia(o.paid_at) || no_dia(o.qbo_paid_at); });
+    const entradas = os.filter(function (o) { return !pagos.includes(o) && (no_dia(o.pay_deposit_at) || no_dia(o.pay_half_at)); });
+    const lib = os.filter(function (o) { return no_dia(o.finance_released_at); });
+    const linha = function (o, v) { return '<div class="s">' + no(o) + ' · ' + CEL.esc(loja[o.account_id] || '—') + ' · ' + CEL.esc(o.po_name || o.client_name || '') + (v != null ? ' — <b>' + din(v) + '</b>' : '') + '</div>'; };
+    const somaP = pagos.reduce(function (t, o) { return t + tot(o); }, 0);
+    const somaE = entradas.reduce(function (t, o) { return t + (Number(o.amount_paid) || tot(o) / 2); }, 0);
+    html += '<div class="cel-card" style="background:#1f3d5a"><div class="k">PEDIDOS PAGOS (TOTAL)</div><div class="t">' + pagos.length + ' · ' + din(somaP) + '</div>' + pagos.map(function (o) { return linha(o, tot(o)); }).join('') + '</div>';
+    html += '<div class="cel-card" style="background:#3d3560"><div class="k">ENTRADAS (50%)</div><div class="t">' + entradas.length + ' · ' + din(somaE) + '</div>' + entradas.map(function (o) { return linha(o, Number(o.amount_paid) || tot(o) / 2); }).join('') + '</div>';
+    html += '<div class="cel-card"><div class="k">LIBERADOS PRA PRODUÇÃO</div><div class="t">' + lib.length + '</div>' + lib.map(function (o) { return linha(o, null); }).join('') + '</div>';
+  } catch (e) { html += '<div class="cel-card err"><div class="s">Pedidos: ' + CEL.esc(CEL.erro(e)) + '</div></div>'; }
+  // 3) coletas (migration 383)
+  try {
+    const r = await sb.from('order_pickups').select('invoice_number, responsible_name, volumes_n, picked_at').gte('picked_at', a).lt('picked_at', b);
+    if (!r.error) html += '<div class="cel-card" style="background:#4d3c14"><div class="k">COLETAS</div><div class="t">' + (r.data || []).length + '</div>' +
+      (r.data || []).map(function (p) { return '<div class="s">Invoice ' + CEL.esc(p.invoice_number || '—') + ' · ' + CEL.esc(p.responsible_name) + (p.volumes_n ? ' · ' + p.volumes_n + ' vol.' : '') + ' · ' + new Date(p.picked_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '</div>'; }).join('') + '</div>';
+  } catch (e) { /* sem a 383 */ }
+  const el = CEL.$('dia-res'); if (el) el.innerHTML = html;
 };

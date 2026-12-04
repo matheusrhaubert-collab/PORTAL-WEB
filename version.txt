@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 00:51:24
-cache: 202612040051
+﻿data: 2026-12-04 01:20:16
+cache: 202612040120
 mensagem: coleta pelo celular: fotos, rubrica, PDF; Central e ERP; lote: nome editavel, coluna Furar, dias travados
