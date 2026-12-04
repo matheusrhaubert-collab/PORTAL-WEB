@@ -1161,6 +1161,10 @@ const PC_TXT = {
     logo: 'Logotipo', nologo: 'sin logotipo', save: 'Guardar', close: 'Cerrar', saved: 'Guardado.', q_discard: 'Hay cambios sin guardar. ¿Cerrar de todos modos?', erp: 'Abrir en el ERP ↗', shared: 'Estos datos son de la tienda "{loja}" — valen para el dealer y todo su equipo.', nostore: 'Esta persona no está en ninguna tienda. Arrástrela a una tienda (o a "Hacer dealer") para tener ficha de empresa. Abajo, los datos de su perfil.',
     pstore: 'Nombre de la tienda (perfil)', need_until: 'Un tax exemption válido necesita la validez.', loading: 'Cargando…', store_st: 'Situación de la tienda' }
 };
+// 380: desconto exclusivo dos pedidos PROMOB
+Object.assign(PC_TXT.pt, { pdisc: 'Desconto PROMOB (%)', pdisc_h: 'Só pedidos PROMOB importados', pdisc_ok: '{n} pedido(s) PROMOB em aberto recalculado(s).', need380: 'Rode a migration 380 pra gravar o desconto PROMOB.' });
+Object.assign(PC_TXT.en, { pdisc: 'PROMOB discount (%)', pdisc_h: 'Imported PROMOB orders only', pdisc_ok: '{n} open PROMOB order(s) recalculated.', need380: 'Run migration 380 to save the PROMOB discount.' });
+Object.assign(PC_TXT.es, { pdisc: 'Descuento PROMOB (%)', pdisc_h: 'Solo pedidos PROMOB importados', pdisc_ok: '{n} pedido(s) PROMOB abiertos recalculado(s).', need380: 'Ejecuta la migration 380 para guardar el descuento PROMOB.' });
 function pcT(k, v) { const L = PC_TXT[String(meLang()).slice(0, 2)] || PC_TXT.en; let t = L[k] != null ? L[k] : (PC_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
 const PC_ACC = ['trade_name', 'legal_name', 'contact_name', 'billing_email', 'phone', 'website', 'billing_line1', 'billing_line2', 'billing_city', 'billing_state', 'billing_zip', 'tax_exempt_state', 'tax_exempt_number'];
 function pcEl() {
@@ -1351,6 +1355,7 @@ function mePersonRender() {
       + inp('billing_city', pcT('city'), a.billing_city, 'text', { w: 'w2' }) + inp('billing_state', pcT('state'), a.billing_state) + inp('billing_zip', pcT('zip'), a.billing_zip)
       + '</div><div class="pc-grid pc-dest">'
       + (fab ? inp('factory_discount_pct', pcT('disc'), Number(a.factory_discount_pct || 0), 'number', { attr: ' min="0" max="100" step="0.5"' }) : ro(pcT('disc'), mEsc((Number(a.factory_discount_pct) || 0) + '%')))
+      + (fab ? inp('promob_discount_pct', pcT('pdisc'), Number(a.promob_discount_pct || 0), 'number', { attr: ' min="0" max="100" step="0.5" title="' + mEsc(pcT('pdisc_h')) + '"' }) : (a.promob_enabled ? ro(pcT('pdisc'), mEsc((Number(a.promob_discount_pct) || 0) + '%')) : ''))
       + ro(pcT('store_st'), mEsc(mT('st_' + a.status)))
       + '</div><h4>' + mEsc(pcT('tax')) + '</h4><div class="pc-grid">'
       + (fab ? ('<label class="pc-f"><span>' + mEsc(pcT('tstatus')) + '</span><select id="pc-tax_exempt_status">' + ['none', 'pending', 'valid', 'expired', 'rejected'].map((v) => '<option value="' + v + '"' + (v === tx ? ' selected' : '') + '>' + mEsc(pcT('ts_' + v)) + '</option>').join('') + '</select></label>'
@@ -1392,9 +1397,23 @@ async function mePersonSave() {
         up.tax_exempt_valid_until = v('tax_exempt_valid_until') || null;
         if (up.tax_exempt_status === 'valid' && !up.tax_exempt_valid_until) throw new Error(pcT('need_until'));
       } else { delete up.tax_exempt_state; delete up.tax_exempt_number; }   // dealer: o banco só deixa a fábrica mudar
+      const pdAntes = Number(c.acc.promob_discount_pct || 0);
       const r = await supabaseClient.from('accounts').update(up).eq('id', c.acc.id).select('*').maybeSingle();
       if (r.error) throw r.error;
       if (r.data) c.acc = r.data;
+      // desconto PROMOB (380): só pela RPC — ela também recalcula os pedidos PROMOB em aberto
+      let pdMsg = '';
+      if (meIsAdmin() && document.getElementById('pc-promob_discount_pct')) {
+        const pd = num('promob_discount_pct');
+        if (pd !== pdAntes) {
+          const rp = await supabaseClient.rpc('admin_set_promob_discount', { p_account: c.acc.id, p_pct: pd });
+          if (rp.error) throw new Error(/admin_set_promob_discount|promob_discount/i.test(rp.error.message || '') ? pcT('need380') : rp.error.message);
+          c.acc.promob_discount_pct = pd;
+          pdMsg = pcT('pdisc_ok', { n: Number(rp.data) || 0 });
+          try { if (typeof cxState !== 'undefined') cxState.scope = null; } catch (e2) { /* sem central */ }
+        }
+      }
+      c.pdMsg = pdMsg;
       const t = (meState.tree || []).find((x) => x.id === c.acc.id);
       if (t) Object.assign(t, { trade_name: c.acc.trade_name, legal_name: c.acc.legal_name, factory_discount_pct: c.acc.factory_discount_pct });
     } else {
@@ -1402,7 +1421,7 @@ async function mePersonSave() {
       if (r.error) throw r.error;
       if (r.data) c.prof = r.data;
     }
-    c.msg = pcT('saved'); c.dirty = false;
+    c.msg = pcT('saved') + (c.pdMsg ? ' · ' + c.pdMsg : ''); c.pdMsg = ''; c.dirty = false;
     meState.loaded = false;
   } catch (e) { c.err = (e && e.message) || String(e); }
   c.busy = false;
