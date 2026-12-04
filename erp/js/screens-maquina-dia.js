@@ -202,14 +202,18 @@ MAQD.casaComPlano = async function (chapas) {
     if (!pl) return;
     const mat = pl.porMat[MAQD.norm(c.arq.material)];
     const r = mat && MAQD._casaChapa(c, mat.n);
-    if (r) MAQD._aplica(c, pl, mat, r);
+    // 03/12: só confia no arquivo informado se as ETIQUETAS baterem. A máquina
+    // avisa o arquivo que ENTROU na pasta CUTTING, não o que está aberto (em
+    // 03/12 entraram White Classic + Stone Grey do L0031 juntos e o operador
+    // cortou o Stone Grey; de manhã cortou o Natural Carini com o Honey informado).
+    if (r && r.porEtq) MAQD._aplica(c, pl, mat, r);
   });
   // 2) a máquina não informou o arquivo (02/12: arquivo não passou pela pasta
   //    CUTTING): procura nos planos salvos ATÉ a hora da passada (últimos 4 dias;
   //    empate = o não marcado como cortado, depois o mais novo) a chapa cujas etiquetas batem. Só troca
   //    de arquivo com 3+ etiquetas por chapa (1–2 etiquetas batem com qualquer
   //    retalho); com 1–2 só continua no arquivo da passada anterior.
-  const sem = chapas.filter(function (c) { return !c.sheet && (!c.arq || c.arqVelho); });
+  const sem = chapas.filter(function (c) { return !c.sheet; });
   if (!sem.length) return;
   const t1 = sem.reduce(function (m, c) { return c.t > m ? c.t : m; }, sem[0].t);
   const t0 = new Date(new Date(sem[0].t).getTime() - 4 * 86400000).toISOString();
@@ -225,8 +229,15 @@ MAQD.casaComPlano = async function (chapas) {
       Object.keys(pl.porMat).forEach(function (k) { cands.push({ pl: pl, mat: pl.porMat[k] }); });
     }
   } catch (e) { console.warn('[maquina-dia] adivinhar arquivo', e); return; }
-  let ant = null;
+  let ant = null, antN = null, antK = 1, antT = null;
+  const informado = function (c, cd) {
+    if (!c.arq || !c.arq.code || c.arqVelho) return 0;
+    if (cd.pl.batch.code !== c.arq.code || cd.pl.version !== c.arq.version) return 0;
+    return MAQD.norm(cd.mat.nome) === MAQD.norm(c.arq.material) ? 2 : 1;
+  };
   sem.forEach(function (c) {
+    // passada anterior foi outra chapa (já casada pelo arquivo informado): perde a sequência
+    if (antT && chapas.some(function (o) { return o.sheet && o.t > antT && o.t < c.t && sem.indexOf(o) < 0; })) { ant = null; antN = null; }
     const opts = [];
     cands.forEach(function (cd) {
       // plano salvo depois da passada não serve (2 h de folga: relógio da máquina)
@@ -235,6 +246,12 @@ MAQD.casaComPlano = async function (chapas) {
       if (r && r.porEtq) opts.push({ cd: cd, r: r });
     });
     let pick = ant && opts.find(function (o) { return o.cd === ant; });
+    // sequência: o operador selecionou a última chapa da passada anterior (a = antN)
+    // e o arquivo dela tem a próxima -> continua nele (pilha igual à anterior)
+    if (!pick && ant && c.a != null && c.a === antN && ant.mat.n[c.a + 1]) {
+      let k = 1; while (k < antK && ant.mat.n[c.a + 1 + k]) k += 1;
+      pick = { cd: ant, r: { n: c.a + 1, k: k, s: ant.mat.n[c.a + 1], porEtq: false } };
+    }
     // etiqueta não bateu, mas segue no mesmo arquivo da passada anterior: chapa a+1 (ou b), 1 chapa
     if (!pick && ant && !opts.some(function (o) { return ((o.r.s._pieces || []).length + (o.r.s.offcuts_json || []).length) >= 3; })) {
       const r0 = MAQD._casaChapa(c, ant.mat.n) || (c.a != null && ant.mat.n[c.a + 1] ? { n: c.a + 1, k: 1, s: ant.mat.n[c.a + 1], porEtq: false } : null);
@@ -245,6 +262,9 @@ MAQD.casaComPlano = async function (chapas) {
       // mais de um arquivo bate: o plano mais novo
       // mais de um bate: plano ainda não marcado como cortado, depois o mais novo
       fortes.sort(function (x, y) {
+        // arquivo informado pela máquina (mesmo material, depois mesmo plano) vem antes
+        const ix = informado(c, x.cd), iy = informado(c, y.cd);
+        if (ix !== iy) return iy - ix;
         const cx = x.cd.pl.status === 'cortado' ? 1 : 0, cy = y.cd.pl.status === 'cortado' ? 1 : 0;
         if (cx !== cy) return cx - cy;
         return x.cd.pl.criado < y.cd.pl.criado ? 1 : -1;
@@ -252,7 +272,7 @@ MAQD.casaComPlano = async function (chapas) {
       pick = fortes[0] || null;
     }
     if (!pick) return;
-    ant = pick.cd;
+    ant = pick.cd; antN = pick.r.n + pick.r.k - 1; antK = pick.r.k; antT = c.t;
     MAQD._aplica(c, pick.cd.pl, pick.cd.mat, pick.r);
   });
 };
