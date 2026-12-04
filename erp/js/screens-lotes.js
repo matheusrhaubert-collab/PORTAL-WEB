@@ -315,33 +315,52 @@ LOTES_UI._llCortadas = async function () {
 
 /* PEÇAS PRA FURAR (03/12, Matt: "mais uma coluna mostrando quantas pra furar").
    Mesma conta das etiquetas (bolinha F): FURACAO_LOTE.marcarPecasFuradas no
-   plano MAIS NOVO do lote (inclui .ban do PROMOB). É pesado (lê os pedidos e
-   calcula a furação), então só roda pros lotes EM PRODUÇÃO e guarda por plano
-   na memória da tela (LOTES_UI._furCache). Finalizados ficam '—'. */
-LOTES_UI._llFurar = async function () {
-  const cels = Array.prototype.slice.call(document.querySelectorAll('[data-fu-b]'));
-  const cache = LOTES_UI._furCache || (LOTES_UI._furCache = {});
-  for (let i = 0; i < cels.length; i++) {
-    const el = cels[i]; const row = el.closest('.ll-lote');
-    const planId = el.getAttribute('data-fu-plan'); const batchId = el.getAttribute('data-fu-b');
-    if (!planId || (row && row.getAttribute('data-fin') === '1')) { el.innerHTML = '<b class="erp-muted">—</b>'; if (row) row.setAttribute('data-fu', ''); continue; }
-    let n = cache[planId];
-    if (n == null) {
-      try {
-        const plan = await LOTES.plan(planId);
-        n = 0;
-        if (plan && plan._pieces && plan._pieces.length && typeof FURACAO_LOTE !== 'undefined') {
-          await FURACAO_LOTE.marcarPecasFuradas(batchId, plan._pieces);
-          n = plan._pieces.filter(function (p) { return p._furado; }).length;
-        }
-        cache[planId] = n;
-      } catch (e) { console.warn('[lotes] furar', e); n = null; }
+   plano MAIS NOVO (inclui .ban do PROMOB). A conta é PESADA (~15 s por pedido,
+   trava a tela), então NÃO roda sozinha: a coluna mostra o número já guardado
+   (localStorage erp_furar_<plano>, gravado toda vez que etiquetas/furação/
+   máquina fazem essa conta, ou pelo botão "calcular") e, sem número, um
+   botão "calcular" que faz só aquele lote. */
+LOTES_UI._furKey = function (planId) { return 'erp_furar_' + planId; };
+LOTES_UI._furLido = function (planId) { try { const v = localStorage.getItem(LOTES_UI._furKey(planId)); return v == null ? null : Number(v); } catch (e) { return null; } };
+if (typeof FURACAO_LOTE !== 'undefined' && FURACAO_LOTE.marcarPecasFuradas && !FURACAO_LOTE._furarGuarda) {
+  FURACAO_LOTE._furarGuarda = true;
+  const orig = FURACAO_LOTE.marcarPecasFuradas;
+  FURACAO_LOTE.marcarPecasFuradas = async function (batchId, pecas) {
+    const r = await orig.apply(this, arguments);
+    try {
+      const pid = pecas && pecas[0] && pecas[0].plan_id;
+      if (pid) localStorage.setItem(LOTES_UI._furKey(pid), String(pecas.filter(function (p) { return p._furado; }).length));
+    } catch (e) { /* sem storage */ }
+    return r;
+  };
+}
+LOTES_UI._llFurar = function () {
+  document.querySelectorAll('[data-fu-b]').forEach(function (el) {
+    const row = el.closest('.ll-lote'); const planId = el.getAttribute('data-fu-plan');
+    if (!planId) { el.innerHTML = '<b class="erp-muted">—</b>'; if (row) row.setAttribute('data-fu', ''); return; }
+    const n = LOTES_UI._furLido(planId);
+    if (n != null) { el.innerHTML = '<b>' + n + '</b>'; if (row) row.setAttribute('data-fu', n); return; }
+    el.innerHTML = '<button type="button" class="ll-fu-calc" onclick="event.stopPropagation();LOTES_UI.llFurarCalc(this)" title="Conta as peças que vão pra furadeira (demora uns segundos por pedido)">calcular</button>';
+    if (row) row.setAttribute('data-fu', '');
+  });
+  LOTES_UI._llTotalAtualiza();
+};
+LOTES_UI.llFurarCalc = async function (btn) {
+  const el = btn.closest('[data-fu-b]'); if (!el) return;
+  const planId = el.getAttribute('data-fu-plan'); const batchId = el.getAttribute('data-fu-b');
+  const trava = UI.trava ? UI.trava('Contando peças pra furar…', [{ k: 'c', label: 'Lendo pedidos e calculando a furação', peso: 1, seg: 90 }]) : null;
+  try {
+    if (trava) trava.etapa('c');
+    const plan = await LOTES.plan(planId);
+    let n = 0;
+    if (plan && plan._pieces && plan._pieces.length) {
+      await FURACAO_LOTE.marcarPecasFuradas(batchId, plan._pieces);
+      n = plan._pieces.filter(function (p) { return p._furado; }).length;
+      try { localStorage.setItem(LOTES_UI._furKey(planId), String(n)); } catch (e) { /* ok */ }
     }
-    if (!el.isConnected) return;
-    el.innerHTML = n == null ? '<b class="erp-muted">—</b>' : '<b>' + n + '</b>';
-    if (row) row.setAttribute('data-fu', n == null ? '' : n);
-    LOTES_UI._llTotalAtualiza();
-  }
+  } catch (e) { console.warn('[lotes] furar', e); alert('Não consegui contar: ' + ((e && e.message) || e)); }
+  if (trava) trava.fim();
+  LOTES_UI._llFurar();
 };
 
 LOTES_UI.list = function (params, d) {
@@ -382,7 +401,7 @@ LOTES_UI.list = function (params, d) {
         num(nPed, '') +
         num(pieces, '') +
         '<span class="ll-n ll-ct" data-ct-b="' + b.id + '" title="Peças cortadas segundo a seccionadora (informação interna; não muda o Faltam, que é do apontamento)"><b class="erp-muted">…</b></span>' +
-        '<span class="ll-n ll-fu" data-fu-b="' + b.id + '" data-fu-plan="' + (last ? last.id : '') + '" title="Peças que vão pra furadeira (as que têm .ban, pelo plano mais novo)"><b class="erp-muted">' + (last && !b._finalizado ? '…' : '—') + '</b></span>' +
+        '<span class="ll-n ll-fu" data-fu-b="' + b.id + '" data-fu-plan="' + (last ? last.id : '') + '" title="Peças que vão pra furadeira (as que têm .ban, pelo plano mais novo)"><b class="erp-muted">—</b></span>' +
         '<span class="ll-n ll-ap"><b>' + (temAp ? apont : '—') + '</b></span>' +
         '<span class="ll-n ll-ft' + (temAp && falta === 0 && pieces > 0 ? ' is-zero' : '') + '"><b>' + (temAp ? falta : '—') + '</b></span>' +
         num(last ? last.total_sheets : '—', '') +
@@ -2441,7 +2460,7 @@ LOTES_UI._cssLista = function () {
     '.ll-head .ll-n.ll-h,.ll-head .ll-dias.ll-h{text-align:right}.ll-head .ll-pills{justify-content:flex-end}' +
     '.ll-frow{padding-top:0!important}.ll-fi{width:100%;box-sizing:border-box;border:1px solid #ddd5c9;border-radius:5px;padding:3px 6px;font-size:12px;background:#fdfcfa}.ll-n .ll-fi,.ll-dias .ll-fi{text-align:right}' +
     '.ll-vz{visibility:visible;border:0!important;background:none!important}.ll-limpa{border:0;background:none;color:#8a8073;cursor:pointer;font-size:13px;padding:0 4px}' +
-    '.ll-ct b{color:#257de0}.ll-fu b{color:#6a3fa0}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
+    '.ll-ct b{color:#257de0}.ll-fu b{color:#6a3fa0}.ll-fu-calc{border:1px solid #cfc7ba;background:#fff;color:#6a3fa0;border-radius:5px;font-size:11px;padding:1px 6px;cursor:pointer}.ll-ap b{color:#2c6440}.ll-ft b{color:#a3532a}.ll-ft.is-zero b{color:#2c6440}' +
     '.ll-total{border-top:2px solid #3a332a;margin-top:4px;background:#f6f2ec;border-radius:0 0 10px 10px}.ll-total .ll-row:hover{background:none}.ll-total .ll-code{font-size:14px}' +
     '@media(max-width:1100px){.ll-date,.ll-name{display:none}}';
   document.head.appendChild(st);
