@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 12:32:51
-cache: 202612041232
-mensagem: Portal: ajustes de 2026-12-04 12:32:51
+﻿data: 2026-12-04 13:01:16
+cache: 202612041301
+mensagem: Painel oversize: fee de 25 + aviso; paredes canto reto e medida dos dois lados; pasta com busca; registrar pagamento

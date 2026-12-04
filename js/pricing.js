@@ -2211,6 +2211,13 @@
   // child_breakdown se houver peças-módulo aninhadas, sempre em base de
   // CUSTO) + cost_total (custo puro, uso interno/admin) + total (custo x
   // margem — o único valor que o cliente deve ver).
+  const OVERSIZE = { min_mm: 1000, pct: 25 };
+  function isOversizePanel(module, w, h, d) {
+    const m = module || {};
+    if (!(/pain[eé]|panel/i.test(String(m.family || '')) || /painel|panel/i.test(String(m.name || '')))) return false;
+    const med = [Number(w) || 0, Number(h) || 0, Number(d) || 0].sort(function (x, y) { return y - x; });
+    return med[0] > OVERSIZE.min_mm && med[1] > OVERSIZE.min_mm;
+  }
   function calculateModulePrice(params) {
     const module = params.module;
     const pieces = params.pieces;
@@ -2301,6 +2308,13 @@
     // O que sobra depois de tirar o comprado leva a margem do MÓDULO.
     const custoFabricacao = result.total - compradosPecas.total;
     const custoTotal = result.total + custoFerragem;
+    const totalSemFee = custoFabricacao * markupMultiplier + vendaComprados;
+    // PAINEL OVERSIZE (04/12, Matt): painel com as DUAS maiores medidas acima de 1000 mm não cabe no
+    // pallet, precisa de 2 pessoas, leva mais tempo e tem mais risco → fee de 25% do valor do painel.
+    // Só painel inserido a partir de 04/12: o portal marca dimOverrides.__oversize na inserção; sem a
+    // chave (painel antigo, pedido antigo, ERP) não cobra. Qualquer cor.
+    const oversizeFee = (dimOverrides && dimOverrides.__oversize && isOversizePanel(module, width_mm, height_mm, depth_mm))
+      ? Math.round(totalSemFee * OVERSIZE.pct) / 100 : 0;
 
     return {
       module_id: module.id,
@@ -2322,7 +2336,8 @@
       hardware: moduleHardware,
       purchased_cost: compradosPecas.total + custoFerragem,  // custo puro dos comprados
       cost_total: custoTotal,            // custo puro (sem margem) — uso interno/admin
-      total: custoFabricacao * markupMultiplier + vendaComprados // único valor que o cliente deve ver
+      oversize_fee: oversizeFee,         // fee de painel oversize (já somada no total)
+      total: totalSemFee + oversizeFee   // único valor que o cliente deve ver
     };
   }
 
@@ -2452,6 +2467,8 @@
     isPieceVisible,
     calculateAssembly,
     calculateModulePrice,
+    isOversizePanel,
+    OVERSIZE,
     calculateVolumeM3,
     calculateWeightKg
   };
