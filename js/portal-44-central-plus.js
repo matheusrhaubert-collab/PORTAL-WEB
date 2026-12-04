@@ -2026,7 +2026,7 @@ function cxFolderPayReg(k) {
     + '<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(fpT('t')) + ' ' + cEsc([...new Set(ped.map((o) => o.invoice_number).filter(Boolean))].join(', ')) + '</h3>'
     + '<div style="display:flex;justify-content:space-between;margin:12px 0"><span>' + cEsc(fpT('tot')) + '</span><b>' + cEsc(cMoney(tot)) + '</b></div>'
     + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(fpT('sofar')) + '</label>'
-    + '<input id="cx-fp-v" type="number" step="0.01" min="0" value="' + pago.toFixed(2) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;text-align:right">'
+    + '<input id="cx-fp-v" type="text" inputmode="decimal" autocomplete="off" value="' + pago.toFixed(2) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;text-align:right">'
     + '<div style="display:flex;justify-content:space-between;margin:10px 0 4px"><span>' + cEsc(fpT('due')) + '</span><b id="cx-fp-s"></b></div>'
     + '<div id="cx-fp-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
@@ -2034,12 +2034,20 @@ function cxFolderPayReg(k) {
     + '<button type="button" id="cx-fp-ok" class="cx-mini" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(fpT('save')) + '</button></div></div>';
   document.body.appendChild(ov);
   const $ = (id) => document.getElementById(id);
-  const upd = () => { $('cx-fp-s').textContent = cMoney(Math.max(0, Math.round((tot - (Number($('cx-fp-v').value) || 0)) * 100) / 100)); };
+  const upd = () => { $('cx-fp-s').textContent = cMoney(Math.max(0, Math.round((tot - (Number(String($('cx-fp-v').value || '').replace(/[$\s,]/g, '')) || 0)) * 100) / 100)); };
   $('cx-fp-v').oninput = upd; upd(); setTimeout(() => $('cx-fp-v').select(), 30);
   $('cx-fp-c').onclick = () => ov.remove();
+  // 04/12 (Matt: "dei salvar e não aconteceu nada"): Enter também salva; valor igual ao já pago avisa;
+  // gravação conferida (linha devolvida) e "✓ Salvo" antes de fechar.
+  $('cx-fp-v').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cx-fp-ok').click(); } };
+  const idsPed = ped.map((o) => o.id);
   $('cx-fp-ok').onclick = async () => {
-    const v = Number($('cx-fp-v').value);
-    if (!(v >= 0)) { $('cx-fp-err').textContent = '?'; return; }
+    const txt = String($('cx-fp-v').value || '').replace(/[$\s,]/g, '');
+    const v = Number(txt);
+    if (txt === '' || !(v >= 0)) { $('cx-fp-err').textContent = { pt: 'Valor inválido.', es: 'Valor inválido.' }[cxLang()] || 'Invalid amount.'; return; }
+    if (Math.abs(v - pago) < 0.005) { $('cx-fp-err').textContent = { pt: 'Esse já é o total pago. Digite o novo total (tudo que já entrou).', es: 'Ese ya es el total pagado. Escriba el nuevo total.' }[cxLang()] || 'That is already the paid total. Type the new total (everything received).'; return; }
+    // pedidos atuais da tela (a Central pode ter recarregado enquanto a janela estava aberta)
+    const sc = cxState.scope || s; idsPed.forEach((id, i) => { const x = sc.orders && sc.orders.find((y) => y.id === id); if (x) ped[i] = x; });
     const btn = $('cx-fp-ok'); btn.disabled = true;
     // reparte pelo total de cada pedido; o último leva o arredondamento; pedido quitado ganha paid_at
     let resto = Math.min(v, tot); const agora = new Date().toISOString();
@@ -2050,11 +2058,13 @@ function cxFolderPayReg(k) {
         a = Math.round(Math.min(a, it) * 100) / 100; resto -= a;
         const quitado = a >= it - 0.005;
         const patch = { amount_paid: a, paid_at: quitado ? (o.paid_at || agora) : null };
-        const { error } = await supabaseClient.from('orders').update(patch).eq('id', o.id);
+        const { data: up, error } = await supabaseClient.from('orders').update(patch).eq('id', o.id).select('id');
         if (error) throw error;
+        if (!up || !up.length) throw new Error(({ pt: 'O banco não gravou o pedido ', es: 'La base no guardó el pedido ' }[cxLang()] || 'Not saved: order ') + (o.factory_number || o.id));
         Object.assign(o, patch);
       }
-      ov.remove(); mpRender();
+      btn.textContent = '✓ ' + ({ pt: 'Salvo', es: 'Guardado' }[cxLang()] || 'Saved');
+      setTimeout(() => { ov.remove(); mpRender(); }, 700);
     } catch (e) { $('cx-fp-err').textContent = (e && e.message) || String(e); btn.disabled = false; }
   };
 }
@@ -4013,13 +4023,13 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   const ocupado = () => {
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    if (document.querySelector('#cx-pay, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
+    if (document.querySelector('#cx-pay, #cx-fpreg, #cx-invman, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
     try { if (cxState.fmenu || cxState.qbBusy || cxState.scopeBusy || cxState.pay) return true; } catch (e) { /* sem estado */ }
     return false;
   };
   async function impressao() {
     const sb = supabaseClient;
-    let cols = 'id, status, paid_at, qbo_paid_at, qbo_balance, qbo_invoice_id, finance_released_at, pickup_released_at, delivered_at, invoice_number, payment_link, pay_method, pay_deposit_at, receipt_path';
+    let cols = 'id, status, paid_at, qbo_paid_at, qbo_balance, qbo_invoice_id, finance_released_at, pickup_released_at, delivered_at, invoice_number, payment_link, pay_method, pay_deposit_at, receipt_path, amount_paid';
     let r = await sb.from('orders').select(cols).limit(3000);
     if (r.error) r = await sb.from('orders').select('id, status, paid_at, finance_released_at, pickup_released_at, delivered_at').limit(3000);
     if (r.error) return null;

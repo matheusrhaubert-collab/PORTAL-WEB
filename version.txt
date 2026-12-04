@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 11:33:18
-cache: 202612041133
-mensagem: painel 1 1/2 duplado: modulos, preco (2x chapa + fita larga + duplagem), preparar duplados, estoque, plano do refilo
+﻿data: 2026-12-04 12:02:08
+cache: 202612041202
+mensagem: Portal: ajustes de 2026-12-04 12:02:08
