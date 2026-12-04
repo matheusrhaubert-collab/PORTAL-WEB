@@ -791,21 +791,35 @@
     const d = { x: b.x - a.x, z: b.z - a.z };
     const np = nParedes(c);
     const temPrev = c.fechada || i > 0, temNext = c.fechada || i < np - 1;
+    // 04/12 (Matt: "não quero que as paredes tenham esse canto quebrado, sempre ângulo reto"):
+    // canto de 90° = junta RETA (sem meia-esquadria): a parede pega o quadrado do canto no INÍCIO
+    // dela e termina reta no fim — cada parede vira um retângulo. Canto fora de 90° continua em
+    // meia-esquadria (senão sobraria um vão em cunha).
+    const reto = (dj) => {
+      const L = Math.hypot(d.x, d.z) * Math.hypot(dj.x, dj.z);
+      return L > 0 && Math.abs((d.x * dj.x + d.z * dj.z) / L) < 0.02;
+    };
+    let ia = a, fbM = null;
     if (temPrev) {
       const j = (i - 1 + np) % np, ea = Number(c.paredes[j].thicknessMm) || ESPESSURA_PADRAO;
       const nj = normalFora(c, j, centro), aj = vIni(c, j), bj = vFim(c, j);
       const pj = { x: aj.x + nj.x * ea, z: aj.z + nj.z * ea }, dj = { x: bj.x - aj.x, z: bj.z - aj.z };
       const x = intersecao(fa, d, pj, dj);
-      if (x && Math.hypot(x.x - a.x, x.z - a.z) <= 3 * Math.max(e, ea)) fa = x;
+      if (x && Math.hypot(x.x - a.x, x.z - a.z) <= 3 * Math.max(e, ea)) {
+        fa = x;
+        if (reto(dj)) { const xi = intersecao(a, d, pj, dj); if (xi) ia = xi; }
+      }
     }
     if (temNext) {
       const j = (i + 1) % np, eb = Number(c.paredes[j].thicknessMm) || ESPESSURA_PADRAO;
       const nj = normalFora(c, j, centro), aj = vIni(c, j), bj = vFim(c, j);
       const pj = { x: aj.x + nj.x * eb, z: aj.z + nj.z * eb }, dj = { x: bj.x - aj.x, z: bj.z - aj.z };
       const x = intersecao(fb, d, pj, dj);
-      if (x && Math.hypot(x.x - b.x, x.z - b.z) <= 3 * Math.max(e, eb)) fb = x;
+      if (x && Math.hypot(x.x - b.x, x.z - b.z) <= 3 * Math.max(e, eb)) { fbM = x; if (!reto(dj)) fb = x; }
     }
-    return { pts: [a, b, fb, fa], n };
+    // medida EXTERNA = face de fora, de canto de fora a canto de fora (como se mede por fora)
+    const pf = fbM || fb;
+    return { pts: [ia, b, fb, fa], n, ext: Math.hypot(pf.x - fa.x, pf.z - fa.z), e };
   }
 
   function desenha() {
@@ -903,15 +917,31 @@
         // interno"). O número sempre foi a face interna (canto de dentro a
         // canto de dentro), mas ficava escrito do lado de fora da parede e
         // parecia medida externa. Agora fica colado na linha que ele mede.
+        // 04/12 (Matt: "medida sempre no mesmo sentido da parede, paralela"): texto girado com a
+        // parede, sempre de pé pra leitura (giro entre −90° e 90°).
+        let ang = Math.atan2(b.z - a.z, b.x - a.x) * 180 / Math.PI;
+        if (ang > 90) ang -= 180; else if (ang <= -90) ang += 180;
+        const gira = (x, y) => 'rotate(' + ang.toFixed(2) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1) + ')';
+        const tix = (a.x + b.x) / 2 - pol.n.x * (K / 50), tiy = (a.z + b.z) / 2 - pol.n.z * (K / 50);
         const t = el('text', {
-          x: (a.x + b.x) / 2 - pol.n.x * (K / 36), y: (a.z + b.z) / 2 - pol.n.z * (K / 36),
-          // parede em pé: o texto começa (ou termina) na parede, senão um
-          // número comprido ("102 5/32") cairia em cima dela
-          'text-anchor': (-pol.n.x > 0.35) ? 'start' : ((-pol.n.x < -0.35) ? 'end' : 'middle'),
+          x: tix, y: tiy, transform: gira(tix, tiy),
+          'text-anchor': 'middle',
           'dominant-baseline': 'middle', 'font-size': K / 34,
           fill: sel ? '#b9761a' : '#8d8375', 'font-family': 'sans-serif', 'pointer-events': 'none'
         }, svg);
         t.textContent = mmParaNumeroWE(compDe(c, i), unidade);
+        // 04/12 (Matt: "coloca a medida dos dois lados da parede sempre"): face de FORA também,
+        // do lado de fora da parede, em itálico pra não confundir com a de dentro.
+        const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 55), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 55);
+        const te = el('text', {
+          x: tex, y: tey, transform: gira(tex, tey),
+          'text-anchor': 'middle',
+          'dominant-baseline': 'middle', 'font-size': K / 40, 'font-style': 'italic',
+          fill: sel ? '#b9761a' : '#a39a8c', 'font-family': 'sans-serif', 'pointer-events': 'none'
+        }, svg);
+        te.textContent = mmParaNumeroWE(pol.ext, unidade);
+        const tt = el('title', {}, te); tt.textContent = tr('wall_editor.outside') || 'outside';
+        const ti = el('title', {}, t); ti.textContent = tr('wall_editor.inside') || 'inside';
       }
       // Alças dos cantos — só no contorno selecionado.
       if (!selC) return;

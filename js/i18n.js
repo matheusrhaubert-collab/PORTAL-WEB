@@ -2016,7 +2016,7 @@
       'wall_editor.section_room': 'Ambiente',
       'wall_editor.section_wall': 'Parede',
       'wall_editor.summary': '{{n}} parede(s) · perímetro {{m}} {{u}}',
-      'wall_editor.thickness': 'Espessura',
+      'wall_editor.thickness': 'Espessura', 'wall_editor.inside': 'Medida interna', 'wall_editor.outside': 'Medida externa',
       'wall_editor.title': 'Ajustar paredes',
       'wall_editor.wall_height': 'Altura desta parede',
       // ---- Gerador de projeto por IA (2026-08-18) ----
@@ -4541,7 +4541,7 @@
       'wall_editor.section_room': 'Room',
       'wall_editor.section_wall': 'Wall',
       'wall_editor.summary': '{{n}} wall(s) · perimeter {{m}} {{u}}',
-      'wall_editor.thickness': 'Thickness',
+      'wall_editor.thickness': 'Thickness', 'wall_editor.inside': 'Inside length', 'wall_editor.outside': 'Outside length',
       'wall_editor.title': 'Edit walls',
       'wall_editor.wall_height': 'Height of this wall',
       // ---- Gerador de projeto por IA (2026-08-18) ----
@@ -7066,7 +7066,7 @@
       'wall_editor.section_room': 'Ambiente',
       'wall_editor.section_wall': 'Pared',
       'wall_editor.summary': '{{n}} pared(es) · perímetro {{m}} {{u}}',
-      'wall_editor.thickness': 'Espesor',
+      'wall_editor.thickness': 'Espesor', 'wall_editor.inside': 'Medida interior', 'wall_editor.outside': 'Medida exterior',
       'wall_editor.title': 'Ajustar paredes',
       'wall_editor.wall_height': 'Altura de esta pared',
       // ---- Gerador de projeto por IA (2026-08-18) ----
