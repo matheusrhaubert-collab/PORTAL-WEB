@@ -1071,30 +1071,60 @@ CEL.diaValorCarrega = async function (d) {
       const t = new Date(x.scanned_at); const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
       const dd = dias[k] || (dias[k] = { n: 0, v: 0, c: 0 }); dd.n += 1; dd.v += porPeca(x.order_id); dd.c += custoPeca(x.batch_piece_id);
     });
+    // FERRAGENS saem com a COLETA (04/12, Matt): custo das ferragens do pedido inteiro
+    // (dobradiça, corrediça, lift, suporte, itens comprados — do breakdown do pedido)
+    // entra no dia em que o pedido foi coletado (order_pickups, migration 383).
+    const hwDe = function (lista, mult) {
+      let t = 0;
+      (lista || []).forEach(function (e) {
+        if (!e) return;
+        // peça-folha: purchased_cost já inclui suporte e lift (pricing.js); peça-módulo: lift à parte
+        t += ((Number(e.hinge_cost) || 0) + (Number(e.slide_cost) || 0) + (e.is_module ? (Number(e.lift_cost) || 0) : (Number(e.purchased_cost) || 0))) * mult;
+        if (Array.isArray(e.child_breakdown) && e.child_breakdown.length) t += hwDe(e.child_breakdown, mult * (Number(e.quantity) || 1));
+      });
+      return t;
+    };
+    try {
+      const rp = await sb.from('order_pickups').select('order_ids, picked_at').gte('picked_at', ini.toISOString()).lt('picked_at', fim.toISOString());
+      if (!rp.error && (rp.data || []).length) {
+        const ids = Array.from(new Set(rp.data.reduce(function (a, p) { return a.concat(p.order_ids || []); }, [])));
+        const hwPed = {};
+        for (let i = 0; i < ids.length; i += 50) {
+          const ri = await sb.from('order_items').select('order_id, quantity, breakdown').in('order_id', ids.slice(i, i + 50));
+          (ri.data || []).forEach(function (it) { hwPed[it.order_id] = (hwPed[it.order_id] || 0) + hwDe(it.breakdown, Number(it.quantity) || 1); });
+        }
+        rp.data.forEach(function (p) {
+          const t = new Date(p.picked_at); const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+          const dd = dias[k] || (dias[k] = { n: 0, v: 0, c: 0 });
+          dd.f = (dd.f || 0) + (p.order_ids || []).reduce(function (a, id) { return a + (hwPed[id] || 0); }, 0);
+        });
+      }
+    } catch (e) { /* sem a 383 */ }
     const kD = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const hoje = dias[kD] || { n: 0, v: 0, c: 0 };
+    const hoje = dias[kD] || { n: 0, v: 0, c: 0 }; hoje.f = hoje.f || 0;
     const ev = CEL.$('dia-val');
     if (ev) ev.innerHTML = '<div class="cel-card" style="background:#2f5d3f"><div class="k">VALOR PROCESSADO NO DIA (peças apontadas × valor da peça, sem tax)</div>' +
       '<div class="t">' + din(hoje.v) + '</div><div class="s">' + hoje.n + ' peça(s) · média ' + din(hoje.n ? hoje.v / hoje.n : 0) + ' por peça</div>' +
       '<div class="s" style="margin-top:8px">Custo de material (chapa + fita): <b>' + din(hoje.c) + '</b> · média ' + din(hoje.n ? hoje.c / hoje.n : 0) + ' por peça</div>' +
-      '<div class="t" style="margin-top:6px;color:' + (hoje.v - hoje.c >= 0 ? '#bff0cf' : '#ffb4ab') + '">Resto: ' + din(hoje.v - hoje.c) + (hoje.v > 0 ? ' <small style="font-size:14px">(' + Math.round((hoje.v - hoje.c) / hoje.v * 100) + '%)</small>' : '') + '</div>' +
-      '<div class="k">Resto = vendido − material. Mão de obra e ferragens não entram no custo.</div></div>';
-    const lista = []; let max = 0, somaV = 0, somaN = 0, somaC = 0;
+      '<div class="s">Ferragens dos pedidos coletados no dia: <b>' + din(hoje.f) + '</b></div>' +
+      '<div class="t" style="margin-top:6px;color:' + (hoje.v - hoje.c - hoje.f >= 0 ? '#bff0cf' : '#ffb4ab') + '">Resto: ' + din(hoje.v - hoje.c - hoje.f) + (hoje.v > 0 ? ' <small style="font-size:14px">(' + Math.round((hoje.v - hoje.c - hoje.f) / hoje.v * 100) + '%)</small>' : '') + '</div>' +
+      '<div class="k">Resto = vendido − material − ferragens (ferragem conta no dia da coleta do pedido). Mão de obra não entra. Pedido PROMOB não tem ferragem detalhada.</div></div>';
+    const lista = []; let max = 0, somaV = 0, somaN = 0, somaC = 0, somaF = 0;
     for (let i = 0; i < CEL.DIA_HIST; i++) {
       const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
       const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
-      const x = dias[k] || { n: 0, v: 0, c: 0 }; lista.push({ t: t, n: x.n, v: x.v, c: x.c }); max = Math.max(max, x.v); somaV += x.v; somaN += x.n; somaC += x.c;
+      const x = dias[k] || { n: 0, v: 0, c: 0 }; const f = x.f || 0; lista.push({ t: t, n: x.n, v: x.v, c: x.c, f: f }); max = Math.max(max, x.v); somaV += x.v; somaN += x.n; somaC += x.c; somaF += f;
     }
     const uteis = lista.filter(function (x) { return x.n > 0; }).length;
     const eh = CEL.$('dia-hist');
     if (eh) eh.innerHTML = '<div class="cel-card"><div class="k">HISTÓRICO · ' + CEL.DIA_HIST + ' DIAS</div>' +
-      '<div class="s">Vendido ' + din(somaV) + ' · material ' + din(somaC) + ' · resto <b>' + din(somaV - somaC) + '</b></div>' +
+      '<div class="s">Vendido ' + din(somaV) + ' · material ' + din(somaC) + ' · ferragens ' + din(somaF) + ' · resto <b>' + din(somaV - somaC - somaF) + '</b></div>' +
       '<div class="s">' + somaN + ' peças · média ' + din(uteis ? somaV / uteis : 0) + ' por dia trabalhado</div>' +
       lista.map(function (x) {
         const w = max ? Math.round(x.v / max * 100) : 0;
         return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px"><span style="width:62px;opacity:.75">' + x.t.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '') + '</span>' +
           '<span style="flex:1;height:10px;border-radius:5px;background:#3a3732;overflow:hidden"><i style="display:block;height:100%;width:' + w + '%;background:#5fae7f"></i></span>' +
-          '<span style="width:88px;text-align:right">' + (x.n ? din(x.v) : '—') + '</span><span style="width:80px;text-align:right;color:#bff0cf" title="resto">' + (x.n ? din(x.v - x.c) : '') + '</span><span style="width:36px;text-align:right;opacity:.65">' + (x.n || '') + '</span></div>';
+          '<span style="width:88px;text-align:right">' + (x.n || x.f ? din(x.v) : '—') + '</span><span style="width:80px;text-align:right;color:#bff0cf" title="resto">' + (x.n || x.f ? din(x.v - x.c - x.f) : '') + '</span><span style="width:36px;text-align:right;opacity:.65">' + (x.n || '') + '</span></div>';
       }).join('') + '</div>';
   } catch (e) {
     const ev = CEL.$('dia-val'); if (ev) ev.innerHTML = '<div class="cel-card err"><div class="s">Valor processado: ' + CEL.esc(CEL.erro(e)) + '</div></div>';
