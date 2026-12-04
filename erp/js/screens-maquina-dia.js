@@ -29,7 +29,7 @@
 const MAQD = {};
 MAQD.MAQ = 'seccionadora';
 MAQD.DIAS = 30;
-MAQD.COR = { inteira: '#257de0', retalho: '#f47230', nao: '#9ca3af', etq: '#00b894' };
+MAQD.COR = { inteira: '#257de0', retalho: '#f47230', nao: '#9ca3af', etq: '#00b894', pecas: '#1b8a5a' };
 
 MAQD.diaDe = function (d) { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 MAQD.norm = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9.]/g, ''); };
@@ -416,6 +416,30 @@ MAQD._grafHoras = function (r) {
     '<div class="mqd-sub">Etiquetas impressas por hora</div><svg viewBox="0 0 ' + W + ' ' + (H2 + 4) + '" class="mqd-svg" role="img" aria-label="Etiquetas por hora">' + e + '</svg>';
 };
 
+// 03/12 (Matt: "deixa esse em colunas e acrescenta um de linhas com número de peças"):
+// 2º gráfico, mesmas colunas de dia, linha verde = peças cortadas no dia
+MAQD._grafPecas = function (x, rs, W, L, H, colW) {
+  const maxP = Math.max(1, Math.max.apply(null, rs.map(function (r) { return r.pecas; })));
+  const cor = MAQD.COR.pecas, T = 22;
+  let g = '<text x="' + L + '" y="12" class="mqd-ax" style="font-weight:700;letter-spacing:.06em">PEÇAS CORTADAS POR DIA</text>' +
+    '<line x1="' + L + '" x2="' + W + '" y1="' + (H + T) + '" y2="' + (H + T) + '" class="mqd-grid"/>' +
+    '<line x1="' + L + '" x2="' + W + '" y1="' + (T + 10) + '" y2="' + (T + 10) + '" class="mqd-grid"/><text x="' + (L - 6) + '" y="' + (T + 14) + '" class="mqd-ax" text-anchor="end">' + maxP + '</text>';
+  const pts = [];
+  rs.forEach(function (r, i) {
+    const x0 = L + i * colW, cx = x0 + colW / 2;
+    if (r.dia === x.dia) g += '<rect x="' + x0 + '" y="' + T + '" width="' + colW + '" height="' + (H + 18) + '" fill="rgba(37,125,224,.10)"/>';
+    if (r.pecas > 0 || r.inteira + r.retalho + r.nao > 0) pts.push([cx, H + T - (r.pecas / maxP) * (H - 10), r.pecas, r.dia]);
+    const dd = new Date(r.dia + 'T12:00:00');
+    if (i % 3 === 0 || i === rs.length - 1) g += '<text x="' + cx + '" y="' + (H + T + 14) + '" class="mqd-ax" text-anchor="middle">' + String(dd.getDate()).padStart(2, '0') + '/' + String(dd.getMonth() + 1).padStart(2, '0') + '</text>';
+  });
+  if (pts.length > 1) g += '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="' + cor + '" stroke-width="2.5" stroke-linejoin="round"/>';
+  pts.forEach(function (p) {
+    g += '<a href="#/maquina-dia?dia=' + p[3] + '"><circle cx="' + p[0] + '" cy="' + p[1] + '" r="4" fill="#fff" stroke="' + cor + '" stroke-width="2.5"><title>' + p[2] + ' peças</title></circle></a>' +
+      '<text x="' + p[0] + '" y="' + (p[1] - 8) + '" class="mqd-ax" text-anchor="middle" style="fill:' + cor + ';font-weight:700">' + p[2] + '</text>';
+  });
+  return '<svg viewBox="0 0 ' + W + ' ' + (H + T + 20) + '" class="mqd-svg" style="margin-top:14px" role="img" aria-label="Peças por dia">' + g + '</svg>';
+};
+
 MAQD._historico = function (x) {
   const dias = [];
   const fim = new Date(x.hoje + 'T12:00:00');
@@ -449,6 +473,7 @@ MAQD._historico = function (x) {
   const ks = ['inteira', 'retalho', 'pecas', 'oc', 'etq', 'alarmes'];
   const tot = comDado.reduce(function (a, r) { ks.forEach(function (k) { a[k] += r[k]; }); return a; }, { inteira: 0, retalho: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0 });
   return '<svg viewBox="0 0 ' + W + ' ' + (H + 20) + '" class="mqd-svg" role="img" aria-label="Chapas por dia">' + g + '</svg>' +
+    MAQD._grafPecas(x, rs, W, L, H, colW) +
     (comDado.length
       ? '<table class="erp-table mqd-t"><thead><tr><th>Dia</th><th class="mqd-r">Chapas inteiras</th><th class="mqd-r">Retalhos usados</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r">Etiquetas</th><th class="mqd-r">Alarmes</th></tr></thead><tbody>' + linhas + '</tbody>' +
         '<tfoot><tr><td><b>Total</b></td>' + ks.map(function (k) { return '<td class="mqd-r"><b>' + tot[k] + '</b></td>'; }).join('') + '</tr></tfoot></table>'
