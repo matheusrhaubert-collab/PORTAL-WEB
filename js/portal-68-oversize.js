@@ -17,7 +17,10 @@
   const ehPainel = (slot) => !!(slot && slot.module && !slot.module.is_decoration
     && (/pain[eé]|panel/i.test(String(slot.module.family || '')) || /painel|panel/i.test(String(slot.module.name || ''))));
   const ehOver = (slot) => ehPainel(slot) && Pricing.isOversizePanel(slot.module, slot.width_mm, slot.height_mm, slot.depth_mm);
-  const dinheiro = (v) => { try { return typeof getDisplayPrice === 'function' && typeof formatMoney === 'function' ? formatMoney(getDisplayPrice(v)) : '$' + Number(v).toFixed(2); } catch (e) { return '$' + Number(v).toFixed(2); } };
+  // 04/12 (Matt: "sempre preço final do usuário, nunca brecha pra mostrar custo"): mesma conta do
+  // preço do módulo na tela (desconto + margem + extras %, sem extra fixo — ver getDisplayPriceRatioOnly).
+  // Sem essa função: não mostra valor (nunca cai no valor de tabela/fábrica).
+  const dinheiro = (v) => { try { return typeof getDisplayPriceRatioOnly === 'function' ? '$' + getDisplayPriceRatioOnly(v).toFixed(2) : null; } catch (e) { return null; } };
 
   function aviso(slot) {
     const T = TX[lang()];
@@ -26,7 +29,7 @@
     const ov = document.createElement('div');
     ov.id = 'po-oversize-aviso';
     ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
-    const msg = T.m.replace(/\{min\}/g, Pricing.OVERSIZE.min_mm).replace('{pct}', Pricing.OVERSIZE.pct).replace('{fee}', fee ? dinheiro(fee) : '—');
+    const msg = T.m.replace(/\{min\}/g, Pricing.OVERSIZE.min_mm).replace('{pct}', Pricing.OVERSIZE.pct).replace(' ({fee})', fee && dinheiro(fee) ? ' (' + dinheiro(fee) + ')' : '').replace('{fee}', '');
     ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222;border-top:5px solid #d08a12">'
       + '<h3 style="margin:0 0 8px;font-size:17px">⚠ ' + T.t + '</h3><p style="margin:0 0 14px;line-height:1.45"></p>'
       + '<div style="text-align:right"><button type="button" style="color:#fff;background:#d08a12;border:0;border-radius:6px;padding:8px 18px;cursor:pointer">' + T.ok + '</button></div></div>';
