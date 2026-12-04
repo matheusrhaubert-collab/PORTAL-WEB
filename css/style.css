@@ -1462,7 +1462,7 @@ header.po-topnav {
    coisas ocultas, pra dar espaco e deixar bem clean". Agora atrás de um
    ícone de engrenagem, painel dropdown simples (mesmo visual de --panel/
    --border do resto do app). */
-.po-topnav-settings { position: relative; }
+.po-topnav-settings { position: relative; display: flex; align-items: center; }
 .po-topnav-settings-toggle {
   background: transparent;
   border: 1px solid var(--border);
@@ -1473,6 +1473,9 @@ header.po-topnav {
   color: var(--muted);
   padding: 0;
   line-height: 1;
+  /* 04/12: alinhado com o sino e os outros botões (pegava o margin-top de 14px dos botões gerais) */
+  margin: 0;
+  display: inline-flex; align-items: center; justify-content: center;
 }
 .po-topnav-settings-toggle:hover { background: var(--accent-light, #f2f0ea); color: var(--text); }
 .po-topnav-settings-menu {
