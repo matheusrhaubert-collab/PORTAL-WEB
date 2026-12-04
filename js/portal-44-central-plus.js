@@ -162,8 +162,19 @@ function cxStatusHtml0(o) {
   return chip('pr-in_prod', L('pr_in_prod', cT('s_prod')))
     + (p.pct == null ? '' : '<span class="mp-chip pr-packing" title="' + cEsc(p.tip) + '">' + cEsc(L('pr_packing', 'Packing')) + ' <span class="mp-pack-bar"><i style="width:' + n + '%"></i></span> ' + n + '%</span>');
 }
+// BRECHA (03/12, Matt: "liberei coleta antes do pagamento final do Toledo e o pedido saiu do factory
+// orders e o saldo devedor baixou, mesmo sem pagar"): pedido entregue/coletado COM invoice e ainda com
+// saldo continua em Factory Orders (etapa 'ready'); só vai pra Delivered depois de pago. Pedido antigo
+// sem invoice nenhuma segue como antes.
+function cxSaldoAberto(o) {
+  if (!o || o._proj || o.paid_at || o.qbo_paid_at) return false;
+  if (!(o.invoice_number || o.qbo_invoice_id || o.invoice_path)) return false;
+  const tot = o._it != null ? Number(o._it) : (o.invoice_total != null ? Number(o.invoice_total) : null);
+  if (!(tot > 0)) return false;
+  return cxPagoDe(o) < tot - 0.005;
+}
 function cxStage(o) {
-  if (o.status === 'delivered') return 'done';
+  if (o.status === 'delivered') return cxSaldoAberto(o) ? 'ready' : 'done';
   if (o.status === 'submitted') return 'wait';
   if (o.pickup_released_at) return 'ready';
   if (o.finance_released_at) return 'prod';
@@ -521,6 +532,7 @@ async function cxLoadScope(force) {
       });
     } catch (e2) { /* sem projetos: só pedidos */ }
     try { await cxLoadPricing(s, desc); } catch (e4) { /* fica só a tabela */ }
+    s.orders.forEach((o) => { if (!o._proj) o._s = cxStage(o); }); // 03/12: com invoice/pagamento carregados (saldo aberto segura em Factory Orders)
     // e-mail de quem não está em nenhuma empresa (cliente, contractor)
     s.emails = {};
     try {
