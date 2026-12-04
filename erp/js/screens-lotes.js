@@ -322,6 +322,8 @@ LOTES_UI._llCortadas = async function () {
    botão "calcular" que faz só aquele lote. */
 LOTES_UI._furKey = function (planId) { return 'erp_furar_' + planId; };
 LOTES_UI._furLido = function (planId) { try { const v = localStorage.getItem(LOTES_UI._furKey(planId)); return v == null ? null : Number(v); } catch (e) { return null; } };
+// furacao-lote.js e promob-ban.js carregam DEPOIS deste arquivo: o embrulho entra quando a página termina de carregar
+LOTES_UI._furInstala = function () {
 if (typeof FURACAO_LOTE !== 'undefined' && FURACAO_LOTE.marcarPecasFuradas && !FURACAO_LOTE._furarGuarda) {
   FURACAO_LOTE._furarGuarda = true;
   const orig = FURACAO_LOTE.marcarPecasFuradas;
@@ -329,12 +331,32 @@ if (typeof FURACAO_LOTE !== 'undefined' && FURACAO_LOTE.marcarPecasFuradas && !F
     const r = await orig.apply(this, arguments);
     try {
       const pid = pecas && pecas[0] && pecas[0].plan_id;
-      if (pid) localStorage.setItem(LOTES_UI._furKey(pid), String(pecas.filter(function (p) { return p._furado; }).length));
+      if (pid) {
+        const n = pecas.filter(function (p) { return p._furado; }).length;
+        localStorage.setItem(LOTES_UI._furKey(pid), String(n));
+        LOTES_UI._furGrava(pid, n);
+      }
     } catch (e) { /* sem storage */ }
     return r;
   };
 }
-LOTES_UI._llFurar = function () {
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { LOTES_UI._furInstala(); });
+else setTimeout(LOTES_UI._furInstala, 0);
+// grava no PLANO (migration 381) — vale pra qualquer computador; sem a 381, fica só no navegador
+LOTES_UI._furGrava = function (planId, n) {
+  try { LOTES.erp().from('cut_plans').update({ pieces_to_drill: n, pieces_to_drill_at: new Date().toISOString() }).eq('id', planId).then(function () {}, function () {}); } catch (e) { /* ok */ }
+};
+LOTES_UI._llFurar = async function () {
+  LOTES_UI._furInstala();
+  // números já gravados nos planos (381)
+  try {
+    const ids = Array.prototype.map.call(document.querySelectorAll('[data-fu-plan]'), function (e) { return e.getAttribute('data-fu-plan'); }).filter(Boolean);
+    if (ids.length) {
+      const r = await LOTES.erp().from('cut_plans').select('id, pieces_to_drill').in('id', ids);
+      if (!r.error) (r.data || []).forEach(function (x) { if (x.pieces_to_drill != null) { try { localStorage.setItem(LOTES_UI._furKey(x.id), String(x.pieces_to_drill)); } catch (e) { /* ok */ } } });
+    }
+  } catch (e) { /* sem a 381 */ }
   document.querySelectorAll('[data-fu-b]').forEach(function (el) {
     const row = el.closest('.ll-lote'); const planId = el.getAttribute('data-fu-plan');
     if (!planId) { el.innerHTML = '<b class="erp-muted">—</b>'; if (row) row.setAttribute('data-fu', ''); return; }
@@ -346,6 +368,7 @@ LOTES_UI._llFurar = function () {
   LOTES_UI._llTotalAtualiza();
 };
 LOTES_UI.llFurarCalc = async function (btn) {
+  LOTES_UI._furInstala();
   const el = btn.closest('[data-fu-b]'); if (!el) return;
   const planId = el.getAttribute('data-fu-plan'); const batchId = el.getAttribute('data-fu-b');
   const trava = UI.trava ? UI.trava('Contando peças pra furar…', [{ k: 'c', label: 'Lendo pedidos e calculando a furação', peso: 1, seg: 90 }]) : null;
@@ -357,6 +380,7 @@ LOTES_UI.llFurarCalc = async function (btn) {
       await FURACAO_LOTE.marcarPecasFuradas(batchId, plan._pieces);
       n = plan._pieces.filter(function (p) { return p._furado; }).length;
       try { localStorage.setItem(LOTES_UI._furKey(planId), String(n)); } catch (e) { /* ok */ }
+      LOTES_UI._furGrava(planId, n);
     }
   } catch (e) { console.warn('[lotes] furar', e); alert('Não consegui contar: ' + ((e && e.message) || e)); }
   if (trava) trava.fim();
