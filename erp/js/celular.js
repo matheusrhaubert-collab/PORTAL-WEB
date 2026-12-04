@@ -965,9 +965,11 @@ CEL.telaDia = function (desloc) {
       '<button class="cel-chip" onclick="CEL.telaDia(-1)">‹</button>' +
       '<div style="flex:1;text-align:center;font-size:18px;font-weight:700">' + (ehHoje ? 'Hoje · ' : '') + d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</div>' +
       '<button class="cel-chip" onclick="CEL.telaDia(1)"' + (ehHoje ? ' disabled style="opacity:.3"' : '') + '>›</button>' +
-    '</div><div id="dia-res"><div class="cel-msg">Carregando…</div></div>' +
+    '</div><div id="dia-val"></div><div id="dia-res"><div class="cel-msg">Carregando…</div></div>' +
+    '<div id="dia-hist"></div>' +
     '<button class="cel-link" onclick="CEL.telaDia(0)">↻ atualizar</button>');
   CEL.diaCarrega(d);
+  CEL.diaValorCarrega(d);
 };
 CEL.diaCarrega = async function (d) {
   const ini = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const fim = new Date(ini.getTime() + 86400000);
@@ -1013,4 +1015,66 @@ CEL.diaCarrega = async function (d) {
       (r.data || []).map(function (p) { return '<div class="s">Invoice ' + CEL.esc(p.invoice_number || '—') + ' · ' + CEL.esc(p.responsible_name) + (p.volumes_n ? ' · ' + p.volumes_n + ' vol.' : '') + ' · ' + new Date(p.picked_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '</div>'; }).join('') + '</div>';
   } catch (e) { /* sem a 383 */ }
   const el = CEL.$('dia-res'); if (el) el.innerHTML = html;
+};
+
+/* VALOR PROCESSADO (04/12, Matt: "quanto cobramos cada peça apontada, valor total
+ * processado no dia, com histórico"). Cada peça vale o líquido do pedido (sem tax:
+ * price_net_total, senão invoice_total − tax) ÷ nº de peças do pedido (soma de
+ * batch_pieces.quantity em todos os lotes). Peça sem pedido (refazer) = $0.
+ * Histórico = últimos 30 dias até o dia escolhido. */
+CEL.DIA_HIST = 30;
+CEL.diaValorCarrega = async function (d) {
+  const din = function (v) { return '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  const fim = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  const ini = new Date(fim.getTime() - CEL.DIA_HIST * 86400000);
+  const erp = CEL.erp(), sb = DATA.sb();
+  try {
+    let sc = [];
+    for (let de = 0; de < 300000; de += 1000) {
+      const r = await erp.from('piece_scans').select('order_id, scanned_at').gte('scanned_at', ini.toISOString()).lt('scanned_at', fim.toISOString()).range(de, de + 999);
+      if (r.error) throw r.error; sc = sc.concat(r.data || []); if ((r.data || []).length < 1000) break;
+    }
+    const oids = Array.from(new Set(sc.map(function (x) { return x.order_id; }).filter(Boolean)));
+    const valor = {}, pecas = {};
+    for (let i = 0; i < oids.length; i += 150) {
+      const part = oids.slice(i, i + 150);
+      const ro = await sb.from('orders').select('id, price_net_total, invoice_total, tax_amount').in('id', part);
+      (ro.data || []).forEach(function (o) { valor[o.id] = o.price_net_total != null ? Number(o.price_net_total) : (Number(o.invoice_total) || 0) - (Number(o.tax_amount) || 0); });
+      for (let de = 0; de < 100000; de += 1000) {
+        const rp = await erp.from('batch_pieces').select('order_id, quantity').in('order_id', part).range(de, de + 999);
+        if (rp.error) break;
+        (rp.data || []).forEach(function (p) { pecas[p.order_id] = (pecas[p.order_id] || 0) + (Number(p.quantity) || 0); });
+        if ((rp.data || []).length < 1000) break;
+      }
+    }
+    const porPeca = function (oid) { return oid && pecas[oid] > 0 ? (valor[oid] || 0) / pecas[oid] : 0; };
+    const dias = {};
+    sc.forEach(function (x) {
+      const t = new Date(x.scanned_at); const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      const dd = dias[k] || (dias[k] = { n: 0, v: 0 }); dd.n += 1; dd.v += porPeca(x.order_id);
+    });
+    const kD = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const hoje = dias[kD] || { n: 0, v: 0 };
+    const ev = CEL.$('dia-val');
+    if (ev) ev.innerHTML = '<div class="cel-card" style="background:#2f5d3f"><div class="k">VALOR PROCESSADO NO DIA (peças apontadas × valor da peça, sem tax)</div>' +
+      '<div class="t">' + din(hoje.v) + '</div><div class="s">' + hoje.n + ' peça(s) · média ' + din(hoje.n ? hoje.v / hoje.n : 0) + ' por peça</div></div>';
+    const lista = []; let max = 0, somaV = 0, somaN = 0;
+    for (let i = 0; i < CEL.DIA_HIST; i++) {
+      const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
+      const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      const x = dias[k] || { n: 0, v: 0 }; lista.push({ t: t, n: x.n, v: x.v }); max = Math.max(max, x.v); somaV += x.v; somaN += x.n;
+    }
+    const uteis = lista.filter(function (x) { return x.n > 0; }).length;
+    const eh = CEL.$('dia-hist');
+    if (eh) eh.innerHTML = '<div class="cel-card"><div class="k">HISTÓRICO · ' + CEL.DIA_HIST + ' DIAS</div>' +
+      '<div class="s">Total ' + din(somaV) + ' · ' + somaN + ' peças · média ' + din(uteis ? somaV / uteis : 0) + ' por dia trabalhado</div>' +
+      lista.map(function (x) {
+        const w = max ? Math.round(x.v / max * 100) : 0;
+        return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px"><span style="width:62px;opacity:.75">' + x.t.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '') + '</span>' +
+          '<span style="flex:1;height:10px;border-radius:5px;background:#3a3732;overflow:hidden"><i style="display:block;height:100%;width:' + w + '%;background:#5fae7f"></i></span>' +
+          '<span style="width:92px;text-align:right">' + (x.n ? din(x.v) : '—') + '</span><span style="width:40px;text-align:right;opacity:.65">' + (x.n || '') + '</span></div>';
+      }).join('') + '</div>';
+  } catch (e) {
+    const ev = CEL.$('dia-val'); if (ev) ev.innerHTML = '<div class="cel-card err"><div class="s">Valor processado: ' + CEL.esc(CEL.erro(e)) + '</div></div>';
+  }
 };
