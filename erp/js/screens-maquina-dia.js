@@ -153,8 +153,34 @@ MAQD.pecasPorLote = async function () {
   const d = MAQD.calcula(evs);
   await MAQD.casaComPlano(d.chapas);
   MAQD.confirmaRetalhos(d.chapas);
+  // 04/12 (Matt: "o monitor não pegou todos os cortes no começo"): conta CHAPA
+  // única (plano + material + nº), não passada — cortar a mesma chapa 2 vezes
+  // não soma 2. E plano marcado como CORTADO conta todas as chapas dele.
+  const vistas = {}; // planId|material|n -> { batch, pecas }
+  const marca = function (pl, matKey, n, s) {
+    if (!s) return;
+    vistas[pl.planId + '|' + matKey + '|' + n] = { batch: pl.batch.id, pecas: (s._pieces || []).length };
+  };
+  d.chapas.forEach(function (ch) {
+    if (!ch.sheet || !ch.planId) return;
+    const pl = MAQD._planos[ch.planId]; if (!pl) return;
+    const matKey = Object.keys(pl.porMat).find(function (k) { return Object.values(pl.porMat[k].n).indexOf(ch.sheet) >= 0; });
+    if (!matKey) return;
+    for (let i = 0; i < (ch.k || 1); i++) marca(pl, matKey, ch.nChapa + i, pl.porMat[matKey].n[ch.nChapa + i]);
+  });
+  try {
+    const ps = (await erp.from('cut_plans').select('id, version, created_at, status, batch_id').eq('status', 'cortado').gte('created_at', desde.toISOString())).data || [];
+    const ids = Array.from(new Set(ps.map(function (p) { return p.batch_id; })));
+    const bs = ids.length ? ((await erp.from('batches').select('id, code, name').in('id', ids)).data || []) : [];
+    const bPor = {}; bs.forEach(function (b) { bPor[b.id] = b; });
+    for (const p of ps) {
+      if (!bPor[p.batch_id]) continue;
+      const pl = await MAQD._carregaPlano(p, bPor[p.batch_id]);
+      Object.keys(pl.porMat).forEach(function (k) { Object.keys(pl.porMat[k].n).forEach(function (n) { marca(pl, k, Number(n), pl.porMat[k].n[n]); }); });
+    }
+  } catch (e) { console.warn('[maquina-dia] planos cortados', e); }
   const v = {};
-  d.chapas.forEach(function (ch) { if (ch.sheet && ch.batch) v[ch.batch.id] = (v[ch.batch.id] || 0) + (ch.pecas || 0); });
+  Object.keys(vistas).forEach(function (k) { const x = vistas[k]; v[x.batch] = (v[x.batch] || 0) + x.pecas; });
   MAQD._porLote = { t: Date.now(), v: v };
   return v;
 };
