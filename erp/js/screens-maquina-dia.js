@@ -172,7 +172,9 @@ MAQD._casaChapa = function (c, porN) {
 MAQD._aplica = function (c, pl, mat, r) {
   c.batch = pl.batch; c.planId = pl.planId;
   c.sheet = r.s; c.nChapa = r.n; c.k = r.k; c.porEtq = r.porEtq;
-  if (!c.arq || c.arqVelho) { c.arqDeduzido = true; c.arqTxt = mat.nome; c.arqLote = pl.batch.code + ' v' + pl.version; }
+  // 03/12: casou com outro plano/material que não o informado -> mostra o achado (senão a linha dizia "L0031 v4 Cashemere")
+  const outro = c.arq && (c.arq.code !== pl.batch.code || c.arq.version !== pl.version || MAQD.norm(c.arq.material) !== MAQD.norm(mat.nome));
+  if (!c.arq || c.arqVelho || outro) { c.arqDeduzido = true; c.arqTxt = mat.nome; c.arqLote = pl.batch.code + ' v' + pl.version; }
   c.tipo = r.s.source === 'retalho' || r.s.offcut_id ? 'retalho' : 'inteira';
   c.pecas = (r.s._pieces || []).length * r.k;
   c.oc = (r.s.offcuts_json || []).length * r.k;
