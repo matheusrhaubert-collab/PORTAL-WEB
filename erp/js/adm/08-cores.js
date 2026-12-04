@@ -356,4 +356,92 @@ document.getElementById('color-form').addEventListener('submit', async (e) => {
   // de salvar uma cor aqui.
   if (typeof DATA !== 'undefined' && DATA.clearCache) DATA.clearCache();
   loadColors();
+  fechaJanelaCor();
 });
+
+
+/* CADASTRO DA COR EM JANELA (04/12, Matt: "ruim pra editar porque a informação está lá embaixo
+ * da página... quero clicar e abrir o cadastro numa nova janela pra mexer e salvar").
+ * O MESMO #color-form (mesmos ids e listeners) é levado pra uma janela por cima da tela ao clicar
+ * Editar ou "+ Nova cor", e devolvido escondido ao fechar. Salvar com sucesso fecha; erro fica na
+ * janela (o #colors-error vai junto). Clicar fora NÃO fecha (só × ou Cancelar). */
+function janelaCorPartes() {
+  return { form: document.getElementById('color-form'), err: document.getElementById('colors-error') };
+}
+function preparaJanelaCor() {
+  const { form } = janelaCorPartes();
+  if (!form || form.dataset.janela) return;
+  form.dataset.janela = '1';
+  const casa = document.createElement('div'); casa.id = 'color-form-casa'; casa.style.display = 'none';
+  form.parentNode.insertBefore(casa, form);
+  casa.appendChild(form);
+  const err = document.getElementById('colors-error');
+  if (err && !document.getElementById('colors-error-casa')) { const m = document.createElement('span'); m.id = 'colors-error-casa'; err.parentNode.insertBefore(m, err); }
+  // botão "+ Nova cor" no topo da lista
+  const h2 = form.closest('section') && form.closest('section').querySelector('h2');
+  if (h2 && !document.getElementById('color-nova-btn')) {
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'color-nova-btn';
+    b.textContent = '+ Nova cor'; b.style.cssText = 'margin-left:14px;font-size:13px;padding:5px 12px;vertical-align:middle';
+    b.onclick = () => novaCorJanela();
+    h2.appendChild(b);
+  }
+}
+function abreJanelaCor(titulo) {
+  preparaJanelaCor();
+  const { form, err } = janelaCorPartes();
+  if (!form) return;
+  let ov = document.getElementById('color-janela');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'color-janela';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:4vh 12px';
+    ov.innerHTML = '<div style="background:#fff;border-radius:10px;width:min(820px,96vw);box-shadow:0 12px 44px rgba(0,0,0,.3);position:relative">'
+      + '<div style="position:sticky;top:0;background:#fff;border-bottom:1px solid #e5e5e5;padding:14px 20px;display:flex;align-items:center;gap:12px;z-index:1;border-radius:10px 10px 0 0">'
+      + '<h3 id="color-janela-t" style="margin:0;font-size:18px;flex:1"></h3>'
+      + '<button type="button" id="color-janela-x" class="secondary" style="margin:0">Cancelar</button>'
+      + '<button type="button" id="color-janela-ok" style="margin:0">Salvar cor</button></div>'
+      + '<div id="color-janela-corpo" style="padding:8px 20px 20px"></div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#color-janela-x').onclick = () => fechaJanelaCor();
+    ov.querySelector('#color-janela-ok').onclick = () => { const f = janelaCorPartes().form; if (f) f.requestSubmit(); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('color-janela')?.style.display !== 'none' && document.getElementById('color-janela')) fechaJanelaCor(); });
+  }
+  const corpo = ov.querySelector('#color-janela-corpo');
+  if (err) corpo.appendChild(err);
+  corpo.appendChild(form);
+  ov.querySelector('#color-janela-t').textContent = titulo;
+  ov.style.display = 'flex';
+  ov.scrollTop = 0;
+  setTimeout(() => { const n = document.getElementById('color-name'); if (n) n.focus(); }, 30);
+}
+function fechaJanelaCor() {
+  const ov = document.getElementById('color-janela');
+  const casa = document.getElementById('color-form-casa');
+  const { form, err } = janelaCorPartes();
+  if (ov && casa && form && form.parentNode !== casa) {
+    const m = document.getElementById('colors-error-casa');
+    if (err && m) m.parentNode.insertBefore(err, m.nextSibling);
+    casa.appendChild(form);
+  }
+  if (ov) ov.style.display = 'none';
+}
+function novaCorJanela() {
+  const { form } = janelaCorPartes();
+  if (form) form.reset();
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('color-id', ''); set('color-texture-url', ''); set('color-swatch-hex', '#cccccc'); set('color-substrato', 'mdp');
+  set('color-density', ''); set('color-thickness', ''); set('color-default-sheet-size', '');
+  const pv = document.getElementById('color-texture-preview'); if (pv) pv.innerHTML = '';
+  const st = document.getElementById('color-texture-upload-status'); if (st) st.textContent = '';
+  const ativa = document.getElementById('color-active'); if (ativa) ativa.checked = true;
+  if (typeof toggleColorSheetSizeFieldVisibility === 'function') toggleColorSheetSizeFieldVisibility();
+  abreJanelaCor('Nova cor');
+}
+(function () {
+  const orig = window.editColor;
+  window.editColor = function (id) {
+    orig.apply(this, arguments);
+    const c = (typeof colorsCache !== 'undefined' ? colorsCache : []).find((x) => x.id === id);
+    abreJanelaCor('Editar cor' + (c ? ' — ' + c.name : ''));
+  };
+  preparaJanelaCor();
+})();
