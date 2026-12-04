@@ -147,7 +147,17 @@ function cxProdInfo(o) {
 function cxLoteDe(o) { const t = ((cxState.scope || {}).track || {})[o.id]; return (t && t.batch_code) || ''; }
 // 22/11 (Matt: "deixa o lote só quando abrir a tela pra baixo"): o nº do lote
 // NÃO vai mais ao lado do status — fica só na linha "Lote" do ▾.
-function cxStatusHtml(o) { return cxStatusHtml0(o); }
+function cxStatusHtml(o) {
+  const L = cxLang();
+  // coletado mas com saldo (03/12): continua em Factory Orders com o selo certo
+  let h = o && o.status === 'delivered' && o._s === 'ready'
+    ? '<span class="mp-chip pr-ready" title="' + cEsc({ pt: 'Coletado, mas a invoice ainda tem saldo', es: 'Retirado, pero la factura aún tiene saldo' }[L] || 'Picked up, but the invoice still has a balance') + '">' + cEsc({ pt: 'Coletado · saldo aberto', es: 'Retirado · saldo pendiente' }[L] || 'Picked up · balance due') + '</span>'
+    : cxStatusHtml0(o);
+  // COLETA com fotos/rubrica/PDF (migration 383, app do celular)
+  const pk = o && cxState.scope && cxState.scope.pickups && cxState.scope.pickups[o.id];
+  if (pk) h += ' <button type="button" class="cx-pkbtn" data-pickup="' + cEsc(pk.id) + '" title="' + cEsc(({ pt: 'Coleta: fotos, rubrica e PDF', es: 'Retiro: fotos, firma y PDF' }[L] || 'Pickup: photos, signature and PDF')) + '">📷</button>';
+  return h;
+}
 function cxStatusHtml0(o) {
   const L = (k, alt) => { try { if (typeof mpT === 'function') { const v = mpT(k); if (v && v !== 'mp.' + k) return v; } } catch (e) { /* cai no texto local */ } return alt; };
   const chip = (cls, rot, tip) => '<span class="mp-chip ' + cls + '"' + (tip ? ' title="' + cEsc(tip) + '"' : '') + '>' + cEsc(rot) + '</span>';
@@ -533,6 +543,11 @@ async function cxLoadScope(force) {
     } catch (e2) { /* sem projetos: só pedidos */ }
     try { await cxLoadPricing(s, desc); } catch (e4) { /* fica só a tabela */ }
     s.orders.forEach((o) => { if (!o._proj) o._s = cxStage(o); }); // 03/12: com invoice/pagamento carregados (saldo aberto segura em Factory Orders)
+    // COLETAS do app do celular (migration 383): pedido -> coleta
+    try {
+      const pk = await sb.from('order_pickups').select('*').order('picked_at', { ascending: false }).limit(3000);
+      if (!pk.error) { s.pickups = {}; s.pickupsById = {}; (pk.data || []).forEach((p) => { s.pickupsById[p.id] = p; (p.order_ids || []).forEach((id) => { if (!s.pickups[id]) s.pickups[id] = p; }); }); }
+    } catch (e) { /* sem a 383 */ }
     // e-mail de quem não está em nenhuma empresa (cliente, contractor)
     s.emails = {};
     try {
@@ -3998,7 +4013,7 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   const ocupado = () => {
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    if (document.querySelector('#cx-pay, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #po-help-modal.open')) return true;
+    if (document.querySelector('#cx-pay, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
     try { if (cxState.fmenu || cxState.qbBusy || cxState.scopeBusy || cxState.pay) return true; } catch (e) { /* sem estado */ }
     return false;
   };
@@ -4085,4 +4100,47 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   new MutationObserver(vigia).observe(document.documentElement, { childList: true, subtree: true });
   if (document.body) aplica(); else document.addEventListener('DOMContentLoaded', aplica);
   vigia();
+})();
+
+
+// JANELA DA COLETA (03/12, migration 383): fotos, rubrica, PDF, responsável, data/hora
+(function cxColetaJanela() {
+  const st = document.createElement('style');
+  st.textContent = '.cx-pkbtn{border:1px solid #d3cfc8!important;background:#fff!important;color:#3d3730!important;border-radius:6px;padding:0 5px!important;height:22px;line-height:20px;font-size:12px;cursor:pointer;vertical-align:middle;width:auto!important}'
+    + '#cx-pk{position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}#cx-pk .bx{background:#fff;border-radius:14px;width:min(980px,94vw);max-height:92vh;overflow:auto;padding:20px 24px;color:#2b2621}'
+    + '#cx-pk h3{margin:0 0 4px;font-size:20px}#cx-pk .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:12px}#cx-pk .g img{width:100%;height:160px;object-fit:cover;border-radius:10px;cursor:zoom-in;background:#eee}'
+    + '#cx-pk .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}#cx-pk .kv small{display:block;color:#8a8378;font-size:11px;text-transform:uppercase}#cx-pk .kv b{font-size:14px}'
+    + '#cx-pk .sig{background:#faf8f5;border:1px solid #e6e1d8;border-radius:10px;padding:8px;display:inline-block}#cx-pk .sig img{height:70px}#cx-pk .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}#cx-pk .acts button,#cx-pk .acts a{border:1px solid #d3cfc8;background:#fff;color:#2b2621;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;text-decoration:none}';
+  document.head.appendChild(st);
+  const T = (pt, en, es) => ({ pt, en, es }[cxLang()] || en);
+  async function url(path) { if (!path) return null; const r = await supabaseClient.storage.from('pickup-photos').createSignedUrl(path, 3600); return r.error ? null : r.data.signedUrl; }
+  async function abre(id) {
+    const s = cxState.scope || {}; const p = (s.pickupsById || {})[id]; if (!p) return;
+    const quando = new Date(p.picked_at);
+    const dt = quando.toLocaleDateString() + ' ' + quando.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('cx-pk')?.remove();
+    const ov = document.createElement('div'); ov.id = 'cx-pk';
+    ov.innerHTML = '<div class="bx"><h3>' + cEsc(T('Coleta', 'Pickup', 'Retiro')) + ' · Invoice ' + cEsc(p.invoice_number || '—') + '</h3><div style="color:#8a8378">' + cEsc(dt) + '</div>'
+      + '<div class="kv"><div><small>' + cEsc(T('Responsável', 'Picked up by', 'Responsable')) + '</small><b>' + cEsc(p.responsible_name) + '</b></div>'
+      + '<div><small>' + cEsc(T('Volumes', 'Volumes', 'Volúmenes')) + '</small><b>' + (p.volumes_n != null ? p.volumes_n : '—') + '</b></div>'
+      + '<div><small>' + cEsc(T('Peso', 'Weight', 'Peso')) + '</small><b>' + (p.weight_kg != null ? cEsc(p.weight_kg + ' kg / ' + Math.round(Number(p.weight_kg) * 2.20462) + ' lb') : '—') + '</b></div>'
+      + '<div><small>' + cEsc(T('Registrado por', 'Registered by', 'Registrado por')) + '</small><b>' + cEsc(String(p.picked_by_email || '—').split('@')[0]) + '</b></div></div>'
+      + (p.note ? '<p><small style="color:#8a8378">OBS</small><br>' + cEsc(p.note) + '</p>' : '')
+      + '<div class="sig" id="cx-pk-sig">…</div>'
+      + '<div class="g" id="cx-pk-g">' + (p.photos || []).map(() => '<img alt="">').join('') + '</div>'
+      + '<div class="acts"><span id="cx-pk-pdf"></span><button type="button" data-pkx="1">' + cEsc(T('Fechar', 'Close', 'Cerrar')) + '</button></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', (e) => { if (e.target.closest('[data-pkx]')) ov.remove(); const im = e.target.closest('#cx-pk-g img'); if (im && im.src) window.open(im.src, '_blank'); });
+    const su = await url(p.signature_path); const sg = document.getElementById('cx-pk-sig');
+    if (sg) sg.innerHTML = su ? '<img src="' + su + '" alt="">' : '<small style="color:#8a8378">' + cEsc(T('sem rubrica', 'no signature', 'sin firma')) + '</small>';
+    const imgs = document.querySelectorAll('#cx-pk-g img');
+    (p.photos || []).forEach(async (f, i) => { const u = await url(f.path); if (u && imgs[i]) imgs[i].src = u; });
+    const pu = await url(p.pdf_path); const pe = document.getElementById('cx-pk-pdf');
+    if (pe && pu) pe.innerHTML = '<a href="' + pu + '" target="_blank" rel="noopener" style="background:#3d3730;color:#fff;border-color:#3d3730">📄 ' + cEsc(T('Comprovante (PDF)', 'Receipt (PDF)', 'Comprobante (PDF)')) + '</a>';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-pickup]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation(); abre(b.getAttribute('data-pickup'));
+  }, true);
+  window.LegnoColeta = { abre };
 })();

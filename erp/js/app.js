@@ -41,6 +41,7 @@ APP.menu = [
     { hash: '#/producao',    label: 'Controle de produção' },
     { hash: '#/corte-ao-vivo', label: 'Corte ao vivo (teste)' },
     { hash: '#/maquina-dia', label: 'Máquina · dia a dia' },
+    { hash: '#/coletas',     label: 'Coletas' },
     { hash: '#/apontar-pecas', label: 'Apontar peças' },
     { hash: '#/promob-lista', label: 'Lista PROMOB' },
     { hash: '#/apontamento', label: 'Apontamentos' },
@@ -304,6 +305,8 @@ APP.routes = [
   /* Corte ao vivo (TESTE, 18/11) — simulador pra TV na frente da seccionadora: onde vai a peça e onde vai a etiqueta. Só leitura. erp/js/screens-corte-ao-vivo.js */
   /* Máquina · dia a dia (01/12) — chapas inteiras × retalhos, peças, etiquetas e alarmes por dia, do monitor da seccionadora. Só leitura. erp/js/screens-maquina-dia.js */
   { re: /^#\/maquina-dia$/, load: MAQD.load, render: MAQD.render, nav: '#/maquina-dia', after: MAQD.after },
+  /* Coletas (03/12, migration 383) — app do celular: fotos, rubrica, PDF. erp/js/screens-coletas.js */
+  { re: /^#\/coletas$/, load: COLETAS.load, render: COLETAS.render, nav: '#/coletas' },
   { re: /^#\/corte-ao-vivo$/,          load: CAV.load, render: CAV.render, nav: '#/corte-ao-vivo', after: CAV.after },
   { re: /^#\/corte-ao-vivo\/([^/]+)$/, load: CAV.load, render: CAV.render, nav: '#/corte-ao-vivo', after: CAV.after },
   /* Dealers (TESTE, 20/11, migrations 306-308) — solicitações, tax exemption, desconto, árvore e ficha. erp/js/screens-dealers.js */

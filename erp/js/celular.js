@@ -71,6 +71,7 @@ CEL.home = function () {
       '<button class="cel-big c-lm" onclick="CEL.telaLaminacao()"><span>▤</span>Laminação</button>' +
       '<button class="cel-big c-rt" onclick="CEL.telaRetalho()"><span>▭</span>Retalho</button>' +
       '<button class="cel-big c-bp" onclick="CEL.telaBuscar()"><span>⌕</span>Buscar no projeto</button>' +
+      '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
     '</div>');
 };
 
@@ -670,3 +671,209 @@ document.addEventListener('pointerdown', CEL.travaEmPe, { once: true });
 CEL.travaEmPe();
 
 CEL.boot();
+
+/* ---------------- COLETA (03/12, migration 383) ----------------
+ * Matt: "botão coleta: escolhe a invoice (carrega cliente e loja), tira fotos
+ * do carregamento — mais de uma, direto da câmera — coloca um responsável da
+ * coleta e marca como coletado; o portal e o ERP atualizam; as fotos ficam
+ * pra abrir em 'coleta realizada', com data e hora".
+ * Fotos: <input capture> (câmera do celular), reduzidas pra 1600 px JPEG e
+ * enviadas pro bucket pickup-photos/<id da coleta>/. Depois a RPC
+ * erp_pickup_register grava a coleta e marca os pedidos como entregues. */
+CEL.COL_RESP = 'cel_coleta_resp';
+CEL.telaColeta = async function () {
+  CEL.tela = 'coleta'; CEL._religa = null; CEL.col = null;
+  CEL.render(CEL.topo('Coleta') + '<div class="cel-dig"><input id="cl-busca" placeholder="buscar invoice, cliente ou loja" oninput="CEL.colLista()" style="text-transform:none"></div><div id="cl-lista" class="cel-lista"><div class="cel-msg">Carregando invoices…</div></div>');
+  const { data, error } = await DATA.sb().rpc('erp_pickup_open_invoices');
+  if (error) { CEL.$('cl-lista').innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(/erp_pickup_open_invoices/.test(error.message || '') ? 'Falta rodar a migration 383 no Supabase.' : CEL.erro(error)) + '</div></div>'; return; }
+  CEL.colInvs = data || [];
+  CEL.colLista();
+};
+CEL.colLista = function () {
+  const el = CEL.$('cl-lista'); if (!el) return;
+  const q = ((CEL.$('cl-busca') || {}).value || '').toLowerCase().trim();
+  const lista = (CEL.colInvs || []).filter(function (r) { return !q || [r.invoice_number, r.client, r.store, r.po].join(' ').toLowerCase().indexOf(q) >= 0; });
+  if (!lista.length) { el.innerHTML = '<div class="cel-msg">Nenhuma invoice esperando coleta.</div>'; return; }
+  el.innerHTML = lista.map(function (r) {
+    const i = CEL.colInvs.indexOf(r);
+    const sel = r.pickup_released ? (r.paid ? '<small style="color:#9fd8b4">coleta liberada · pago</small>' : '<small style="color:#f0c36a">coleta liberada · falta pagar</small>') : '<small style="color:#f0a39c">coleta NÃO liberada</small>';
+    return '<button class="cel-item" style="width:100%;text-align:left;color:#f4f1ea;border:0" onclick="CEL.colEscolhe(' + i + ')"><div><b>Invoice ' + CEL.esc(r.invoice_number) + ' · ' + CEL.esc(r.store || '—') + '</b>' +
+      '<small>' + CEL.esc(r.client || '—') + (r.po ? ' · ' + CEL.esc(r.po) : '') + ' · ' + r.orders_n + ' pedido(s)</small><br>' + sel + '</div><span style="font-size:24px">›</span></button>';
+  }).join('');
+};
+CEL.colEscolhe = function (i) {
+  const r = CEL.colInvs[i]; if (!r) return;
+  let resp = ''; try { resp = localStorage.getItem(CEL.COL_RESP) || ''; } catch (e) { /* ok */ }
+  CEL.col = { inv: r, fotos: [], id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null };
+  CEL.render(CEL.topo('Coleta') +
+    '<div class="cel-card"><div class="t">Invoice ' + CEL.esc(r.invoice_number) + '</div><div class="s">' + CEL.esc(r.store || '—') + ' · ' + CEL.esc(r.client || '—') + '</div>' +
+    '<div class="k">' + (r.po ? CEL.esc(r.po) + ' · ' : '') + r.orders_n + ' pedido(s)</div></div>' +
+    (!r.pickup_released ? '<div class="cel-card warn"><div class="s">A coleta desta invoice ainda NÃO foi liberada no portal.</div></div>' : !r.paid ? '<div class="cel-card warn"><div class="s">Atenção: ainda tem saldo a pagar nesta invoice.</div></div>' : '') +
+    '<div class="cel-form"><label>Responsável pela coleta<input id="cl-resp" value="' + CEL.esc(resp) + '" placeholder="nome de quem está levando" style="text-transform:none"></label>' +
+    '<label>OBS (se necessário)<textarea id="cl-obs" rows="2" style="width:100%;font-size:17px;padding:12px;border-radius:12px;border:0;background:#33302b;color:#fff;margin-top:4px;font-family:inherit"></textarea></label></div>' +
+    '<input type="file" id="cl-cam" accept="image/*" capture="environment" style="display:none" onchange="CEL.colFoto(this)">' +
+    '<button class="cel-go blue" onclick="CEL.$(\'cl-cam\').click()">📷 Tirar foto do carregamento</button>' +
+    '<div id="cl-fotos" class="cel-chips"></div>' +
+    '<div class="cel-form"><label>Rubrica de quem está coletando</label></div>' +
+    '<div style="margin:0 14px;position:relative"><canvas id="cl-sig" style="width:100%;height:170px;background:#fff;border-radius:12px;touch-action:none;display:block"></canvas>' +
+    '<button onclick="CEL.colSigLimpa()" style="position:absolute;top:6px;right:8px;border:0;background:#4a463f;color:#fff;border-radius:8px;padding:4px 10px;font-size:13px">limpar</button>' +
+    '<div class="cel-msg" style="margin:4px 0 0">' + CEL.esc(new Date().toLocaleString('pt-BR')) + '</div></div>' +
+    '<div id="cl-res"></div>' +
+    '<button class="cel-go" id="cl-ok" onclick="CEL.colSalvar(this)">✓ Marcar como coletado</button>' +
+    '<button class="cel-link" onclick="CEL.telaColeta()">voltar pras invoices</button>');
+  CEL.colFotos();
+  CEL.colSigLiga();
+};
+// RUBRICA (03/12, Matt: "deve assinar que coletou no celular mesmo, só uma rubrica")
+CEL.colSigLiga = function () {
+  const cv = CEL.$('cl-sig'); if (!cv) return;
+  const r = cv.getBoundingClientRect(); const k = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * k); cv.height = Math.round(r.height * k);
+  const ctx = cv.getContext('2d'); ctx.scale(k, k); ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  CEL.colSigOk = false; let dn = false;
+  const pt = function (e) { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  cv.onpointerdown = function (e) { dn = true; cv.setPointerCapture(e.pointerId); const p = pt(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+  cv.onpointermove = function (e) { if (!dn) return; const p = pt(e); ctx.lineTo(p.x, p.y); ctx.stroke(); CEL.colSigOk = true; };
+  cv.onpointerup = cv.onpointercancel = function () { dn = false; };
+};
+CEL.colSigLimpa = function () { const cv = CEL.$('cl-sig'); if (!cv) return; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); CEL.colSigOk = false; };
+CEL.colReduz = function (file) {
+  return new Promise(function (ok, erro) {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = function () {
+      const max = 1600; let w = img.naturalWidth, h = img.naturalHeight; const k = Math.min(1, max / Math.max(w, h));
+      w = Math.round(w * k); h = Math.round(h * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (b) { b ? ok(b) : erro(new Error('foto')); }, 'image/jpeg', 0.82);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); erro(new Error('Não consegui ler a foto.')); };
+    img.src = url;
+  });
+};
+CEL.colFoto = async function (inp) {
+  const f = inp.files && inp.files[0]; inp.value = '';
+  if (!f || !CEL.col) return;
+  try { const b = await CEL.colReduz(f); CEL.col.fotos.push({ blob: b, url: URL.createObjectURL(b) }); CEL.colFotos(); }
+  catch (e) { CEL.card('cl-res', 'err', '<div class="s">' + CEL.esc(e.message || e) + '</div>'); }
+};
+CEL.colFotos = function () {
+  const el = CEL.$('cl-fotos'); if (!el || !CEL.col) return;
+  el.innerHTML = CEL.col.fotos.map(function (f, i) {
+    return '<div style="position:relative"><img src="' + f.url + '" style="width:96px;height:96px;object-fit:cover;border-radius:10px;display:block">' +
+      '<button onclick="CEL.colTira(' + i + ')" style="position:absolute;top:2px;right:2px;border:0;border-radius:50%;width:26px;height:26px;background:#a3362e;color:#fff">×</button></div>';
+  }).join('') + (CEL.col.fotos.length ? '' : '<div class="cel-msg" style="margin:0">Nenhuma foto ainda (tire pelo menos uma).</div>');
+};
+CEL.colTira = function (i) { if (CEL.col) { CEL.col.fotos.splice(i, 1); CEL.colFotos(); } };
+CEL.colSalvar = async function (btn) {
+  const c = CEL.col; if (!c) return;
+  const resp = ((CEL.$('cl-resp') || {}).value || '').trim();
+  if (!resp) { CEL.card('cl-res', 'err', '<div class="s">Coloque o nome do responsável pela coleta.</div>'); return; }
+  if (!c.fotos.length) { CEL.card('cl-res', 'err', '<div class="s">Tire pelo menos uma foto do carregamento.</div>'); return; }
+  if (!CEL.colSigOk) { CEL.card('cl-res', 'err', '<div class="s">Falta a rubrica de quem está coletando.</div>'); return; }
+  const obs = ((CEL.$('cl-obs') || {}).value || '').trim();
+  const quando = new Date();
+  const sigUrl = CEL.$('cl-sig').toDataURL('image/png');
+  try { localStorage.setItem(CEL.COL_RESP, resp); } catch (e) { /* ok */ }
+  btn.disabled = true;
+  const id = c.id || ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, function (x) { return (x ^ Math.random() * 16 >> x / 4).toString(16); });
+  const fotos = [];
+  try {
+    for (let i = 0; i < c.fotos.length; i++) {
+      btn.textContent = 'Enviando foto ' + (i + 1) + ' de ' + c.fotos.length + '…';
+      const path = id + '/' + String(i + 1).padStart(2, '0') + '.jpg';
+      const up = await DATA.sb().storage.from('pickup-photos').upload(path, c.fotos[i].blob, { contentType: 'image/jpeg', upsert: true });
+      if (up.error) throw up.error;
+      fotos.push({ path: path, name: String(i + 1).padStart(2, '0') + '.jpg' });
+    }
+    // rubrica
+    btn.textContent = 'Enviando a rubrica…';
+    const sigBlob = await (await fetch(sigUrl)).blob();
+    const sigPath = id + '/rubrica.png';
+    const us = await DATA.sb().storage.from('pickup-photos').upload(sigPath, sigBlob, { contentType: 'image/png', upsert: true });
+    if (us.error) throw us.error;
+    // volumes e peso (erp.packages dos pedidos)
+    let vol = null, peso = null;
+    try {
+      const pk = await CEL.erp().from('packages').select('peso_kg').in('order_id', c.inv.order_ids);
+      if (!pk.error && (pk.data || []).length) { vol = pk.data.length; peso = Math.round(pk.data.reduce(function (t, x) { return t + (Number(x.peso_kg) || 0); }, 0) * 10) / 10; }
+    } catch (e) { /* sem volumes */ }
+    // PDF do comprovante
+    btn.textContent = 'Montando o PDF…';
+    let pdfPath = null;
+    try {
+      const pdf = await CEL.colPdf({ inv: c.inv, resp: resp, obs: obs, quando: quando, sig: sigUrl, fotos: c.fotos, vol: vol, peso: peso, quem: CEL.quem() });
+      pdfPath = id + '/comprovante-coleta-' + String(c.inv.invoice_number).replace(/[^\w-]+/g, '_') + '.pdf';
+      const upp = await DATA.sb().storage.from('pickup-photos').upload(pdfPath, pdf, { contentType: 'application/pdf', upsert: true });
+      if (upp.error) throw upp.error;
+    } catch (e) { console.warn('[coleta] pdf', e); pdfPath = null; }
+    btn.textContent = 'Gravando a coleta…';
+    const r = await DATA.sb().rpc('erp_pickup_register', { p_id: id, p_invoice: c.inv.invoice_number, p_order_ids: c.inv.order_ids, p_responsible: resp, p_photos: fotos, p_note: obs,
+      p_extra: { signature_path: sigPath, pdf_path: pdfPath, volumes_n: vol, weight_kg: peso } });
+    if (r.error) throw r.error;
+    CEL.render(CEL.topo('Coleta') + '<div class="cel-card ok"><div class="t">✓ Coletado</div><div class="s">Invoice ' + CEL.esc(c.inv.invoice_number) + ' · ' + CEL.esc(c.inv.store || '') + '</div>' +
+      '<div class="k">' + CEL.esc(resp) + ' · ' + fotos.length + ' foto(s) · ' + CEL.hora(quando.toISOString()) + (vol ? ' · ' + vol + ' volume(s)' : '') + (peso ? ' · ' + peso + ' kg' : '') + '</div>' +
+      (pdfPath ? '<div class="k">PDF do comprovante salvo (Central e ERP).</div>' : '<div class="k">Coleta gravada, mas o PDF não foi gerado.</div>') + '</div>' +
+      '<button class="cel-go" onclick="CEL.telaColeta()">Outra coleta</button><button class="cel-link" onclick="CEL.home()">início</button>');
+    CEL.col = null;
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '✓ Marcar como coletado';
+    CEL.card('cl-res', 'err', '<div class="s">Não gravou: ' + CEL.esc(CEL.erro(e)) + '</div>');
+  }
+};
+
+// PDF DO COMPROVANTE DE COLETA (jsPDF carregado só aqui). White label: sem a marca da fábrica.
+CEL.colJsPdf = function () {
+  if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  return new Promise(function (ok, erro) {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+    sc.onload = function () { ok(window.jspdf.jsPDF); }; sc.onerror = function () { erro(new Error('Sem internet pra montar o PDF.')); };
+    document.head.appendChild(sc);
+  });
+};
+CEL.colDataUrl = function (blob) { return new Promise(function (ok) { const fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.readAsDataURL(blob); }); };
+CEL.colTam = function (url) { return new Promise(function (ok) { const i = new Image(); i.onload = function () { ok({ w: i.naturalWidth, h: i.naturalHeight }); }; i.onerror = function () { ok({ w: 4, h: 3 }); }; i.src = url; }); };
+CEL.colPdf = async function (d) {
+  const JsPDF = await CEL.colJsPdf();
+  const doc = new JsPDF({ unit: 'mm', format: 'letter' });
+  const W = 215.9, M = 14; let y = 16;
+  const dt = d.quando.toLocaleDateString('en-US') + ' ' + d.quando.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  doc.setFillColor(31, 29, 26); doc.rect(0, 0, W, 26, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('PICKUP RECEIPT', M, 15);
+  doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.text('Comprovante de coleta', M, 21);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('Invoice ' + String(d.inv.invoice_number), W - M, 15, { align: 'right' });
+  doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.text(dt, W - M, 21, { align: 'right' });
+  y = 36; doc.setTextColor(40, 36, 30);
+  const linha = function (rot, val, x, yy) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(120, 112, 100); doc.text(rot.toUpperCase(), x, yy); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(40, 36, 30); doc.text(String(val || '—'), x, yy + 6); };
+  linha('Store', d.inv.store, M, y); linha('Client', d.inv.client, M + 95, y); y += 16;
+  linha('PO', d.inv.po, M, y); linha('Orders', (d.inv.order_nos || []).join(', ') || d.inv.orders_n, M + 95, y); y += 16;
+  linha('Volumes', d.vol != null ? d.vol : '—', M, y); linha('Weight', d.peso != null ? d.peso + ' kg (' + Math.round(d.peso * 2.20462) + ' lb)' : '—', M + 48, y); linha('Pickup date / time', dt, M + 95, y); y += 18;
+  if (d.obs) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(120, 112, 100); doc.text('NOTES / OBS', M, y); doc.setTextColor(40, 36, 30); doc.setFontSize(11); const l = doc.splitTextToSize(d.obs, W - 2 * M); doc.text(l, M, y + 6); y += 8 + l.length * 5; }
+  // assinatura
+  doc.setDrawColor(200, 192, 180); doc.roundedRect(M, y, W - 2 * M, 40, 2, 2);
+  doc.addImage(d.sig, 'PNG', M + 4, y + 2, 80, 26);
+  doc.line(M + 4, y + 30, M + 90, y + 30);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(d.resp, M + 4, y + 35);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(120, 112, 100);
+  doc.text('Picked up by (signature) — ' + dt, M + 4, y + 39);
+  doc.text('Registered by: ' + (d.quem || '—'), W - M - 4, y + 39, { align: 'right' });
+  doc.setTextColor(40, 36, 30);
+  y += 48;
+  // fotos, 2 por linha
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Load photos (' + d.fotos.length + ')', M, y); y += 4;
+  const cw = (W - 2 * M - 6) / 2; let rowH = 0;
+  for (let i = 0; i < d.fotos.length; i++) {
+    const url = await CEL.colDataUrl(d.fotos[i].blob); const t = await CEL.colTam(url);
+    const h = Math.min(cw * t.h / t.w, 110);
+    const w = h * t.w / t.h;
+    const col = i % 2;
+    if (col === 0 && y + 110 > 270) { doc.addPage(); y = 16; }
+    doc.addImage(url, 'JPEG', M + col * (cw + 6) + (cw - w) / 2, y, w, h);
+    rowH = Math.max(rowH, h);
+    if (col === 1 || i === d.fotos.length - 1) { y += rowH + 6; rowH = 0; }
+  }
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setFontSize(8); doc.setTextColor(150, 142, 130); doc.text('Invoice ' + d.inv.invoice_number + ' · ' + dt + ' · page ' + p + '/' + n, W / 2, 274, { align: 'center' }); }
+  return doc.output('blob');
+};
