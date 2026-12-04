@@ -4036,9 +4036,10 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
 // frente do cliente... posso ocultar e desocultar"). Só desfoca na TELA (classe no body); lembrado
 // neste navegador (localStorage legno_cx_ocultar). O olho entra no 1º título de preço da tabela.
 (function cxOlhoValores() {
-  const CHAVE = 'legno_cx_ocultar';
-  let off = false;
-  try { off = localStorage.getItem(CHAVE) === '1'; } catch (e) { /* sem storage */ }
+  // por LOGIN neste navegador (03/12): quem está acima/abaixo na árvore não herda
+  const chave = () => 'legno_cx_ocultar_' + ((typeof currentUser !== 'undefined' && currentUser && currentUser.id) || 'anon');
+  let off = false; let quem = null;
+  const relê = () => { const k = chave(); if (k === quem) return; quem = k; try { off = localStorage.getItem(k) === '1'; } catch (e) { off = false; } aplica(); };
   const css = document.createElement('style');
   css.textContent = 'body.cx-money-off .cx-main td.cx-r,body.cx-money-off .cx-main .cx-fpay,body.cx-money-off .cx-main tfoot td,body.cx-money-off #cx-tree .cx-ci-q small,body.cx-money-off #cx-tree .cx-dd-q,body.cx-money-off .cx-foot>.hint,body.cx-money-off .cx-main tr.cx-ordexp,body.cx-money-off .cx-main tr.cx-projexp .lc-money'
     + '{visibility:hidden}'
@@ -4065,10 +4066,10 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
     const b = e.target.closest && e.target.closest('.cx-eye'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
     off = !off;
-    try { localStorage.setItem(CHAVE, off ? '1' : '0'); } catch (er) { /* sem storage */ }
+    try { localStorage.setItem(chave(), off ? '1' : '0'); } catch (er) { /* sem storage */ }
     aplica();
   }, true);
-  const vigia = () => { try { poe(); } catch (e) { /* sem tabela */ } };
+  const vigia = () => { try { if (document.body) relê(); poe(); } catch (e) { /* sem tabela */ } };
   new MutationObserver(vigia).observe(document.documentElement, { childList: true, subtree: true });
   if (document.body) aplica(); else document.addEventListener('DOMContentLoaded', aplica);
   vigia();
