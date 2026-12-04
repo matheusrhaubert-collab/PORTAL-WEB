@@ -3668,6 +3668,12 @@ function moneyItensSemPreco(linhas, out) {
   });
   return out;
 }
+// PAINEL OVERSIZE (04/12): nota da taxa na linha do módulo e no $ Fábrica (já está somada no preço).
+function moneyOversizeTxt(valorFmt) {
+  const L = String((typeof I18n !== 'undefined' && I18n.lang) || 'en').slice(0, 2);
+  const pct = (typeof Pricing !== 'undefined' && Pricing.OVERSIZE) ? Pricing.OVERSIZE.pct : 20;
+  return ({ pt: 'Inclui taxa oversize (' + pct + '%): ', es: 'Incluye cargo por sobredimensión (' + pct + '%): ' }[L] || 'Includes oversize fee (' + pct + '%): ') + valorFmt;
+}
 function renderMoneyOrcamento(body, rel, slots) {
   // MESMO PREÇO DA PROPOSTA (01/10, Matt: "a proposta tem valores
   // diferentes do pedido"). Antes esta aba mostrava o preço de TABELA da
@@ -3695,7 +3701,9 @@ function renderMoneyOrcamento(body, rel, slots) {
     const aviso = (s._priceError
       ? '<div class="dim" style="color:#b45309;">⚠ ' + I18n.t('money.price_stale') + ' ' + escapeHtmlCutlist(s._priceError) + '</div>' : '')
       + (semPreco.length
-        ? '<div class="dim" style="color:#b45309;">⚠ ' + I18n.t('money.no_price_warn') + ' ' + escapeHtmlCutlist(semPreco.join(', ')) + '</div>' : '');
+        ? '<div class="dim" style="color:#b45309;">⚠ ' + I18n.t('money.no_price_warn') + ' ' + escapeHtmlCutlist(semPreco.join(', ')) + '</div>' : '')
+      + ((Number(s.result.oversize_fee) || 0) > 0
+        ? '<div class="dim" style="color:#b45309;">' + escapeHtmlCutlist(moneyOversizeTxt(formatMoney(getDisplayPriceRatioOnly(Number(s.result.oversize_fee))))) + '</div>' : '');
     const num = numeroDoSlot.get(s);
     return '<tr><td>' + (num ? '<span class="po-money-modnum">' + String(num).padStart(3, '0') + '</span> ' : '') + escapeHtmlCutlist(s.module.name || '') + aviso + '</td>'
       + '<td class="num">' + Math.round(s.width_mm) + '×' + Math.round(s.height_mm) + '×' + Math.round(s.depth_mm) + '</td>'
@@ -3725,7 +3733,9 @@ function renderMoneyOrcamento(body, rel, slots) {
       .slice().sort((a, b) => (numeroDoSlot.get(a) || 9999) - (numeroDoSlot.get(b) || 9999))
       .map((s) => {
         const preco = Number(s.result.total) || 0; const num = numeroDoSlot.get(s);
-        return '<tr><td>' + (num ? '<span class="po-money-modnum">' + String(num).padStart(3, '0') + '</span> ' : '') + escapeHtmlCutlist(s.module.name || '') + '</td>'
+        const fee = Number(s.result.oversize_fee) || 0;
+        return '<tr><td>' + (num ? '<span class="po-money-modnum">' + String(num).padStart(3, '0') + '</span> ' : '') + escapeHtmlCutlist(s.module.name || '')
+          + (fee > 0 ? '<div class="dim" style="color:#b45309;">' + escapeHtmlCutlist(moneyOversizeTxt(formatMoney(fee) + ' → ' + formatMoney(r2(fee * fator)))) + '</div>' : '') + '</td>'
           + '<td class="num">' + Math.round(s.width_mm) + '×' + Math.round(s.height_mm) + '×' + Math.round(s.depth_mm) + '</td>'
           + '<td class="num">' + formatMoney(preco) + '</td><td class="num">' + formatMoney(r2(preco * fator)) + '</td></tr>';
       }).join('');
@@ -4080,6 +4090,7 @@ function renderMoneyFabrica(body, rel) {
     + '<div class="po-money-total"><span>' + I18n.t('money.total_cost') + '</span><strong>' + formatMoney(rel.totalCusto) + '</strong></div>'
     + '<div class="po-money-total secundario"><span>' + I18n.t('money.total_sale') + '</span>'
     + '<span>' + formatMoney(rel.totalVenda) + '</span></div>'
+    + ((rel.totalOversize || 0) > 0 ? '<div class="po-money-total secundario" style="color:#b45309"><span>' + escapeHtmlCutlist(moneyOversizeTxt('')) + '</span><span>' + formatMoney(rel.totalOversize) + '</span></div>' : '')
     + '<div class="po-money-total secundario"><span>' + I18n.t('money.gross_margin') + '</span>'
     + '<span>' + formatMoney(margem)
     + (rel.totalVenda > 0 ? ' · ' + ((margem / rel.totalVenda) * 100).toFixed(1) + I18n.t('money.pct_of_price') : '')
@@ -4783,6 +4794,7 @@ function collectProjectCostReport(slots) {
       ferragemMontagem: ferragemModulo
     });
     rel.totalVenda += Number(slot.result.total) || 0;
+    rel.totalOversize = (rel.totalOversize || 0) + (Number(slot.result.oversize_fee) || 0);
   });
 
   // O custo total sai da SOMA das partes, não de outro campo: assim, se

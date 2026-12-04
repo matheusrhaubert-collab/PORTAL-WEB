@@ -2213,7 +2213,7 @@
   // child_breakdown se houver peças-módulo aninhadas, sempre em base de
   // CUSTO) + cost_total (custo puro, uso interno/admin) + total (custo x
   // margem — o único valor que o cliente deve ver).
-  const OVERSIZE = { min_mm: 1000, pct: 25 };
+  const OVERSIZE = { min_mm: 1000, pct: 20 };
   function isOversizePanel(module, w, h, d) {
     const m = module || {};
     if (!(/pain[eé]|panel/i.test(String(m.family || '')) || /painel|panel/i.test(String(m.name || '')))) return false;

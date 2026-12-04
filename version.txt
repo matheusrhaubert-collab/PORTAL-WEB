@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 13:13:19
-cache: 202612041313
+﻿data: 2026-12-04 13:15:08
+cache: 202612041315
 mensagem: Painel oversize: fee de 25 + aviso; paredes canto reto e medida dos dois lados; pasta com busca; registrar pagamento
