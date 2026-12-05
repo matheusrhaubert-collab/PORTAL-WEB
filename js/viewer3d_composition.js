@@ -556,6 +556,55 @@ function createViewerComposition3D() {
       if (vis) { g.updateMatrixWorld(); s.me.matrix.multiplyMatrices(g.matrixWorld, s.local); }
     });
   }
+  // SOMBRA DE VERDADE, BEM LEVE (2026-12-05, Matt: "na versão estúdio tem como
+  // colocar mais sombra no fundo, pra dar impressão de tridimensionalidade,
+  // mas bem pequena"). Um sol fraco quase de cima (STU_SOL_FORCA) com sombra
+  // suave: prateleira/tampo/gaveta escurecem um pouco o fundo e as laterais
+  // por dentro do móvel. Só os MÓVEIS fazem e recebem sombra (parede e piso já
+  // têm a sombra de contato). A força da sombra = a parte da luz que virou
+  // sol; as outras luzes caem STU_SOL_TIRA pra claridade total não mudar.
+  // No modo apresentação (que já tem sol) isto não liga.
+  const STU_SOL_FORCA = 0.32, STU_SOL_TIRA = 0.86;
+  let stuSol = null;
+  function stuSolLiga(on) {
+    if (!on || apresOn) {
+      if (stuSol && stuSol.parent) { scene.remove(stuSol.target); scene.remove(stuSol); }
+      if (!apresOn) {
+        renderer.shadowMap.enabled = false;
+        currentGroups.forEach((g) => g && g.traverse((o) => { if (o.isMesh && o.userData.__stuSol) { o.castShadow = false; o.receiveShadow = false; delete o.userData.__stuSol; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m) m.needsUpdate = true; }); } }));
+      }
+      return;
+    }
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (!stuSol) {
+      stuSol = new THREE.DirectionalLight(0xfff1df, STU_SOL_FORCA);
+      stuSol.castShadow = true;
+      stuSol.shadow.mapSize.set(2048, 2048);
+      stuSol.shadow.bias = -0.0005;
+      stuSol.shadow.normalBias = 0.008;
+    }
+    if (!stuSol.parent) { scene.add(stuSol); scene.add(stuSol.target); }
+    // quem projeta/recebe: os móveis (paredes/piso de fora)
+    currentGroups.forEach((g) => {
+      if (!g || (g.userData && g.userData.legnoLayer === 'paredes')) return;
+      g.traverse((o) => {
+        if (!o.isMesh || o.userData.isHitboxProxy || o.userData.__stuSombra || o.userData.stuLedHalo) return;
+        const mat = o.material;
+        if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity < 0.05) return;
+        o.castShadow = true; o.receiveShadow = true; o.userData.__stuSol = true;
+        (Array.isArray(mat) ? mat : [mat]).forEach((m) => { if (m) m.needsUpdate = true; });
+      });
+    });
+    // direção fixa no mundo, quase de cima (um pouco da frente/direita)
+    const alvo = lastFitTarget ? lastFitTarget.clone() : new THREE.Vector3(0, 1, 1);
+    const tam = Math.max(lastFitTotalWidth || 4, lastFitMaxDepth || 4, 3);
+    stuSol.position.set(alvo.x + tam * 0.25, alvo.y + tam * 1.2 + 2, alvo.z + tam * 0.45);
+    stuSol.target.position.copy(alvo); stuSol.target.updateMatrixWorld();
+    const sc = stuSol.shadow.camera, r = tam * 0.85 + 0.5;
+    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.1; sc.far = tam * 4 + 10;
+    sc.updateProjectionMatrix();
+  }
   function stuLinhas(on) {
     if (!stuLinhaMat) stuLinhaMat = new THREE.LineBasicMaterial({ color: 0x5a5248, transparent: true, opacity: 0.28 });
     currentGroups.forEach((g) => g.traverse((o) => {
@@ -746,7 +795,7 @@ function createViewerComposition3D() {
     return Promise.resolve(stuLedOn);
   }
   function isStudioLed() { return stuLedOn; }
-  function stuAplicaNaCena() { stuLinhas(true); stuEnvNaCena(true); stuMontaSombras(); if (stuLedOn) stuLedMonta(); }
+  function stuAplicaNaCena() { stuLinhas(true); stuEnvNaCena(true); stuMontaSombras(); stuSolLiga(true); if (stuLedOn) stuLedMonta(); }
   function stuSetPR(v) { if (v !== stuPR) { stuPR = v; renderer.setPixelRatio(v); } }
   function stuDesenha(anim) {
     const n = performance.now();
@@ -777,6 +826,7 @@ function createViewerComposition3D() {
       if (stuLuzesOrig) { stuLuzesOrig.forEach((x) => { x[0].intensity = x[1]; x[0].color.copy(x[2]); if (x[3]) x[0].groundColor.copy(x[3]); }); stuLuzesOrig = null; }
       stuLinhas(false); stuEnvNaCena(false);
       if (stuSombras) { scene.remove(stuSombras); stuSombras = null; stuMapa = null; }
+      stuSolLiga(false);
       stuLedTira();
       stuGrupos = null;
       stuSetPR(Math.min(window.devicePixelRatio || 1, 2));
@@ -794,7 +844,7 @@ function createViewerComposition3D() {
         if (!o.isLight || o === apresSol) return;
         stuLuzesOrig.push([o, o.intensity, o.color.clone(), o.groundColor ? o.groundColor.clone() : null]);
         if (o.isHemisphereLight) { o.intensity *= 0.72; o.color.set(0xfff4e6); o.groundColor.set(0x8f8676); }
-        else if (o.intensity >= 0.4) { o.intensity *= 1.45; o.color.set(0xffeed8); }
+        else if (o.intensity >= 0.4) { o.intensity *= 1.45 * STU_SOL_TIRA; o.color.set(0xffeed8); }
         else { o.intensity *= 0.5; o.color.set(0xe8eef7); }
       });
       if (THREE.RoomEnvironment && !apresOn) {
