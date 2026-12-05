@@ -7146,16 +7146,3 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-tamp-demo-svg .td-e { fill: #c9a27a; stroke: #6b4a2a; stroke-width: .8; }
 .po-tamp-demo-svg .td-dim { font-size: 9px; fill: #333; font-weight: 600; }
 .po-tamp-demo-svg .td-cap { font-size: 9px; fill: #777; text-anchor: middle; }
-.po-tamp-demo-svg .td-badge rect { fill: #333; }
-.po-tamp-demo-svg .td-badge text { fill: #fff; font-size: 10px; font-weight: 700; text-anchor: middle; letter-spacing: .5px; }
-.po-tamp-demo-svg .td-com rect { fill: #e6007e; }
-.po-tamp-demo-svg .td-add { animation: tdIn 4s ease-in-out infinite; transform-box: fill-box; }
-.po-tamp-demo-svg .td-sem { animation: tdSem 4s step-end infinite; }
-.po-tamp-demo-svg .td-com { animation: tdCom 4s step-end infinite; }
-@keyframes tdIn { 0%, 40% { opacity: 0; transform: translateY(-5px); } 52%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-@keyframes tdSem { 0% { opacity: 1; } 46% { opacity: 0; } 96% { opacity: 1; } }
-@keyframes tdCom { 0% { opacity: 0; } 46% { opacity: 1; } 96% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .po-tamp-demo-svg .td-add, .po-tamp-demo-svg .td-sem, .po-tamp-demo-svg .td-com { animation: none; }
-  .po-tamp-demo-svg .td-sem { opacity: 0; }
-}

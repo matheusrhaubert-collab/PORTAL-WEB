@@ -502,7 +502,23 @@ async function tampInsertTipo(key, lado) {
       const rs = await tampRefitTodos(f, slots, all);
       aviso = rs[0] || null;
     } else {
-      const r = await tampFitRun(f, tipo, lado, slots, all, true);
+      // TAMPO INFERIOR COM O MÓVEL NO CHÃO (05/12, Matt: "preciso dos painéis
+      // embaixo também"): sobe o conjunto (módulos + peças de tamponamento que
+      // já estão nele) a espessura da peça, e o tampo entra embaixo, no chão.
+      let ff = f, aa = all;
+      if (lado === 'bottom' && f.Y0 - tampThick(tipo) < -0.5) {
+        const sobe = tampThick(tipo) - f.Y0;
+        const mover = slots.slice();
+        TAMP_TIPOS.forEach((t) => TAMP_LADOS.forEach((l) => { const v = all[t.key][l]; (Array.isArray(v) ? v : (v ? [v] : [])).forEach((x) => mover.push(x)); }));
+        mover.forEach((x) => {
+          x.floor_height_mm = Math.round(((Number(x.floor_height_mm) || 0) + sobe) * 10) / 10;
+          delete x._tampNoChao;
+          recomputeProjectSlotPricing(x);
+        });
+        ff = tampFrame(slots);
+        aa = tampFindAll(ff, tampState.ids);
+      }
+      const r = await tampFitRun(ff, tipo, lado, slots, aa, true);
       if (r.err) { tampMsg(r.err, true); return; }
       aviso = r;
     }
@@ -659,8 +675,8 @@ function tampFmt(mm) {
   return (typeof formatDimension === 'function') ? formatDimension(Math.round(mm * 10) / 10, un) : Math.round(mm) + ' mm';
 }
 
-// ---------- "GIF": com × sem, de frente e visto de cima ----------
-// SVG animado em CSS (loop de 4 s): o mesmo armário sem a peça e com a peça.
+// ---------- Imagem de comparação: o armário COM a peça, de frente e visto de cima ----------
+// (05/12: a animação com/sem confundia — Matt pediu só a imagem com o item aplicado.)
 // Espessuras exageradas de propósito (3/4 = 6 px, 1 1/2 = 11 px, 1" = 6 px)
 // pra diferença aparecer no tamanho pequeno.
 function tampDemoSvg(key) {
@@ -702,9 +718,7 @@ function tampDemoSvg(key) {
       + `<text class="td-dim" text-anchor="middle" x="${(PX0 + PX1) / 2}" y="${PF + POL + 12}">${tampFx('bancada')} (+1")</text>`;
   }
   return `<svg class="po-tamp-demo-svg" viewBox="0 0 320 172" aria-hidden="true">`
-    + base + `<g class="td-add">${add}</g>`
-    + `<g class="td-badge td-sem"><rect x="6" y="4" width="64" height="18" rx="9"/><text x="38" y="16.5">${tampFx('sem')}</text></g>`
-    + `<g class="td-badge td-com"><rect x="6" y="4" width="64" height="18" rx="9"/><text x="38" y="16.5">${tampFx('com')}</text></g>`
+    + base + add
     + `<text class="td-cap" x="${(FX0 + FX1) / 2}" y="166">${tampFx('v_frente')}</text>`
     + `<text class="td-cap" x="${(PX0 + PX1) / 2}" y="166">${tampFx('v_cima')}</text>`
     + '</svg>';
@@ -744,8 +758,6 @@ function tampSvg(f, key, all) {
   Object.entries(zonas).forEach(([k, z]) => {
     const lado = (k === 'left' || k === 'right');
     if (!lado && tipo.sidesOnly) return;
-    // móvel no chão: não há onde pôr peça embaixo — nem mostra a área
-    if (k === 'bottom' && f.Y0 <= 0.5 && !(mine[k] || []).length) return;
     const cx = (z.a0 + z.a1) / 2, cy = (z.y0 + z.y1) / 2;
     const v = mine[k];
     const lista = Array.isArray(v) ? v : (v ? [v] : []);
