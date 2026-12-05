@@ -1314,6 +1314,10 @@ const PROJECT_BUILDER_SVG = (() => {
   const portaExt = peca(6, 3, 36, 42, ' fill-opacity=".1"');
   return {
     prateleira: mk(peca(9.5, 22.5, 29, 3.2)),
+    // prateleira de vidro (migration 387): vidro azulado + 4 suportes nas pontas
+    prat_vidro: mk('<rect x="11" y="23" width="26" height="2.2" rx="0.6" fill="#8fc3d3" fill-opacity=".55"/>'
+      + '<rect x="8.2" y="21.4" width="3.4" height="5.4" rx="0.8" fill="currentColor" fill-opacity=".55"/>'
+      + '<rect x="36.4" y="21.4" width="3.4" height="5.4" rx="0.8" fill="currentColor" fill-opacity=".55"/>'),
     prat_movel: mk(peca(9.5, 22.5, 29, 3.2) + '<circle cx="12" cy="27.6" r="1.1" fill="currentColor" stroke="none"/><circle cx="36" cy="27.6" r="1.1" fill="currentColor" stroke="none"/>'),
     prateleiras2: mk(peca(9.5, 16, 29, 3) + peca(9.5, 29, 29, 3)),
     inclinada: mk('<path d="M9.5 32L38.5 22.5v3.2L9.5 35.2z" fill="currentColor" fill-opacity=".16"/><path d="M9.5 32v-3.4" stroke-width="2.2"/>'),
@@ -1358,7 +1362,7 @@ function projectBuilderIcon(acc) {
   const S = PROJECT_BUILDER_SVG;
   const slug = String(acc.slug || '').toLowerCase();
   const porSlug = {
-    div_vert: S.divisoria, prat_fixa: S.prateleira, prat_movel: S.prat_movel, prat_regulavel: S.prat_movel,
+    div_vert: S.divisoria, prat_fixa: S.prateleira, prat_movel: S.prat_movel, prat_regulavel: S.prat_movel, prat_vidro: S.prat_vidro,
     prat_inclinada: S.inclinada, gaveta: S.gaveta, gaveta_afast: S.gaveta,
     gaveteiro: S.gaveteiro, porta_ext: S.porta, porta_int: S.porta_int,
     porta_dupla: S.porta_dupla, cabide: S.cabide, cesto: S.cesto, ripado: S.ripado,
@@ -4328,6 +4332,30 @@ function projectSlotSyncSelectedColors(slot) {
   return slot.selectedColors;
 }
 
+// Cores da PRATELEIRA DE VIDRO (migration 387): Vidro Incolor 1/4″ (o mesmo
+// vidro da Shaker Glass). Carrega uma vez; quando chega, refaz o preço dos
+// módulos que têm vidro (até lá a peça usa a cor emprestada, como qualquer papel).
+let projectVidroPratCache = null, projectVidroPratPedido = false;
+function projectVidroPratCores() {
+  if (projectVidroPratCache) return projectVidroPratCache;
+  if (!projectVidroPratPedido && typeof supabaseClient !== 'undefined') {
+    projectVidroPratPedido = true;
+    supabaseClient.from('colors').select('*').ilike('name', 'Vidro Incolor 1/4%').eq('active', true).limit(1)
+      .then(({ data }) => {
+        if (!data || !data.length) { projectVidroPratPedido = false; return; }
+        projectVidroPratCache = data;
+        try {
+          (projectSlots || []).forEach((s) => {
+            if (!(s.layoutPieces || []).some((p) => p && p.prateleira_vidro)) return;
+            if (typeof rebuildProjectSlotLayoutPieces === 'function') rebuildProjectSlotLayoutPieces(s);
+            recomputeProjectSlotPricing(s);
+          });
+          renderProjectCanvas();
+        } catch (e) { /* preço refaz no próximo ajuste */ }
+      }, () => { projectVidroPratPedido = false; });
+  }
+  return null;
+}
 function projectLayoutRowsForSlot(slot, pieces) {
   // PÉ PLÁSTICO (2026-08-19, Matt: "os agregados do construtor pra todos
   // modulos com pes de plastico estao ficando 114mm pra cima do ponto
@@ -4369,6 +4397,18 @@ function projectLayoutRowsForSlot(slot, pieces) {
   const papeisComCor = Object.keys(escolhidas).filter((k) => escolhidas[k]);
   rows.forEach((r) => {
     if (!r.color_role_id) return;
+    // PRATELEIRA DE VIDRO (migration 387): o papel "Vidro" só tem o Vidro
+    // Incolor 1/4″ (nunca empresta a paleta de chapas do módulo).
+    if (r.prateleira_vidro) {
+      const vid = projectVidroPratCores();
+      if (vid && vid.length) {
+        slot.colorOptionsByRole = slot.colorOptionsByRole || {};
+        slot.colorOptionsByRole[r.color_role_id] = vid;
+        const atual = (slot.colorsByRole || {})[r.color_role_id];
+        if (!atual || !vid.some((c) => c.id === atual.id)) { slot.colorsByRole = slot.colorsByRole || {}; slot.colorsByRole[r.color_role_id] = vid[0]; }
+        return;
+      }
+    }
     // BUG DE VERDADE (Matt, 2026-08-21, com print: "cade a opcao PORTAS e
     // as cores, so vem caixa"). Peça inserida pelo Construtor (ex.: porta
     // num módulo tipo "Bottom · Bottom · Back" que nunca teve porta no

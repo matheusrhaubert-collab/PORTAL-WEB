@@ -1635,6 +1635,10 @@ const Viewer3D = (function () {
   // `handle` -> pendura o desenho no conteúdo dela (anda junto quando a porta
   // abre ou a gaveta desliza). Conta e desenho em js/module-pieces.js.
   function anexaPuxador(content) {
+    // suportes cromados da prateleira de vidro (migration 387) — module-pieces.js
+    if (activePart && activePart.prateleira_vidro && typeof attachGlassShelfClips === 'function') {
+      try { attachGlassShelfClips(THREE, content, activePart, true); } catch (e) { /* ilustrativo */ }
+    }
     if (!activePart || !activePart.handle || typeof attachHandleToObject3D !== 'function') return;
     try { attachHandleToObject3D(THREE, content, activePart, 0.35); } catch (e) { /* desenho ilustrativo: nunca derruba o 3D */ }
   }

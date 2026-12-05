@@ -1396,7 +1396,7 @@
     // Migration 204: a PRATELEIRA REGULÁVEL é fabricada, mas leva o kit de
     // pinos (4 por prateleira) — mesmo mecanismo do kit do cabide, liberado
     // só pra ela (nenhuma outra peça fabricada cobra kit, como antes).
-    const levaKit = comprado || !!piece.prateleira_regulavel;
+    const levaKit = comprado || !!piece.prateleira_regulavel || !!piece.prateleira_vidro; // + prateleira de vidro (migration 387)
     const support_cost = (levaKit && itemSuporte && itemSuporte.purchase_price != null)
       ? Number(itemSuporte.purchase_price) * (piece.support_purchased_item_qty || 1) * qty
       : 0;

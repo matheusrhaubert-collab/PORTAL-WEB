@@ -796,6 +796,8 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
         // Prateleira regulável (migration 204): sem furo próprio + furação em
         // linha na lateral do vão (drilling.js collectAdjustableShelfLineHoles).
         prateleira_regulavel: !!piece.prateleira_regulavel,
+        prateleira_vidro: !!piece.prateleira_vidro, // migration 387 (suportes cromados no 3D/.ban)
+        vidro_folga_mm: piece.vidro_folga_mm || null,
         linha_furos: piece.linha_furos || null, // grade de furos do VÃO (layout-engine gradeFurosVao)
         veio: piece.veio || 'livre',
         veio_forcado: piece.veio_forcado || null,
@@ -1820,6 +1822,45 @@ function rodMetalMaterial(T, proprioEnv) {
   return mat;
 }
 if (typeof window !== 'undefined') window.rodMetalMaterial = rodMetalMaterial;
+
+// SUPORTE CROMADO DA PRATELEIRA DE VIDRO (2026-12-05, migration 387 — Amazon
+// B07SB4X7CV: 22 × 16 × 18 mm, vidro de 5 a 8 mm, pino Ø5). 2 por lateral, a
+// 50 mm da frente e de trás do vidro (mesma conta dos furos em drilling.js
+// collectGlassShelfClipHoles). Desenho: "U" deitado (aba de baixo, aba de cima
+// e costas encostadas na lateral) abraçando a ponta do vidro. `content` = o
+// vidro, centrado na origem, em metros (W em X, espessura em Y, fundo em Z).
+function chromeMaterial(T, proprioEnv) {
+  const m = rodMetalMaterial(T, proprioEnv);
+  m.color = new T.Color(0xd4d7da); m.metalness = 1; m.roughness = 0.16;
+  m.bumpMap = null; m.roughnessMap = null;
+  if (proprioEnv && m.envMap) m.envMapIntensity = 1.15;
+  m.needsUpdate = true;
+  return m;
+}
+function attachGlassShelfClips(T, content, part, proprioEnv) {
+  if (!part || !part.prateleira_vidro || !content) return;
+  const w = (Number(part.width_mm) || 0) / 1000, h = (Number(part.height_mm) || 6.35) / 1000, d = (Number(part.depth_mm) || 0) / 1000;
+  if (!(w > 0) || !(d > 0)) return;
+  const folga = (Number(part.vidro_folga_mm) || 7) / 2000;
+  const CX = 0.018, CY = 0.016, CZ = 0.022, COSTA = 0.003;
+  const jaw = Math.max(0.002, (CY - h) / 2);
+  const mat = chromeMaterial(T, proprioEnv);
+  const zs = d > 0.12 ? [d / 2 - 0.05, -d / 2 + 0.05] : [0];
+  const g = new T.Group(); g.name = 'suportes-vidro';
+  [-1, 1].forEach((lado) => {
+    const parede = lado * (w / 2 + folga);            // face da lateral
+    const dentro = parede - lado * CX;                 // ponta do suporte dentro do vão
+    const cx = (parede + dentro) / 2;
+    zs.forEach((z) => {
+      const caixa = (sx, sy, sz, x, y) => { const m = new T.Mesh(new T.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); g.add(m); };
+      caixa(CX, jaw, CZ, cx, -h / 2 - jaw / 2);          // aba de baixo (o vidro pousa nela)
+      caixa(CX * 0.82, jaw, CZ, parede - lado * CX * 0.41, h / 2 + jaw / 2); // aba de cima (parafuso de aperto)
+      caixa(COSTA, CY, CZ, parede - lado * COSTA / 2, 0); // costas na lateral
+    });
+  });
+  content.add(g);
+}
+if (typeof window !== 'undefined') window.attachGlassShelfClips = attachGlassShelfClips;
 
 function buildHandleObject3D(T, handle, vertical, metal, espessuraM) {
   const g = new T.Group();

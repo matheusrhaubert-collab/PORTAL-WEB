@@ -643,6 +643,7 @@
     // Prateleira regulável (migration 204): apoia em pino, NUNCA leva furo
     // próprio — nem do programa nem do componente (Flatbord 2C genérico).
     if (part.prateleira_regulavel) return null;
+    if (part.prateleira_vidro) return null; // vidro (migration 387): nunca fura
     if (part.drilling_pattern_id && holesByPattern) {
       const doPrograma = holesByPattern[part.drilling_pattern_id];
       if (doPrograma && doPrograma.length) return doPrograma;
@@ -1775,6 +1776,40 @@
     });
   }
 
+  // 3d'. PRATELEIRA DE VIDRO (migration 387, 2026-12-05). Cada vidro apoia
+  // em 4 suportes cromados (pino Ø5): 2 furos Ø5 × 10 em cada lateral que a
+  // ponta do vidro encara (o vidro fica 3,5 mm afastado, por isso a
+  // tolerância é a folga + 3), a 50 mm da frente e de trás do vidro, na altura
+  // do meio da espessura dele (é onde fica o pino no suporte).
+  function collectGlassShelfClipHoles(store, boxes, settings) {
+    const vidros = boxes.filter(function (b) { return b.tAxis === 'y' && b.part && b.part.prateleira_vidro; });
+    if (!vidros.length) return;
+    const laterals = boxes.filter(function (b) { return b.tAxis === 'x' && b.part && !b.part.prateleira_vidro; });
+    const SETBACK = 50, DIA = 5, PROF = 10;
+    vidros.forEach(function (sb) {
+      const folga = (Number(sb.part.vidro_folga_mm) || 7) / 2;
+      const tol = folga + 3;
+      const yHole = sb.y0 + sb.sy / 2;
+      const zs = sb.sz > 2 * SETBACK + 20 ? [sb.z0 + sb.sz - SETBACK, sb.z0 + SETBACK] : [sb.z0 + sb.sz / 2];
+      laterals.forEach(function (lb) {
+        if (mesmaSubarvore(sb, lb)) return;
+        const dLeft = Math.abs(sb.x0 - (lb.x0 + lb.sx));
+        const dRight = Math.abs((sb.x0 + sb.sx) - lb.x0);
+        if (Math.min(dLeft, dRight) > tol) return;
+        if (yHole < lb.y0 || yHole > lb.y0 + lb.sy) return;
+        const entersPositive = (sb.x0 + sb.sx / 2) >= lb.x0 + lb.sx / 2;
+        zs.forEach(function (z) {
+          if (z < lb.z0 || z > lb.z0 + lb.sz) return;
+          emitLocalHole(store, lb, {
+            u: yHole - lb.y0, v: z - lb.z0, edge: null,
+            entersPositive: entersPositive,
+            diameter: DIA, depth: PROF, tipo: 'suporte_prateleira_vidro'
+          });
+        });
+      });
+    });
+  }
+
   // 3d''. FURAÇÃO EM LINHA DA PRATELEIRA REGULÁVEL (migration 204,
   // 2026-10-15). Matt: "prateleira regulável... uma peça sem furação, só com
   // um flatbord 2c de base... porém o vão que ela é inserida leva furação em
@@ -2190,6 +2225,7 @@
     collectShelfSupportHoles(store, todasLocal, config.settings, config);
     collectShelfSupportHoles45(store, todasLocal, config.settings);
     collectAdjustableShelfLineHoles(store, todasLocal, config.settings); // migration 204
+    collectGlassShelfClipHoles(store, todasLocal, config.settings); // migration 387
     collectCabideSupportHoles(store, todasLocal);
     collectSuporteCantoMarks(store, parts, todasLocal);
     const caixas = caixasDasPecasModulo(parts, W, H, D);

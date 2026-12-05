@@ -1005,6 +1005,17 @@
           x: box.x, y: pos, z: frenteSt - sd,
           w: box.w, h: th, d: sd
         });
+      } else if ((acc.params || {}).prateleira_vidro) {
+        // PRATELEIRA DE VIDRO (2026-12-05, migration 387): vidro 1/4" apoiado
+        // em 4 suportes cromados (2 por lateral). Mais estreito que o vão
+        // (vidro_folga_lateral_mm, 7 = 3,5 por lado) — o suporte fica na folga.
+        var fv = num(acc.params.vidro_folga_lateral_mm) || 7;
+        push(node, {
+          kind: 'split', accKey: node.splitAcc, divIndex: i, label: acc.name,
+          x: box.x + fv / 2, y: pos, z: box.z,
+          w: Math.max(20, box.w - fv), h: th, d: Math.max(60, box.d - recuo - cons),
+          _vidroPrat: true, vidro_folga_mm: fv
+        });
       } else {
         push(node, {
           kind: 'split', accKey: node.splitAcc, divIndex: i, label: acc.name,
@@ -2119,8 +2130,12 @@
           prateleira_regulavel: !!acc.prateleira_regulavel,
           // grade de furos do VÃO (ver gradeFurosVao) — relativa à peça
           linha_furos: p.linha_furos || null,
-          support_purchased_item_id: acc.prateleira_regulavel ? (acc.support_purchased_item_id || null) : (comp.support_purchased_item_id || null),
-          support_purchased_item_qty: acc.prateleira_regulavel ? (Number(acc.support_purchased_item_qty) || 4) : comp.support_purchased_item_qty,
+          // PRATELEIRA DE VIDRO (migration 387): kit de 4 suportes cromados do
+          // agregado + furos Ø5 nas laterais (drilling.js) + desenho dos suportes.
+          prateleira_vidro: !!(acc.params || {}).prateleira_vidro,
+          vidro_folga_mm: (acc.params || {}).prateleira_vidro ? (num((acc.params || {}).vidro_folga_lateral_mm) || 7) : null,
+          support_purchased_item_id: (acc.prateleira_regulavel || (acc.params || {}).prateleira_vidro) ? (acc.support_purchased_item_id || null) : (comp.support_purchased_item_id || null),
+          support_purchased_item_qty: (acc.prateleira_regulavel || (acc.params || {}).prateleira_vidro) ? (Number(acc.support_purchased_item_qty) || 4) : comp.support_purchased_item_qty,
           reference: p.label || comp.reference,
           quantity: 1,
           labor_cost_per_unit: comp.labor_types ? comp.labor_types.price_per_unit : 0,
