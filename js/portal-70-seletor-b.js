@@ -49,17 +49,24 @@
 .psb-rows{display:flex;flex-direction:column;gap:4px;margin:8px 0 10px}
 .psb-rows h4{margin:2px 2px 0;font-size:12px;font-weight:600;color:#6b645b;display:flex;justify-content:space-between;align-items:baseline}
 .psb-rows h4 small{font-weight:600;font-size:10px;color:#8a6a3b}
-.psb-row{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;margin:0!important;padding:5px 10px 5px 6px;border-radius:12px;border:1px solid #e6e2dc;background:#fff;color:#1d1b18;text-align:left;cursor:pointer}
+.psb-row{display:flex;align-items:center;gap:14px;width:100%;min-height:76px;margin:0!important;padding:7px 12px 7px 7px;border-radius:12px;border:1px solid #e6e2dc;background:#fff;color:#1d1b18;text-align:left;cursor:pointer}
 .psb-row:hover{background:#faf7f2}
 .psb-row.on{border:2px solid #8a6a3b;background:#f6f1e8}
-.psb-th{width:44px;height:44px;flex:none;border-radius:7px;border:0;background:#fff;overflow:hidden;display:grid;place-items:center}
+.psb-th{width:62px;height:62px;flex:none;border-radius:8px;border:0;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.psb-th>*{margin:auto!important;flex:none}
+.psb-th>svg{width:80%!important;height:80%!important}
+.psb-th>img:not(.psb-foto),.psb-th>span[style*="background"]{width:100%!important;height:100%!important;object-fit:cover}
+.psb-th>img.psb-foto{width:100%!important;height:100%!important;object-fit:contain!important}
+.psb-th .po-proj-handle-foto{display:flex!important;align-items:center;justify-content:center;width:100%;height:100%}
+.psb-th .po-proj-handle-foto img{width:100%!important;height:100%!important;object-fit:contain!important;border-radius:0!important}
+.psb-th .po-proj-handle-foto svg{width:80%!important;height:80%!important}
 .psb-row.on .psb-th{background:#fff}
 .psb-th img,.psb-th span{width:100%;height:100%;object-fit:cover;display:block}
 .psb-th svg{max-width:100%;max-height:100%}
 .psb-tx{flex:1;display:flex;flex-direction:column;min-width:0}
-.psb-tx small{font-size:11.5px;color:#6b645b}
-.psb-tx strong{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.psb-go{font-size:12.5px;font-weight:600;color:#8a6a3b;white-space:nowrap}
+.psb-tx small{font-size:12.5px;color:#6b645b}
+.psb-tx strong{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psb-go{font-size:13px;font-weight:600;color:#8a6a3b;white-space:nowrap}
 .psb-cofre{display:none}
 .psb-fly{position:fixed;z-index:1200;background:#fff;color:#1d1b18;border-radius:16px;box-shadow:0 14px 44px rgba(40,30,15,.26);display:flex;flex-direction:column;overflow:hidden}
 .psb-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f0ece6}
@@ -119,13 +126,38 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     return '';
   }
 
+  // Miniatura do puxador: o visual inteiro do cartão (foto, ou o desenho quando
+  // não tem foto / "sem puxador"), centralizado pelo CSS.
+  function thumbPux(sel) {
+    if (!sel) return '';
+    const f = sel.querySelector('.po-proj-handle-foto');
+    if (f) return f.outerHTML;
+    const sv = sel.querySelector('svg');
+    return sv ? sv.outerHTML : thumbDe(sel);
+  }
+  // COLUNA DA DIREITA 40% MAIS LARGA (05/12, Matt: "aumentar essa barra lateral
+  // toda da direita mais 40% na largura") — uma vez por navegador, a partir da
+  // largura que a pessoa já tinha; depois ela continua ajustável na alça.
+  function alargaColunaUmaVez() {
+    try {
+      if (localStorage.getItem('legno_psb_largura_v1') === '1') return;
+      if (typeof projectConfigWidthPx === 'undefined' || typeof applyProjectColumnWidths !== 'function') return;
+      const max = typeof PROJECT_COLUMN_MAX_PX !== 'undefined' ? PROJECT_COLUMN_MAX_PX : 460;
+      projectConfigWidthPx = Math.min(max, Math.round(projectConfigWidthPx * 1.4));
+      localStorage.setItem('legno_project_config_width_px', String(projectConfigWidthPx));
+      localStorage.setItem('legno_psb_largura_v1', '1');
+      applyProjectColumnWidths();
+      window.dispatchEvent(new Event('resize'));
+    } catch (e) { /* sem storage: fica como está */ }
+  }
+
   // Lê os blocos que o painel do módulo acabou de desenhar.
   function blocos(panel) {
     const out = [];
     panel.querySelectorAll(':scope > .po-proj-config-door-models').forEach((el) => {
       if (el.classList.contains('po-proj-config-handles')) {
         const sel = el.querySelector('.po-proj-handle-card.selected');
-        out.push({ key: 'handle', el, label: t('handle'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel) });
+        out.push({ key: 'handle', el, label: t('handle'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbPux(sel) });
       } else if (el.classList.contains('po-proj-config-drawer-models')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         out.push({ key: 'drawer', el, label: t('drawer'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel) });
@@ -219,6 +251,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     const bs = blocos(panel);
     if (!bs.length) { document.body.classList.remove('psb-aberto'); return; }
     css();
+    alargaColunaUmaVez();
 
     // onde fica o resumo: no lugar do 1º bloco (modelo da porta normalmente)
     const cofre = document.createElement('div');
@@ -321,6 +354,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     if (meu !== seqTodos || !panel.contains(box)) return;
     if (typeof selectedProjectSlotId !== 'undefined' && selectedProjectSlotId) return;
     css();
+    alargaColunaUmaVez();
     document.body.classList.add('psb-todos-on');
     let cofre = panel.querySelector(':scope > .psb-cofre-todos');
     if (!cofre) { cofre = document.createElement('div'); cofre.className = 'psb-cofre psb-cofre-todos'; panel.appendChild(cofre); }
@@ -335,7 +369,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     [...cofre.children].forEach((el) => {
       if (el.classList.contains('po-proj-config-handles')) {
         const sel = el.querySelector('.po-proj-handle-card.selected');
-        itens.push({ key: 'handle', el, label: t('handle'), value: sel ? sel.getAttribute('title') : t('mixed'), thumb: thumbDe(sel) });
+        itens.push({ key: 'handle', el, label: t('handle'), value: sel ? sel.getAttribute('title') : t('mixed'), thumb: thumbPux(sel) });
       } else if (el.classList.contains('po-proj-config-drawer-models')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         itens.push({ key: 'drawer', el, label: t('drawer'), value: sel ? sel.getAttribute('title') : t('mixed'), thumb: thumbDe(sel) });

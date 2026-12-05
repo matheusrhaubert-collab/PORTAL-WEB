@@ -870,6 +870,12 @@ function projectDimInputMm(input, unit) {
   return total === null || total <= 0 ? null : total;
 }
 
+function projectMovAberto() { try { return localStorage.getItem('legno_mov_aberto') === '1'; } catch (e) { return false; } }
+document.addEventListener('toggle', (ev) => {
+  const d = ev.target;
+  if (!d || !d.classList || !d.classList.contains('po-proj-mov-details')) return;
+  try { if (d.open) localStorage.setItem('legno_mov_aberto', '1'); else localStorage.removeItem('legno_mov_aberto'); } catch (e) { /* sem storage */ }
+}, true);
 function renderProjectConfigPanel() {
   const panel = document.getElementById('po-proj-config-panel');
   if (!panel) return;
@@ -1446,8 +1452,14 @@ function renderProjectConfigPanel() {
     ${doorModelBlock ? '' : frontGrainBlock(slot)}
     ${handleBlock}
     ${colorSections ? `<div class="po-proj-config-colors"><span class="po-proj-config-section-label">${I18n.t('project.config_color_label')}</span>${colorSections}</div>` : ''}
-    ${moveBlock}
-    ${positionBlock}
+    <!-- 05/12 (Matt: "deixa toda essa parte oculta pra ser expandida num botão
+         de movimento"): Movimentação, Rotação e Posição no ambiente ficam
+         dentro de um botão só, fechado por padrão (lembra se a pessoa abriu). -->
+    <details class="po-proj-mov-details"${projectMovAberto() ? ' open' : ''}>
+      <summary class="po-proj-mov-summary">${I18n.t('project.move_section')}</summary>
+      ${moveBlock}
+      ${positionBlock}
+    </details>
     <!-- 27/11 (Matt: "essa parte pode ocultar toda, isso tem ferramenta pra
          compensar"): camada, preço, volume/peso e os botões Editar / Duplicar /
          Remover ficam ESCONDIDOS — a barra de ferramentas já faz isso. Ficam no

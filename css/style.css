@@ -7079,3 +7079,12 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 #po-proj-reposicionar-panel .repos-rodape .po-proj-reposicionar-step-row input.repos-rot-step { width: 36px; margin-left: 4px; }
 #po-proj-reposicionar-panel .repos-rodape .po-proj-reposicionar-actions { margin-left: auto; gap: 6px; }
 #po-proj-reposicionar-panel .repos-rodape .po-proj-reposicionar-actions button { padding: 6px 12px; }
+
+/* Movimento e posição recolhidos no painel do módulo (05/12) */
+.po-proj-mov-details { margin-top: 10px; border: 1px solid var(--border, #e2ddd6); border-radius: 10px; background: #fff; }
+.po-proj-mov-summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.po-proj-mov-summary::-webkit-details-marker { display: none; }
+.po-proj-mov-summary::before { content: '▸'; color: var(--muted, #888); transition: transform .15s; }
+.po-proj-mov-details[open] > .po-proj-mov-summary::before { transform: rotate(90deg); }
+.po-proj-mov-details[open] { padding-bottom: 6px; }
+.po-proj-mov-details > :not(summary) { margin-left: 8px; margin-right: 8px; }

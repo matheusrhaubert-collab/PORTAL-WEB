@@ -957,7 +957,7 @@
         const p = paraMm(e);
         if (!p) return;
         // paraMm já usa o viewBox atual: compensa o que a própria vista andou
-        cur = { x: p.x + (vis.ox - o0.x), z: p.z + (vis.oz - o0.z) };
+        cur = { x: p.x - (vis.ox - o0.x), z: p.z - (vis.oz - o0.z) };
         vis.ox = o0.x - (cur.x - ini.x); vis.oz = o0.z - (cur.z - ini.z);
         desenha();
       };
@@ -966,6 +966,25 @@
       addEventListener('pointerup', soltar);
     });
     svg.addEventListener('dblclick', (ev) => { if (ev.target !== svg) return; vis.s = 1; vis.ox = 0; vis.oz = 0; desenha(); });
+    // roda do mouse: zoom mantendo parado o ponto sob o cursor (o stage não é
+    // recriado, então liga uma vez só)
+    if (!stage.__zoomWE) {
+      stage.__zoomWE = true;
+      stage.addEventListener('wheel', (ev) => {
+        if (!estado || !estado._vb) return;
+        ev.preventDefault();
+        const v = estado.vista, vb = estado._vb;
+        const p = paraMm(ev);
+        if (!p) return;
+        const ns = Math.min(20, Math.max(0.4, v.s * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        const bcx0 = (vb.x0 + vb.x1) / 2, bcz0 = (vb.z0 + vb.z1) / 2;
+        const cx = bcx0 + v.ox, cz = bcz0 + v.oz;
+        const k = v.s / ns;
+        v.ox = p.x + (cx - p.x) * k - bcx0; v.oz = p.z + (cz - p.z) * k - bcz0;
+        v.s = ns;
+        desenha();
+      }, { passive: false });
+    }
 
     // PISO (05/12): o retângulo de sempre, com alça no meio de cada borda pra
     // esticar. Duplo clique na alça = aquela borda volta pro automático.
