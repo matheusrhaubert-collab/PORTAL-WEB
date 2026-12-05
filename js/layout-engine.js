@@ -604,6 +604,13 @@
   // mesmos 3mm que já separam os CAIXOTES entre si (var `gap` dentro do
   // loop) — reveal pequeno, igual um gaveteiro de verdade.
   var GAP_ENTRE_FRENTES_GAVETA_MM = 3;
+  // FOLGA ENTRE FRENTES DO GAVETEIRO COMUM (05/12, Matt: "gaveta externa tá
+  // ficando 6 mm de afastamento uma da outra, pode deixar 4 mm, mas embaixo e
+  // em cima mantém o alinhamento de hoje"). Antes: 3 mm entre caixotes + 3 mm
+  // de folga = 6 mm. Agora a folga fica centrada no vão entre os caixotes com
+  // 4 mm; a base da 1ª frente e o topo da última não mudam. Gaveteiros de
+  // fábrica com base/topo definidos (distribGav) seguem com os 3 mm deles.
+  var GAP_REAL_GAVETEIRO_MM = 4;
 
   // GAVETA INTERNA (2026-10-04, pedido do Matt) — 2 modelos, cada um um card
   // próprio na biblioteca (agregado com default_params.gaveta_interna =
@@ -1675,11 +1682,11 @@
         var y = rec.boxY + j * (rec.hCada + rec.gap);
         var frenteY0 = (j === 0)
           ? y - alturaBaixo
-          : y + GAP_ENTRE_FRENTES_GAVETA_MM / 2;
+          : y - rec.gap / 2 + GAP_REAL_GAVETEIRO_MM / 2;
         if (j === 0) { var bgG = baseGolaMeio(node, box.y, box.x, box.x + box.w); if (bgG != null && bgG > frenteY0) frenteY0 = bgG; }
         var frenteY1 = (j === rec.qtd - 1)
           ? y + rec.hCada + alturaCima
-          : y + rec.hCada - GAP_ENTRE_FRENTES_GAVETA_MM / 2;
+          : y + rec.hCada + rec.gap / 2 - GAP_REAL_GAVETEIRO_MM / 2;
         if (j === rec.qtd - 1) {
           var alvoTopoGaveta = topoFrenteAlvo(box.y + box.h);
           if (alvoTopoGaveta != null) frenteY1 = alvoTopoGaveta;

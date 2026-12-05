@@ -95,11 +95,9 @@
   // pode DEPENDER do I18n existir — se o portal carregar sem ele, o modal tem
   // que continuar abrindo, em português, em vez de morrer. Daí o fallback.
   const PT_FALLBACK = {
+    'wall_editor.floor': 'Piso',
+    'wall_editor.floor_drag': 'Arraste pra esticar o piso. Duplo clique volta pro automático.',
     'wall_editor.turn': 'Giro',
-    'wall_editor.floor_front': 'Piso na frente',
-    'wall_editor.floor_auto': 'auto',
-    'wall_editor.floor_other_side': 'outro lado',
-    'wall_editor.floor_front_hint': 'Até onde vai o piso na frente desta parede. Vazio = automático. Também dá pra arrastar a bolinha marrom no desenho.',
     'wall_editor.angle': 'Ângulo',
     'wall_editor.gap_open': 'Fecha com {{d}} {{u}} de diferença',
     'wall_editor.gap_closed': 'Ambiente fechado — a parede {{n}} é a de fechamento',
@@ -230,7 +228,6 @@
       ceilingMm: null,
       oculta: false,
       inverterLado: false,
-      pisoMm: null,
       openings: []
     };
   }
@@ -362,7 +359,6 @@
       ordem, ax: Number(s.ax), az: Number(s.az), bx: Number(s.bx), bz: Number(s.bz),
       props: { id: s.id || novoId(), thicknessMm: Number(s.thicknessMm) || ESPESSURA_PADRAO,
                ceilingMm: s.ceilingMm || null, oculta: !!s.oculta, inverterLado: !!s.inverterLado,
-               pisoMm: Number(s.pisoMm) > 0 ? Number(s.pisoMm) * (Number(s.pisoLado) === -1 ? -1 : 1) : null,
                openings: copiaAberturas(s.openings) }
     })).filter((s) => isFinite(s.ax) && isFinite(s.az) && isFinite(s.bx) && isFinite(s.bz));
     const toca = (x, z, px, pz) => Math.hypot(px - x, pz - z) <= TOQUE_TOL;
@@ -413,21 +409,78 @@
     (estado.cadeias || []).forEach((c) => (c.paredes || []).forEach((p) => { if (Number(p.ceilingMm) > max) max = Number(p.ceilingMm); }));
     return max > 0 ? max : estado.ceilingMm;
   }
+  // PISO ESTICÁVEL (05/12, Matt: "é pra usar o mesmo floor que usa hoje, só
+  // poder esticar ele"). O piso continua o retângulo de sempre (caixa das
+  // pontas das paredes — a mesma conta do 3D); cada borda pode andar pra fora
+  // (ou pra dentro) e o quanto andou fica em pisoExt {x0,x1,z0,z1} em mm
+  // (positivo = cresce). Vai gravado na 1ª parede (wall_segments viaja pra
+  // todo lado: salvar, duplicar, link 3D, pedido).
+  function lePisoExt(segs) {
+    const s = (segs || []).find((x) => x && x.pisoExt);
+    const e = s ? s.pisoExt : null;
+    const n = (v) => (isFinite(Number(v)) ? Number(v) : 0);
+    return e ? { x0: n(e.x0), x1: n(e.x1), z0: n(e.z0), z1: n(e.z1) } : { x0: 0, x1: 0, z0: 0, z1: 0 };
+  }
+  const PISO_MIN_PROF = 1800;   // mesmo mínimo do 3D (ROOM_MIN_FLOOR_DEPTH_M)
+  // Retângulo AUTOMÁTICO (sem esticar) — espelha buildRoomEnvironmentMultiWall.
+  function pisoBase() {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    const centro = centroGeral();
+    const vs = [];
+    estado.cadeias.forEach((c) => { for (let i = 0; i < nParedes(c); i++) vs.push({ a: vIni(c, i), b: vFim(c, i), c, i }); });
+    vs.forEach((w) => [w.a, w.b].forEach((p) => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }));
+    if (!isFinite(x0)) return null;
+    if (z1 - z0 < PISO_MIN_PROF || x1 - x0 < PISO_MIN_PROF) {
+      vs.forEach((w) => {
+        const nf = normalFora(w.c, w.i, centro);
+        [w.a, w.b].forEach((p) => {
+          const qx = p.x - nf.x * PISO_MIN_PROF, qz = p.z - nf.z * PISO_MIN_PROF;
+          x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); z0 = Math.min(z0, qz); z1 = Math.max(z1, qz);
+        });
+      });
+    }
+    if (z1 - z0 < PISO_MIN_PROF) z1 = z0 + PISO_MIN_PROF;
+    if (x1 - x0 < 300) x1 = x0 + 300;
+    return { x0, x1, z0, z1 };
+  }
+  function pisoFinal() {
+    const b = pisoBase();
+    if (!b) return null;
+    const e = estado.pisoExt || { x0: 0, x1: 0, z0: 0, z1: 0 };
+    return { x0: b.x0 - e.x0, x1: b.x1 + e.x1, z0: b.z0 - e.z0, z1: b.z1 + e.z1, base: b };
+  }
+  function iniciaArrastePisoBorda(ev, lado) {
+    ev.preventDefault();
+    const mover = (e) => {
+      const p = paraMm(e);
+      const b = pisoBase();
+      if (!p || !b) return;
+      const ext = estado.pisoExt;
+      let v;
+      if (lado === 'x0') v = b.x0 - p.x; else if (lado === 'x1') v = p.x - b.x1;
+      else if (lado === 'z0') v = b.z0 - p.z; else v = p.z - b.z1;
+      if (!e.shiftKey) v = Math.round(v / SNAP_MM) * SNAP_MM;
+      // não deixa o piso virar do avesso: no mínimo 30 cm
+      const oposto = { x0: 'x1', x1: 'x0', z0: 'z1', z1: 'z0' }[lado];
+      const tam = (lado[0] === 'x' ? b.x1 - b.x0 : b.z1 - b.z0) + ext[oposto];
+      ext[lado] = Math.max(v, 300 - tam);
+      desenha();
+    };
+    const soltar = () => { removeEventListener('pointermove', mover); removeEventListener('pointerup', soltar); };
+    addEventListener('pointermove', mover);
+    addEventListener('pointerup', soltar);
+  }
+
   function exportar() {
     const segs = [];
-    const centroX = centroGeral();
+    const extP = estado.pisoExt || {};
+    const temExt = ['x0', 'x1', 'z0', 'z1'].some((k) => Math.abs(Number(extP[k]) || 0) >= 1);
     estado.cadeias.forEach((c) => {
       for (let i = 0; i < nParedes(c); i++) {
         const a = vIni(c, i), b = vFim(c, i), p = c.paredes[i];
-        // PISO NA FRENTE (05/12): medida + o lado de DENTRO que o editor mostra
-        // (o 3D usa este lado, não recalcula — assim o piso nunca vai pro lado errado)
-        const nf = normalFora(c, i, centroX);
         segs.push({
           id: p.id, ax: arred(a.x, 2), az: arred(a.z, 2), bx: arred(b.x, 2), bz: arred(b.z, 2),
           thicknessMm: p.thicknessMm, ceilingMm: p.ceilingMm, oculta: !!p.oculta, inverterLado: !!p.inverterLado,
-          pisoMm: Math.abs(Number(p.pisoMm)) > 0 ? Math.round(Math.abs(Number(p.pisoMm))) : null,
-          pisoLado: Number(p.pisoMm) < 0 ? -1 : 1,
-          pisoDir: Math.abs(Number(p.pisoMm)) > 0 ? (Number(p.pisoMm) < 0 ? { x: arred(nf.x, 4), z: arred(nf.z, 4) } : { x: arred(-nf.x, 4), z: arred(-nf.z, 4) }) : null,
           // Abertura que ficou fora da parede (parede encurtada) é descartada;
           // a que passa da ponta é aparada.
           openings: copiaAberturas(p.openings).filter((o) => Number(o.x_mm) < compDe(c, i) - 50).map((o) =>
@@ -435,6 +488,7 @@
         });
       }
     });
+    if (temExt && segs[0]) segs[0].pisoExt = { x0: Math.round(Number(extP.x0) || 0), x1: Math.round(Number(extP.x1) || 0), z0: Math.round(Number(extP.z0) || 0), z1: Math.round(Number(extP.z1) || 0) };
     return segs;
   }
   function selecionada() {
@@ -476,7 +530,6 @@
       '      <label><span id="po-wall-ang-rotulo">Giro</span> <span class="po-wall-un">&deg;</span><input type="number" id="po-wall-ang" step="any"></label>',
       '      <label><span data-i18n="wall_editor.thickness">Espessura</span> <span class="po-wall-un" id="po-wall-esp-un">mm</span><input type="text" inputmode="decimal" autocomplete="off" id="po-wall-esp"></label>',
       '      <label><span data-i18n="wall_editor.wall_height">Altura desta parede</span> <span class="po-wall-un" id="po-wall-pd-un">mm</span><input type="text" inputmode="decimal" autocomplete="off" id="po-wall-pd"></label>',
-      '      <label title="" data-i18n-title="wall_editor.floor_front_hint"><span data-i18n="wall_editor.floor_front">Piso na frente</span> <span class="po-wall-un" id="po-wall-piso-un">mm</span><input type="text" inputmode="decimal" autocomplete="off" id="po-wall-piso" data-i18n-placeholder="wall_editor.floor_auto" placeholder="auto"></label>',
       '      <div class="po-wall-side-title" style="margin-top:6px;" data-i18n="wall_editor.section_openings">Portas e janelas</div>',
       '      <div id="po-wall-aberturas" class="po-wall-aberturas"></div>',
       '      <div class="po-wall-aberturas-add">',
@@ -527,7 +580,7 @@
       const campo = ev.target.closest('[data-ab-idx]');
       if (campo) aplicaAbertura(Number(campo.dataset.abIdx), campo.dataset.abCampo, campo.value);
     });
-    ['po-wall-comp', 'po-wall-ang', 'po-wall-esp', 'po-wall-pd', 'po-wall-piso'].forEach((id) => {
+    ['po-wall-comp', 'po-wall-ang', 'po-wall-esp', 'po-wall-pd'].forEach((id) => {
       m.querySelector('#' + id).addEventListener('change', aplicaCampos);
     });
     // 01/11 (Matt: "ele aceita eu digitar 50 na altura mas a parede se
@@ -560,7 +613,9 @@
       sel: { c: 0, i: 0 },
       onSave: opts && opts.onSave,
       ceilingMm: (opts && opts.ceilingMm) || 2600,
-      baseboardMm: (opts && opts.baseboardMm) || 0
+      baseboardMm: (opts && opts.baseboardMm) || 0,
+      pisoExt: lePisoExt(segs),
+      vista: { s: 1, ox: 0, oz: 0 }     // zoom/pan da planta (05/12) — 1 = enquadrado
     };
     m.classList.add('open');
     traduzModal(m);
@@ -724,13 +779,6 @@
     // mais alta (ver exportarAmbiente) — parede nova nasce com ele.
     const pd = numeroParaMmWE(q('po-wall-pd').value, unidade);
     s.p.ceilingMm = pd > 0 ? pd : null;
-    // piso na frente desta parede: vazio = automático (como sempre foi)
-    const pq = q('po-wall-piso');
-    if (pq) {
-      const txt = String(pq.value).trim(), neg = /^-/.test(txt);
-      const pv = txt === '' ? null : numeroParaMmWE(txt.replace(/^-\s*/, ''), unidade);
-      s.p.pisoMm = pv > 0 ? Math.round(pv) * (neg ? -1 : 1) : null;
-    }
     desenha();
   }
 
@@ -866,24 +914,79 @@
       x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
     }));
     if (!isFinite(x0)) { x0 = -1500; x1 = 1500; z0 = -1500; z1 = 1500; }
+    const pisoR = pisoFinal();
+    if (pisoR) { x0 = Math.min(x0, pisoR.x0); x1 = Math.max(x1, pisoR.x1); z0 = Math.min(z0, pisoR.z0); z1 = Math.max(z1, pisoR.z1); }
     const M = 1200;
     x0 -= M; z0 -= M; x1 += M; z1 += M;
+    // ZOOM NA PLANTA (05/12, Matt: "deixa eu dar zoom no layout da parede"):
+    // roda do mouse = zoom no ponto do cursor; arrastar o fundo = mover;
+    // duplo clique no fundo = enquadrar tudo de novo. Traços e textos ficam do
+    // mesmo tamanho na tela (K dividido pelo zoom).
+    const vis = estado.vista || (estado.vista = { s: 1, ox: 0, oz: 0 });
+    const bcx = (x0 + x1) / 2 + vis.ox, bcz = (z0 + z1) / 2 + vis.oz;
+    const bw = (x1 - x0) / vis.s, bh = (z1 - z0) / vis.s;
+    const vx0 = bcx - bw / 2, vz0 = bcz - bh / 2;
+    estado._vb = { x0, x1, z0, z1 };
     const svg = el('svg', {
       class: 'po-wall-svg',
-      viewBox: x0 + ' ' + z0 + ' ' + (x1 - x0) + ' ' + (z1 - z0),
+      viewBox: vx0 + ' ' + vz0 + ' ' + bw + ' ' + bh,
       preserveAspectRatio: 'xMidYMid meet'
     }, stage);
-    const K = Math.max(x1 - x0, z1 - z0);
+    const K = Math.max(x1 - x0, z1 - z0) / vis.s;
     const fino = K / 500;
     const unidade = unidadeAtual();
 
     // Malha de 1 m — a referência de escala.
     const g = el('g', { 'pointer-events': 'none' }, svg);
-    for (let x = Math.ceil(x0 / GRID_MM) * GRID_MM; x <= x1; x += GRID_MM) {
-      el('line', { x1: x, y1: z0, x2: x, y2: z1, stroke: '#e6e2d9', 'stroke-width': fino }, g);
+    const gx0 = Math.min(x0, vx0 - bw), gx1 = Math.max(x1, vx0 + 2 * bw), gz0 = Math.min(z0, vz0 - bh), gz1 = Math.max(z1, vz0 + 2 * bh);
+    for (let x = Math.ceil(gx0 / GRID_MM) * GRID_MM; x <= gx1; x += GRID_MM) {
+      el('line', { x1: x, y1: gz0, x2: x, y2: gz1, stroke: '#e6e2d9', 'stroke-width': fino }, g);
     }
-    for (let z = Math.ceil(z0 / GRID_MM) * GRID_MM; z <= z1; z += GRID_MM) {
-      el('line', { x1: x0, y1: z, x2: x1, y2: z, stroke: '#e6e2d9', 'stroke-width': fino }, g);
+    for (let z = Math.ceil(gz0 / GRID_MM) * GRID_MM; z <= gz1; z += GRID_MM) {
+      el('line', { x1: gx0, y1: z, x2: gx1, y2: z, stroke: '#e6e2d9', 'stroke-width': fino }, g);
+    }
+    // fundo: arrastar = mover a planta; duplo clique = enquadrar
+    svg.addEventListener('pointerdown', (ev) => {
+      if (ev.target !== svg || ev.button !== 0) return;
+      ev.preventDefault();
+      const ini = paraMm(ev);
+      if (!ini) return;
+      const o0 = { x: vis.ox, z: vis.oz };
+      let cur = ini;
+      const mover = (e) => {
+        const p = paraMm(e);
+        if (!p) return;
+        // paraMm já usa o viewBox atual: compensa o que a própria vista andou
+        cur = { x: p.x + (vis.ox - o0.x), z: p.z + (vis.oz - o0.z) };
+        vis.ox = o0.x - (cur.x - ini.x); vis.oz = o0.z - (cur.z - ini.z);
+        desenha();
+      };
+      const soltar = () => { removeEventListener('pointermove', mover); removeEventListener('pointerup', soltar); };
+      addEventListener('pointermove', mover);
+      addEventListener('pointerup', soltar);
+    });
+    svg.addEventListener('dblclick', (ev) => { if (ev.target !== svg) return; vis.s = 1; vis.ox = 0; vis.oz = 0; desenha(); });
+
+    // PISO (05/12): o retângulo de sempre, com alça no meio de cada borda pra
+    // esticar. Duplo clique na alça = aquela borda volta pro automático.
+    if (pisoR) {
+      el('rect', { x: pisoR.x0, y: pisoR.z0, width: pisoR.x1 - pisoR.x0, height: pisoR.z1 - pisoR.z0,
+        fill: '#d8c3a0', 'fill-opacity': 0.22, stroke: '#a88a5c', 'stroke-width': fino * 1.2,
+        'stroke-dasharray': (fino * 6) + ' ' + (fino * 4), 'pointer-events': 'none' }, svg);
+      const ext = estado.pisoExt;
+      [['x0', pisoR.x0, (pisoR.z0 + pisoR.z1) / 2, 'ew-resize'], ['x1', pisoR.x1, (pisoR.z0 + pisoR.z1) / 2, 'ew-resize'],
+       ['z0', (pisoR.x0 + pisoR.x1) / 2, pisoR.z0, 'ns-resize'], ['z1', (pisoR.x0 + pisoR.x1) / 2, pisoR.z1, 'ns-resize']].forEach(([lado, hx, hz, cur]) => {
+        const g2 = el('g', { class: 'po-wall-handle', style: 'cursor:' + cur }, svg);
+        const horiz = lado[0] === 'z';
+        const w = K / 30, h = K / 90;
+        el('rect', { x: hx - (horiz ? w : h) / 2, y: hz - (horiz ? h : w) / 2, width: horiz ? w : h, height: horiz ? h : w, rx: h / 2,
+          fill: Math.abs(ext[lado]) >= 1 ? '#a88a5c' : '#fff', stroke: '#a88a5c', 'stroke-width': fino * 1.8 }, g2);
+        const tt = el('title', {}, g2); tt.textContent = tr('wall_editor.floor_drag') || 'Arraste pra esticar o piso';
+        g2.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); iniciaArrastePisoBorda(ev, lado); });
+        g2.addEventListener('dblclick', (ev) => { ev.stopPropagation(); ext[lado] = 0; desenha(); });
+      });
+      const rp = el('text', { x: pisoR.x0 + K / 80, y: pisoR.z1 - K / 70, 'font-size': K / 46, fill: '#8a6f45', 'font-family': 'sans-serif', 'pointer-events': 'none' }, svg);
+      rp.textContent = (tr('wall_editor.floor') || 'Piso') + ' ' + mmParaNumeroWE(pisoR.x1 - pisoR.x0, unidade) + ' × ' + mmParaNumeroWE(pisoR.z1 - pisoR.z0, unidade);
     }
 
     const centro = centroGeral();
@@ -897,46 +1000,6 @@
           el('line', { x1: a.x, y1: a.z, x2: b.x, y2: b.z, stroke: gap <= FECHA_TOL ? '#3f7d51' : '#b9761a',
             'stroke-width': fino * 1.2, 'stroke-dasharray': (fino * 5) + ' ' + (fino * 5), 'pointer-events': 'none' }, svg);
         }
-      }
-      // PISO NA FRENTE (05/12, Matt: "mostrar uma linha do piso nessa sessão de
-      // parede onde eu cliquei e possa esticar o fundo"): faixa clara do piso
-      // de cada parede que tem medida própria; na selecionada, linha tracejada
-      // + alça pra arrastar (arrastar até a parede = volta pro automático).
-      for (let i = 0; i < nParedes(c); i++) {
-        const p = c.paredes[i];
-        const sel = selC && i === estado.sel.i;
-        const dMm = Math.abs(Number(p.pisoMm)) > 0 ? Number(p.pisoMm) : 0;   // negativo = lado de fora da parede
-        if (!dMm && !sel) continue;
-        const a = vIni(c, i), b = vFim(c, i), nf = normalFora(c, i, centro);
-        const di = { x: -nf.x, z: -nf.z };
-        const dVis = dMm || 0;
-        if (dMm) {
-          const q4 = [a, b, { x: b.x + di.x * dMm, z: b.z + di.z * dMm }, { x: a.x + di.x * dMm, z: a.z + di.z * dMm }];
-          el('polygon', { points: q4.map((q) => q.x.toFixed(1) + ',' + q.z.toFixed(1)).join(' '), fill: '#c9a56a', 'fill-opacity': sel ? 0.28 : 0.16,
-            stroke: 'none', 'pointer-events': 'none' }, svg);
-        }
-        if (!sel) continue;
-        const la = { x: a.x + di.x * dVis, z: a.z + di.z * dVis }, lb = { x: b.x + di.x * dVis, z: b.z + di.z * dVis };
-        if (dMm) {
-          el('line', { x1: la.x, y1: la.z, x2: lb.x, y2: lb.z, stroke: '#9a6b22', 'stroke-width': fino * 1.6,
-            'stroke-dasharray': (fino * 6) + ' ' + (fino * 4), 'pointer-events': 'none' }, svg);
-        }
-        // alça no meio da linha (sem medida = 40 cm pra dentro, apagadinha)
-        const off = dMm || 400;
-        const hx = (a.x + b.x) / 2 + di.x * off, hz = (a.z + b.z) / 2 + di.z * off;
-        const alca = el('g', { class: 'po-wall-handle po-wall-piso-alca', style: 'cursor:' + (Math.abs(di.x) > Math.abs(di.z) ? 'ew-resize' : 'ns-resize') }, svg);
-        if (!dMm) {
-          const m0x = (a.x + b.x) / 2, m0z = (a.z + b.z) / 2;
-          el('line', { x1: m0x, y1: m0z, x2: hx, y2: hz, stroke: '#9a6b22', 'stroke-width': fino, 'stroke-dasharray': (fino * 3) + ' ' + (fino * 3), opacity: 0.7, 'pointer-events': 'none' }, alca);
-        }
-        el('circle', { cx: hx, cy: hz, r: K / 70, fill: '#fff', stroke: '#9a6b22', 'stroke-width': fino * 2.2 }, alca);
-        el('path', { d: 'M ' + (hx - di.x * K / 140) + ' ' + (hz - di.z * K / 140) + ' L ' + (hx + di.x * K / 140) + ' ' + (hz + di.z * K / 140),
-          stroke: '#9a6b22', 'stroke-width': fino * 2, 'stroke-linecap': 'round', 'pointer-events': 'none' }, alca);
-        const rot = el('text', { x: hx + (Math.abs(di.z) > Math.abs(di.x) ? K / 40 : 0), y: hz + (Math.abs(di.x) >= Math.abs(di.z) ? K / 30 : 0),
-          'text-anchor': Math.abs(di.z) > Math.abs(di.x) ? 'start' : 'middle', 'dominant-baseline': 'middle', 'font-size': K / 42,
-          fill: '#9a6b22', 'font-family': 'sans-serif', 'pointer-events': 'none' }, svg);
-        rot.textContent = (tr('wall_editor.floor_front') || 'Piso') + ': ' + (dMm ? mmParaNumeroWE(Math.abs(dMm), unidade) + (dMm < 0 ? ' · ' + (tr('wall_editor.floor_other_side') || 'outro lado') : '') : (tr('wall_editor.floor_auto') || 'auto'));
-        alca.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); iniciaArrastePiso(ev, ci, i); });
       }
       for (let i = 0; i < nParedes(c); i++) {
         const p = c.paredes[i];
@@ -1052,7 +1115,6 @@
       q('po-wall-esp').value = mmParaNumeroWE(Number(s.p.thicknessMm) || ESPESSURA_PADRAO, unidade);
       const alturaMm = s.p.ceilingMm || estado.ceilingMm || '';
       q('po-wall-pd').value = alturaMm === '' ? '' : mmParaNumeroWE(alturaMm, unidade);
-      if (q0('po-wall-piso')) q('po-wall-piso').value = Math.abs(Number(s.p.pisoMm)) > 0 ? (Number(s.p.pisoMm) < 0 ? '-' : '') + mmParaNumeroWE(Math.abs(s.p.pisoMm), unidade) : '';
       const titulo = q('po-wall-side-title');
       if (titulo) titulo.textContent = tr('wall_editor.section_wall') + ' ' + (s.i + 1) + '/' + nParedes(s.c);
       const gapEl = q('po-wall-gap');
@@ -1075,7 +1137,7 @@
     desenhaListaAberturas(s, unidade);
     if (q('po-wall-teto')) q('po-wall-teto').value = estado.ceilingMm ? mmParaNumeroWE(estado.ceilingMm, unidade) : '';
     if (q('po-wall-rodape')) q('po-wall-rodape').value = mmParaNumeroWE(estado.baseboardMm || 0, unidade);
-    ['po-wall-comp-un', 'po-wall-esp-un', 'po-wall-pd-un', 'po-wall-piso-un', 'po-wall-teto-un', 'po-wall-rodape-un'].forEach((id) => {
+    ['po-wall-comp-un', 'po-wall-esp-un', 'po-wall-pd-un', 'po-wall-teto-un', 'po-wall-rodape-un'].forEach((id) => {
       const rotulo = q(id);
       if (rotulo) rotulo.textContent = unidadeAbrevWE(unidade);
     });
@@ -1108,30 +1170,6 @@
 
   // Corpo: translada o CONTORNO inteiro. Shift: destaca a parede do contorno
   // (vira solta) e leva só ela.
-  // Alça do piso: distância do ponteiro até a face interna da parede, medida
-  // pro lado de dentro. Menos de 5 cm = volta pro automático.
-  function iniciaArrastePiso(ev, ci, i) {
-    ev.preventDefault();
-    const c = estado.cadeias[ci];
-    if (!c || !c.paredes[i]) return;
-    const centro = centroGeral();
-    const mover = (e) => {
-      const p = paraMm(e);
-      if (!p) return;
-      const a = vIni(c, i), nf = normalFora(c, i, centro);
-      let d = (p.x - a.x) * -nf.x + (p.z - a.z) * -nf.z;
-      if (!e.shiftKey) d = Math.round(d / SNAP_MM) * SNAP_MM;
-      c.paredes[i].pisoMm = Math.abs(d) >= 50 ? Math.round(d) : null;   // passa pro outro lado da parede = negativo
-      desenha();
-    };
-    const soltar = () => {
-      removeEventListener('pointermove', mover);
-      removeEventListener('pointerup', soltar);
-    };
-    addEventListener('pointermove', mover);
-    addEventListener('pointerup', soltar);
-  }
-
   function iniciaArrasteCorpo(ev, ci, i) {
     ev.preventDefault();
     const ini = paraMm(ev);

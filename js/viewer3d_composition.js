@@ -2021,40 +2021,19 @@ function createViewerComposition3D() {
       }
       if (fz1 - fz0 < ROOM_MIN_FLOOR_DEPTH_M) fz1 = fz0 + ROOM_MIN_FLOOR_DEPTH_M;
       if (fx1 - fx0 < 0.3) fx1 = fx0 + 0.3;
+      // PISO ESTICADO (05/12, Matt: "é pra usar o mesmo floor que usa hoje,
+      // só poder esticar ele"): cada borda anda o quanto foi arrastada no
+      // editor de paredes (pisoExt, mm, positivo = cresce; vem na 1ª parede).
+      const segExt = (segments || []).find((s) => s && s.pisoExt);
+      if (segExt) {
+        const e = segExt.pisoExt, n = (v) => (isFinite(Number(v)) ? Number(v) / 1000 : 0);
+        fx0 -= n(e.x0); fx1 += n(e.x1); fz0 -= n(e.z0); fz1 += n(e.z1);
+        if (fx1 - fx0 < 0.3) fx1 = fx0 + 0.3;
+        if (fz1 - fz0 < 0.3) fz1 = fz0 + 0.3;
+      }
       lastFloorRectM = { x0: fx0, x1: fx1, z0: fz0, z1: fz1 };
       group.add(makeFloorSurface(fx0, fx1, fz0, fz1));
       group.add(makeFloorGrid(fx0, fx1, fz0, fz1));
-      // PISO NA FRENTE (05/12, Matt: "não consigo colocar o piso pra frente
-      // dessa parede"): parede com medida própria (editor de paredes) ganha uma
-      // faixa de piso a mais, da face dela até pisoM pro lado de DENTRO que o
-      // editor mostra (pisoDir). Fica 0,6 mm acima e com polygonOffset pra não
-      // brigar com o piso principal onde os dois se cruzam. O retângulo usado
-      // pra travar ilha (lastFloorRectM) cresce junto.
-      (segments || []).forEach((seg) => {
-        const d = Number(seg.pisoM) || 0;
-        const pd = seg.pisoDir;
-        if (d <= 0.01 || !pd || !(Number(pd.x) || Number(pd.z))) return;
-        const L = Number(seg.widthM) || 0;
-        if (L <= 0.01) return;
-        const ax = seg.alongDir.x, az = seg.alongDir.z;
-        const cx = seg.originX + ax * L / 2 + pd.x * d / 2;
-        const cz = seg.originZ + az * L / 2 + pd.z * d / 2;
-        const ext = makeFloorSurface(-L / 2, L / 2, -d / 2, d / 2);
-        ext.rotation.order = 'YXZ';
-        ext.rotation.y = -Math.atan2(az, ax);
-        ext.position.set(cx, 0.0006, cz);
-        (Array.isArray(ext.material) ? ext.material : [ext.material]).forEach((m, k, arr) => {
-          if (!m) return;
-          const mc = m.clone(); mc.polygonOffset = true; mc.polygonOffsetFactor = -1; mc.polygonOffsetUnits = -1;
-          if (Array.isArray(ext.material)) arr[k] = mc; else ext.material = mc;
-        });
-        group.add(ext);
-        [[0, 0], [L, 0], [0, d], [L, d]].forEach(([u, v]) => {
-          const px = seg.originX + ax * u + pd.x * v, pz = seg.originZ + az * u + pd.z * v;
-          lastFloorRectM.x0 = Math.min(lastFloorRectM.x0, px); lastFloorRectM.x1 = Math.max(lastFloorRectM.x1, px);
-          lastFloorRectM.z0 = Math.min(lastFloorRectM.z0, pz); lastFloorRectM.z1 = Math.max(lastFloorRectM.z1, pz);
-        });
-      });
     }
 
     // Ponta 0 ou 1 de um segmento, em mundo — usada pelo teste de canto
@@ -2134,31 +2113,9 @@ function createViewerComposition3D() {
           if (idxViz < 0) return;
           const viz = segments[idxViz];
           if (!viz || !viz.intoDir) return;
-          // CANTO RETO (05/12, Matt: "3D aparece 45... fica um buraco"): canto
-          // de 90° = junta reta, sem meia-esquadria. Uma das duas paredes (a de
-          // índice menor) é dona do quadrado do canto e vai até a face da
-          // vizinha que fica MAIS PRA FORA; a outra para na face da dona que
-          // fica MAIS PRA DENTRO. Serve pro L comum e pro "degrau" (espessuras
-          // pra lados opostos), onde a meia-esquadria deixava buraco.
-          const dot = seg.alongDir.x * viz.alongDir.x + seg.alongDir.z * viz.alongDir.z;
-          if (Math.abs(dot) < 0.02) {
-            const ux = qual === 'ini' ? -seg.alongDir.x : seg.alongDir.x;
-            const uz = qual === 'ini' ? -seg.alongDir.z : seg.alongDir.z;
-            const fIn = faceDoSegmento(viz, false), fOut = faceDoSegmento(viz, true);
-            const tIn = cruzaRetas(faceDoSegmento(seg, false), fIn), tOut = cruzaRetas(faceDoSegmento(seg, false), fOut);
-            if (tIn && tOut) {
-              const tt = (q) => (q.x - pRef.x) * ux + (q.z - pRef.z) * uz;
-              const dono = i < idxViz;
-              const usaFora = dono ? tt(tOut) >= tt(tIn) : tt(tOut) < tt(tIn);
-              const face = usaFora ? fOut : fIn;
-              const dentroR = valida(cruzaRetas(faceDoSegmento(seg, false), face), pRef);
-              const foraR = valida(cruzaRetas(faceDoSegmento(seg, true), face), pRef);
-              if (dentroR && foraR) {
-                if (qual === 'ini') { A = dentroR; D = foraR; } else { B = dentroR; C = foraR; }
-                return;
-              }
-            }
-          }
+          // 05/12: canto reto foi testado aqui e voltou (Matt: "não quero essa linha da
+          // emenda da parede aparecendo... deixa 45 graus na junção, mas no layout 90").
+          // No 3D fica a meia-esquadria; o editor de paredes desenha 90°.
           const dentro = valida(cruzaRetas(faceDoSegmento(seg, false), faceDoSegmento(viz, false)), pRef);
           const fora = valida(cruzaRetas(faceDoSegmento(seg, true), faceDoSegmento(viz, true)), pRef);
           if (!dentro || !fora) return;
@@ -2657,9 +2614,8 @@ function createViewerComposition3D() {
         // ceilingMm por parede, mas o 3D usava o pé-direito do ambiente pra
         // todas. null = segue o ambiente.
         ceilingM: wall.ceilingMm > 0 ? wall.ceilingMm / 1000 : null,
-        // piso na frente desta parede (05/12) — ver PISO NA FRENTE em buildRoomEnvironmentMultiWall
-        pisoM: wall.pisoMm > 0 ? wall.pisoMm / 1000 : null,
-        pisoDir: wall.pisoDir || null,
+        // piso esticado (05/12) — ver PISO ESTICADO em buildRoomEnvironmentMultiWall
+        pisoExt: wall.pisoExt || null,
         // textura própria da parede (29/11, portal-65)
         tex: wall.tex || null
       }));
