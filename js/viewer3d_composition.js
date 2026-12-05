@@ -655,7 +655,7 @@ function createViewerComposition3D() {
       stuLedLuzes.push(halo);
     });
   }
-  const STU_LED_HALO_M = 0.42, STU_LED_HALO_OPAC = 0.5, STU_LED_ESCURECE = 0.75;
+  const STU_LED_HALO_M = 0.483, STU_LED_HALO_OPAC = 0.575, STU_LED_ESCURECE = 0.75;
   let stuLedHaloTx = null;
   function stuLedHaloTex() {
     if (stuLedHaloTx) return stuLedHaloTx;
@@ -675,7 +675,7 @@ function createViewerComposition3D() {
     stuLedHaloTx = new THREE.CanvasTexture(cv);
     return stuLedHaloTx;
   }
-  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 14;
+  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 16.1;
   function stuLedLibOk() { return !!(THREE.RectAreaLightUniformsLib && THREE.UniformsLib && THREE.UniformsLib.LTC_FLOAT_1); }
   function stuLedCarregaLib() {
     if (stuLedLibOk()) return Promise.resolve();
