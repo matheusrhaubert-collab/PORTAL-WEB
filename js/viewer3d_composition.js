@@ -654,12 +654,19 @@ function createViewerComposition3D() {
     stuLedGrupos = currentGroups;
     if (!stuOn || !stuLedOn) return;
     const fitas = [];
-    currentGroups.forEach((g) => g.traverse((o) => { if (o.userData && o.userData.ledStrip && o.visible) fitas.push(o); }));
+    // cada fita da peça separada (05/12: 2 LEDs no mesmo fundo viravam UMA
+    // luz no meio): o grupo do LED tem perfil + difusor por fita; o difusor
+    // (MeshBasicMaterial) é a fita.
+    currentGroups.forEach((g) => g.traverse((o) => {
+      if (!(o.userData && o.userData.ledStrip && o.visible)) return;
+      const difs = o.children.filter((c) => c.isMesh && c.material && c.material.isMeshBasicMaterial);
+      if (difs.length) difs.forEach((d) => fitas.push(d)); else fitas.push(o);
+    }));
     const caixa = new THREE.Box3(), cPeca = new THREE.Vector3(), cFita = new THREE.Vector3(), tam = new THREE.Vector3();
     const itens = fitas.map((f) => {
       f.updateMatrixWorld(true);
       caixa.setFromObject(f); caixa.getCenter(cFita); caixa.getSize(tam);
-      const peca = f.parent;
+      const peca = (f.parent && f.parent.userData && f.parent.userData.ledStrip) ? f.parent.parent : f.parent;
       let bxPeca = null;
       if (peca) { caixa.setFromObject(peca); caixa.getCenter(cPeca); bxPeca = caixa.clone(); } else cPeca.copy(cFita);
       const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
@@ -779,7 +786,7 @@ function createViewerComposition3D() {
   function stuLedLumDe(peca, fita) {
     let mat = null;
     if (peca) peca.traverse((o) => {
-      if (mat || !o.isMesh || o === fita || (fita && fita.getObjectById && fita.getObjectById(o.id))) return;
+      if (mat || !o.isMesh || o === fita || (fita && fita.getObjectById && fita.getObjectById(o.id)) || (o.parent && o.parent.userData && o.parent.userData.ledStrip)) return;
       const m = Array.isArray(o.material) ? o.material.find((x) => x && (x.map || x.color)) : o.material;
       if (m && (m.map || m.color) && !m.transparent) mat = m;
     });
