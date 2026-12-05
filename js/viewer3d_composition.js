@@ -655,7 +655,7 @@ function createViewerComposition3D() {
       stuLedLuzes.push(halo);
     });
   }
-  const STU_LED_HALO_M = 0.30, STU_LED_HALO_OPAC = 0.5, STU_LED_ESCURECE = 0.75;
+  const STU_LED_HALO_M = 0.42, STU_LED_HALO_OPAC = 0.5, STU_LED_ESCURECE = 0.75;
   let stuLedHaloTx = null;
   function stuLedHaloTex() {
     if (stuLedHaloTx) return stuLedHaloTx;
@@ -663,7 +663,7 @@ function createViewerComposition3D() {
     const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H);
     for (let j = 0; j < H; j++) {
       const v = Math.abs(j / (H - 1) - 0.5) * 2;                 // 0 no meio (fita) .. 1 na borda
-      const fv = Math.exp(-v * 7) * 0.85 + Math.exp(-v * 22) * 0.6; // núcleo forte + cauda curta
+      const fv = Math.exp(-v * 5) * 0.85 + Math.exp(-v * 22) * 0.6; // núcleo forte + cauda curta
       for (let i = 0; i < W; i++) {
         const u = Math.abs(i / (W - 1) - 0.5) * 2;
         const fu = u < 0.86 ? 1 : Math.max(0, 1 - (u - 0.86) / 0.14);
