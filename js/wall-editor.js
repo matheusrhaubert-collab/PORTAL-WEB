@@ -98,6 +98,7 @@
     'wall_editor.turn': 'Giro',
     'wall_editor.floor_front': 'Piso na frente',
     'wall_editor.floor_auto': 'auto',
+    'wall_editor.floor_other_side': 'outro lado',
     'wall_editor.floor_front_hint': 'Até onde vai o piso na frente desta parede. Vazio = automático. Também dá pra arrastar a bolinha marrom no desenho.',
     'wall_editor.angle': 'Ângulo',
     'wall_editor.gap_open': 'Fecha com {{d}} {{u}} de diferença',
@@ -361,7 +362,7 @@
       ordem, ax: Number(s.ax), az: Number(s.az), bx: Number(s.bx), bz: Number(s.bz),
       props: { id: s.id || novoId(), thicknessMm: Number(s.thicknessMm) || ESPESSURA_PADRAO,
                ceilingMm: s.ceilingMm || null, oculta: !!s.oculta, inverterLado: !!s.inverterLado,
-               pisoMm: Number(s.pisoMm) > 0 ? Number(s.pisoMm) : null,
+               pisoMm: Number(s.pisoMm) > 0 ? Number(s.pisoMm) * (Number(s.pisoLado) === -1 ? -1 : 1) : null,
                openings: copiaAberturas(s.openings) }
     })).filter((s) => isFinite(s.ax) && isFinite(s.az) && isFinite(s.bx) && isFinite(s.bz));
     const toca = (x, z, px, pz) => Math.hypot(px - x, pz - z) <= TOQUE_TOL;
@@ -424,8 +425,9 @@
         segs.push({
           id: p.id, ax: arred(a.x, 2), az: arred(a.z, 2), bx: arred(b.x, 2), bz: arred(b.z, 2),
           thicknessMm: p.thicknessMm, ceilingMm: p.ceilingMm, oculta: !!p.oculta, inverterLado: !!p.inverterLado,
-          pisoMm: Number(p.pisoMm) > 0 ? Math.round(Number(p.pisoMm)) : null,
-          pisoDir: Number(p.pisoMm) > 0 ? { x: arred(-nf.x, 4), z: arred(-nf.z, 4) } : null,
+          pisoMm: Math.abs(Number(p.pisoMm)) > 0 ? Math.round(Math.abs(Number(p.pisoMm))) : null,
+          pisoLado: Number(p.pisoMm) < 0 ? -1 : 1,
+          pisoDir: Math.abs(Number(p.pisoMm)) > 0 ? (Number(p.pisoMm) < 0 ? { x: arred(nf.x, 4), z: arred(nf.z, 4) } : { x: arred(-nf.x, 4), z: arred(-nf.z, 4) }) : null,
           // Abertura que ficou fora da parede (parede encurtada) é descartada;
           // a que passa da ponta é aparada.
           openings: copiaAberturas(p.openings).filter((o) => Number(o.x_mm) < compDe(c, i) - 50).map((o) =>
@@ -724,7 +726,11 @@
     s.p.ceilingMm = pd > 0 ? pd : null;
     // piso na frente desta parede: vazio = automático (como sempre foi)
     const pq = q('po-wall-piso');
-    if (pq) { const pv = String(pq.value).trim() === '' ? null : numeroParaMmWE(pq.value, unidade); s.p.pisoMm = pv > 0 ? Math.round(pv) : null; }
+    if (pq) {
+      const txt = String(pq.value).trim(), neg = /^-/.test(txt);
+      const pv = txt === '' ? null : numeroParaMmWE(txt.replace(/^-\s*/, ''), unidade);
+      s.p.pisoMm = pv > 0 ? Math.round(pv) * (neg ? -1 : 1) : null;
+    }
     desenha();
   }
 
@@ -821,8 +827,20 @@
       const pj = { x: aj.x + nj.x * ea, z: aj.z + nj.z * ea }, dj = { x: bj.x - aj.x, z: bj.z - aj.z };
       const x = intersecao(fa, d, pj, dj);
       if (x && Math.hypot(x.x - a.x, x.z - a.z) <= 3 * Math.max(e, ea)) {
-        fa = x;
-        if (reto(dj)) { const xi = intersecao(a, d, pj, dj); if (xi) ia = xi; }
+        if (reto(dj)) {
+          // Canto reto: a parede começa na linha da anterior que fica MAIS PRA
+          // TRÁS (face de fora num L comum; face de dentro num "degrau", onde
+          // as espessuras ficam pra lados opostos — 05/12, Matt: "não se
+          // conectam perfeitamente, fica um buraco entre uma ponta e outra").
+          const comp = Math.hypot(d.x, d.z) || 1;
+          const proj = (q) => ((q.x - a.x) * d.x + (q.z - a.z) * d.z) / comp;
+          const lIn = intersecao(a, d, aj, dj), lOut = intersecao(a, d, pj, dj);
+          const usaFora = !lIn || (lOut && proj(lOut) <= proj(lIn));
+          const base = usaFora ? pj : aj;
+          const xi = intersecao(a, d, base, dj), xo = intersecao(fa, d, base, dj);
+          if (xi) ia = xi;
+          if (xo) fa = xo;
+        } else fa = x;
       }
     }
     if (temNext) {
@@ -887,7 +905,7 @@
       for (let i = 0; i < nParedes(c); i++) {
         const p = c.paredes[i];
         const sel = selC && i === estado.sel.i;
-        const dMm = Number(p.pisoMm) > 0 ? Number(p.pisoMm) : 0;
+        const dMm = Math.abs(Number(p.pisoMm)) > 0 ? Number(p.pisoMm) : 0;   // negativo = lado de fora da parede
         if (!dMm && !sel) continue;
         const a = vIni(c, i), b = vFim(c, i), nf = normalFora(c, i, centro);
         const di = { x: -nf.x, z: -nf.z };
@@ -917,7 +935,7 @@
         const rot = el('text', { x: hx + (Math.abs(di.z) > Math.abs(di.x) ? K / 40 : 0), y: hz + (Math.abs(di.x) >= Math.abs(di.z) ? K / 30 : 0),
           'text-anchor': Math.abs(di.z) > Math.abs(di.x) ? 'start' : 'middle', 'dominant-baseline': 'middle', 'font-size': K / 42,
           fill: '#9a6b22', 'font-family': 'sans-serif', 'pointer-events': 'none' }, svg);
-        rot.textContent = (tr('wall_editor.floor_front') || 'Piso') + ': ' + (dMm ? mmParaNumeroWE(dMm, unidade) : (tr('wall_editor.floor_auto') || 'auto'));
+        rot.textContent = (tr('wall_editor.floor_front') || 'Piso') + ': ' + (dMm ? mmParaNumeroWE(Math.abs(dMm), unidade) + (dMm < 0 ? ' · ' + (tr('wall_editor.floor_other_side') || 'outro lado') : '') : (tr('wall_editor.floor_auto') || 'auto'));
         alca.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); iniciaArrastePiso(ev, ci, i); });
       }
       for (let i = 0; i < nParedes(c); i++) {
@@ -1034,7 +1052,7 @@
       q('po-wall-esp').value = mmParaNumeroWE(Number(s.p.thicknessMm) || ESPESSURA_PADRAO, unidade);
       const alturaMm = s.p.ceilingMm || estado.ceilingMm || '';
       q('po-wall-pd').value = alturaMm === '' ? '' : mmParaNumeroWE(alturaMm, unidade);
-      if (q0('po-wall-piso')) q('po-wall-piso').value = Number(s.p.pisoMm) > 0 ? mmParaNumeroWE(s.p.pisoMm, unidade) : '';
+      if (q0('po-wall-piso')) q('po-wall-piso').value = Math.abs(Number(s.p.pisoMm)) > 0 ? (Number(s.p.pisoMm) < 0 ? '-' : '') + mmParaNumeroWE(Math.abs(s.p.pisoMm), unidade) : '';
       const titulo = q('po-wall-side-title');
       if (titulo) titulo.textContent = tr('wall_editor.section_wall') + ' ' + (s.i + 1) + '/' + nParedes(s.c);
       const gapEl = q('po-wall-gap');
@@ -1103,7 +1121,7 @@
       const a = vIni(c, i), nf = normalFora(c, i, centro);
       let d = (p.x - a.x) * -nf.x + (p.z - a.z) * -nf.z;
       if (!e.shiftKey) d = Math.round(d / SNAP_MM) * SNAP_MM;
-      c.paredes[i].pisoMm = d >= 50 ? Math.round(d) : null;
+      c.paredes[i].pisoMm = Math.abs(d) >= 50 ? Math.round(d) : null;   // passa pro outro lado da parede = negativo
       desenha();
     };
     const soltar = () => {

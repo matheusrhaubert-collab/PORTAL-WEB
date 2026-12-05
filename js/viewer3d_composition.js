@@ -2134,6 +2134,31 @@ function createViewerComposition3D() {
           if (idxViz < 0) return;
           const viz = segments[idxViz];
           if (!viz || !viz.intoDir) return;
+          // CANTO RETO (05/12, Matt: "3D aparece 45... fica um buraco"): canto
+          // de 90° = junta reta, sem meia-esquadria. Uma das duas paredes (a de
+          // índice menor) é dona do quadrado do canto e vai até a face da
+          // vizinha que fica MAIS PRA FORA; a outra para na face da dona que
+          // fica MAIS PRA DENTRO. Serve pro L comum e pro "degrau" (espessuras
+          // pra lados opostos), onde a meia-esquadria deixava buraco.
+          const dot = seg.alongDir.x * viz.alongDir.x + seg.alongDir.z * viz.alongDir.z;
+          if (Math.abs(dot) < 0.02) {
+            const ux = qual === 'ini' ? -seg.alongDir.x : seg.alongDir.x;
+            const uz = qual === 'ini' ? -seg.alongDir.z : seg.alongDir.z;
+            const fIn = faceDoSegmento(viz, false), fOut = faceDoSegmento(viz, true);
+            const tIn = cruzaRetas(faceDoSegmento(seg, false), fIn), tOut = cruzaRetas(faceDoSegmento(seg, false), fOut);
+            if (tIn && tOut) {
+              const tt = (q) => (q.x - pRef.x) * ux + (q.z - pRef.z) * uz;
+              const dono = i < idxViz;
+              const usaFora = dono ? tt(tOut) >= tt(tIn) : tt(tOut) < tt(tIn);
+              const face = usaFora ? fOut : fIn;
+              const dentroR = valida(cruzaRetas(faceDoSegmento(seg, false), face), pRef);
+              const foraR = valida(cruzaRetas(faceDoSegmento(seg, true), face), pRef);
+              if (dentroR && foraR) {
+                if (qual === 'ini') { A = dentroR; D = foraR; } else { B = dentroR; C = foraR; }
+                return;
+              }
+            }
+          }
           const dentro = valida(cruzaRetas(faceDoSegmento(seg, false), faceDoSegmento(viz, false)), pRef);
           const fora = valida(cruzaRetas(faceDoSegmento(seg, true), faceDoSegmento(viz, true)), pRef);
           if (!dentro || !fora) return;
