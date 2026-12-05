@@ -665,7 +665,7 @@ function createViewerComposition3D() {
       const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
       const fino = eixos[0], longo = eixos[2];
       const n = new THREE.Vector3(); n[fino] = Math.sign(cFita[fino] - cPeca[fino]) || -1;
-      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n, bxPeca, lum: stuLedLumDe(peca, f) };
+      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n, bxPeca, pecaC: cPeca.clone(), fitaC: cFita.clone(), lum: stuLedLumDe(peca, f) };
     }).sort((a, b) => b.comp - a.comp);
     // 05/12 (Matt: "o LED deve ser inteiro, não pontos"): UMA luz retangular
     // (RectAreaLight) do comprimento da fita = luz contínua, como LED COB.
@@ -719,7 +719,58 @@ function createViewerComposition3D() {
       halo.userData.stuLedOpac = STU_LED_HALO_OPAC * fClaro;
       scene.add(halo);
       stuLedLuzes.push(halo);
+      // a luz da lateral também LAVA o fundo (05/12, Matt: "o fundo não tá
+      // recebendo a luz do LED"): a luz retangular bate de raspão no fundo,
+      // então um 2º halo deitado no fundo, saindo do canto pra dentro
+      try { stuLedHaloFundo(it, meio, fClaro); } catch (e) { /* só enfeite */ }
     });
+  }
+  const stuLedRay = new THREE.Raycaster();
+  function stuLedHaloFundo(it, meio, fClaro) {
+    const sgn = Math.sign(it.pecaC[meio] - it.fitaC[meio]);    // pra trás = rumo ao meio da lateral
+    if (!sgn) return;
+    const dir = new THREE.Vector3(); dir[meio] = sgn;
+    const alvos = [];
+    currentGroups.forEach((g) => g && g.traverse((o) => { if (o.isMesh && o.visible && !o.userData.stuLedHalo && !o.userData.isHitboxProxy && !o.userData.__stuSombra && !(o.material && o.material.transparent && o.material.opacity < 0.5)) alvos.push(o); }));
+    stuLedRay.set(it.centro, dir); stuLedRay.near = 0; stuLedRay.far = 1.2;
+    const hit = stuLedRay.intersectObjects(alvos, false).find((h) => h.face);
+    if (!hit) return;
+    const nW = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    if (nW.dot(dir) > -0.7) return;                              // tem que ser de frente pro LED
+    const bx = new THREE.Box3().setFromObject(hit.object);
+    const L = it.comp + 0.12, H = STU_LED_HALO_M * 0.5;
+    const c0 = it.centro;
+    let u0 = c0[it.longo] - L / 2, u1 = c0[it.longo] + L / 2;
+    u0 = Math.max(u0, bx.min[it.longo]); u1 = Math.min(u1, bx.max[it.longo]);
+    const fino = ['x', 'y', 'z'].find((k) => it.n[k]);
+    const s = it.n[fino];                                        // sentido pra dentro do móvel
+    const base = it.fitaC[fino];
+    let w1 = H;                                                  // quanto entra no fundo
+    const lim = s > 0 ? bx.max[fino] - base : base - bx.min[fino];
+    w1 = Math.min(w1, Math.max(0, lim));
+    if (u1 - u0 < 0.01 || w1 < 0.01) return;
+    const pos = [], uv = [];
+    [[u0, 0], [u1, 0], [u1, w1], [u0, w1]].forEach(([uu, ww]) => {
+      const v = new THREE.Vector3();
+      v[it.longo] = uu; v[fino] = base + s * ww; v[meio] = hit.point[meio] - sgn * 0.0015;
+      pos.push(v.x, v.y, v.z);
+      uv.push((uu - (c0[it.longo] - L / 2)) / L, 0.5 + ww / (STU_LED_HALO_M));
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3]);
+    const fClaroF = Math.max(0.4, Math.min(1, 1.2 - 0.85 * stuLedLumDe(hit.object, null)));
+    const h2 = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: stuLedHaloTex(), color: 0xffcf8f, transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
+    }));
+    h2.raycast = () => {};
+    h2.renderOrder = 5;
+    h2.userData.stuLedHalo = true;
+    h2.userData.stuLedOpac = STU_LED_HALO_OPAC * 0.8 * fClaroF;
+    scene.add(h2);
+    stuLedLuzes.push(h2);
   }
   const STU_LED_HALO_M = 0.7245, STU_LED_HALO_OPAC = 0.7475, STU_LED_ESCURECE = 0.75;
   // claridade (0 escuro .. 1 branco) da chapa onde a fita está: média da
