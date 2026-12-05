@@ -65,11 +65,13 @@
 .psb-row.on .psb-th{background:#fff}
 .psb-th img,.psb-th span{width:100%;height:100%;object-fit:cover;display:block}
 .psb-th svg{max-width:100%;max-height:100%}
-.psb-th-multi{width:auto!important;gap:4px;background:none!important;overflow:visible}
-.psb-th-multi>.psb-mini{width:44px!important;height:62px!important;margin:0!important;border-radius:7px;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px #e6e2dc;cursor:pointer}
-.psb-th-multi>.psb-mini:hover,.psb-th-multi>.psb-mini.on{box-shadow:0 0 0 2px #8a6a3b}
-.psb-th-multi>.psb-mini>img,.psb-th-multi>.psb-mini>span{width:100%!important;height:100%!important;object-fit:cover;display:block}
-.psb-th-multi>.psb-mais{width:30px!important;background:#f1eee9;color:#6b645b;font-size:12px;font-weight:700;cursor:default}
+.psb-th-multi{width:auto!important;height:auto!important;gap:6px;background:none!important;overflow:visible;align-items:flex-start!important}
+.psb-th-multi>.psb-mini{width:62px!important;height:auto!important;margin:0!important;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;background:none!important}
+.psb-th-multi .psb-mini-q{display:block;width:62px!important;height:62px!important;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px #e6e2dc}
+.psb-th-multi>.psb-mini:hover .psb-mini-q,.psb-th-multi>.psb-mini.on .psb-mini-q{box-shadow:0 0 0 2px #8a6a3b}
+.psb-th-multi .psb-mini-q>img,.psb-th-multi .psb-mini-q>span{width:100%!important;height:100%!important;object-fit:cover;display:block}
+.psb-th-multi>.psb-mini>em{display:block;width:62px;font-style:normal;font-size:9.5px;line-height:1.15;color:#6b645b;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psb-th-multi>.psb-mais{width:34px!important;height:62px!important;justify-content:center;background:#f1eee9!important;border-radius:8px;color:#6b645b;font-size:12px;font-weight:700;cursor:default}
 .psb-tx{flex:1;display:flex;flex-direction:column;min-width:0}
 .psb-tx small{font-size:12.5px;color:#6b645b}
 .psb-tx strong{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -174,9 +176,9 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
   // pros módulos que estão com aquela cor (abertoTodos = 'tc:<papel>|<cor>').
   function multiHtml(b) {
     const l = b.multi || [];
-    const mostra = l.slice(0, l.length > 4 ? 3 : 4); // até 4 quadrinhos; mais que isso = 3 + "+N"
+    const mostra = l.slice(0, l.length > 3 ? 2 : 3); // até 3 quadrados (do tamanho normal, nome embaixo); mais que isso = 2 + "+N"
     const resto = l.length - mostra.length;
-    return `<span class="psb-th psb-th-multi">${mostra.map((x) => `<span class="psb-mini${String(abertoTodos || '') === b.key + '|' + x.c.id ? ' on' : ''}" data-psb-sub="${esc(x.c.id)}" title="${esc(x.c.name)} (${x.n})">${thumbCor(x.c)}</span>`).join('')}${resto > 0 ? `<span class="psb-mini psb-mais" title="${esc(l.slice(mostra.length).map((x) => x.c.name).join(', '))}">+${resto}</span>` : ''}</span>`;
+    return `<span class="psb-th psb-th-multi">${mostra.map((x) => `<span class="psb-mini${String(abertoTodos || '') === b.key + '|' + x.c.id ? ' on' : ''}" data-psb-sub="${esc(x.c.id)}" title="${esc(x.c.name)} (${x.n})"><span class="psb-mini-q">${thumbCor(x.c)}</span><em>${esc(x.c.name)}</em></span>`).join('')}${resto > 0 ? `<span class="psb-mini psb-mais" title="${esc(l.slice(mostra.length).map((x) => x.c.name).join(', '))}">+${resto}</span>` : ''}</span>`;
   }
   function linhaHtml(b, attr, on) {
     if (b.fixo) return `<div class="psb-row psb-fixo"><span class="psb-th">${THUMB_PRETO}</span><span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(t('black'))}</strong></span><span class="psb-go psb-go-fixo">${esc(t('fixed'))}</span></div>`;
