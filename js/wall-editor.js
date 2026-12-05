@@ -95,6 +95,12 @@
   // pode DEPENDER do I18n existir — se o portal carregar sem ele, o modal tem
   // que continuar abrindo, em português, em vez de morrer. Daí o fallback.
   const PT_FALLBACK = {
+    'wall_editor.front': '◧ de frente',
+    'wall_editor.front_title': 'Ver a parede selecionada de frente e mudar a altura de cada ponta (duplo clique na parede também abre)',
+    'wall_editor.plan': 'Planta',
+    'wall_editor.height_left': 'Altura esquerda',
+    'wall_editor.height_right': 'Altura direita',
+    'wall_editor.preview3d': 'Prévia 3D',
     'wall_editor.floor': 'Piso',
     'wall_editor.floor_drag': 'Arraste pra esticar o piso. Duplo clique volta pro automático.',
     'wall_editor.turn': 'Giro',
@@ -226,6 +232,7 @@
       id: novoId(),
       thicknessMm: (base && base.thicknessMm) || ESPESSURA_PADRAO,
       ceilingMm: null,
+      ceilingFimMm: null,
       oculta: false,
       inverterLado: false,
       openings: []
@@ -358,7 +365,8 @@
     const restantes = segs.map((s, ordem) => ({
       ordem, ax: Number(s.ax), az: Number(s.az), bx: Number(s.bx), bz: Number(s.bz),
       props: { id: s.id || novoId(), thicknessMm: Number(s.thicknessMm) || ESPESSURA_PADRAO,
-               ceilingMm: s.ceilingMm || null, oculta: !!s.oculta, inverterLado: !!s.inverterLado,
+               ceilingMm: s.ceilingMm || null, ceilingFimMm: Number(s.ceilingFimMm) > 0 ? Number(s.ceilingFimMm) : null,
+               oculta: !!s.oculta, inverterLado: !!s.inverterLado,
                openings: copiaAberturas(s.openings) }
     })).filter((s) => isFinite(s.ax) && isFinite(s.az) && isFinite(s.bx) && isFinite(s.bz));
     const toca = (x, z, px, pz) => Math.hypot(px - x, pz - z) <= TOQUE_TOL;
@@ -406,7 +414,7 @@
   // seguem esse valor). Mantém o ambiente coerente com o que foi digitado.
   function tetoDoAmbiente() {
     let max = 0;
-    (estado.cadeias || []).forEach((c) => (c.paredes || []).forEach((p) => { if (Number(p.ceilingMm) > max) max = Number(p.ceilingMm); }));
+    (estado.cadeias || []).forEach((c) => (c.paredes || []).forEach((p) => { [p.ceilingMm, p.ceilingFimMm].forEach((v) => { if (Number(v) > max) max = Number(v); }); }));
     return max > 0 ? max : estado.ceilingMm;
   }
   // PISO ESTICÁVEL (05/12, Matt: "é pra usar o mesmo floor que usa hoje, só
@@ -481,6 +489,7 @@
         segs.push({
           id: p.id, ax: arred(a.x, 2), az: arred(a.z, 2), bx: arred(b.x, 2), bz: arred(b.z, 2),
           thicknessMm: p.thicknessMm, ceilingMm: p.ceilingMm, oculta: !!p.oculta, inverterLado: !!p.inverterLado,
+          ceilingFimMm: Number(p.ceilingFimMm) > 0 ? Math.round(Number(p.ceilingFimMm)) : null,
           // Abertura que ficou fora da parede (parede encurtada) é descartada;
           // a que passa da ponta é aparada.
           openings: copiaAberturas(p.openings).filter((o) => Number(o.x_mm) < compDe(c, i) - 50).map((o) =>
@@ -519,6 +528,7 @@
       '      <button type="button" class="po-wall-tool" data-acao="fechar-amb" id="po-wall-fechar" data-i18n="wall_editor.close" data-i18n-title="wall_editor.close_title">&#9633; fechar</button>',
       '      <button type="button" class="po-wall-tool" data-acao="inverter" data-i18n="wall_editor.flip" data-i18n-title="wall_editor.flip_title">&#8651; virar</button>',
       '      <button type="button" class="po-wall-tool" data-acao="ocultar" data-i18n="wall_editor.hide" data-i18n-title="wall_editor.hide_title">&#128065; ocultar</button>',
+      '      <button type="button" class="po-wall-tool" data-acao="frente" id="po-wall-frente-btn" data-i18n="wall_editor.front" data-i18n-title="wall_editor.front_title">&#9703; de frente</button>',
       '      <button type="button" class="po-wall-tool po-wall-tool-danger" data-acao="remover" data-i18n="wall_editor.remove" data-i18n-title="wall_editor.remove_title">&#128465; remover</button>',
       '    </div>',
       '  </div>',
@@ -541,6 +551,8 @@
       '      <p class="po-wall-hint" data-i18n-html="wall_editor.hint_drag"></p>',
       '      <p class="po-wall-hint" data-i18n-html="wall_editor.hint_disconnect"></p>',
       '      <p class="po-wall-hint" id="po-wall-resumo"></p>',
+      '      <div class="po-wall-side-title" style="margin-top:6px;" data-i18n="wall_editor.preview3d">Prévia 3D</div>',
+      '      <div class="po-wall-prev3d" id="po-wall-prev3d"></div>',
       '      <div class="po-wall-side-title" style="margin-top:6px;" data-i18n="wall_editor.section_room">Ambiente</div>',
       // Pé-direito do ambiente ESCONDIDO aqui (01/11, Matt: "deixa só uma
       // informação de altura, senão vai confundir") — fica só "Altura desta
@@ -570,6 +582,8 @@
       else if (a === 'remover') remover();
       else if (a === 'inverter') inverter();
       else if (a === 'ocultar') alternaOculta();
+      else if (a === 'frente') { estado.elev = !estado.elev; desenha(); }
+      else if (a === 'elev-sair') { estado.elev = false; desenha(); }
       else if (a === 'ab-door') adicionaAbertura('door');
       else if (a === 'ab-window') adicionaAbertura('window');
       else if (a === 'ab-passage') adicionaAbertura('passage');
@@ -614,6 +628,7 @@
       onSave: opts && opts.onSave,
       ceilingMm: (opts && opts.ceilingMm) || 2600,
       baseboardMm: (opts && opts.baseboardMm) || 0,
+      preview3d: opts && typeof opts.preview3d === 'function' ? opts.preview3d : null,
       pisoExt: lePisoExt(segs),
       vista: { s: 1, ox: 0, oz: 0 }     // zoom/pan da planta (05/12) — 1 = enquadrado
     };
@@ -903,10 +918,112 @@
     return { pts: [ia, b, fb, fa], n, ext: Math.hypot(pf.x - fa.x, pf.z - fa.z), e };
   }
 
+  // Prévia 3D (05/12): o portal desenha (opts.preview3d); aqui só agenda
+  // pra não refazer a cada pixel do arraste.
+  let previaTimer = null;
+  function agendaPrevia() {
+    if (!estado || !estado.preview3d) return;
+    clearTimeout(previaTimer);
+    previaTimer = setTimeout(() => {
+      const el = document.getElementById('po-wall-prev3d');
+      if (estado && el) { try { estado.preview3d(exportar(), el); } catch (e) { console.warn('[prévia 3D]', e); } }
+    }, 350);
+  }
+
+  // VISTA DE FRENTE da parede selecionada (05/12, Matt: "clicar na planta numa
+  // parede e visualizar ela de frente, poder trazer um lado pra baixo e outro
+  // pra cima, mexer na direita e esquerda na altura e poder digitar"). Vista de
+  // DENTRO do ambiente: a ponta que fica à direita de quem olha a parede é a
+  // "direita". Altura no começo da parede = ceilingMm, no fim = ceilingFimMm
+  // (null = igual ao começo).
+  function alturasDaParede(s) {
+    const hA = Number(s.p.ceilingMm) > 0 ? Number(s.p.ceilingMm) : estado.ceilingMm;
+    const hB = Number(s.p.ceilingFimMm) > 0 ? Number(s.p.ceilingFimMm) : hA;
+    const a = vIni(s.c, s.i), b = vFim(s.c, s.i), L = compDe(s.c, s.i) || 1;
+    const nf = normalFora(s.c, s.i, centroGeral());      // pra fora; dentro = -nf
+    const dir = { x: (b.x - a.x) / L, z: (b.z - a.z) / L };
+    const dx = -nf.x, dz = -nf.z;                        // normal pra dentro
+    const bNaDireita = (dz * dir.x - dx * dir.z) > 0;   // direita de quem olha = (dentro.z, -dentro.x)
+    return { hA, hB, L, bNaDireita, hE: bNaDireita ? hA : hB, hD: bNaDireita ? hB : hA };
+  }
+  function setAlturasLado(s, hE, hD) {
+    const r = alturasDaParede(s);
+    const hA = r.bNaDireita ? hE : hD, hB = r.bNaDireita ? hD : hE;
+    s.p.ceilingMm = Math.round(hA);
+    s.p.ceilingFimMm = Math.abs(hB - hA) >= 1 ? Math.round(hB) : null;
+  }
+  function desenhaElevacao(stage) {
+    const s = selecionada();
+    if (!s) return false;
+    const unidade = unidadeAtual();
+    const r = alturasDaParede(s);
+    const L = r.L, Hm = Math.max(r.hE, r.hD, 300);
+    const M = Math.max(L, Hm) * 0.12;
+    const bar = el('div', { class: 'po-wall-elev-bar' }, stage);
+    bar.innerHTML = '<button type="button" class="po-wall-tool" data-acao="elev-sair">&larr; ' + (tr('wall_editor.plan') || 'Planta') + '</button>'
+      + '<strong>' + (tr('wall_editor.section_wall') || 'Parede') + ' ' + (s.i + 1) + '</strong>'
+      + '<label>' + (tr('wall_editor.height_left') || 'Altura esquerda') + ' <input type="text" inputmode="decimal" id="po-wall-elev-e" value="' + mmParaNumeroWE(r.hE, unidade) + '"> <span class="po-wall-un">' + unidadeAbrevWE(unidade) + '</span></label>'
+      + '<label>' + (tr('wall_editor.height_right') || 'Altura direita') + ' <input type="text" inputmode="decimal" id="po-wall-elev-d" value="' + mmParaNumeroWE(r.hD, unidade) + '"> <span class="po-wall-un">' + unidadeAbrevWE(unidade) + '</span></label>';
+    const aplica = () => {
+      const e = numeroParaMmWE(bar.querySelector('#po-wall-elev-e').value, unidade);
+      const d = numeroParaMmWE(bar.querySelector('#po-wall-elev-d').value, unidade);
+      if (!(e >= 300) || !(d >= 300)) { desenha(); return; }
+      setAlturasLado(s, e, d); desenha();
+    };
+    bar.querySelectorAll('input').forEach((i) => {
+      i.addEventListener('change', aplica);
+      i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); i.blur(); } });
+    });
+    const svg = el('svg', { class: 'po-wall-svg', viewBox: (-M) + ' ' + (-(Hm + M)) + ' ' + (L + 2 * M) + ' ' + (Hm + 2 * M), preserveAspectRatio: 'xMidYMid meet' }, stage);
+    const K = Math.max(L, Hm) + 2 * M, fino = K / 500;
+    // chão
+    el('line', { x1: -M, y1: 0, x2: L + M, y2: 0, stroke: '#8d8375', 'stroke-width': fino * 2 }, svg);
+    // parede (trapézio)
+    el('polygon', { points: '0,0 ' + L + ',0 ' + L + ',' + (-r.hD) + ' 0,' + (-r.hE), fill: '#e9e4da', stroke: '#8d8375', 'stroke-width': fino * 1.4 }, svg);
+    // portas/janelas (x medido da ponta A; espelha quando A fica à direita)
+    (Array.isArray(s.p.openings) ? s.p.openings : []).forEach((o) => {
+      const w = Number(o.width_mm) || 0, h = Number(o.height_mm) || 0, y0 = Number(o.sill_mm) || 0;
+      let x = Number(o.x_mm) || 0;
+      if (!r.bNaDireita) x = L - x - w;
+      if (w < 10 || h < 10) return;
+      el('rect', { x, y: -(y0 + h), width: w, height: h, fill: o.type === 'window' ? '#d6e8f2' : '#fff', stroke: '#4a7fa8', 'stroke-width': fino }, svg);
+    });
+    // cotas
+    const txt = (x, y, s2, ext) => { const t2 = el('text', Object.assign({ x, y, 'font-size': K / 32, fill: '#6f665a', 'font-family': 'sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, ext || {}), svg); t2.textContent = s2; };
+    txt(L / 2, M * 0.5, mmParaNumeroWE(L, unidade));
+    txt(-M * 0.5, -r.hE / 2, mmParaNumeroWE(r.hE, unidade), { transform: 'rotate(-90 ' + (-M * 0.5) + ' ' + (-r.hE / 2) + ')' });
+    txt(L + M * 0.5, -r.hD / 2, mmParaNumeroWE(r.hD, unidade), { transform: 'rotate(-90 ' + (L + M * 0.5) + ' ' + (-r.hD / 2) + ')' });
+    // alças nos dois cantos de cima: arrastar pra cima/baixo muda a altura
+    [['e', 0, r.hE], ['d', L, r.hD]].forEach(([lado, x, hh]) => {
+      const c = el('circle', { cx: x, cy: -hh, r: K / 70, fill: '#fff', stroke: '#e0921f', 'stroke-width': fino * 2.2, class: 'po-wall-handle', style: 'cursor:ns-resize' }, svg);
+      c.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        const mover = (e) => {
+          const p = paraMm(e);
+          if (!p) return;
+          let nh = -p.z;
+          nh = e.shiftKey ? Math.round(nh) : Math.round(nh / 10) * 10;
+          nh = Math.max(300, Math.min(15000, nh));
+          const at = alturasDaParede(s);
+          if (lado === 'e') setAlturasLado(s, nh, at.hD); else setAlturasLado(s, at.hE, nh);
+          desenha();
+        };
+        const soltar = () => { removeEventListener('pointermove', mover); removeEventListener('pointerup', soltar); };
+        addEventListener('pointermove', mover);
+        addEventListener('pointerup', soltar);
+      });
+    });
+    return true;
+  }
+
   function desenha() {
     const stage = document.getElementById('po-wall-stage');
     if (!stage || !estado) return;
     stage.innerHTML = '';
+    const btnF = document.getElementById('po-wall-frente-btn');
+    if (btnF) btnF.classList.toggle('on', !!estado.elev);
+    if (estado.elev && desenhaElevacao(stage)) { agendaPrevia(); return; }
+    estado.elev = false;
 
     // Enquadramento: caixa de todos os cantos + margem de 1,2 m.
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -1038,6 +1155,10 @@
         // contorno e leva só ela (vira parede solta).
         poly.addEventListener('pointerdown', (ev) => {
           ev.stopPropagation();
+          // duplo clique (contado aqui: o desenho é refeito a cada clique) = de frente
+          const agora = Date.now(), ult = estado._ultClique;
+          estado._ultClique = { t: agora, c: ci, i };
+          if (ult && ult.c === ci && ult.i === i && agora - ult.t < 420) { estado.sel = { c: ci, i }; estado.elev = true; estado._ultClique = null; desenha(); return; }
           estado.sel = { c: ci, i };
           desenha();
           iniciaArrasteCorpo(ev, ci, i);
@@ -1167,6 +1288,7 @@
       resumo.textContent = tr('wall_editor.summary', { n, m: mmParaNumeroWE(total, unidade), u: unidadeAbrevWE(unidade) }) +
         (estado.cadeias.length > 1 ? ' · ' + tr('wall_editor.chains', { c: estado.cadeias.length }) : '');
     }
+    agendaPrevia();
   }
 
   // ------------------------------------------------------------------------

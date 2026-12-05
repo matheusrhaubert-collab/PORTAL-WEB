@@ -4116,6 +4116,8 @@ function projectWallSegmentGeometry(seg, idx) {
     segmentId: seg.id,
     thicknessMm: Number(seg.thicknessMm) || PROJECT_WALL_THICKNESS_MM,
     ceilingMm: seg.ceilingMm || null,
+    // altura no FIM da parede (05/12, parede inclinada) — null = igual ao começo
+    ceilingFimMm: Number(seg.ceilingFimMm) > 0 ? Number(seg.ceilingFimMm) : null,
     // Piso esticado (05/12, editor de paredes) — só vem na 1ª parede
     pisoExt: seg.pisoExt || null,
     // Textura própria da parede (29/11, Minhas texturas — portal-65). Só visual.
@@ -4187,6 +4189,17 @@ function projectWallOpeningsWithSlots(seg, idx) {
 // parede APAGADA vira módulo solto no chão NO MESMO LUGAR (antes ia pra
 // parede 0). Parede que o usuário de fato MOVEU continua levando os módulos
 // junto (é a regra antiga, "módulos guardam wall_index + x_mm").
+let projectWallPrevViewer = null;
+function projectWallEditorPreview3D(segs, el) {
+  if (!el || typeof ViewerComposition === 'undefined' || !ViewerComposition.createInstance) return;
+  try {
+    if (!el.id) el.id = 'po-wall-prev3d';
+    if (!projectWallPrevViewer) { projectWallPrevViewer = ViewerComposition.createInstance(); projectWallPrevViewer.init(el.id); }
+    const walls = projectWallGeometryForSegments(segs || []);
+    projectWallPrevViewer.renderFreeformWalls(walls, viewerRoomEnvConfig(), null, { floorAssemblies: [] });
+  } catch (e) { console.warn('[prévia 3D das paredes]', e); }
+}
+
 function projectWallGeometryForSegments(segs) {
   const prev = projectWallSegments;
   projectWallSegments = segs;
@@ -4289,6 +4302,10 @@ function openProjectWallEditor() {
     segments: projectWallSegments.length ? projectWallSegments : WallEditor.padrao(),
     ceilingMm: (roomSettings && roomSettings.ceiling_mm) || 2600,
     baseboardMm: (roomSettings && roomSettings.baseboard_mm) || 0,
+    // PRÉVIA 3D só das paredes, dentro do editor (05/12, Matt: "antes de dar
+    // done nas paredes poderia ter um visualizar pequeno 3D só das paredes").
+    // Uma instância própria do viewer, criada uma vez e reaproveitada.
+    preview3d: projectWallEditorPreview3D,
     onSave: (segs, ambiente) => {
       // ANTES de trocar as paredes: casa parede nova ↔ antiga e reancora os
       // módulos (ver preserveProjectSlotsAcrossWallEdit, 16/10).

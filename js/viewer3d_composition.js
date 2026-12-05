@@ -574,7 +574,50 @@ function createViewerComposition3D() {
       });
     }));
   }
-  function stuAplicaNaCena() { stuLinhas(true); stuEnvNaCena(true); stuMontaSombras(); }
+  // LUZ DO LED (05/12, Matt: "opção de mostrar a iluminação do LED quando
+  // tiver ativa no ambiente de projeto, só quando a cena tá parada"). Uma
+  // PointLight quente por fita (máx. 6, as mais compridas), 5 cm pra fora da
+  // peça. As luzes ficam SEMPRE na cena enquanto a opção está ligada (pôr e
+  // tirar luz recompila os materiais = engasgo); com a cena mexendo a
+  // intensidade é 0, e só o quadro de "parado" acende.
+  const STU_LED_MAX = 6;
+  let stuLedOn = false, stuLedLuzes = [], stuLedGrupos = null;
+  function stuLedTira() { stuLedLuzes.forEach((l) => { if (l.parent) l.parent.remove(l); }); stuLedLuzes = []; stuLedGrupos = null; }
+  function stuLedMonta() {
+    stuLedTira();
+    stuLedGrupos = currentGroups;
+    if (!stuOn || !stuLedOn) return;
+    const fitas = [];
+    currentGroups.forEach((g) => g.traverse((o) => { if (o.userData && o.userData.ledStrip && o.visible) fitas.push(o); }));
+    const caixa = new THREE.Box3(), cPeca = new THREE.Vector3(), cFita = new THREE.Vector3(), tam = new THREE.Vector3();
+    const itens = fitas.map((f) => {
+      f.updateMatrixWorld(true);
+      caixa.setFromObject(f); caixa.getCenter(cFita); caixa.getSize(tam);
+      const peca = f.parent;
+      if (peca) { caixa.setFromObject(peca); caixa.getCenter(cPeca); } else cPeca.copy(cFita);
+      // pra fora = do centro da peça pro centro da fita, no eixo mais fino da fita
+      const eixo = tam.x <= tam.y && tam.x <= tam.z ? 'x' : (tam.y <= tam.z ? 'y' : 'z');
+      const n = new THREE.Vector3(); n[eixo] = Math.sign(cFita[eixo] - cPeca[eixo]) || -1;
+      return { pos: cFita.clone().addScaledVector(n, 0.05), comp: Math.max(tam.x, tam.y, tam.z) };
+    }).sort((a, b) => b.comp - a.comp).slice(0, STU_LED_MAX);
+    itens.forEach((it) => {
+      const l = new THREE.PointLight(0xffd29a, 0, Math.max(0.9, it.comp * 1.2), 2);
+      l.position.copy(it.pos);
+      l.userData.stuLedForca = Math.min(2.2, 0.9 + it.comp * 0.8);
+      scene.add(l);
+      stuLedLuzes.push(l);
+    });
+  }
+  function stuLedAcende(on) { stuLedLuzes.forEach((l) => { l.intensity = on ? l.userData.stuLedForca : 0; }); }
+  function setStudioLed(on) {
+    stuLedOn = !!on;
+    if (stuOn) { stuLedMonta(); stuMarca(); }
+    else if (stuLedOn) return setStudioMode(true);
+    else stuLedTira();
+    return Promise.resolve(stuLedOn);
+  }
+  function isStudioLed() { return stuLedOn; }
+  function stuAplicaNaCena() { stuLinhas(true); stuEnvNaCena(true); stuMontaSombras(); if (stuLedOn) stuLedMonta(); }
   function stuSetPR(v) { if (v !== stuPR) { stuPR = v; renderer.setPixelRatio(v); } }
   function stuDesenha(anim) {
     const n = performance.now();
@@ -584,9 +627,10 @@ function createViewerComposition3D() {
     if (anim) stuMarca();
     if (stuGrupos !== currentGroups) { stuAplicaNaCena(); stuMarca(); }
     const base = Math.min(window.devicePixelRatio || 1, 2);
-    if (n < stuSujoAte) { stuSetPR(base); stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return; }
+    if (n < stuSujoAte) { stuSetPR(base); stuLedAcende(false); stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return; }
     if (!stuHqFeito && n - stuUltMov > 300) {
       stuHqFeito = true; stuSetPR(Math.min((window.devicePixelRatio || 1) * 1.5, 3));
+      stuLedAcende(true);
       stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return;
     }
     // rede de segurança: algo mudou sem passar por evento (carga assíncrona)
@@ -604,6 +648,7 @@ function createViewerComposition3D() {
       if (stuLuzesOrig) { stuLuzesOrig.forEach((x) => { x[0].intensity = x[1]; x[0].color.copy(x[2]); if (x[3]) x[0].groundColor.copy(x[3]); }); stuLuzesOrig = null; }
       stuLinhas(false); stuEnvNaCena(false);
       if (stuSombras) { scene.remove(stuSombras); stuSombras = null; stuMapa = null; }
+      stuLedTira();
       stuGrupos = null;
       stuSetPR(Math.min(window.devicePixelRatio || 1, 2));
       return Promise.resolve(false);
@@ -1660,9 +1705,17 @@ function createViewerComposition3D() {
     mesh.material.needsUpdate = true;
   }
 
-  function makeWallPrism(footprint, ceilingH, intoDir, alongDir, openings, origin, thick) {
+  function makeWallPrism(footprint, ceilingH, intoDir, alongDir, openings, origin, thick, alturaFim, compL) {
     const [A, B, C, D] = footprint;
     const h = Math.max(ceilingH, 0.01);
+    // PAREDE INCLINADA (05/12, Matt: "casa com paredes começando com uma
+    // altura e terminando com outra"): altura no começo (h) e no fim
+    // (alturaFim), linear ao longo da parede (u medido da origem, 0..compL).
+    const h1 = Math.max(Number(alturaFim) > 0 ? Number(alturaFim) : h, 0.01);
+    const Lw = Number(compL) > 0 ? Number(compL) : 0;
+    const inclinada = Lw > 0 && Math.abs(h1 - h) > 1e-4;
+    const hAt = (u) => (inclinada ? h + (h1 - h) * Math.min(1, Math.max(0, u / Lw)) : h);
+    const hMax = Math.max(h, h1);
     const pos = [];
     // Emite um quad como 2 triangulos, com a ordem dos vertices ajustada pra
     // a normal apontar pro lado pedido. Fazer isso na conta (e nao "na
@@ -1677,37 +1730,43 @@ function createViewerComposition3D() {
       pos.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     };
     const b = (P) => [P.x, 0, P.z];
-    const t = (P) => [P.x, h, P.z];
     const ix = (intoDir && intoDir.x) || 0, iz = (intoDir && intoDir.z) || 0;
     const ax = (alongDir && alongDir.x) || 0, az = (alongDir && alongDir.z) || 0;
 
     const vaos = (Array.isArray(openings) && origin) ? openings.map((o) => {
       const x0 = Number(o.x_mm) / 1000, w = Number(o.width_mm) / 1000;
       const y0 = Math.max(0, Number(o.sill_mm) || 0) / 1000;
-      const y1 = Math.min(h - 0.03, y0 + (Number(o.height_mm) || 0) / 1000);
+      const y1 = Math.min(Math.min(hAt(x0), hAt(x0 + w)) - 0.03, y0 + (Number(o.height_mm) || 0) / 1000);
       return (w > 0.05 && y1 - y0 > 0.05 && Number.isFinite(x0)) ? { x0, x1: x0 + w, y0, y1, type: o.type } : null;
     }).filter(Boolean) : [];
     const ox = origin ? origin.x : 0, oz = origin ? origin.z : 0;
     const uDe = (P) => (P.x - ox) * ax + (P.z - oz) * az;
+    const t = (P) => [P.x, hAt(uDe(P)), P.z];
     // ponto da face (interna: recuo 0 a partir de A; externa: a partir de D)
     const pontoFace = (P0, u0, u, y) => [P0.x + ax * (u - u0), y, P0.z + az * (u - u0)];
     const faceComVaos = (P0, P1, n) => {
       const u0 = uDe(P0), u1 = uDe(P1);
       const lo = Math.min(u0, u1), hi = Math.max(u0, u1);
-      const us = [lo, hi], ys = [0, h];
+      const us = [lo, hi], ys = [0, hMax];
       vaos.forEach((v) => {
         [v.x0, v.x1].forEach((u) => { if (u > lo + 1e-4 && u < hi - 1e-4) us.push(u); });
-        [v.y0, v.y1].forEach((y) => { if (y > 1e-4 && y < h - 1e-4) ys.push(y); });
+        [v.y0, v.y1].forEach((y) => { if (y > 1e-4 && y < hMax - 1e-4) ys.push(y); });
       });
       const uniq = (arr) => arr.sort((p, q) => p - q).filter((v, i, a) => i === 0 || v - a[i - 1] > 1e-5);
-      const U = uniq(us), Y = uniq(ys);
+      const Y = uniq(ys);
+      // topo inclinado: onde ele cruza cada linha de altura vira uma coluna a
+      // mais, pra cada célula ter o topo reto OU inclinado inteiro
+      if (inclinada) Y.forEach((y) => { const u = (y - h) / (h1 - h) * Lw; if (u > lo + 1e-4 && u < hi - 1e-4) us.push(u); });
+      const U = uniq(us);
       for (let i = 0; i < U.length - 1; i++) {
         const um = (U[i] + U[i + 1]) / 2;
         for (let j = 0; j < Y.length - 1; j++) {
           const ym = (Y[j] + Y[j + 1]) / 2;
           if (vaos.some((v) => um > v.x0 && um < v.x1 && ym > v.y0 && ym < v.y1)) continue;
+          const yE = Math.max(Y[j], Math.min(Y[j + 1], hAt(U[i]))), yD = Math.max(Y[j], Math.min(Y[j + 1], hAt(U[i + 1])));
+          if (yE <= Y[j] + 1e-6 && yD <= Y[j] + 1e-6) continue;
           quad(pontoFace(P0, u0, U[i], Y[j]), pontoFace(P0, u0, U[i + 1], Y[j]),
-               pontoFace(P0, u0, U[i + 1], Y[j + 1]), pontoFace(P0, u0, U[i], Y[j + 1]), n);
+               pontoFace(P0, u0, U[i + 1], yD), pontoFace(P0, u0, U[i], yE), n);
         }
       }
     };
@@ -2048,6 +2107,8 @@ function createViewerComposition3D() {
     (segments || []).forEach((seg, i) => {
       // altura desta parede (01/11): própria ou a do ambiente
       const ceilingH = seg.ceilingM > 0 ? seg.ceilingM : ceilingRoomH;
+      // altura no FIM da parede (05/12, parede inclinada) — sem ela, igual ao começo
+      const ceilingFimH = seg.ceilingFimM > 0 ? seg.ceilingFimM : ceilingH;
       const ax = seg.alongDir.x, az = seg.alongDir.z;
       const margin = seg.margin || 0;
       const p0 = new THREE.Vector3(seg.originX - ax * margin, 0, seg.originZ - az * margin);
@@ -2122,14 +2183,14 @@ function createViewerComposition3D() {
           if (qual === 'ini') { A = dentro; D = fora; } else { B = dentro; C = fora; }
         });
 
-        const wallSurface = makeWallPrism([A, B, C, D], ceilingH, seg.intoDir, seg.alongDir, seg.openings, p0, OUT - IN);
+        const wallSurface = makeWallPrism([A, B, C, D], ceilingH, seg.intoDir, seg.alongDir, seg.openings, p0, OUT - IN, ceilingFimH, seg.widthM + 2 * margin);
         // De qual parede esta superfície é — lido por pickRoomSurfaceAt pra o
         // duplo toque "mostra essa parede de frente" (iPad) saber qual parede
         // ativar sem depender de nenhum módulo estar em cima dela.
         wallSurface.userData.wallIndex = seg.wallIndex;
         try { aplicaTexturaParede(wallSurface, seg, p0); } catch (e) { console.warn('[textura parede]', e); }
         group.add(wallSurface);
-        cutawayItens.push({ obj: wallSurface, ix, iz, px: A.x, pz: A.z, h: ceilingH });
+        cutawayItens.push({ obj: wallSurface, ix, iz, px: A.x, pz: A.z, h: Math.max(ceilingH, ceilingFimH) });
       }
 
       group.add(makeLine(p0.clone(), p1.clone()));
@@ -2139,12 +2200,12 @@ function createViewerComposition3D() {
         if (seg.intoDir) cutawayItens.push({ obj, ix: seg.intoDir.x || 0, iz: seg.intoDir.z || 0, px: p0.x, pz: p0.z, h: ceilingH });
         return obj;
       };
-      group.add(rebaixavel(makeLine(p0.clone().setY(ceilingH), p1.clone().setY(ceilingH))));
+      group.add(rebaixavel(makeLine(p0.clone().setY(ceilingH), p1.clone().setY(ceilingFimH))));
       // Traço vertical de canto SÓ na ponta solta (2026-08-18). Na ponta
       // encostada ele fica enterrado dentro da mitra e cruza o contorno dela —
       // era parte do risco que aparecia no vértice.
       if (juntaIni < 0) group.add(rebaixavel(makeLine(p0.clone(), p0.clone().setY(ceilingH))));
-      if (juntaFim < 0) group.add(rebaixavel(makeLine(p1.clone(), p1.clone().setY(ceilingH))));
+      if (juntaFim < 0) group.add(rebaixavel(makeLine(p1.clone(), p1.clone().setY(ceilingFimH))));
 
       // ==================================================================
       // RÓTULO DE TETO E TRACEJADAS DE RODAPÉ/RODAFORRO — REMOVIDOS
@@ -2614,6 +2675,7 @@ function createViewerComposition3D() {
         // ceilingMm por parede, mas o 3D usava o pé-direito do ambiente pra
         // todas. null = segue o ambiente.
         ceilingM: wall.ceilingMm > 0 ? wall.ceilingMm / 1000 : null,
+        ceilingFimM: wall.ceilingFimMm > 0 ? wall.ceilingFimMm / 1000 : null,
         // piso esticado (05/12) — ver PISO ESTICADO em buildRoomEnvironmentMultiWall
         pisoExt: wall.pisoExt || null,
         // textura própria da parede (29/11, portal-65)
@@ -4775,7 +4837,7 @@ function createViewerComposition3D() {
     // Modo apresentação (2026-10-25) — sombras, luz de ambiente, sem contorno.
     setPresentationMode, isPresentationMode,
     // Versão estúdio (2026-12-04, teste só admin) — ver bloco VERSÃO ESTÚDIO.
-    setStudioMode, isStudioMode,
+    setStudioMode, isStudioMode, setStudioLed, isStudioLed,
     // Rebaixar paredes que ficam na frente da vista (2026-10-22)
     setWallCutaway, isWallCutaway,
     pickAssemblyAtSticky, worldToClient, zoomByStep, highlightResizeArrow,

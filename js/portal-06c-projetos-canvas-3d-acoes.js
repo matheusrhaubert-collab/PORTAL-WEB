@@ -4636,6 +4636,7 @@ function openProjectSlotLed(slotId) {
   // abre na primeira peça que já tem LED; senão na primeira da lista
   const comLed = elegiveis.find(({ p }) => slot.ledConfigs && Pricing.ledLista(slot.ledConfigs[p.piece_id]).length);
   modal.classList.add('open');
+  ledPortasAbertas = false;
   ledSelecionarPeca(slot, (comLed || elegiveis[0] || { p: {} }).p.piece_id);
   renderProjectLedPreview(slot);
 }
@@ -5027,6 +5028,14 @@ function renderProjectLedPreview(slot) {
   ledAssembly = (asm && asm[0]) || null;
   if (!ledAssembly) return;
   ledViewer.render(asm, null, null);
+  // portas abertas pelo botão continuam abertas depois de redesenhar
+  // (a cena nova nasce com as portas fechadas; o estado da instância pode
+  // ainda dizer "abertas" — duas viradas garantem abertas de verdade)
+  if (ledViewer.toggleDoors && ledViewer.areDoorsOpen) {
+    if (ledPortasAbertas) { if (ledViewer.areDoorsOpen()) ledViewer.toggleDoors(); ledViewer.toggleDoors(); }
+    else if (ledViewer.areDoorsOpen()) ledViewer.toggleDoors();
+  }
+  ledLigaCliqueNo3D(cont, slot);
   if (part && typeof ledViewer.setHoverHighlight === 'function' && ledAssembly.group) {
     let alvo = null;
     ledAssembly.group.traverse((o) => {
@@ -5034,6 +5043,53 @@ function renderProjectLedPreview(slot) {
     });
     ledViewer.setHoverHighlight(alvo);
   }
+}
+// CLIQUE NA PEÇA DO 3D (05/12, Matt: "quero poder clicar na peça e ela
+// selecionar qual peça é pra aplicar o LED; se abrir porta posso selecionar
+// dentro"). Clique curto (sem arrastar) = a peça embaixo do ponteiro vira a
+// selecionada, se ela aceita LED. Botão no canto abre/fecha as portas.
+let ledPortasAbertas = false;
+function ledLigaCliqueNo3D(cont, slot) {
+  cont.__ledSlotId = slot.id;
+  if (!cont.__ledClique) {
+    cont.__ledClique = true;
+    let ini = null;
+    cont.addEventListener('pointerdown', (e) => { ini = (e.button === 0) ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; });
+    cont.addEventListener('pointerup', (e) => {
+      if (!ini || Math.hypot(e.clientX - ini.x, e.clientY - ini.y) > 5 || Date.now() - ini.t > 600) { ini = null; return; }
+      ini = null;
+      if (!ledViewer || typeof ledViewer.pickAnyPieceAt !== 'function') return;
+      const hit = ledViewer.pickAnyPieceAt(e.clientX, e.clientY);
+      const sl = projectSlots.find((s) => s.id === cont.__ledSlotId);
+      if (!hit || !sl) return;
+      const ok = projectLedPecasElegiveis(sl).some(({ p }) => String(p.piece_id) === String(hit.pieceId));
+      if (!ok || String(hit.pieceId) === String(ledSelPieceId)) return;
+      ledSelecionarPeca(sl, hit.pieceId);
+      renderProjectLedPreview(sl);
+      const item = document.querySelector('#po-led-pieces .po-led-piece.active');
+      if (item && item.scrollIntoView) item.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  const pai = cont.parentElement;
+  if (!pai) return;
+  if (getComputedStyle(pai).position === 'static') pai.style.position = 'relative';
+  let b = pai.querySelector('#po-led-doors-btn');
+  const temPortas = !!(ledViewer && ledViewer.countOpenables && ledViewer.countOpenables() > 0);
+  if (!b) {
+    b = document.createElement('button');
+    b.type = 'button'; b.id = 'po-led-doors-btn'; b.className = 'secondary';
+    b.style.cssText = 'position:absolute;left:10px;top:10px;z-index:3;min-height:34px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:600;background:#fff;color:#1d1b18;border:1px solid #d9d4cc;';
+    b.addEventListener('click', () => {
+      if (!ledViewer || !ledViewer.toggleDoors) return;
+      ledViewer.toggleDoors();
+      ledPortasAbertas = !!(ledViewer.areDoorsOpen && ledViewer.areDoorsOpen());
+      b.textContent = I18n.t(ledPortasAbertas ? 'led.close_doors' : 'led.open_doors');
+    });
+    pai.appendChild(b);
+  }
+  b.style.display = temPortas ? '' : 'none';
+  b.textContent = I18n.t(ledPortasAbertas ? 'led.close_doors' : 'led.open_doors');
+  b.title = I18n.t('led.click_hint');
 }
 function agendarPreviewLed(slot) {
   if (ledPreviewTimer) clearTimeout(ledPreviewTimer);

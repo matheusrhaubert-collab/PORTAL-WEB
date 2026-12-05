@@ -7088,3 +7088,12 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-proj-mov-details[open] > .po-proj-mov-summary::before { transform: rotate(90deg); }
 .po-proj-mov-details[open] { padding-bottom: 6px; }
 .po-proj-mov-details > :not(summary) { margin-left: 8px; margin-right: 8px; }
+
+/* Editor de paredes: vista de frente + prévia 3D (05/12) */
+.po-wall-stage { position: relative; }
+.po-wall-elev-bar { position: absolute; left: 14px; right: 14px; top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; z-index: 2; background: rgba(255,255,255,.92); border: 1px solid #e2ddd6; border-radius: 10px; padding: 6px 10px; font-size: 13px; }
+.po-wall-elev-bar label { display: flex; align-items: center; gap: 6px; }
+.po-wall-elev-bar input { width: 84px; min-height: 32px; padding: 0 6px; }
+.po-wall-tool.on { background: #e0921f; color: #fff; border-color: #e0921f; }
+.po-wall-prev3d { position: relative; width: 100%; height: 190px; border-radius: 10px; overflow: hidden; background: #f4f2ee; border: 1px solid #e2ddd6; }
+.po-wall-prev3d canvas { display: block; width: 100% !important; height: 100% !important; }
