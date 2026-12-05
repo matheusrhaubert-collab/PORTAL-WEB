@@ -4482,13 +4482,29 @@ function projectLayoutRowsForSlot(slot, pieces) {
     if (!r.color_role_id) return;
     // PRATELEIRA DE VIDRO (migration 387): o papel "Vidro" só tem o Vidro
     // Incolor 1/4″ (nunca empresta a paleta de chapas do módulo).
+    // 05/12 (Matt: "com porta de vidro e prateleira de vidro fico sem opção
+    // de trocar o vidro da porta"): o papel "Vidro" é o MESMO da porta de
+    // alumínio. A prateleira não mexe mais no papel do slot: a cor dela vai
+    // fixa na própria peça (pieceColorOverrides), e o seletor nem mostra
+    // (só existe incolor). O papel fica livre pro vidro da porta.
     if (r.prateleira_vidro) {
       const vid = projectVidroPratCores();
-      if (vid && vid.length) {
-        slot.colorOptionsByRole = slot.colorOptionsByRole || {};
-        slot.colorOptionsByRole[r.color_role_id] = vid;
-        const atual = (slot.colorsByRole || {})[r.color_role_id];
-        if (!atual || !vid.some((c) => c.id === atual.id)) { slot.colorsByRole = slot.colorsByRole || {}; slot.colorsByRole[r.color_role_id] = vid[0]; }
+      if (vid && vid.length && r.id != null) {
+        const rid = r.color_role_id;
+        slot.pieceColorOverrides = slot.pieceColorOverrides || {};
+        slot.pieceColorOverrides[r.id] = Object.assign({}, slot.pieceColorOverrides[r.id] || {}, { [rid]: vid[0] });
+        // projeto salvo na versão anterior: a lista do papel era a da
+        // prateleira — sem modelo de porta usando o papel, sai do slot
+        const ops = (slot.colorOptionsByRole || {})[rid] || [];
+        const doModelo = projectSlotModelosEmUso(slot).some((m) => {
+          const ex = doorModelExtrasCache[m.child_module_id];
+          return !!(ex && ex.color_options_by_role && (ex.color_options_by_role[rid] || []).length);
+        });
+        const soPrat = ops.length && ops.every((c) => vid.some((v) => v.id === c.id));
+        if (soPrat && !doModelo) {
+          delete slot.colorOptionsByRole[rid];
+          if (slot.colorsByRole && slot.colorsByRole[rid] && vid.some((v) => v.id === slot.colorsByRole[rid].id)) delete slot.colorsByRole[rid];
+        }
         return;
       }
     }
