@@ -602,7 +602,7 @@ function createViewerComposition3D() {
       const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
       const fino = eixos[0], longo = eixos[2];
       const n = new THREE.Vector3(); n[fino] = Math.sign(cFita[fino] - cPeca[fino]) || -1;
-      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n, bxPeca };
+      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n, bxPeca, lum: stuLedLumDe(peca, f) };
     }).sort((a, b) => b.comp - a.comp);
     // 05/12 (Matt: "o LED deve ser inteiro, não pontos"): UMA luz retangular
     // (RectAreaLight) do comprimento da fita = luz contínua, como LED COB.
@@ -615,7 +615,9 @@ function createViewerComposition3D() {
       const z = it.n.clone().negate();               // a luz emite pro -Z = pra fora da peça
       const y = new THREE.Vector3().crossVectors(z, x);
       l.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      l.userData.stuLedForca = STU_LED_FORCA;
+      // cor clara estoura (05/12): luz e brilho caem conforme a claridade da peça
+      const fClaro = Math.max(0.4, Math.min(1, 1.2 - 0.85 * it.lum));
+      l.userData.stuLedForca = STU_LED_FORCA * (0.55 + 0.45 * fClaro);
       scene.add(l);
       stuLedLuzes.push(l);
       // brilho junto da fita (05/12, Matt: "bem forte onde ele tá, raio curto"):
@@ -651,11 +653,41 @@ function createViewerComposition3D() {
       halo.raycast = () => {};
       halo.renderOrder = 5;
       halo.userData.stuLedHalo = true;
+      halo.userData.stuLedOpac = STU_LED_HALO_OPAC * fClaro;
       scene.add(halo);
       stuLedLuzes.push(halo);
     });
   }
   const STU_LED_HALO_M = 0.483, STU_LED_HALO_OPAC = 0.575, STU_LED_ESCURECE = 0.75;
+  // claridade (0 escuro .. 1 branco) da chapa onde a fita está: média da
+  // textura (amostra 16×16) ou a cor do material
+  const stuLedLumCache = new Map();
+  function stuLedLumDe(peca, fita) {
+    let mat = null;
+    if (peca) peca.traverse((o) => {
+      if (mat || !o.isMesh || o === fita || (fita && fita.getObjectById && fita.getObjectById(o.id))) return;
+      const m = Array.isArray(o.material) ? o.material.find((x) => x && (x.map || x.color)) : o.material;
+      if (m && (m.map || m.color) && !m.transparent) mat = m;
+    });
+    if (!mat) return 0.6;
+    const cor = mat.color ? mat.color : new THREE.Color(1, 1, 1);
+    const lumCor = 0.2126 * cor.r + 0.7152 * cor.g + 0.0722 * cor.b;
+    const img = mat.map && mat.map.image;
+    if (!img || !img.width) return Math.min(1, lumCor);
+    const k = mat.map.uuid;
+    if (!stuLedLumCache.has(k)) {
+      let lum = 0.6;
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 16;
+        const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, 16, 16);
+        const d = cx.getImageData(0, 0, 16, 16).data; let s = 0;
+        for (let i = 0; i < d.length; i += 4) s += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        lum = s / (d.length / 4);
+      } catch (e) { lum = 0.6; }
+      stuLedLumCache.set(k, lum);
+    }
+    return Math.min(1, stuLedLumCache.get(k) * lumCor);
+  }
   let stuLedHaloTx = null;
   function stuLedHaloTex() {
     if (stuLedHaloTx) return stuLedHaloTx;
@@ -692,7 +724,7 @@ function createViewerComposition3D() {
   let stuLedEscuro = null;
   function stuLedAcende(on) {
     stuLedLuzes.forEach((l) => {
-      if (l.userData.stuLedHalo) l.material.opacity = on ? STU_LED_HALO_OPAC : 0;
+      if (l.userData.stuLedHalo) l.material.opacity = on ? (l.userData.stuLedOpac != null ? l.userData.stuLedOpac : STU_LED_HALO_OPAC) : 0;
       else l.intensity = on ? l.userData.stuLedForca : 0;
     });
     // com o LED aceso a cena escurece um pouco, pra o LED aparecer (contraste)
