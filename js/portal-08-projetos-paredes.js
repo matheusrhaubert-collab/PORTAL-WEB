@@ -5784,7 +5784,7 @@ function resetProject() {
   if (typeof projectReferencePending !== 'undefined') projectReferencePending = [];
   projectSlots = [];
   selectedProjectSlotId = null;
-  if (typeof restoreProjectFloor === 'function') restoreProjectFloor(null); // piso liso (portal-28)
+  if (typeof restoreProjectFloor === 'function') restoreProjectFloor(typeof pisoPadrao === 'function' ? pisoPadrao() : null); // piso padrão Light Oak (portal-28, 05/12)
   if (typeof restoreProjectGeometria === 'function') restoreProjectGeometria(null); // sem geometria (portal-29)
   if (typeof restoreProjectBancada === 'function') restoreProjectBancada(null); // sem bancada (portal-30)
   // AMBIENTE PADRÃO (2026-08-13): duas paredes de 3m em L e o piso 3x3 que

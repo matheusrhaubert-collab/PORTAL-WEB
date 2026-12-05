@@ -564,11 +564,20 @@ function createViewerComposition3D() {
   // têm a sombra de contato). A força da sombra = a parte da luz que virou
   // sol; as outras luzes caem STU_SOL_TIRA pra claridade total não mudar.
   // No modo apresentação (que já tem sol) isto não liga.
-  const STU_SOL_FORCA = 0.32, STU_SOL_TIRA = 0.86;
-  let stuSol = null;
+  const STU_SOL_FORCA = 0.42, STU_SOL_TIRA = 0.82;
+  let stuSol = null, stuSombraSig = '';
+  // assinatura barata das posições dos móveis: mudou = refaz a sombra
+  function stuSombraSuja(anim) {
+    if (!stuSol || !stuSol.parent || apresOn) return;
+    if (anim) { renderer.shadowMap.needsUpdate = true; return; }
+    let s = '';
+    currentGroups.forEach((g) => { if (!g) return; g.children.forEach((c) => { const e = c.matrixWorld.elements; s += e[12].toFixed(3) + e[13].toFixed(3) + e[14].toFixed(3) + e[0].toFixed(3) + (c.visible ? 1 : 0) + ';'; }); });
+    if (s !== stuSombraSig) { stuSombraSig = s; renderer.shadowMap.needsUpdate = true; }
+  }
   function stuSolLiga(on) {
     if (!on || apresOn) {
       if (stuSol && stuSol.parent) { scene.remove(stuSol.target); scene.remove(stuSol); }
+      renderer.shadowMap.autoUpdate = true;
       if (!apresOn) {
         renderer.shadowMap.enabled = false;
         currentGroups.forEach((g) => g && g.traverse((o) => { if (o.isMesh && o.userData.__stuSol) { o.castShadow = false; o.receiveShadow = false; delete o.userData.__stuSol; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m) m.needsUpdate = true; }); } }));
@@ -577,6 +586,11 @@ function createViewerComposition3D() {
     }
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // sombra CONGELADA (05/12): o mapa de sombra só é refeito quando algo
+    // muda na cena (stuSombraSuja), não a cada quadro
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    stuSombraSig = '';
     if (!stuSol) {
       stuSol = new THREE.DirectionalLight(0xfff1df, STU_SOL_FORCA);
       stuSol.castShadow = true;
@@ -804,6 +818,7 @@ function createViewerComposition3D() {
     if (sig !== stuUltCam) { stuUltCam = sig; stuMarca(); }
     if (anim) stuMarca();
     if (stuGrupos !== currentGroups) { stuAplicaNaCena(); stuMarca(); }
+    stuSombraSuja(anim);
     const base = Math.min(window.devicePixelRatio || 1, 2);
     if (n < stuSujoAte) { stuSetPR(base); stuLedAcende(false); stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return; }
     if (!stuHqFeito && n - stuUltMov > 300) {

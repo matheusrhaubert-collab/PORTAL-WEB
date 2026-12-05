@@ -57,6 +57,12 @@ const PISO_CATALOGO = [
 ];
 const PISO_GRUPOS = ['lvp', 'wood', 'tile', 'other', 'carpet'];
 
+// PISO PADRÃO (2026-12-05, Matt: "quero que o floor entre automático nessa cor
+// [Light Oak (LVP)]. padrão pra todos usuários e pra todos projetos iniciando
+// do zero"). Projeto novo (página aberta / resetProject) nasce com ele;
+// projeto salvo abre com o piso que foi salvo (sem piso = liso, como era).
+const PISO_PADRAO_ID = 'lvp-light-oak';
+function pisoPadrao() { return pisoDoCatalogo(PISO_PADRAO_ID) ? { id: PISO_PADRAO_ID, rotation_deg: 0 } : null; }
 let projectFloor = null;   // { id, rotation_deg } ou null (piso liso de sempre)
 
 function pisoDoCatalogo(id) { return PISO_CATALOGO.find((p) => p.id === id) || null; }
@@ -198,4 +204,18 @@ function abrirJanelaPiso() {
     abrirJanelaPiso();
   });
   atualizaBotaoPiso();
+})();
+
+// Piso padrão já na página aberta (projeto em branco).
+(function pisoPadraoNaAbertura() {
+  if (typeof document === 'undefined') return;
+  const liga = () => setTimeout(() => {
+    try {
+      if (projectFloor || (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite)) return;
+      if (typeof projectSlots !== 'undefined' && projectSlots.length) return;
+      projectFloor = pisoPadrao();
+      aplicarPisoProjeto(false);
+    } catch (e) { /* ok */ }
+  }, 0);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', liga); else liga();
 })();
