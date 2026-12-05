@@ -580,7 +580,10 @@ function createViewerComposition3D() {
   // peça. As luzes ficam SEMPRE na cena enquanto a opção está ligada (pôr e
   // tirar luz recompila os materiais = engasgo); com a cena mexendo a
   // intensidade é 0, e só o quadro de "parado" acende.
-  const STU_LED_MAX = 6;
+  // 05/12, 2ª rodada (Matt: "a iluminação tá bem pontual, não tá na fita
+  // toda"): várias luzes ao longo da fita (uma a cada ~30 cm, 2 a 6 por fita,
+  // máx. STU_LED_MAX no projeto), dividindo a força — a luz sai da fita toda.
+  const STU_LED_MAX = 16;
   let stuLedOn = false, stuLedLuzes = [], stuLedGrupos = null;
   function stuLedTira() { stuLedLuzes.forEach((l) => { if (l.parent) l.parent.remove(l); }); stuLedLuzes = []; stuLedGrupos = null; }
   function stuLedMonta() {
@@ -595,17 +598,26 @@ function createViewerComposition3D() {
       caixa.setFromObject(f); caixa.getCenter(cFita); caixa.getSize(tam);
       const peca = f.parent;
       if (peca) { caixa.setFromObject(peca); caixa.getCenter(cPeca); } else cPeca.copy(cFita);
-      // pra fora = do centro da peça pro centro da fita, no eixo mais fino da fita
-      const eixo = tam.x <= tam.y && tam.x <= tam.z ? 'x' : (tam.y <= tam.z ? 'y' : 'z');
-      const n = new THREE.Vector3(); n[eixo] = Math.sign(cFita[eixo] - cPeca[eixo]) || -1;
-      return { pos: cFita.clone().addScaledVector(n, 0.05), comp: Math.max(tam.x, tam.y, tam.z) };
-    }).sort((a, b) => b.comp - a.comp).slice(0, STU_LED_MAX);
+      const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
+      const fino = eixos[0], longo = eixos[2];
+      const n = new THREE.Vector3(); n[fino] = Math.sign(cFita[fino] - cPeca[fino]) || -1;
+      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo] };
+    }).sort((a, b) => b.comp - a.comp);
+    let sobra = STU_LED_MAX;
     itens.forEach((it) => {
-      const l = new THREE.PointLight(0xffd29a, 0, Math.max(0.9, it.comp * 1.2), 2);
-      l.position.copy(it.pos);
-      l.userData.stuLedForca = Math.min(2.2, 0.9 + it.comp * 0.8);
-      scene.add(l);
-      stuLedLuzes.push(l);
+      if (sobra <= 0) return;
+      const qtd = Math.max(2, Math.min(6, Math.round(it.comp / 0.3), sobra));
+      sobra -= qtd;
+      const forca = Math.min(2.4, 0.9 + it.comp * 0.9) / qtd * 1.6;
+      for (let k = 0; k < qtd; k++) {
+        const f = qtd === 1 ? 0.5 : (k + 0.5) / qtd;
+        const l = new THREE.PointLight(0xffd29a, 0, 0.75, 2);
+        l.position.copy(it.centro);
+        l.position[it.longo] += (f - 0.5) * it.comp;
+        l.userData.stuLedForca = forca;
+        scene.add(l);
+        stuLedLuzes.push(l);
+      }
     });
   }
   function stuLedAcende(on) { stuLedLuzes.forEach((l) => { l.intensity = on ? l.userData.stuLedForca : 0; }); }
