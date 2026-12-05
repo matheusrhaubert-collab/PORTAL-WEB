@@ -792,7 +792,10 @@ const PROJECT_STICKY_PICK_PX = 12;
 // Base máxima = topo encostando no teto da parede. Módulo mais alto que a
 // parede fica no chão (0) e passa por cima dela.
 function projectSlotMaxFloorHeightMm(heightMm, module, slot) {
-  return Math.max(projectSlotCeilingMm(slot) - Number(heightMm || 0), 0);
+  // 05/12 (Matt: "não tá deixando eu subir, pode deixar passar do teto"):
+  // a BASE vai até o teto da parede; o topo do módulo pode passar dele.
+  void heightMm;
+  return Math.max(projectSlotCeilingMm(slot), 0);
 }
 
 // Limites de x_mm (ao longo da parede) pra este slot, em mm — extraído de
@@ -2409,7 +2412,7 @@ function duplicateProjectSlotDirectional(slotId, direction, count, gapMm) {
     if (isFloorSlot(copy)) {
       if (direction === 'up' || direction === 'down') {
         const stepMm = (((Number(copy.height_mm || 0) || 300) + gap) * i) * sign;
-        const maxMm = Math.max(projectSlotCeilingMm(copy) - Number(copy.height_mm || 0), 0);
+        const maxMm = Math.max(projectSlotCeilingMm(copy), 0);   // topo pode passar do teto (05/12)
         copy.fineOffsetYMm = clamp(Number(original.fineOffsetYMm || 0) + stepMm, 0, maxMm);
         projectSlots.push(copy);
       } else {

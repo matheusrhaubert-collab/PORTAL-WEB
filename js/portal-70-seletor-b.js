@@ -72,8 +72,9 @@
 .psb-fly{position:fixed;z-index:1200;background:#fff;color:#1d1b18;border-radius:16px;box-shadow:0 14px 44px rgba(40,30,15,.26);display:flex;flex-direction:column;overflow:hidden}
 .psb-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f0ece6}
 .psb-hd h3{margin:0;flex:1;font-size:18px;line-height:1.2;color:#1d1b18}
-.psb-hd input{width:160px;min-height:38px;border:1px solid #ddd7cf;border-radius:19px;padding:0 14px;font-size:13px;background:#fff;color:#1d1b18}
-.psb-x{width:40px;height:40px;flex:none;border-radius:20px;border:1px solid #e2ddd6;background:#fff;color:#6b645b;font-size:20px;cursor:pointer}
+.psb-hd input{width:160px;height:38px!important;min-height:0!important;margin:0!important;box-sizing:border-box;align-self:center;border:1px solid #ddd7cf;border-radius:19px;padding:0 14px;font-size:13px;background:#fff;color:#1d1b18}
+.psb-x{width:38px!important;height:38px!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;box-sizing:border-box;flex:none;align-self:center;display:flex!important;align-items:center;justify-content:center;border-radius:50%!important;border:1px solid #e2ddd6;background:#fff;color:#6b645b;line-height:0;cursor:pointer}
+.psb-x svg{display:block;width:14px;height:14px}
 .psb-bd{flex:1;overflow:auto;padding:14px 16px}
 .psb-ft{display:flex;justify-content:flex-end;padding:10px 16px;border-top:1px solid #f0ece6}
 .psb-ok{min-height:42px;padding:0 22px;border:0;border-radius:10px;background:#8a6a3b;color:#fff;font-weight:600;cursor:pointer}
@@ -291,7 +292,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     fly.className = 'psb-fly';
     fly.setAttribute('aria-label', blocoAberto.label);
     const temBusca = blocoAberto.cor || blocoAberto.key === 'handle';
-    fly.innerHTML = `<div class="psb-hd"><h3>${esc(blocoAberto.label)}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}">×</button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
+    fly.innerHTML = `<div class="psb-hd"><h3>${esc(blocoAberto.label)}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
     panel.appendChild(fly);   // filho do painel: os seletores do portal continuam achando tudo
     fly.querySelector('.psb-bd').appendChild(blocoAberto.el);
     trocaFotos(fly);
@@ -410,7 +411,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     fly.setAttribute('aria-label', it.label);
     const ehCor = !!it.grupo;
     const temBusca = ehCor || it.key === 'handle';
-    fly.innerHTML = `<div class="psb-hd"><h3>${esc(it.label)} · ${esc(t('allMods'))}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}">×</button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
+    fly.innerHTML = `<div class="psb-hd"><h3>${esc(it.label)} · ${esc(t('allMods'))}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
     panel.appendChild(fly);
     const bd = fly.querySelector('.psb-bd');
     if (ehCor) {

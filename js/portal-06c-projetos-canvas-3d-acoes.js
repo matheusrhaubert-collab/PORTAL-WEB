@@ -438,7 +438,7 @@ function nudgeProjectFloorSlot(slot, axis, deltaMm) {
     slot.floor_z_mm = Number(slot.floor_z_mm || 0) + dz * deltaMm;
     clampFloorSlotIntoRoom(slot);
   } else {
-    const maxMm = Math.max(projectSlotCeilingMm(slot) - Number(slot.height_mm || 0), 0);
+    const maxMm = Math.max(projectSlotCeilingMm(slot), 0);   // topo pode passar do teto (05/12)
     slot.fineOffsetYMm = clamp(Number(slot.fineOffsetYMm || 0) + deltaMm, 0, maxMm);
   }
   renderProjectCanvas();
@@ -538,7 +538,7 @@ function setProjectSlotPositionFromSide(slot, axisKey, side, mmValue) {
   const v = Number(mmValue) || 0;
   if (isFloorSlot(slot)) {
     if (axisKey === 'y') {
-      const maxY = Math.max(projectSlotCeilingMm(slot) - Number(slot.height_mm || 0), 0);
+      const maxY = Math.max(projectSlotCeilingMm(slot), 0);   // topo pode passar do teto (05/12)
       slot.fineOffsetYMm = clamp(side === 'near' ? v : maxY - v, 0, maxY);
     } else {
       const b = projectFloorRoomBoundsMm(slot);
@@ -1296,7 +1296,7 @@ function renderProjectConfigPanel() {
     const xFar = fb.xMax - Number(slot.floor_x_mm || 0);
     const zNear = Number(slot.floor_z_mm || 0) - fb.zMin;
     const zFar = fb.zMax - Number(slot.floor_z_mm || 0);
-    const maxY = Math.max(projectSlotCeilingMm(slot) - Number(slot.height_mm || 0), 0);
+    const maxY = Math.max(projectSlotCeilingMm(slot), 0);   // topo pode passar do teto (05/12)
     const yNear = Number(slot.fineOffsetYMm || 0);
     positionAxesHtml = posPar('X', xNear, xFar, I18n.t('project.position_left_label'), I18n.t('project.position_right_label'))
       + posPar('Z', zNear, zFar, I18n.t('project.position_front_label'), I18n.t('project.position_back_label'))

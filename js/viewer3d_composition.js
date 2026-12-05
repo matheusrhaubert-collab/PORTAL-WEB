@@ -601,24 +601,37 @@ function createViewerComposition3D() {
       const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
       const fino = eixos[0], longo = eixos[2];
       const n = new THREE.Vector3(); n[fino] = Math.sign(cFita[fino] - cPeca[fino]) || -1;
-      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo] };
+      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n };
     }).sort((a, b) => b.comp - a.comp);
-    let sobra = STU_LED_MAX;
-    itens.forEach((it) => {
-      if (sobra <= 0) return;
-      const qtd = Math.max(2, Math.min(6, Math.round(it.comp / 0.3), sobra));
-      sobra -= qtd;
-      const forca = Math.min(2.4, 0.9 + it.comp * 0.9) / qtd * 1.6;
-      for (let k = 0; k < qtd; k++) {
-        const f = qtd === 1 ? 0.5 : (k + 0.5) / qtd;
-        const l = new THREE.PointLight(0xffd29a, 0, 0.75, 2);
-        l.position.copy(it.centro);
-        l.position[it.longo] += (f - 0.5) * it.comp;
-        l.userData.stuLedForca = forca;
-        scene.add(l);
-        stuLedLuzes.push(l);
-      }
+    // 05/12 (Matt: "o LED deve ser inteiro, não pontos"): UMA luz retangular
+    // (RectAreaLight) do comprimento da fita = luz contínua, como LED COB.
+    // Precisa do RectAreaLightUniformsLib (baixado no 1º uso); sem ele, nada.
+    if (!stuLedLibOk()) { stuLedCarregaLib().then(() => { if (stuOn && stuLedOn) { stuLedMonta(); stuMarca(); } }).catch(() => {}); return; }
+    itens.slice(0, STU_LED_MAX).forEach((it) => {
+      const l = new THREE.RectAreaLight(0xffd29a, 0, it.comp, STU_LED_FAIXA_M);
+      l.position.copy(it.centro).addScaledVector(it.n, STU_LED_AFASTA_M - 0.04);
+      const x = new THREE.Vector3(); x[it.longo] = 1;
+      const z = it.n.clone().negate();               // a luz emite pro -Z = pra fora da peça
+      const y = new THREE.Vector3().crossVectors(z, x);
+      l.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+      l.userData.stuLedForca = STU_LED_FORCA;
+      scene.add(l);
+      stuLedLuzes.push(l);
     });
+  }
+  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 45;
+  function stuLedLibOk() { return !!(THREE.RectAreaLightUniformsLib && THREE.UniformsLib && THREE.UniformsLib.LTC_FLOAT_1); }
+  function stuLedCarregaLib() {
+    if (stuLedLibOk()) return Promise.resolve();
+    if (window.__legnoRectLib) return window.__legnoRectLib;
+    window.__legnoRectLib = new Promise((ok, erro) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lights/RectAreaLightUniformsLib.js';
+      s.onload = () => { try { THREE.RectAreaLightUniformsLib.init(); ok(); } catch (e) { erro(e); } };
+      s.onerror = () => { window.__legnoRectLib = null; erro(new Error('RectAreaLightUniformsLib')); };
+      document.head.appendChild(s);
+    });
+    return window.__legnoRectLib;
   }
   function stuLedAcende(on) { stuLedLuzes.forEach((l) => { l.intensity = on ? l.userData.stuLedForca : 0; }); }
   function setStudioLed(on) {

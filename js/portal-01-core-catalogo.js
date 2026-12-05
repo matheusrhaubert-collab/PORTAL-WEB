@@ -528,7 +528,8 @@ function projectSlotCeilingMm(slot) {
   try {
     if (slot && slot.placement === 'wall' && Number.isFinite(Number(slot.wall_index)) && typeof getProjectWallGeometry === 'function') {
       const wg = getProjectWallGeometry().find((w) => w.wallIndex === Number(slot.wall_index));
-      if (wg && Number(wg.ceilingMm) > 0) return Number(wg.ceilingMm);
+      // parede inclinada (05/12): vale a ponta mais alta
+      if (wg && Number(wg.ceilingMm) > 0) return Math.max(Number(wg.ceilingMm), Number(wg.ceilingFimMm) || 0);
     }
   } catch (e) { /* sem paredes ainda — cai no ambiente */ }
   return Number(roomSettings && roomSettings.ceiling_mm) || ROOM_CEILING_DEFAULT_MM;
