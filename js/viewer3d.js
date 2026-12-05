@@ -1946,7 +1946,8 @@ const Viewer3D = (function () {
   const ROD_COLOR = { swatch_hex: '#000000' };
   function buildOvalRodContent(w, h, d, color) {
     const group = new THREE.Group();
-    const material = makeMaterial(color, false);
+    // metal preto fosco (05/12) — ver rodMetalMaterial em module-pieces.js
+    const material = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(THREE, true) : makeMaterial(color, false);
     const segments = 24;
 
     const tubeGeometry = buildEllipticalTubeGeometry(w, h, d, segments);

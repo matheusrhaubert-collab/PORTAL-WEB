@@ -2194,7 +2194,7 @@ const Photoreal = (() => {
       // pontas; giro de canto troca w<->d só na posição.
       const rotYr = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
       const swapR = rotYr === 90 || rotYr === 270;
-      const matR = makeMaterial({ swatch_hex: '#000000' }, false);
+      const matR = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(T, false) : makeMaterial({ swatch_hex: '#000000' }, false); // metal preto fosco (05/12)
       const rod = new T.Group();
       const tubo = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 1, 24), matR);
       tubo.rotation.z = Math.PI / 2;

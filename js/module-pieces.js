@@ -1754,6 +1754,55 @@ function handleKnurlMaterial(T, corHex, metal, perimetroM, comprimentoM) {
   } catch (e) { return null; }
 }
 
+// CABIDE EM METAL PRETO FOSCO (2026-12-05, Matt: "esse preto do rod tá muito
+// fechado, ele é um metal preto em matte. ele tem textura e recebe reflexos").
+// Antes: preto puro #000 com o material de chapa (rough 0.85, sem metal) = um
+// risco chapado. Agora: grafite (#2e2f32), metal 0.6, rugosidade 0.45, grão
+// fino de jateado (canvas de ruído em bumpMap + roughnessMap). `proprioEnv`
+// (vista 3D do editor, que não tem luz de ambiente fora do modo estúdio):
+// mapa de reflexo próprio, um degradê claro em cima / escuro embaixo com 2
+// faixas de "janela", pra o metal ter brilho e reflexo mesmo sem ambiente.
+// A foto realista usa o ambiente dela (passa proprioEnv = false).
+const rodMetalCache = new WeakMap();
+function rodMetalMaterial(T, proprioEnv) {
+  const mat = new T.MeshStandardMaterial({ color: 0x2e2f32, metalness: 0.6, roughness: 0.45 });
+  if (typeof document === 'undefined' || typeof T.CanvasTexture !== 'function') return mat;
+  try {
+    let c = rodMetalCache.get(T);
+    if (!c) {
+      c = {};
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const x = cv.getContext('2d'), img = x.createImageData(128, 128);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = 128 + Math.round((Math.random() - 0.5) * 90);
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      x.putImageData(img, 0, 0);
+      c.grao = new T.CanvasTexture(cv);
+      c.grao.wrapS = c.grao.wrapT = T.RepeatWrapping;
+      c.grao.repeat.set(6, 6);
+      const ev = document.createElement('canvas'); ev.width = 256; ev.height = 128;
+      const e = ev.getContext('2d');
+      const g = e.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, '#f2f2f0'); g.addColorStop(0.42, '#c9c7c2'); g.addColorStop(0.5, '#8d8a85');
+      g.addColorStop(0.62, '#4a4845'); g.addColorStop(1, '#222222');
+      e.fillStyle = g; e.fillRect(0, 0, 256, 128);
+      e.fillStyle = 'rgba(255,255,255,0.85)'; e.fillRect(40, 22, 34, 30); e.fillRect(160, 26, 26, 24);
+      c.env = new T.CanvasTexture(ev);
+      if (T.EquirectangularReflectionMapping) c.env.mapping = T.EquirectangularReflectionMapping;
+      if (T.sRGBEncoding && 'encoding' in c.env) c.env.encoding = T.sRGBEncoding;
+      else if (T.SRGBColorSpace && 'colorSpace' in c.env) c.env.colorSpace = T.SRGBColorSpace;
+      rodMetalCache.set(T, c);
+    }
+    mat.bumpMap = c.grao; mat.bumpScale = 0.0006;
+    mat.roughnessMap = c.grao;
+    if (proprioEnv) { mat.envMap = c.env; mat.envMapIntensity = 0.9; }
+    mat.needsUpdate = true;
+  } catch (e) { /* fica o material liso */ }
+  return mat;
+}
+if (typeof window !== 'undefined') window.rodMetalMaterial = rodMetalMaterial;
+
 function buildHandleObject3D(T, handle, vertical, metal, espessuraM) {
   const g = new T.Group();
   if (handle.formato === 'borda') {
