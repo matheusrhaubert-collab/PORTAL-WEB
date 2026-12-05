@@ -1092,6 +1092,7 @@ async function loadDoorModelExtras(childModuleId) {
     const colorOptionsByRole = {};
     ((cores && cores.data) || []).forEach((r) => {
       if (!r.colors || r.colors.active === false) return;
+      if (/^\s*especial\b/i.test(String(r.colors.name || ''))) return; // cor Especial fora (05/12)
       (colorOptionsByRole[r.color_role_id] = colorOptionsByRole[r.color_role_id] || []).push(r.colors);
     });
     Object.keys(colorOptionsByRole).forEach((k) => {

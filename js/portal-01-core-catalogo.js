@@ -1777,6 +1777,7 @@ async function loadModuleColors(moduleId) {
   moduleColorsByRole = {};
   (data || []).forEach((row) => {
     if (!row.colors || !row.colors.active) return;
+    if (/^\s*especial\b/i.test(String(row.colors.name || ''))) return; // cor Especial fora de todo módulo (05/12)
     if (!moduleColorsByRole[row.color_role_id]) moduleColorsByRole[row.color_role_id] = [];
     moduleColorsByRole[row.color_role_id].push(row.colors);
   });

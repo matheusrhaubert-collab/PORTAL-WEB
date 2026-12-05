@@ -636,6 +636,7 @@ async function loadColorRoleGroupsForSlots(slotsList) {
   const byRoleModule = new Map();
   data.forEach((row) => {
     if (!row.colors || !row.colors.active) return;
+    if (/^\s*especial\b/i.test(String(row.colors.name || ''))) return; // cor Especial fora (05/12)
     if (!byRoleModule.has(row.color_role_id)) byRoleModule.set(row.color_role_id, new Map());
     const perModule = byRoleModule.get(row.color_role_id);
     if (!perModule.has(row.module_id)) perModule.set(row.module_id, new Map());

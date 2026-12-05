@@ -122,6 +122,8 @@ function projectPlywoodBlocked(slot, color) {
 // Opções de cor que podem aparecer pra este slot/papel.
 function projectSlotColorOptions(slot, roleId) {
   let opts = (slot && slot.colorOptionsByRole && slot.colorOptionsByRole[roleId]) || [];
+  // cor Especial fora de todo módulo (05/12, Matt) — vale também pra projeto salvo antes
+  opts = opts.filter((c) => !/^\s*especial\b/i.test(String((c && c.name) || '')));
   if (projectSlotMaxDimMm(slot) > PLYWOOD_MAX_MM) opts = opts.filter((c) => !projectColorIsPlywood(c));
   return projectShakerFiltraCores(slot, roleId, opts);
 }

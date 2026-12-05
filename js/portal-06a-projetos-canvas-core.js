@@ -2355,6 +2355,7 @@ async function fetchModuleColorsByRoleRaw(moduleId) {
   const byRole = {};
   (data || []).forEach((row) => {
     if (!row.colors || !row.colors.active) return;
+    if (/^\s*especial\b/i.test(String(row.colors.name || ''))) return; // cor Especial fora de todo módulo (05/12)
     if (!byRole[row.color_role_id]) byRole[row.color_role_id] = [];
     byRole[row.color_role_id].push(row.colors);
   });
