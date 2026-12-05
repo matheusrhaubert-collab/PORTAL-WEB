@@ -596,7 +596,7 @@ function createViewerComposition3D() {
       stuSol.castShadow = true;
       stuSol.shadow.mapSize.set(2048, 2048);
       stuSol.shadow.bias = -0.0005;
-      stuSol.shadow.normalBias = 0.008;
+      stuSol.shadow.normalBias = 0.02;   // 05/12: menos risco de listras (acne)
     }
     if (!stuSol.parent) { scene.add(stuSol); scene.add(stuSol.target); }
     // quem projeta/recebe: os móveis (paredes/piso de fora)
@@ -878,7 +878,7 @@ function createViewerComposition3D() {
       stuAtualizaSombras(); stuRenderHQ(); stuUltRender = n; return;
     }
     // rede de segurança: algo mudou sem passar por evento (carga assíncrona)
-    if (n - stuUltRender > 2000) { stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; }
+    if (n - stuUltRender > 2000) { stuAtualizaSombras(); if (stuHqFeito) stuRenderHQ(); else renderer.render(scene, camera); stuUltRender = n; }
   }
   // OCLUSÃO DE AMBIENTE só no quadro parado (05/12, Matt: "melhorar quando o
   // mouse para, sem pesar"): SSAO (three r128, examples/js) escurece cantos,
@@ -920,6 +920,8 @@ function createViewerComposition3D() {
     if (!stuAO) {
       if (!THREE.SSAOPass || !THREE.FullScreenQuad) return null;
       const pass = new THREE.SSAOPass(scene, camera, w, h);
+      // profundidade de 16 bits fazia FAIXAS DIAGONAIS na parede (05/12) — 24/32 bits
+      try { pass.normalRenderTarget.depthTexture.type = THREE.UnsignedIntType; } catch (e) { /* fica 16 */ }
       // halo do LED e sombra de contato não entram na conta de canto/quina
       const ov = pass.overrideVisibility.bind(pass), rv = pass.restoreVisibility.bind(pass);
       let escondidos = [];
@@ -952,7 +954,7 @@ function createViewerComposition3D() {
       p.scene = scene; p.camera = camera;
       // distâncias do SSAO são em profundidade normalizada (near..far)
       const faixa = Math.max(0.1, (camera.far || 100) - (camera.near || 0.01));
-      p.kernelRadius = 0.12; p.minDistance = 0.001 / faixa; p.maxDistance = 0.3 / faixa;
+      p.kernelRadius = 0.12; p.minDistance = 0.006 / faixa; p.maxDistance = 0.3 / faixa;
       p.output = THREE.SSAOPass.OUTPUT.Blur; p.renderToScreen = true;
       p.render(renderer, null);
       renderer.setRenderTarget(null);
