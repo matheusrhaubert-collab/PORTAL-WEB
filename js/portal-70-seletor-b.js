@@ -226,7 +226,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     else if (/shaker/.test(n) && /(glass|vidro|vidrio)/.test(n)) k = 'shaker_glass';
     else if (/shaker/.test(n)) k = 'shaker_panel';
     else if (/(glass|vidro|vidrio)/.test(n) && /alum/.test(n)) k = 'glass_alu';
-    return k ? FOTO_BASE + k + '.jpg' : null;
+    return k ? FOTO_BASE + k + '.jpg?v=20261205b' : null;
   }
   function trocaFotos(raiz) {
     raiz.querySelectorAll('.po-proj-door-model-card:not(.po-proj-handle-card):not(.po-proj-drawer-model-card)').forEach((c) => {
