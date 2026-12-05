@@ -23,14 +23,13 @@
   window.__legnoSeletorB = true;
 
   const TXT = {
-    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: 'Seletor B (só admin)', all: 'Todas', pulls: 'Alças', edge: 'Borda', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
-    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: 'Selector B (admin only)', all: 'All', pulls: 'Pulls', edge: 'Edge', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
-    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: 'Selector B (solo admin)', all: 'Todos', pulls: 'Tiradores', edge: 'Borde', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
+    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: '', all: 'Todas', pulls: 'Alças', edge: 'Borda', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
+    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: '', all: 'All', pulls: 'Pulls', edge: 'Edge', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
+    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: '', all: 'Todos', pulls: 'Tiradores', edge: 'Borde', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
   };
   const t = (k) => { const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || (document.documentElement.lang || 'en').slice(0, 2); return (TXT[l] || TXT.en)[k] || TXT.en[k]; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ligado = () => {
-    if (window.LEGNO_IS_ADMIN !== true) return false;
     try { if (localStorage.getItem('legno_seletorb_off') === '1') return false; } catch (e) { /* sem storage */ }
     return true;
   };
@@ -354,7 +353,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     let primeiro = bs[0].el;
     while (primeiro.parentNode && primeiro.parentNode !== panel) primeiro = primeiro.parentNode;
     panel.insertBefore(rows, primeiro.parentNode === panel ? primeiro : panel.firstChild);
-    rows.innerHTML = `<h4>${esc(t('finish'))}<small>${esc(t('tag'))}</small></h4>` + bs.map((b) => linhaHtml(b, 'data-psb', aberto === b.key)).join('');
+    rows.innerHTML = `<h4>${esc(t('finish'))}</h4>` + bs.map((b) => linhaHtml(b, 'data-psb', aberto === b.key)).join('');
     panel.appendChild(cofre);
     bs.forEach((b) => cofre.appendChild(b.el));
     // o quadro "Cores" ficou vazio: some
@@ -495,7 +494,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     if (!itens.length) return;
     const rows = document.createElement('div');
     rows.className = 'psb-rows';
-    rows.innerHTML = `<h4>${esc(t('allMods'))}<small>${esc(t('tag'))}</small></h4>` + itens.map((b) => linhaHtml(b, 'data-psbt', String(abertoTodos || '').split('|')[0] === b.key)).join('');
+    rows.innerHTML = `<h4>${esc(t('allMods'))}</h4>` + itens.map((b) => linhaHtml(b, 'data-psbt', String(abertoTodos || '').split('|')[0] === b.key)).join('');
     const hint = panel.querySelector('#po-proj-config-empty-hint');
     if (hint && hint.parentNode === panel) hint.after(rows); else panel.prepend(rows);
     rows.addEventListener('click', (ev) => {

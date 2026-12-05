@@ -12,9 +12,9 @@
   if (window.__legnoVersaoEstudio) return;
   window.__legnoVersaoEstudio = true;
   const TXT = { pt: 'Versão estúdio', en: 'Studio version', es: 'Versión estudio' };
-  const DICA = { pt: 'Teste só admin: fundo, sombra de contato, luz de estúdio, linhas leves, desenha só quando precisa e mais nítido ao parar',
-    en: 'Admin-only test: studio background, contact shadows, studio light, light lines, renders only when needed, sharper when idle',
-    es: 'Prueba solo admin: fondo, sombra de contacto, luz de estudio, líneas suaves, dibuja solo cuando hace falta y más nítido al parar' };
+  const DICA = { pt: 'Fundo, sombra de contato, luz de estúdio, linhas leves, desenha só quando precisa e mais nítido ao parar',
+    en: 'Studio background, contact shadows, studio light, light lines, renders only when needed, sharper when idle',
+    es: 'Fondo, sombra de contacto, luz de estudio, líneas suaves, dibuja solo cuando hace falta y más nítido al parar' };
   const lang = () => ((window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en').slice(0, 2);
   const viewer = () => (typeof ViewerProjectEdit !== 'undefined' && ViewerProjectEdit && ViewerProjectEdit.setStudioMode) ? ViewerProjectEdit : null;
   const lembra = (v) => { try { if (v) localStorage.setItem('legno_estudio_on', '1'); else localStorage.removeItem('legno_estudio_on'); } catch (e) { /* sem storage */ } };
@@ -74,10 +74,7 @@
   }
   let ligadoUmaVez = false;
   function tenta() {
-    if (window.LEGNO_IS_ADMIN !== true || !viewer()) {
-      ['po-proj-estudio-btn', 'po-proj-estudio-led-btn'].forEach((id) => { const b = document.getElementById(id); if (b) b.parentNode.remove(); });
-      return;
-    }
+    if (!viewer()) return; // liberado pra todos os usuários (05/12)
     if (!botao()) return;
     if (!ligadoUmaVez && lembrado()) {
       ligadoUmaVez = true;

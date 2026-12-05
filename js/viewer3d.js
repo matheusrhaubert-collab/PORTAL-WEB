@@ -3804,6 +3804,55 @@ const Viewer3D = (function () {
       : new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), new THREE.MeshStandardMaterial({ color: 0xb8b8b8 }))),
   };
 
+  // ESTRUTURAS SEM SOMBRA + CONTORNO PRETO GROSSO (2026-12-05, Matt: "as
+  // estruturas NÃO têm sombras, só um contorno mais grosso e preto" — pra
+  // diferenciar do branco da parede). Cada peça maior (≥ 2 cm) ganha uma
+  // "casca" preta (BackSide) um pouco maior; no eixo Z ela começa 1 mm na
+  // frente do fundo da peça, então o contorno aparece mesmo com a placa
+  // colada na parede. userData.semSombra = a versão estúdio, o modo
+  // apresentação e a sombra de contato pulam (viewer3d_composition.js).
+  const ESTRUTURA_SHAPES = new Set(['decor_tomada', 'decor_interruptor', 'decor_campainha', 'decor_alarme',
+    'decor_exaustao', 'decor_ventilacao', 'decor_cano', 'decor_cano_saida']);
+  const ESTRUTURA_CONTORNO_M = 0.0035;
+  let estruturaContornoMat = null;
+  function estruturaSemSombraComContorno(g) {
+    if (!g) return g;
+    if (!estruturaContornoMat) estruturaContornoMat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide });
+    const meshes = [];
+    g.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    g.userData.semSombra = true;
+    const t = ESTRUTURA_CONTORNO_M;
+    meshes.forEach((o) => {
+      o.castShadow = false; o.receiveShadow = false; o.userData.semSombra = true;
+      const geo = o.geometry;
+      if (!geo) return;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox, sz = new THREE.Vector3(), c = new THREE.Vector3();
+      bb.getSize(sz); bb.getCenter(c);
+      if (Math.max(sz.x, sz.y, sz.z) < 0.02) return;
+      let reto = true; // peça sem giro até o grupo = eixo Z local = Z da parede
+      for (let p = o; p && p !== g; p = p.parent) if (p.quaternion && (Math.abs(p.quaternion.x) + Math.abs(p.quaternion.y) + Math.abs(p.quaternion.z)) > 1e-6) reto = false;
+      const k = (v) => (v > 1e-4 ? (v + 2 * t) / v : 1);
+      const casca = new THREE.Mesh(geo, estruturaContornoMat);
+      casca.scale.set(k(sz.x), k(sz.y), 1);
+      casca.position.x = c.x * (1 - casca.scale.x);
+      casca.position.y = c.y * (1 - casca.scale.y);
+      if (reto && sz.z > 1e-4) {
+        const sZ = (sz.z + t - 0.001) / sz.z;
+        casca.scale.z = sZ;
+        casca.position.z = (bb.min.z + 0.001) - sZ * bb.min.z;
+      } else {
+        casca.scale.z = k(sz.z);
+        casca.position.z = c.z * (1 - casca.scale.z);
+      }
+      casca.castShadow = false; casca.receiveShadow = false;
+      casca.userData.semSombra = true; casca.userData.estruturaContorno = true;
+      casca.raycast = function () {};
+      o.add(casca);
+    });
+    return g;
+  }
+
   function placePieceInBox(part, W, H, D, index, count, bounds, emitRaw) {
     const w = Math.max((part.width_mm || 0) / 1000, 0.002);
     const h = Math.max((part.height_mm || 0) / 1000, 0.002);
@@ -4103,6 +4152,7 @@ const Viewer3D = (function () {
       const y = offY + legH;
       const z = -D / 2 + fd / 2 + offZ;
       const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
+      if (ESTRUTURA_SHAPES.has(part.shape_type)) estruturaSemSombraComContorno(decorContent);
       if (rotYDeg) decorContent.rotation.y = rotYDeg * Math.PI / 180;
       // Abertura (2026-08-27, Matt: "a lixeira e como uma gaveta e preciso
       // colocar um aabertura de gaveta nela. assim como na frente de gaveta

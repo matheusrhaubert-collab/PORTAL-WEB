@@ -323,7 +323,19 @@
       s: { pt: 'Salve uma composição e reuse em outro projeto, esticando as medidas.', en: 'Save a composition and reuse it in another project, stretching the sizes.', es: 'Guarda una composición y reutilízala en otro proyecto, estirando las medidas.' } },
     { nome: 'pedido', dur: '2:07',
       t: { pt: 'Do projeto à coleta', en: 'From project to pickup', es: 'Del proyecto a la recogida' },
-      s: { pt: 'Enviar pra fábrica, termos, invoice, pagamento, produção, embalagem e coleta.', en: 'Send to factory, terms, invoice, payment, production, packing and pickup.', es: 'Enviar a la fábrica, términos, factura, pago, producción, embalaje y recogida.' } }
+      s: { pt: 'Enviar pra fábrica, termos, invoice, pagamento, produção, embalagem e coleta.', en: 'Send to factory, terms, invoice, payment, production, packing and pickup.', es: 'Enviar a la fábrica, términos, factura, pago, producción, embalaje y recogida.' } },
+    { nome: 'paredes', dur: '2:11',
+      t: { pt: 'Paredes, piso e estruturas', en: 'Walls, floor and structures', es: 'Paredes, piso y estructuras' },
+      s: { pt: 'Planta, portas e janelas, parede solta, parede inclinada, piso e tomadas/canos.', en: 'Floor plan, doors and windows, free wall, sloped wall, floor and outlets/pipes.', es: 'Planta, puertas y ventanas, pared suelta, pared inclinada, piso y enchufes/caños.' } },
+    { nome: 'modelos', dur: '0:35',
+      t: { pt: 'Escolha de modelos e cores', en: 'Choosing models and colors', es: 'Elegir modelos y colores' },
+      s: { pt: 'O painel da direita: porta, gaveta, puxador e cores, num módulo ou em todos.', en: 'The right panel: door, drawer, handle and colors, on one cabinet or all.', es: 'El panel derecho: puerta, cajón, tirador y colores, en un módulo o en todos.' } },
+    { nome: 'estudio', dur: '0:28',
+      t: { pt: 'Versão estúdio e LED', en: 'Studio mode and LED', es: 'Modo estudio y LED' },
+      s: { pt: 'Visual mais bonito no 3D; com o mouse parado fica ainda melhor.', en: 'A nicer 3D look; it gets even better when the mouse is still.', es: 'Un 3D más bonito; con el mouse quieto queda aún mejor.' } },
+    { nome: 'reportar', dur: '0:36',
+      t: { pt: 'Reportar problema ou sugestão', en: 'Report a problem or suggestion', es: 'Reportar problema o sugerencia' },
+      s: { pt: 'Mande print ou vídeo, acompanhe o número e a resposta da fábrica.', en: 'Send a screenshot or video, track the number and the factory reply.', es: 'Envíe captura o video, siga el número y la respuesta de la fábrica.' } }
   ];
   const VT = {
     pt: { tit: 'Vídeos tutoriais', sub: 'Escolha o que você quer assistir.', fechar: 'Fechar' },

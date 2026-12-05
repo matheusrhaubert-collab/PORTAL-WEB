@@ -406,8 +406,9 @@ function createViewerComposition3D() {
         if (o.isMesh) {
           const proxy = o.userData && o.userData.isHitboxProxy;
           const invisivel = o.material && !Array.isArray(o.material) && o.material.transparent && o.material.opacity < 0.05;
-          o.castShadow = !ehAmbiente && !proxy && !invisivel;
-          o.receiveShadow = !proxy;
+          const semS = !!(o.userData && o.userData.semSombra); // estrutura (tomada, cano…) não tem sombra
+          o.castShadow = !ehAmbiente && !proxy && !invisivel && !semS;
+          o.receiveShadow = !proxy && !semS;
           (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
             if (!m) return;
             // o ambiente de estúdio é forte: só reflexo/preenchimento, a luz
@@ -523,6 +524,8 @@ function createViewerComposition3D() {
     const tex = stuTex();
     currentGroups.forEach((g) => {
       if (!g || (g.userData && g.userData.legnoLayer === 'paredes')) return;
+      let semS = false; g.traverse((o) => { if (o.userData && o.userData.semSombra) semS = true; });
+      if (semS) return; // estrutura (tomada, ventilação…) não tem sombra de contato
       const b = stuCaixaLocal(g);
       if (!b) return;
       const w = b.max.x - b.min.x, h = b.max.y - b.min.y, d = b.max.z - b.min.z;
@@ -603,7 +606,7 @@ function createViewerComposition3D() {
     currentGroups.forEach((g) => {
       if (!g || (g.userData && g.userData.legnoLayer === 'paredes')) return;
       g.traverse((o) => {
-        if (!o.isMesh || o.userData.isHitboxProxy || o.userData.__stuSombra || o.userData.stuLedHalo) return;
+        if (!o.isMesh || o.userData.isHitboxProxy || o.userData.__stuSombra || o.userData.stuLedHalo || o.userData.semSombra) return;
         const mat = o.material;
         if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity < 0.05) return;
         o.castShadow = true; o.receiveShadow = true; o.userData.__stuSol = true;
@@ -934,7 +937,7 @@ function createViewerComposition3D() {
       let escondidos = [];
       pass.overrideVisibility = function () {
         ov(); escondidos = [];
-        pass.scene.traverse((o) => { if (o.visible && o.userData && (o.userData.stuLedHalo || o.userData.__stuSombra || o.isSprite)) { escondidos.push(o); o.visible = false; } });
+        pass.scene.traverse((o) => { if (o.visible && o.userData && (o.userData.stuLedHalo || o.userData.__stuSombra || o.userData.semSombra || o.isSprite)) { escondidos.push(o); o.visible = false; } });
       };
       pass.restoreVisibility = function () { rv(); escondidos.forEach((o) => { o.visible = true; }); escondidos = []; };
       const mat = new THREE.ShaderMaterial({
