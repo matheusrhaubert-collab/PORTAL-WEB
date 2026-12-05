@@ -585,7 +585,7 @@ function createViewerComposition3D() {
   // máx. STU_LED_MAX no projeto), dividindo a força — a luz sai da fita toda.
   const STU_LED_MAX = 16;
   let stuLedOn = false, stuLedLuzes = [], stuLedGrupos = null;
-  function stuLedTira() { stuLedLuzes.forEach((l) => { if (l.parent) l.parent.remove(l); }); stuLedLuzes = []; stuLedGrupos = null; }
+  function stuLedTira() { if (typeof stuLedAcende === 'function') stuLedAcende(false); stuLedLuzes.forEach((l) => { if (l.parent) l.parent.remove(l); if (l.userData && l.userData.stuLedHalo) { l.geometry.dispose(); l.material.dispose(); } }); stuLedLuzes = []; stuLedGrupos = null; }
   function stuLedMonta() {
     stuLedTira();
     stuLedGrupos = currentGroups;
@@ -617,9 +617,47 @@ function createViewerComposition3D() {
       l.userData.stuLedForca = STU_LED_FORCA;
       scene.add(l);
       stuLedLuzes.push(l);
+      // brilho junto da fita (05/12, Matt: "bem forte onde ele tá, raio curto"):
+      // halo aditivo deitado na própria peça, quente no meio e sumindo rápido
+      const meio = ['x', 'y', 'z'].find((k) => k !== it.longo && !it.n[k]);
+      const hx = new THREE.Vector3(); hx[it.longo] = 1;
+      const hy = new THREE.Vector3(); hy[meio] = 1;
+      const hz = new THREE.Vector3().crossVectors(hx, hy);
+      if (hz.dot(it.n) < 0) hy.negate();
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(it.comp + 0.12, STU_LED_HALO_M), new THREE.MeshBasicMaterial({
+        map: stuLedHaloTex(), color: 0xffcf8f, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
+      }));
+      halo.position.copy(it.centro).addScaledVector(it.n, 0.0015 - 0.04);
+      halo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(hx, hy, new THREE.Vector3().crossVectors(hx, hy)));
+      halo.raycast = () => {};
+      halo.renderOrder = 5;
+      halo.userData.stuLedHalo = true;
+      scene.add(halo);
+      stuLedLuzes.push(halo);
     });
   }
-  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 45;
+  const STU_LED_HALO_M = 0.34, STU_LED_HALO_OPAC = 0.95, STU_LED_ESCURECE = 0.55;
+  let stuLedHaloTx = null;
+  function stuLedHaloTex() {
+    if (stuLedHaloTx) return stuLedHaloTx;
+    const W = 64, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H);
+    for (let j = 0; j < H; j++) {
+      const v = Math.abs(j / (H - 1) - 0.5) * 2;                 // 0 no meio (fita) .. 1 na borda
+      const fv = Math.exp(-v * 7) * 0.85 + Math.exp(-v * 22) * 0.6; // núcleo forte + cauda curta
+      for (let i = 0; i < W; i++) {
+        const u = Math.abs(i / (W - 1) - 0.5) * 2;
+        const fu = u < 0.86 ? 1 : Math.max(0, 1 - (u - 0.86) / 0.14);
+        const a = Math.min(1, fv * fu), k = (j * W + i) * 4;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(a * 255); img.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    stuLedHaloTx = new THREE.CanvasTexture(cv);
+    return stuLedHaloTx;
+  }
+  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 22;
   function stuLedLibOk() { return !!(THREE.RectAreaLightUniformsLib && THREE.UniformsLib && THREE.UniformsLib.LTC_FLOAT_1); }
   function stuLedCarregaLib() {
     if (stuLedLibOk()) return Promise.resolve();
@@ -633,7 +671,23 @@ function createViewerComposition3D() {
     });
     return window.__legnoRectLib;
   }
-  function stuLedAcende(on) { stuLedLuzes.forEach((l) => { l.intensity = on ? l.userData.stuLedForca : 0; }); }
+  let stuLedEscuro = null;
+  function stuLedAcende(on) {
+    stuLedLuzes.forEach((l) => {
+      if (l.userData.stuLedHalo) l.material.opacity = on ? STU_LED_HALO_OPAC : 0;
+      else l.intensity = on ? l.userData.stuLedForca : 0;
+    });
+    // com o LED aceso a cena escurece um pouco, pra o LED aparecer (contraste)
+    const liga = on && stuLedLuzes.length > 0;
+    if (liga && !stuLedEscuro) {
+      stuLedEscuro = [];
+      scene.traverse((o) => { if (o.isLight && !o.isRectAreaLight) { stuLedEscuro.push([o, o.intensity]); o.intensity *= STU_LED_ESCURECE; } });
+      if (scene.environment) { stuLedEscuro.push(['env']); scene.traverse((o) => { if (o.material && o.material.envMapIntensity !== undefined && !o.userData.stuLedHalo) { stuLedEscuro.push([o.material, o.material.envMapIntensity, 1]); o.material.envMapIntensity *= STU_LED_ESCURECE; } }); }
+    } else if (!liga && stuLedEscuro) {
+      stuLedEscuro.forEach((x) => { if (x[0] === 'env') return; if (x[2]) x[0].envMapIntensity = x[1]; else x[0].intensity = x[1]; });
+      stuLedEscuro = null;
+    }
+  }
   function setStudioLed(on) {
     stuLedOn = !!on;
     if (stuOn) { stuLedMonta(); stuMarca(); }
