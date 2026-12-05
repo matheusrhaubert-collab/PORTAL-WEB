@@ -23,9 +23,9 @@
   window.__legnoSeletorB = true;
 
   const TXT = {
-    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: 'Seletor B (só admin)', all: 'Todas', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', allMods: 'Em todos os módulos' },
-    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: 'Selector B (admin only)', all: 'All', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', allMods: 'On all cabinets' },
-    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: 'Selector B (solo admin)', all: 'Todos', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', allMods: 'En todos los módulos' }
+    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: 'Seletor B (só admin)', all: 'Todas', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
+    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: 'Selector B (admin only)', all: 'All', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
+    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: 'Selector B (solo admin)', all: 'Todos', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
   };
   const t = (k) => { const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || (document.documentElement.lang || 'en').slice(0, 2); return (TXT[l] || TXT.en)[k] || TXT.en[k]; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,6 +68,7 @@
 .psb-tx small{font-size:12.5px;color:#6b645b}
 .psb-tx strong{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .psb-go{font-size:13px;font-weight:600;color:#8a6a3b;white-space:nowrap}
+.psb-fixo{cursor:default}.psb-fixo .psb-go-fixo{color:#9a958d;font-weight:500;font-size:12px}
 .psb-cofre{display:none}
 .psb-fly{position:fixed;z-index:1200;background:#fff;color:#1d1b18;border-radius:16px;box-shadow:0 14px 44px rgba(40,30,15,.26);display:flex;flex-direction:column;overflow:hidden}
 .psb-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f0ece6}
@@ -153,6 +154,19 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     } catch (e) { /* sem storage: fica como está */ }
   }
 
+  // Cabide (Rod) é item comprado, só existe preto (05/12, Matt): linha fixa,
+  // sem "Trocar", nos dois modos.
+  const ROD_RE = /\brod\b|cabide|perchero|var[aã]o/i;
+  function ehRod(nome) { return ROD_RE.test(String(nome || '')); }
+  const THUMB_PRETO = '<span style="display:block;width:100%;height:100%;border-radius:8px;background:#1f1f1f"></span>';
+  function linhaHtml(b, attr, on) {
+    if (b.fixo) return `<div class="psb-row psb-fixo"><span class="psb-th">${THUMB_PRETO}</span><span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(t('black'))}</strong></span><span class="psb-go psb-go-fixo">${esc(t('fixed'))}</span></div>`;
+    return `<button type="button" class="psb-row${on ? ' on' : ''}" ${attr}="${esc(b.key)}" aria-expanded="${on}">
+        <span class="psb-th">${b.thumb}</span>
+        <span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(b.value)}</strong></span>
+        <span class="psb-go">${esc(t('change'))}</span></button>`;
+  }
+
   // Lê os blocos que o painel do módulo acabou de desenhar.
   function blocos(panel) {
     const out = [];
@@ -173,7 +187,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
       cores.querySelectorAll('.po-proj-color-role-group').forEach((g, i) => {
         const sel = g.querySelector('.po-proj-color-swatch.selected');
         const lab = (g.querySelector('label') || {}).textContent || '';
-        out.push({ key: 'cor:' + i + ':' + lab, el: g, label: lab, value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel), cor: true });
+        out.push({ key: 'cor:' + i + ':' + lab, el: g, label: lab, value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel), cor: true, fixo: ehRod(lab) });
       });
     }
     return out;
@@ -266,11 +280,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     let primeiro = bs[0].el;
     while (primeiro.parentNode && primeiro.parentNode !== panel) primeiro = primeiro.parentNode;
     panel.insertBefore(rows, primeiro.parentNode === panel ? primeiro : panel.firstChild);
-    rows.innerHTML = `<h4>${esc(t('finish'))}<small>${esc(t('tag'))}</small></h4>` + bs.map((b) =>
-      `<button type="button" class="psb-row${aberto === b.key ? ' on' : ''}" data-psb="${esc(b.key)}" aria-expanded="${aberto === b.key}">
-        <span class="psb-th">${b.thumb}</span>
-        <span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(b.value)}</strong></span>
-        <span class="psb-go">${esc(t('change'))}</span></button>`).join('');
+    rows.innerHTML = `<h4>${esc(t('finish'))}<small>${esc(t('tag'))}</small></h4>` + bs.map((b) => linhaHtml(b, 'data-psb', aberto === b.key)).join('');
     panel.appendChild(cofre);
     bs.forEach((b) => cofre.appendChild(b.el));
     // o quadro "Cores" ficou vazio: some
@@ -384,16 +394,12 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     groups.forEach((g) => {
       const cc = corComum(g);
       const nome = (g.roleName && window.I18n && I18n.role) ? I18n.role(g.roleName) : (g.roleName || '');
-      itens.push({ key: 'tc:' + g.roleId, grupo: g, comum: cc.comum, label: nome, value: cc.comum ? cc.comum.name : (cc.misto ? t('mixed') : t('none')), thumb: thumbCor(cc.comum || cc.primeira) });
+      itens.push({ fixo: ehRod(g.roleName) || ehRod(nome), key: 'tc:' + g.roleId, grupo: g, comum: cc.comum, label: nome, value: cc.comum ? cc.comum.name : (cc.misto ? t('mixed') : t('none')), thumb: thumbCor(cc.comum || cc.primeira) });
     });
     if (!itens.length) return;
     const rows = document.createElement('div');
     rows.className = 'psb-rows';
-    rows.innerHTML = `<h4>${esc(t('allMods'))}<small>${esc(t('tag'))}</small></h4>` + itens.map((b) =>
-      `<button type="button" class="psb-row${abertoTodos === b.key ? ' on' : ''}" data-psbt="${esc(b.key)}" aria-expanded="${abertoTodos === b.key}">
-        <span class="psb-th">${b.thumb}</span>
-        <span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(b.value)}</strong></span>
-        <span class="psb-go">${esc(t('change'))}</span></button>`).join('');
+    rows.innerHTML = `<h4>${esc(t('allMods'))}<small>${esc(t('tag'))}</small></h4>` + itens.map((b) => linhaHtml(b, 'data-psbt', abertoTodos === b.key)).join('');
     const hint = panel.querySelector('#po-proj-config-empty-hint');
     if (hint && hint.parentNode === panel) hint.after(rows); else panel.prepend(rows);
     rows.addEventListener('click', (ev) => {

@@ -597,11 +597,12 @@ function createViewerComposition3D() {
       f.updateMatrixWorld(true);
       caixa.setFromObject(f); caixa.getCenter(cFita); caixa.getSize(tam);
       const peca = f.parent;
-      if (peca) { caixa.setFromObject(peca); caixa.getCenter(cPeca); } else cPeca.copy(cFita);
+      let bxPeca = null;
+      if (peca) { caixa.setFromObject(peca); caixa.getCenter(cPeca); bxPeca = caixa.clone(); } else cPeca.copy(cFita);
       const eixos = ['x', 'y', 'z'].sort((a, b) => tam[a] - tam[b]);   // [mais fino, meio, comprimento]
       const fino = eixos[0], longo = eixos[2];
       const n = new THREE.Vector3(); n[fino] = Math.sign(cFita[fino] - cPeca[fino]) || -1;
-      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n };
+      return { centro: cFita.clone().addScaledVector(n, 0.04), longo, comp: tam[longo], n, bxPeca };
     }).sort((a, b) => b.comp - a.comp);
     // 05/12 (Matt: "o LED deve ser inteiro, não pontos"): UMA luz retangular
     // (RectAreaLight) do comprimento da fita = luz contínua, como LED COB.
@@ -624,7 +625,24 @@ function createViewerComposition3D() {
       const hy = new THREE.Vector3(); hy[meio] = 1;
       const hz = new THREE.Vector3().crossVectors(hx, hy);
       if (hz.dot(it.n) < 0) hy.negate();
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(it.comp + 0.12, STU_LED_HALO_M), new THREE.MeshBasicMaterial({
+      // halo cortado na borda da peça (não passa por cima da lateral/topo)
+      const c0 = it.centro, bx = it.bxPeca;
+      const L = it.comp + 0.12, H = STU_LED_HALO_M;
+      let u0 = c0[it.longo] - L / 2, u1 = c0[it.longo] + L / 2, v0 = c0[meio] - H / 2, v1 = c0[meio] + H / 2;
+      if (bx) { u0 = Math.max(u0, bx.min[it.longo]); u1 = Math.min(u1, bx.max[it.longo]); v0 = Math.max(v0, bx.min[meio]); v1 = Math.min(v1, bx.max[meio]); }
+      if (u1 - u0 < 0.01 || v1 - v0 < 0.005) return;
+      const uvU = (x) => (x - (c0[it.longo] - L / 2)) / L, uvV = (y) => (y - (c0[meio] - H / 2)) / H;
+      const sv = hy[meio] < 0 ? -1 : 1;   // hy pode estar invertido
+      const pos = [], uv = [];
+      [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].forEach(([uu, vv]) => {
+        pos.push(uu - c0[it.longo], (vv - c0[meio]) * sv, 0);
+        uv.push(uvU(uu), uvV(vv));
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(sv > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
+      const halo = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
         map: stuLedHaloTex(), color: 0xffcf8f, transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
       }));
@@ -637,7 +655,7 @@ function createViewerComposition3D() {
       stuLedLuzes.push(halo);
     });
   }
-  const STU_LED_HALO_M = 0.34, STU_LED_HALO_OPAC = 0.95, STU_LED_ESCURECE = 0.55;
+  const STU_LED_HALO_M = 0.30, STU_LED_HALO_OPAC = 0.5, STU_LED_ESCURECE = 0.75;
   let stuLedHaloTx = null;
   function stuLedHaloTex() {
     if (stuLedHaloTx) return stuLedHaloTx;
@@ -657,7 +675,7 @@ function createViewerComposition3D() {
     stuLedHaloTx = new THREE.CanvasTexture(cv);
     return stuLedHaloTx;
   }
-  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 22;
+  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 14;
   function stuLedLibOk() { return !!(THREE.RectAreaLightUniformsLib && THREE.UniformsLib && THREE.UniformsLib.LTC_FLOAT_1); }
   function stuLedCarregaLib() {
     if (stuLedLibOk()) return Promise.resolve();
