@@ -25,6 +25,7 @@ APP.menu = [
     { hash: '#/perfis',             label: 'Perfis de acesso' },
     { hash: '#/financeiro',         label: 'Financeiro' },
     { hash: '#/dealers',            label: 'Dealers (teste)' },
+    { hash: '#/acessos',            label: 'Acessos do portal' },
     { hash: '#/eng/controladoria',  label: 'Controladoria' }
   ] },
 
@@ -311,6 +312,8 @@ APP.routes = [
   { re: /^#\/corte-ao-vivo$/,          load: CAV.load, render: CAV.render, nav: '#/corte-ao-vivo', after: CAV.after },
   { re: /^#\/corte-ao-vivo\/([^/]+)$/, load: CAV.load, render: CAV.render, nav: '#/corte-ao-vivo', after: CAV.after },
   /* Dealers (TESTE, 20/11, migrations 306-308) — solicitações, tax exemption, desconto, árvore e ficha. erp/js/screens-dealers.js */
+  /* Acessos do portal (04/12, migration 386) — erp/js/screens-acessos.js + ../js/acessos-catalogo.js */
+  { re: /^#\/acessos$/,         load: ACESSOS.load, render: ACESSOS.render, nav: '#/acessos', after: ACESSOS.after },
   { re: /^#\/dealers$/,          load: DEALERS.load, render: DEALERS.render, nav: '#/dealers', after: DEALERS.after },
   { re: /^#\/dealers\/([^/]+)$/, load: DEALERS.load, render: DEALERS.render, nav: '#/dealers', after: DEALERS.after },
   /* Apontar peças (18/11, migration 305) — peça a peça por lote, vai pro portal. erp/js/screens-apontar-pecas.js */
