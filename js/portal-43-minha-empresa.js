@@ -36,6 +36,7 @@
 // Carregado depois do portal-42.
 
 const ME_SO_ADMIN = false; // 23/11: LIBERADO pros dealers (Matt: "libera a central order e my company pros dealers")
+const PEDIR_DESCONTO = false; // 04/12: botão "Solicitar desconto" desligado pra todos (true religa)
 const DESCONTO_SO_FABRICA = true;   // 21/11: ligado (Matt: "trava o desconto pro lojista, só adm pode dar") — par da migration 309
 const ME_LOST_REASONS = ['price', 'lead_time', 'client_gave_up', 'competitor', 'not_european', 'test', 'duplicate', 'other'];   // 22/11: + 'not_european' e 'test' (Matt). lost_reason é texto livre no banco, sem check.
 const meState = { tab: 'painel', card: null, acc: null, tree: [], team: [], projects: [], orders: [], reqs: [], busy: false, msg: '', err: '', loaded: false, hasLost: true };
@@ -483,13 +484,14 @@ function meViewMargins() {
   // desconto de fábrica (só leitura + solicitar): só pra quem TEM empresa
   if (meState.card) h += '<div class="me-card"><h4>' + mEsc(mT('disc_title')) + '</h4>'
     + '<p class="me-big">' + Number(a ? a.factory_discount_pct : 0) + '% <span class="hint">' + mEsc(mT('disc_by')) + '</span></p>';
-  if (pend) h += '<p class="me-warn">' + mEsc(mT('disc_pending', { p: Number(pend.requested_pct), d: mDate(pend.created_at) })) + '</p>';
-  if (manda && a && a.status === 'active') {
+  if (PEDIR_DESCONTO && pend) h += '<p class="me-warn">' + mEsc(mT('disc_pending', { p: Number(pend.requested_pct), d: mDate(pend.created_at) })) + '</p>';
+  // 04/12 (Matt: "pode tirar de todos por enquanto, fiz diferente"): sem "Solicitar desconto" (PEDIR_DESCONTO = false)
+  if (PEDIR_DESCONTO && manda && a && a.status === 'active') {
     h += '<div class="me-form"><input type="number" id="me-disc-pct" min="0" max="100" step="0.5" placeholder="' + mEsc(mT('disc_want')) + '">'
       + '<input type="text" id="me-disc-why" class="grow" placeholder="' + mEsc(mT('disc_reason')) + '" autocomplete="off">'
       + '<button type="button" data-a="pedir"' + (meState.busy ? ' disabled' : '') + '>' + mEsc(mT(pend ? 'disc_send' : 'disc_ask')) + '</button></div>';
   }
-  if (hist.length) h += '<p class="hint">' + mEsc(mT('disc_hist')) + ': ' + hist.map((r) => Number(r.requested_pct) + '% — ' + mEsc(mT('ds_' + r.status)) + (r.status === 'approved' && r.decided_pct != null ? ' (' + Number(r.decided_pct) + '%)' : '') + (r.decision_note ? ' “' + mEsc(r.decision_note) + '”' : '') + ' · ' + mEsc(mDate(r.created_at))).join('; ') + '</p>';
+  if (PEDIR_DESCONTO && hist.length) h += '<p class="hint">' + mEsc(mT('disc_hist')) + ': ' + hist.map((r) => Number(r.requested_pct) + '% — ' + mEsc(mT('ds_' + r.status)) + (r.status === 'approved' && r.decided_pct != null ? ' (' + Number(r.decided_pct) + '%)' : '') + (r.decision_note ? ' “' + mEsc(r.decision_note) + '”' : '') + ' · ' + mEsc(mDate(r.created_at))).join('; ') + '</p>';
   if (meState.card) h += '</div>';
   const temMargens = meTemMargens();
   if (temMargens) {
@@ -758,7 +760,7 @@ async function meRefreshButton() {
       const inp = document.getElementById('po-margins-discount-input');
       if (inp && !inp.readOnly) {
         // enquanto o Minha empresa é só admin, o dealer não tem o "Solicitar desconto": manda falar com a Legno
-        const aviso = mT(ME_SO_ADMIN ? 'disc_readonly_c' : 'disc_readonly');
+        const aviso = mT(ME_SO_ADMIN || !PEDIR_DESCONTO ? 'disc_readonly_c' : 'disc_readonly');
         inp.readOnly = true; inp.style.background = '#f1efe9'; inp.title = aviso;
         const lab = inp.closest('label');
         if (lab) lab.insertAdjacentHTML('afterend', '<p class="po-money-sub">' + mEsc(aviso) + '</p>');

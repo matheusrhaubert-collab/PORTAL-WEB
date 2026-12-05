@@ -10,7 +10,7 @@
 // resultado entra na MESMA grade de fotos realistas do projeto.
 // De propósito NÃO atualiza user_projects.ai_preview_url (que é a base do
 // "Render com IA" da galeria): uma foto decorada não pode virar base de outra
-// geração. Só administrador por enquanto (PROJECT_ADMIN_ONLY_BUTTON_IDS,
+// geração. 04/12: admin + dealer + vendedor (PROJECT_TEAM_BUTTON_IDS,
 // portal-11). Decisões do Matt: base = render realista; briefing = só texto
 // livre; acesso = só admin primeiro.
 // =============================================================================

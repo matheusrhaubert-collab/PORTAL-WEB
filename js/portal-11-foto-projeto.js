@@ -2299,10 +2299,13 @@ async function runProjectPhotoBuild() {
 // devolver o id à lista de admin.
 const PROJECT_AI_BUTTON_IDS = ['po-proj-photo-open-btn', 'po-proj-pdf-open-btn', 'po-proj-import2020-open-btn', 'po-proj-importpromob-open-btn', 'po-proj-ai-walls-btn', 'po-proj-ai-edit-btn'];
 // 22/10, Matt: mapa de calor liberado pra TODOS os usuários (mora no Budget).
-const PROJECT_ADMIN_ONLY_BUTTON_IDS = ['po-proj-teach-btn', 'po-proj-decor-render-btn']; // Ensinar a IA (01/11); Render decorado (04/11, ver portal-36)
+const PROJECT_ADMIN_ONLY_BUTTON_IDS = ['po-proj-teach-btn']; // Ensinar a IA (01/11)
+// 04/12 (Matt: "pode liberar pra vendedor e dealer"): Render decorado (portal-36) = admin + dealer + vendedor (não o usuário comum)
+const PROJECT_TEAM_BUTTON_IDS = ['po-proj-decor-render-btn'];
 async function refreshProjectAdminOnlyButtons() {
   let isAdmin = false;
   let isDealerRole = false;
+  let isSellerRole = false;
   try {
     const { data: session } = await supabaseClient.auth.getSession();
     if (session && session.session) {
@@ -2315,16 +2318,22 @@ async function refreshProjectAdminOnlyButtons() {
         if (uid) {
           const { data: prof } = await supabaseClient.from('user_profiles').select('role').eq('user_id', uid).maybeSingle();
           isDealerRole = !!prof && prof.role === 'lojista';
+          isSellerRole = !!prof && prof.role === 'vendedor';
         }
       }
     }
   } catch (e) {
     isAdmin = false;
     isDealerRole = false;
+    isSellerRole = false;
   }
   PROJECT_AI_BUTTON_IDS.forEach((id) => {
     const btn = document.getElementById(id);
     if (btn) btn.style.display = (isAdmin || isDealerRole) ? '' : 'none';
+  });
+  PROJECT_TEAM_BUTTON_IDS.forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.style.display = (isAdmin || isDealerRole || isSellerRole) ? '' : 'none';
   });
   PROJECT_ADMIN_ONLY_BUTTON_IDS.forEach((id) => {
     const btn = document.getElementById(id);

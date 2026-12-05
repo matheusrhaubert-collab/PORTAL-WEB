@@ -1,3 +1,3 @@
-﻿data: 2026-12-04 23:58:39
-cache: 202612042358
+﻿data: 2026-12-05 00:16:32
+cache: 202612050016
 mensagem: videos tutoriais com narracao (voz da SAHRA) + video do pedido; dealer gera a invoice da pasta
