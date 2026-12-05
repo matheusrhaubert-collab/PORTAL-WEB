@@ -57,6 +57,7 @@
 .psb-th>svg{width:80%!important;height:80%!important}
 .psb-th>img:not(.psb-foto),.psb-th>span[style*="background"]{width:100%!important;height:100%!important;object-fit:cover}
 .psb-th>img.psb-foto{width:100%!important;height:100%!important;object-fit:contain!important}
+.psb-row[data-psb="drawer"] .psb-th>*,.psb-row[data-psbt="drawer"] .psb-th>*{width:86%!important;height:86%!important;object-fit:contain!important}
 .psb-th .po-proj-handle-foto{display:flex!important;align-items:center;justify-content:center;width:100%;height:100%}
 .psb-th .po-proj-handle-foto img{width:100%!important;height:100%!important;object-fit:contain!important;border-radius:0!important}
 .psb-th .po-proj-handle-foto svg{width:80%!important;height:80%!important}
