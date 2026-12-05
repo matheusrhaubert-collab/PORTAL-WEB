@@ -2019,6 +2019,9 @@
       'wall_editor.thickness': 'Espessura', 'wall_editor.inside': 'Medida interna', 'wall_editor.outside': 'Medida externa',
       'wall_editor.title': 'Ajustar paredes',
       'wall_editor.wall_height': 'Altura desta parede',
+      'wall_editor.floor_front': 'Piso na frente',
+      'wall_editor.floor_auto': 'auto',
+      'wall_editor.floor_front_hint': 'Até onde vai o piso na frente desta parede. Vazio = automático. Também dá pra arrastar a bolinha marrom no desenho.',
       // ---- Gerador de projeto por IA (2026-08-18) ----
       'project_ai.auto_adjustments_prefix': 'Ajustes automáticos: ',
       'project_ai.ceiling_label': 'Pé direito: {{size}}',
@@ -4544,6 +4547,9 @@
       'wall_editor.thickness': 'Thickness', 'wall_editor.inside': 'Inside length', 'wall_editor.outside': 'Outside length',
       'wall_editor.title': 'Edit walls',
       'wall_editor.wall_height': 'Height of this wall',
+      'wall_editor.floor_front': 'Floor in front',
+      'wall_editor.floor_auto': 'auto',
+      'wall_editor.floor_front_hint': 'How far the floor goes in front of this wall. Empty = automatic. You can also drag the brown dot on the drawing.',
       // ---- Gerador de projeto por IA (2026-08-18) ----
       'project_ai.auto_adjustments_prefix': 'Automatic adjustments: ',
       'project_ai.ceiling_label': 'Ceiling height: {{size}}',
@@ -7069,6 +7075,9 @@
       'wall_editor.thickness': 'Espesor', 'wall_editor.inside': 'Medida interior', 'wall_editor.outside': 'Medida exterior',
       'wall_editor.title': 'Ajustar paredes',
       'wall_editor.wall_height': 'Altura de esta pared',
+      'wall_editor.floor_front': 'Piso al frente',
+      'wall_editor.floor_auto': 'auto',
+      'wall_editor.floor_front_hint': 'Hasta dónde llega el piso frente a esta pared. Vacío = automático. También puedes arrastrar el punto marrón en el dibujo.',
       // ---- Gerador de projeto por IA (2026-08-18) ----
       'project_ai.auto_adjustments_prefix': 'Ajustes automáticos: ',
       'project_ai.ceiling_label': 'Altura libre: {{size}}',

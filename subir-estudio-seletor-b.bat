@@ -7,4 +7,4 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-call subir.bat "Seletor B e Versao estudio no 3D (so admin)"
+call subir.bat "Seletor B (modulo e todos), Versao estudio (so admin), piso na frente da parede"

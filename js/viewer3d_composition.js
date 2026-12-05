@@ -2024,6 +2024,37 @@ function createViewerComposition3D() {
       lastFloorRectM = { x0: fx0, x1: fx1, z0: fz0, z1: fz1 };
       group.add(makeFloorSurface(fx0, fx1, fz0, fz1));
       group.add(makeFloorGrid(fx0, fx1, fz0, fz1));
+      // PISO NA FRENTE (05/12, Matt: "não consigo colocar o piso pra frente
+      // dessa parede"): parede com medida própria (editor de paredes) ganha uma
+      // faixa de piso a mais, da face dela até pisoM pro lado de DENTRO que o
+      // editor mostra (pisoDir). Fica 0,6 mm acima e com polygonOffset pra não
+      // brigar com o piso principal onde os dois se cruzam. O retângulo usado
+      // pra travar ilha (lastFloorRectM) cresce junto.
+      (segments || []).forEach((seg) => {
+        const d = Number(seg.pisoM) || 0;
+        const pd = seg.pisoDir;
+        if (d <= 0.01 || !pd || !(Number(pd.x) || Number(pd.z))) return;
+        const L = Number(seg.widthM) || 0;
+        if (L <= 0.01) return;
+        const ax = seg.alongDir.x, az = seg.alongDir.z;
+        const cx = seg.originX + ax * L / 2 + pd.x * d / 2;
+        const cz = seg.originZ + az * L / 2 + pd.z * d / 2;
+        const ext = makeFloorSurface(-L / 2, L / 2, -d / 2, d / 2);
+        ext.rotation.order = 'YXZ';
+        ext.rotation.y = -Math.atan2(az, ax);
+        ext.position.set(cx, 0.0006, cz);
+        (Array.isArray(ext.material) ? ext.material : [ext.material]).forEach((m, k, arr) => {
+          if (!m) return;
+          const mc = m.clone(); mc.polygonOffset = true; mc.polygonOffsetFactor = -1; mc.polygonOffsetUnits = -1;
+          if (Array.isArray(ext.material)) arr[k] = mc; else ext.material = mc;
+        });
+        group.add(ext);
+        [[0, 0], [L, 0], [0, d], [L, d]].forEach(([u, v]) => {
+          const px = seg.originX + ax * u + pd.x * v, pz = seg.originZ + az * u + pd.z * v;
+          lastFloorRectM.x0 = Math.min(lastFloorRectM.x0, px); lastFloorRectM.x1 = Math.max(lastFloorRectM.x1, px);
+          lastFloorRectM.z0 = Math.min(lastFloorRectM.z0, pz); lastFloorRectM.z1 = Math.max(lastFloorRectM.z1, pz);
+        });
+      });
     }
 
     // Ponta 0 ou 1 de um segmento, em mundo — usada pelo teste de canto
@@ -2601,6 +2632,9 @@ function createViewerComposition3D() {
         // ceilingMm por parede, mas o 3D usava o pé-direito do ambiente pra
         // todas. null = segue o ambiente.
         ceilingM: wall.ceilingMm > 0 ? wall.ceilingMm / 1000 : null,
+        // piso na frente desta parede (05/12) — ver PISO NA FRENTE em buildRoomEnvironmentMultiWall
+        pisoM: wall.pisoMm > 0 ? wall.pisoMm / 1000 : null,
+        pisoDir: wall.pisoDir || null,
         // textura própria da parede (29/11, portal-65)
         tex: wall.tex || null
       }));

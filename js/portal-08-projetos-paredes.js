@@ -4116,6 +4116,9 @@ function projectWallSegmentGeometry(seg, idx) {
     segmentId: seg.id,
     thicknessMm: Number(seg.thicknessMm) || PROJECT_WALL_THICKNESS_MM,
     ceilingMm: seg.ceilingMm || null,
+    // Piso na frente desta parede (05/12, editor de paredes): mm + lado de dentro
+    pisoMm: Number(seg.pisoMm) > 0 ? Number(seg.pisoMm) : null,
+    pisoDir: (seg.pisoDir && isFinite(Number(seg.pisoDir.x)) && isFinite(Number(seg.pisoDir.z))) ? { x: Number(seg.pisoDir.x), z: Number(seg.pisoDir.z) } : null,
     // Textura própria da parede (29/11, Minhas texturas — portal-65). Só visual.
     tex: (typeof projectWallTexDe === 'function') ? projectWallTexDe(seg, idx) : null,
     // Só de visualização — ver alternaOculta no wall-editor.js. A parede
