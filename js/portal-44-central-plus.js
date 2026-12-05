@@ -1124,6 +1124,58 @@ function cxFolderPackHtml(itens) {
   try { if (typeof mpT === 'function') { const v = mpT('pr_packing'); if (v && v !== 'mp.pr_packing') rot = v; } } catch (e) { /* texto local */ }
   return ' <span class="mp-chip pr-packing cx-fpack" title="' + fei + '/' + tot + '">' + cEsc(rot) + ' <span class="mp-pack-bar"><i style="width:' + n + '%"></i></span> ' + n + '%</span>';
 }
+function cxGerTxt() { return { pt: 'Gerar invoice', es: 'Generar factura' }[cxLang()] || 'Create invoice'; }
+// pedidos aguardando aprovação desta pasta que ESTE login pode aprovar (dono, equipe ou admin; nunca o vendedor)
+function cxPendentesDaPasta(k, itens) {
+  if (cxSeller()) return [];
+  const s = cxState.scope || {};
+  const lista = itens || cxNetRows().filter((o) => cxFolderKey(o) === k);
+  return lista.filter((o) => !o._proj && o.status === 'submitted' && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id])));
+}
+// botão na coluna "Próxima etapa" do pedido aguardando aprovação (05/12)
+function cxGerInvBtnDoPedido(o) {
+  if (!o || o._proj || o.status !== 'submitted' || !(cxState.scope || {}).invOk) return '';
+  const k = cxFolderKey(o);
+  if (!cxPendentesDaPasta(k).some((x) => x.id === o.id)) return '';
+  if (cxSemPasta(k)) return ' <button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>';
+  return ' <button type="button" class="cx-mini cx-mini-go" data-cx="fgerinv" data-k="' + cEsc(k) + '">' + cEsc(cxGerTxt()) + '</button>';
+}
+async function cxGerarInvoicePasta(k) {
+  const s = cxState.scope; if (!s) return;
+  const L = cxLang();
+  const tx = (o) => o[L] || o.en;
+  const pend = cxPendentesDaPasta(k).map((o) => s.orders.find((x) => x.id === o.id) || o);
+  if (pend.length) {
+    // endereço de entrega é obrigatório pra aprovar: pergunta UMA vez pros que não têm
+    let addr = '';
+    if (pend.some((o) => !String(o.delivery_address || '').trim())) {
+      addr = String(prompt(tx({ pt: 'Endereço de entrega (obra) destes pedidos:', es: 'Dirección de entrega (obra) de estos pedidos:', en: 'Delivery (job site) address for these orders:' })) || '').trim();
+      if (!addr) return;
+    }
+    const nomePasta = (pend[0] && pend[0]._folder) || '';
+    if (!confirm(tx({ pt: 'Gerar a invoice da pasta "' + nomePasta + '"?\n\nOs pedidos que estão aguardando aprovação vão ser enviados pra fábrica (aceite dos Termos na próxima tela) e a invoice é criada pra você pagar.',
+      es: '¿Generar la factura de la carpeta "' + nomePasta + '"?\n\nLos pedidos en espera de aprobación se enviarán a la fábrica (aceptación de los Términos en la próxima pantalla) y se creará la factura para pagar.',
+      en: 'Create the invoice for folder "' + nomePasta + '"?\n\nOrders waiting approval will be sent to the factory (you accept the Terms on the next screen) and the invoice is created for you to pay.' }))) return;
+    if (window.LegnoOrderTerms) {
+      const ac = await LegnoOrderTerms.ask({ ref: nomePasta || pend[0].po_name || '', owner: pend[0].client_user_id || null });
+      if (!ac) return;
+      try { await LegnoOrderTerms.record(pend.map((o) => o.id), ac); } catch (e) { return alert((e && e.message) || String(e)); }
+    }
+    const agora = new Date().toISOString();
+    for (const o of pend) {
+      const upd = { status: 'approved', approved_at: agora };
+      if (addr && !String(o.delivery_address || '').trim()) upd.delivery_address = addr;
+      const { data, error } = await supabaseClient.from('orders').update(upd).eq('id', o.id).eq('status', 'submitted').select('id, status, account_id, price_net_total, price_list_total, price_discount_pct, delivery_address');
+      if (error) return alert(error.message);
+      if (!data || !data.length) return alert(typeof I18n !== 'undefined' ? I18n.t('project.update_blocked') : 'blocked');
+      Object.assign(o, data[0]);
+    }
+  }
+  const ids = cxNetRows().filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
+  ids.forEach((id) => { const o = s.orders.find((x) => x.id === id); const p = pend.find((x) => x.id === id); if (o && p) Object.assign(o, { status: p.status, account_id: p.account_id, price_net_total: p.price_net_total, delivery_address: p.delivery_address }); });
+  cxState.qbConfirmado = true;
+  try { await cxQbAction('qbgroup', ids); } finally { cxState.qbConfirmado = false; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }
+}
 function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const s0 = cxState.scope || {};
   const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
@@ -1148,7 +1200,12 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     if (adm) h += '<button type="button" class="cx-mini" data-cx="finvman" data-k="' + cEsc(k) + '" title="' + cEsc(manTit) + '" style="color:#555">✎</button>';
     return h;
   };
-  const fbtns = !ped.length ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fInvBtns();
+  // 05/12 (Matt, pedido em Waiting approval: "nessa fase não deveria aparecer pro cliente gerar invoice
+  // e depois pagar"): pasta com pedido AGUARDANDO APROVAÇÃO mostra "Gerar invoice" pro dealer — aceita os
+  // Termos, aprova os pedidos e cria a invoice no QuickBooks num passo só (cxGerarInvoicePasta).
+  const pend = soProj || !s0.invOk ? [] : cxPendentesDaPasta(k, itens);
+  const fbtns = pend.length && !cxSemPasta(k) ? '<button type="button" class="cx-mini cx-mini-go" data-cx="fgerinv" data-k="' + cEsc(k) + '">' + cEsc(cxGerTxt()) + ' (' + (pend.length + ped.length) + ')</button>'
+    : (!ped.length && !pend.length) ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fInvBtns();
   const semPasta = cxSemPasta(k);
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
   const fechada = cxFolderClosed().has(k);
@@ -2178,7 +2235,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     + '<td>' + cxOrigemHtml(o) + '</td>'
     // 22/11 (Matt: "acho bagunçado esses desalinhamentos, vamos separar duas colunas com status e
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
-    + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + '</td>'
+    + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + cxGerInvBtnDoPedido(o) + '</td>'
     + '<td>' + inv + '</td>'
     + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
@@ -2926,11 +2983,14 @@ async function cxQbCall(fn, body) {
 }
 function cxQbFoot() {
   const s = cxState.scope;
-  if (!s || !cxAdmin() || s.qbo === undefined || !s.qbo) return ''; // em todas as abas (21/11: Matt não achou na aba All)
-  return s.qbo.connected
+  if (!s || !cxAdmin()) return '';
+  // 05/12: dados de pagamento da fábrica (Zelle / wire) também aqui, sem precisar abrir um pedido
+  const pcfg = s.payOk ? '<button type="button" class="cx-link" data-cx="paycfg">' + cEsc(pcT().tit + ' (Zelle / wire)') + '</button>' : '';
+  if (s.qbo === undefined || !s.qbo) return pcfg; // em todas as abas (21/11: Matt não achou na aba All)
+  return pcfg + (s.qbo.connected
     ? '<button type="button" class="cx-link" data-cx="qbconn">' + cEsc(qbT('conn_ok', { c: s.qbo.company_name || '—', e: s.qbo.environment || '' })) + '</button>'
       + '<button type="button" class="cx-link" data-cx="qbsync">' + cEsc(qbT('sync')) + '</button>'
-    : '<button type="button" class="cx-link" data-cx="qbconn">' + cEsc(qbT('connect')) + '</button>';
+    : '<button type="button" class="cx-link" data-cx="qbconn">' + cEsc(qbT('connect')) + '</button>');
 }
 async function cxQbAction(a, b) {
   const s = cxState.scope;
@@ -2984,7 +3044,7 @@ async function cxQbAction(a, b) {
       ((st.data && st.data.orders) || []).forEach((r) => { const o = s.orders.find((x) => x.id === r.id); if (o) { Object.assign(o, r, { invoice_number: st.data.invoice_number }); cxCalcTax(o, s); } });
     }
     const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : (CX_INVOICE_MANUAL ? o._n : o._it)) || 0), 0);
-    if (!ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
+    if (!cxState.qbConfirmado && !ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
     const r = await cxQbCall('qbo-invoice', { order_ids: ped.map((o) => o.id) });
     ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
     cxSel().clear();
@@ -3477,30 +3537,84 @@ async function cxPayClick(a, b) {
       grupo.forEach((x) => { x[col] = agora; });
     });
   }
-  if (a === 'terms') {
-    const T = cxPayTerms();
-    const z = prompt(pyT('t_z'), String(T.z)); if (z === null) return;
-    const e = prompt(pyT('t_e'), String(T.e)); if (e === null) return;
-    const to = prompt(pyT('t_to'), T.to); if (to === null) return;
-    const nm = prompt(pyT('t_name'), T.name); if (nm === null) return;
-    const nz = Number(String(z).replace(',', '.')); const ne = Number(String(e).replace(',', '.'));
-    if (!(nz >= 0 && nz <= 20) || !(ne >= 0 && ne <= 20)) return alert('0–20');
-    return roda(async () => {
-      const r = await supabaseClient.rpc('admin_set_payment_terms', { p_zelle_pct: nz, p_early_pct: ne, p_zelle_to: to, p_zelle_name: nm });
-      if (r.error) throw r.error;
-      s.payTerms = Object.assign({}, s.payTerms, r.data || {});
-    });
+  if (a === 'terms' || a === 'wireinfo') return cxPayCfgOpen();
+}
+// DADOS DE PAGAMENTO DA FÁBRICA (05/12, Matt: "preciso configurar o zelle e wire porque hoje não aparece
+// nada ao clicar" + "vai ser conta Chase - LEGNO CABINETS CORP"). Uma janela só no lugar dos prompt():
+// Zelle (pra onde mandar + nome), descontos e os dados do WIRE em campos separados — viram o texto
+// accounts.pay_wire_info (uma linha "Rótulo: valor" por campo), que é o que o dealer vê depois de escolher Wire.
+// Os NÚMEROS (conta e routing) quem digita é o Matt; nada vem preenchido.
+const PCFG_TXT = {
+  pt: { tit: 'Dados de pagamento da fábrica', zh: 'Zelle', zto: 'Zelle da fábrica (e-mail ou telefone cadastrado no Zelle)', zname: 'Nome que aparece no Zelle', disc: 'Descontos', dz: 'Desconto Zelle / Wire (%)', de: 'Desconto pagamento total antecipado (%)', wh: 'Wire (transferência bancária)', bank: 'Banco', benef: 'Beneficiário (titular da conta)', baddr: 'Endereço do beneficiário', acct: 'Número da conta', rout: 'Routing number para WIRE', rout_h: 'Use o routing de WIRE que aparece no banco — o routing de depósito direto/ACH não serve pra wire.', swift: 'SWIFT (só pra wire internacional)', bkaddr: 'Endereço do banco', note: 'Observação pro cliente', save: 'Salvar', cancel: 'Cancelar', saved: '✓ Salvo', prev: 'O dealer vai ver assim:', lb: { bank: 'Bank', benef: 'Beneficiary', baddr: 'Beneficiary address', acct: 'Account number', rout: 'Wire routing (ABA)', swift: 'SWIFT', bkaddr: 'Bank address', note: 'Note' } },
+  en: { tit: 'Factory payment details', zh: 'Zelle', zto: 'Factory Zelle (e-mail or phone registered on Zelle)', zname: 'Name shown on Zelle', disc: 'Discounts', dz: 'Zelle / Wire discount (%)', de: 'Full early payment discount (%)', wh: 'Wire (bank transfer)', bank: 'Bank', benef: 'Beneficiary (account holder)', baddr: 'Beneficiary address', acct: 'Account number', rout: 'Routing number for WIRE', rout_h: 'Use the WIRE routing number shown by the bank — the direct deposit/ACH routing does not work for wires.', swift: 'SWIFT (international wires only)', bkaddr: 'Bank address', note: 'Note to the customer', save: 'Save', cancel: 'Cancel', saved: '✓ Saved', prev: 'The dealer will see:', lb: { bank: 'Bank', benef: 'Beneficiary', baddr: 'Beneficiary address', acct: 'Account number', rout: 'Wire routing (ABA)', swift: 'SWIFT', bkaddr: 'Bank address', note: 'Note' } },
+  es: { tit: 'Datos de pago de la fábrica', zh: 'Zelle', zto: 'Zelle de la fábrica (e-mail o teléfono registrado en Zelle)', zname: 'Nombre que aparece en Zelle', disc: 'Descuentos', dz: 'Descuento Zelle / Wire (%)', de: 'Descuento pago total anticipado (%)', wh: 'Wire (transferencia bancaria)', bank: 'Banco', benef: 'Beneficiario (titular de la cuenta)', baddr: 'Dirección del beneficiario', acct: 'Número de cuenta', rout: 'Routing number para WIRE', rout_h: 'Use el routing de WIRE que muestra el banco — el routing de depósito directo/ACH no sirve para wire.', swift: 'SWIFT (solo wire internacional)', bkaddr: 'Dirección del banco', note: 'Nota para el cliente', save: 'Guardar', cancel: 'Cancelar', saved: '✓ Guardado', prev: 'El dealer verá:', lb: { bank: 'Bank', benef: 'Beneficiary', baddr: 'Beneficiary address', acct: 'Account number', rout: 'Wire routing (ABA)', swift: 'SWIFT', bkaddr: 'Bank address', note: 'Note' } }
+};
+const PCFG_CAMPOS = ['bank', 'benef', 'baddr', 'acct', 'rout', 'swift', 'bkaddr', 'note'];
+function pcT() { return PCFG_TXT[cxLang()] || PCFG_TXT.en; }
+// texto gravado (uma linha "Rótulo: valor") → campos; linha sem rótulo conhecido vai pra observação
+function pcLeWire(txt) {
+  const out = {}; const lb = PCFG_TXT.en.lb; const extra = [];
+  String(txt || '').split(/\n/).map((l) => l.trim()).filter(Boolean).forEach((l) => {
+    const k = PCFG_CAMPOS.find((c) => l.toLowerCase().startsWith(lb[c].toLowerCase() + ':'));
+    if (k) out[k] = l.slice(lb[k].length + 1).trim(); else extra.push(l);
+  });
+  if (extra.length) out.note = [out.note].concat(extra).filter(Boolean).join(' ');
+  return out;
+}
+function pcMontaWire(v) { const lb = PCFG_TXT.en.lb; return PCFG_CAMPOS.filter((c) => String(v[c] || '').trim()).map((c) => lb[c] + ': ' + String(v[c]).trim()).join('\n'); }
+function cxPayCfgOpen() {
+  if (!cxAdmin()) return;
+  const s = cxState.scope || {}; const T = cxPayTerms(); const t = pcT(); const E = cEsc;
+  const w = pcLeWire((s.payTerms || {}).wire_info);
+  // só o que não é número de conta vem sugerido (empresa e endereço do Sunbiz, banco = Chase)
+  if (!w.bank) w.bank = 'JPMorgan Chase Bank, N.A.';
+  if (!w.benef) w.benef = 'LEGNO CABINETS CORP';
+  if (!w.baddr) w.baddr = '3400 4th Street, Okahumpka, FL 34762';
+  let ov = document.getElementById('cx-paycfg');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'cx-paycfg'; document.body.appendChild(ov); }
+  const fld = (id, rot, val, extra, hint) => '<label class="pc-f"><span>' + E(rot) + '</span><input type="text" data-pc="' + id + '" value="' + E(val || '') + '" autocomplete="off"' + (extra || '') + '>' + (hint ? '<small>' + E(hint) + '</small>' : '') + '</label>';
+  ov.innerHTML = '<div class="pc-box" role="dialog" aria-modal="true"><div class="pc-head"><h3>' + E(t.tit) + '</h3><button type="button" class="secondary" data-pc-a="x" aria-label="' + E(t.cancel) + '">×</button></div>'
+    + '<div class="pc-body"><div class="pc-col"><h5>' + E(t.zh) + '</h5>' + fld('zto', t.zto, T.to) + fld('zname', t.zname, T.name || 'LEGNO CABINETS CORP')
+    + '<h5>' + E(t.disc) + '</h5><div class="pc-2">' + fld('dz', t.dz, String(T.z), ' inputmode="decimal"') + fld('de', t.de, String(T.e), ' inputmode="decimal"') + '</div></div>'
+    + '<div class="pc-col"><h5>' + E(t.wh) + '</h5>' + PCFG_CAMPOS.map((c) => fld(c, t[c], w[c], c === 'acct' || c === 'rout' ? ' inputmode="numeric" spellcheck="false"' : '', c === 'rout' ? t.rout_h : '')).join('')
+    + '<div class="pc-prev"><span>' + E(t.prev) + '</span><pre data-pc-prev></pre></div></div></div>'
+    + '<p class="error" data-pc-err style="display:none"></p>'
+    + '<div class="pc-foot"><span style="flex:1"></span><button type="button" class="secondary" data-pc-a="x">' + E(t.cancel) + '</button><button type="button" data-pc-a="save">' + E(t.save) + '</button></div></div>';
+  const val = () => { const v = {}; ov.querySelectorAll('[data-pc]').forEach((i) => { v[i.getAttribute('data-pc')] = i.value; }); return v; };
+  const prev = () => { const p = ov.querySelector('[data-pc-prev]'); if (p) p.textContent = pcMontaWire(val()) || '—'; };
+  prev();
+  ov.oninput = prev;
+  // clicar fora NÃO fecha (janela com formulário)
+  ov.onclick = async (e) => {
+    const a = e.target.closest('[data-pc-a]'); if (!a) return;
+    const q = a.getAttribute('data-pc-a');
+    if (q === 'x') { ov.remove(); return; }
+    const v = val(); const err = ov.querySelector('[data-pc-err]');
+    const nz = Number(String(v.dz).replace(',', '.')); const ne = Number(String(v.de).replace(',', '.'));
+    if (!(nz >= 0 && nz <= 20) || !(ne >= 0 && ne <= 20)) { err.textContent = '0–20 %'; err.style.display = 'block'; return; }
+    a.disabled = true;
+    try {
+      const r1 = await supabaseClient.rpc('admin_set_payment_terms', { p_zelle_pct: nz, p_early_pct: ne, p_zelle_to: String(v.zto || '').trim(), p_zelle_name: String(v.zname || '').trim() });
+      if (r1.error) throw r1.error;
+      const r2 = await supabaseClient.rpc('admin_set_wire_info', { p_info: pcMontaWire(v) });
+      if (r2.error) throw new Error(/admin_set_wire_info|schema cache|Could not find/i.test(r2.error.message || '') ? pyT('need333') : r2.error.message);
+      s.payTerms = Object.assign({}, s.payTerms, r1.data || {}, r2.data || {}, { wire_info: pcMontaWire(v) });
+      a.textContent = t.saved;
+      setTimeout(() => { ov.remove(); if (cxState.pay) cxPayRender(); }, 600);
+    } catch (x) { a.disabled = false; err.textContent = (x && x.message) || String(x); err.style.display = 'block'; }
+  };
+  if (!document.getElementById('cx-paycfg-css')) {
+    const st = document.createElement('style'); st.id = 'cx-paycfg-css';
+    st.textContent = '#cx-paycfg{position:fixed;inset:0;z-index:4100;background:rgba(20,16,12,.45);display:flex;align-items:center;justify-content:center;font-family:inherit}'
+      + '#cx-paycfg .pc-box{background:#fff;border-radius:14px;width:min(920px,96vw);max-height:92vh;overflow:auto;padding:18px 22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}'
+      + '#cx-paycfg .pc-head{display:flex;align-items:center;justify-content:space-between}#cx-paycfg h3{margin:0;font-size:18px}#cx-paycfg h5{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#7a6f60}'
+      + '#cx-paycfg .pc-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}#cx-paycfg .pc-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}'
+      + '#cx-paycfg .pc-f{display:flex;flex-direction:column;gap:3px;margin-bottom:8px;font-size:12.5px;color:#4a4238}#cx-paycfg .pc-f input{width:100%;box-sizing:border-box;height:36px;border:1px solid #d8d0c4;border-radius:8px;padding:0 10px;font-size:14px;color:#1f1b16}#cx-paycfg .pc-f small{color:#8a5a1a;font-size:11.5px}'
+      + '#cx-paycfg .pc-prev{margin-top:8px;background:#f6f3ee;border-radius:8px;padding:8px 10px;font-size:12px;color:#6b6358}#cx-paycfg .pc-prev pre{margin:4px 0 0;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,monospace;color:#1f1b16}'
+      + '#cx-paycfg .pc-foot{display:flex;gap:8px;margin-top:14px}#cx-paycfg .pc-foot button{height:38px;padding:0 18px;border-radius:9px}';
+    document.head.appendChild(st);
   }
-  if (a === 'wireinfo') {
-    // dados bancários do wire: quem digita é a FÁBRICA, aqui, uma vez (várias linhas num campo só, separadas por " | ")
-    const atual = String((s.payTerms || {}).wire_info || '').replace(/\n/g, ' | ');
-    const v = prompt(pyT('wire_q'), atual); if (v === null) return;
-    return roda(async () => {
-      const r = await supabaseClient.rpc('admin_set_wire_info', { p_info: v.split('|').map((x) => x.trim()).filter(Boolean).join('\n') });
-      if (r.error) throw new Error(/admin_set_wire_info|schema cache|Could not find/i.test(r.error.message || '') ? pyT('need333') : r.error.message);
-      s.payTerms = Object.assign({}, s.payTerms, r.data || {});
-    });
-  }
+  setTimeout(() => { const i = ov.querySelector('[data-pc="zto"]'); if (i) i.focus(); }, 30);
 }
 function cxPayCss() {
   if (document.getElementById('cx-pay-css')) return;
@@ -3643,7 +3757,7 @@ document.addEventListener('click', (e) => {
   if (a === 'fsetfold') {
     // 03/12: pedidos sem pasta → escolher a pasta (a invoice é da pasta)
     e.stopPropagation(); e.preventDefault();
-    const peds = cxFolderOrders(b.getAttribute('data-k'));
+    const peds = cxFolderOrders(b.getAttribute('data-k')).concat(cxPendentesDaPasta(b.getAttribute('data-k')));   // 05/12: inclui os aguardando aprovação
     const s = cxState.scope; const dono = peds[0] && peds[0].client_user_id;
     const ja = [...new Set((s.orders || []).filter((x) => x.client_user_id === dono && x._folder).map((x) => x._folder))].sort().slice(0, 20);
     return (async () => {
@@ -3665,6 +3779,11 @@ document.addEventListener('click', (e) => {
     const sc = cxState.scope; if (!sc || !cxAdmin()) return;
     const ped = cxFolderOrders(b.getAttribute('data-k')).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
     return ped.length ? cxInvoiceManual(ped, true) : undefined;
+  }
+  if (a === 'paycfg') { e.stopPropagation(); e.preventDefault(); return cxPayCfgOpen(); }
+  if (a === 'fgerinv') {
+    e.stopPropagation(); e.preventDefault();
+    return cxGerarInvoicePasta(b.getAttribute('data-k'));
   }
   if (a === 'finv' || a === 'fqb') {
     e.stopPropagation(); e.preventDefault();
@@ -4205,7 +4324,7 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   const ocupado = () => {
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    if (document.querySelector('#cx-pay, #cx-fpreg, #cx-invman, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
+    if (document.querySelector('#cx-pay, #cx-paycfg, #cx-fpreg, #cx-invman, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
     try { if (cxState.fmenu || cxState.qbBusy || cxState.scopeBusy || cxState.pay) return true; } catch (e) { /* sem estado */ }
     return false;
   };
