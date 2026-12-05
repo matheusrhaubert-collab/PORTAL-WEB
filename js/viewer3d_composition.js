@@ -471,6 +471,172 @@ function createViewerComposition3D() {
       return true;
     });
   }
+
+  // ==========================================================================
+  // VERSÃO ESTÚDIO (2026-12-04, Matt — teste, SÓ ADMIN; o botão mora no menu
+  // Vista, js/portal-71-versao-estudio.js). Os 6 itens que ele marcou no
+  // estudo: fundo de estúdio, sombra de contato, luz de estúdio, linhas leves,
+  // desenhar só quando precisa e qualidade extra ao parar. Desligado por
+  // padrão: com stuOn = false nada aqui roda e o animate desenha como sempre.
+  // ==========================================================================
+  const STU_ENV = 0.18;
+  let stuOn = false, stuGrupos = null, stuSombras = null, stuMapa = null, stuLuzesOrig = null, stuEnvRT = null;
+  let stuFundoCss = null, stuLinhaMat = null, stuTexSombra = null;
+  let stuSujoAte = 0, stuUltMov = 0, stuHqFeito = false, stuUltCam = '', stuUltRender = 0, stuPR = 0, stuMgrOrig = null;
+  function stuMarca() { const n = performance.now(); stuSujoAte = n + 700; stuUltMov = n; stuHqFeito = false; }
+  const STU_EVENTOS = ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click'];
+  function stuEventos(on) {
+    STU_EVENTOS.forEach((e) => { if (on) document.addEventListener(e, stuMarca, true); else document.removeEventListener(e, stuMarca, true); });
+    if (on) window.addEventListener('resize', stuMarca); else window.removeEventListener('resize', stuMarca);
+  }
+  function stuTex() {
+    if (stuTexSombra) return stuTexSombra;
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 256, 256);
+    x.filter = 'blur(24px)'; x.fillStyle = '#fff'; x.fillRect(52, 52, 152, 152);
+    stuTexSombra = new THREE.CanvasTexture(c);
+    return stuTexSombra;
+  }
+  function stuCaixaLocal(g) {
+    g.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+    const box = new THREE.Box3(), tmp = new THREE.Box3(), m = new THREE.Matrix4();
+    g.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.visible) return;
+      if (o.userData && (o.userData.isHitboxProxy || o.userData.__stuSombra)) return;
+      const mat = o.material;
+      if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity < 0.05) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      m.multiplyMatrices(inv, o.matrixWorld);
+      tmp.copy(o.geometry.boundingBox).applyMatrix4(m);
+      box.union(tmp);
+    });
+    return box.isEmpty() ? null : box;
+  }
+  // Sombra de contato: uma placa com mancha borrada por módulo, num grupo
+  // próprio na raiz da cena (não entra na caixa do módulo, então seleção,
+  // medidas e colisão não mudam). Chão = embaixo; pendurado = na parede atrás.
+  function stuMontaSombras() {
+    if (stuSombras) { scene.remove(stuSombras); stuSombras.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    stuSombras = new THREE.Group(); stuSombras.name = 'stu-sombras';
+    stuMapa = new Map();
+    const tex = stuTex();
+    currentGroups.forEach((g) => {
+      if (!g || (g.userData && g.userData.legnoLayer === 'paredes')) return;
+      const b = stuCaixaLocal(g);
+      if (!b) return;
+      const w = b.max.x - b.min.x, h = b.max.y - b.min.y, d = b.max.z - b.min.z;
+      if (w < 0.05 || h < 0.02 || d < 0.01) return;
+      const minW = new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2).applyMatrix4(g.matrixWorld);
+      let geo, local = new THREE.Matrix4(), op;
+      if (minW.y < 0.18) {
+        geo = new THREE.PlaneGeometry(w + 0.22, d + 0.22);
+        const y = b.min.y - minW.y + 0.002;
+        local.makeRotationX(-Math.PI / 2).setPosition((b.min.x + b.max.x) / 2, y, (b.min.z + b.max.z) / 2);
+        op = 0.42;
+      } else if (minW.y > 0.25) {
+        geo = new THREE.PlaneGeometry(w + 0.24, h + 0.3);
+        local.makeTranslation((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2 - 0.07, b.min.z + 0.003);
+        op = 0.26;
+      } else return;
+      const me = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x2a2116, transparent: true, opacity: op, alphaMap: tex, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+      me.matrixAutoUpdate = false; me.userData.__stuSombra = true; me.raycast = function () {};
+      stuSombras.add(me);
+      stuMapa.set(g, { me, local });
+    });
+    scene.add(stuSombras);
+    stuGrupos = currentGroups;
+  }
+  function stuAtualizaSombras() {
+    if (!stuSombras || stuGrupos !== currentGroups) stuMontaSombras();
+    stuMapa.forEach((s, g) => {
+      let vis = g.visible && !!g.parent;
+      for (let p = g.parent; vis && p; p = p.parent) if (!p.visible) vis = false;
+      s.me.visible = vis;
+      if (vis) { g.updateMatrixWorld(); s.me.matrix.multiplyMatrices(g.matrixWorld, s.local); }
+    });
+  }
+  function stuLinhas(on) {
+    if (!stuLinhaMat) stuLinhaMat = new THREE.LineBasicMaterial({ color: 0x5a5248, transparent: true, opacity: 0.28 });
+    currentGroups.forEach((g) => g.traverse((o) => {
+      if (!(o.isLineSegments || o.isLine)) return;
+      if (on && !o.userData.__stuMatOrig) { o.userData.__stuMatOrig = o.material; o.material = stuLinhaMat; }
+      else if (!on && o.userData.__stuMatOrig) { o.material = o.userData.__stuMatOrig; delete o.userData.__stuMatOrig; }
+    }));
+  }
+  function stuEnvNaCena(on) {
+    currentGroups.forEach((g) => g.traverse((o) => {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+        if (!m || !('envMapIntensity' in m)) return;
+        if (on && m.userData.__stuEnvOrig == null) { m.userData.__stuEnvOrig = m.envMapIntensity; m.envMapIntensity = STU_ENV; m.needsUpdate = true; }
+        else if (!on && m.userData.__stuEnvOrig != null) { m.envMapIntensity = m.userData.__stuEnvOrig; delete m.userData.__stuEnvOrig; m.needsUpdate = true; }
+      });
+    }));
+  }
+  function stuAplicaNaCena() { stuLinhas(true); stuEnvNaCena(true); stuMontaSombras(); }
+  function stuSetPR(v) { if (v !== stuPR) { stuPR = v; renderer.setPixelRatio(v); } }
+  function stuDesenha(anim) {
+    const n = performance.now();
+    const e = camera.matrixWorld.elements, pm = camera.projectionMatrix.elements;
+    const sig = e[12].toFixed(4) + ',' + e[13].toFixed(4) + ',' + e[14].toFixed(4) + ',' + e[0].toFixed(4) + ',' + e[2].toFixed(4) + ',' + e[9].toFixed(4) + ',' + pm[0].toFixed(4) + ',' + pm[5].toFixed(4);
+    if (sig !== stuUltCam) { stuUltCam = sig; stuMarca(); }
+    if (anim) stuMarca();
+    if (stuGrupos !== currentGroups) { stuAplicaNaCena(); stuMarca(); }
+    const base = Math.min(window.devicePixelRatio || 1, 2);
+    if (n < stuSujoAte) { stuSetPR(base); stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return; }
+    if (!stuHqFeito && n - stuUltMov > 300) {
+      stuHqFeito = true; stuSetPR(Math.min((window.devicePixelRatio || 1) * 1.5, 3));
+      stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return;
+    }
+    // rede de segurança: algo mudou sem passar por evento (carga assíncrona)
+    if (n - stuUltRender > 2000) { stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; }
+  }
+  function setStudioMode(on) {
+    if (!renderer || !scene) return Promise.resolve(false);
+    if (!on) {
+      if (!stuOn) return Promise.resolve(false);
+      stuOn = false; stuEventos(false);
+      if (stuMgrOrig) { THREE.DefaultLoadingManager.onLoad = stuMgrOrig[0]; THREE.DefaultLoadingManager.onProgress = stuMgrOrig[1]; stuMgrOrig = null; }
+      scene.background = new THREE.Color(0xffffff);
+      if (containerEl && stuFundoCss !== null) { containerEl.style.background = stuFundoCss; stuFundoCss = null; }
+      if (!apresOn) scene.environment = null;
+      if (stuLuzesOrig) { stuLuzesOrig.forEach((x) => { x[0].intensity = x[1]; x[0].color.copy(x[2]); if (x[3]) x[0].groundColor.copy(x[3]); }); stuLuzesOrig = null; }
+      stuLinhas(false); stuEnvNaCena(false);
+      if (stuSombras) { scene.remove(stuSombras); stuSombras = null; stuMapa = null; }
+      stuGrupos = null;
+      stuSetPR(Math.min(window.devicePixelRatio || 1, 2));
+      return Promise.resolve(false);
+    }
+    if (stuOn) return Promise.resolve(true);
+    return apresCarregaLibs().catch(() => null).then(() => {
+      stuOn = true;
+      // fundo: degradê no contêiner atrás do canvas (o renderer já é alpha)
+      scene.background = null;
+      if (containerEl) { stuFundoCss = containerEl.style.background || ''; containerEl.style.background = 'radial-gradient(120% 90% at 45% 30%, #fbfaf8 0%, #ece9e4 55%, #d9d5ce 100%)'; }
+      // luz quente e mais contraste + reflexo leve de estúdio
+      stuLuzesOrig = [];
+      scene.children.forEach((o) => {
+        if (!o.isLight || o === apresSol) return;
+        stuLuzesOrig.push([o, o.intensity, o.color.clone(), o.groundColor ? o.groundColor.clone() : null]);
+        if (o.isHemisphereLight) { o.intensity *= 0.72; o.color.set(0xfff4e6); o.groundColor.set(0x8f8676); }
+        else if (o.intensity >= 0.4) { o.intensity *= 1.45; o.color.set(0xffeed8); }
+        else { o.intensity *= 0.5; o.color.set(0xe8eef7); }
+      });
+      if (THREE.RoomEnvironment && !apresOn) {
+        if (!stuEnvRT) { const pm = new THREE.PMREMGenerator(renderer); stuEnvRT = pm.fromScene(new THREE.RoomEnvironment(), 0.04); pm.dispose(); }
+        scene.environment = stuEnvRT.texture;
+      }
+      const mgr = THREE.DefaultLoadingManager;
+      stuMgrOrig = [mgr.onLoad, mgr.onProgress];
+      mgr.onLoad = function () { stuMarca(); if (stuMgrOrig && stuMgrOrig[0]) stuMgrOrig[0].apply(this, arguments); };
+      mgr.onProgress = function () { stuMarca(); if (stuMgrOrig && stuMgrOrig[1]) stuMgrOrig[1].apply(this, arguments); };
+      stuEventos(true);
+      stuAplicaNaCena(); stuMarca();
+      return true;
+    });
+  }
+  function isStudioMode() { return stuOn; }
   function isPresentationMode() { return apresOn; }
 
   function animate() {
@@ -480,6 +646,7 @@ function createViewerComposition3D() {
     if (apresOn && apresGrupos !== currentGroups && currentGroups.length) apresAplicaNaCena();
     if (controls) controls.update();
     if (cutawayItens.length) aplicarRebaixoParedes();
+    let stuAnim = false;
     // Interpolação suave de porta/gaveta abrindo/fechando — mesma matemática
     // de viewer3d.js/animate() (mantida idêntica de propósito, mesmo "feel"
     // nos dois viewers).
@@ -487,7 +654,7 @@ function createViewerComposition3D() {
       if (op.kind === 'hinge') {
         const diff = op.targetAngle - op.currentAngle;
         if (Math.abs(diff) > 0.0005) {
-          op.currentAngle += diff * 0.14;
+          op.currentAngle += diff * 0.14; stuAnim = true;
           if (op.hingeSide === 'top' || op.hingeSide === 'bottom') op.group.rotation.x = op.currentAngle;
           else op.group.rotation.y = op.currentAngle;
           // pistão a gás acompanha a porta (ver viewer3d.js placeFlapHardware)
@@ -496,7 +663,7 @@ function createViewerComposition3D() {
       } else if (op.kind === 'slide') {
         const diff = op.targetOffset - op.currentOffset;
         if (Math.abs(diff) > 0.0002) {
-          op.currentOffset += diff * 0.14;
+          op.currentOffset += diff * 0.14; stuAnim = true;
           op.group.position.z = op.baseZ + op.currentOffset;
         }
       }
@@ -513,6 +680,7 @@ function createViewerComposition3D() {
     // renderer.render() por conta própria antes de ler o pixel (é o que faz a
     // foto realista e a miniatura funcionarem com o canvas escondido).
     if (containerEl && (!containerEl.clientWidth || !containerEl.clientHeight)) return;
+    if (stuOn) { stuDesenha(stuAnim); return; }
     renderer.render(scene, camera);
   }
 
@@ -2729,12 +2897,15 @@ function createViewerComposition3D() {
       camera.position.copy(target).addScaledVector(dir, dist);
       camera.lookAt(target.x, target.y, target.z);
     }
+    const stuFundo = stuOn;
+    if (stuFundo) scene.background = new THREE.Color(0xffffff);
     try {
       renderer.render(scene, camera);
       return renderer.domElement.toDataURL('image/png');
     } catch (err) {
       return null;
     } finally {
+      if (stuFundo) { scene.background = null; stuMarca(); }
       if (dirArr && savedPosition) {
         camera.position.copy(savedPosition);
         if (controls && savedTarget) { controls.target.copy(savedTarget); controls.update(); }
@@ -4588,6 +4759,8 @@ function createViewerComposition3D() {
     setCameraFov, getCameraFov,
     // Modo apresentação (2026-10-25) — sombras, luz de ambiente, sem contorno.
     setPresentationMode, isPresentationMode,
+    // Versão estúdio (2026-12-04, teste só admin) — ver bloco VERSÃO ESTÚDIO.
+    setStudioMode, isStudioMode,
     // Rebaixar paredes que ficam na frente da vista (2026-10-22)
     setWallCutaway, isWallCutaway,
     pickAssemblyAtSticky, worldToClient, zoomByStep, highlightResizeArrow,
