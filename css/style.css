@@ -7110,3 +7110,6 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-wall-side label > span:first-child { flex: 1 1 auto; }
 .po-wall-side label > input { width: 96px; flex: none; padding: 5px 8px; }
 .po-wall-side .po-wall-prev3d { height: 170px; flex: none; }
+/* editor de paredes de frente (05/12): só o voltar, no lugar do OK */
+.po-wall-footer.po-wall-em-frente [data-acao="ok"], .po-wall-footer.po-wall-em-frente [data-acao="cancelar"] { display: none !important; }
+.po-wall-footer.po-wall-em-frente .po-wall-voltar-planta { margin-left: auto; margin-right: 0; min-height: 38px; padding: 0 20px; font-size: 13px; font-weight: 700; background: #1d1b18; color: #fff; border-color: #1d1b18; }

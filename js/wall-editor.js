@@ -1065,6 +1065,9 @@
     if (btnF) btnF.classList.toggle('on', !!estado.elev);
     const btnV = document.getElementById('po-wall-voltar-planta');
     if (btnV) btnV.style.display = estado.elev && selecionada() ? '' : 'none';
+    // de frente (05/12): sem OK/Cancelar no rodapé, só "← Planta" no lugar do OK
+    const rod = btnV && btnV.closest('.po-wall-footer');
+    if (rod) rod.classList.toggle('po-wall-em-frente', !!(estado.elev && selecionada()));
     if (estado.elev && desenhaElevacao(stage)) { agendaPrevia(); return; }
     estado.elev = false;
 

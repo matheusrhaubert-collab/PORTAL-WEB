@@ -4195,7 +4195,8 @@ function projectWallEditorPreview3D(segs, el) {
   try {
     if (!el.id) el.id = 'po-wall-prev3d';
     if (!projectWallPrevViewer) { projectWallPrevViewer = ViewerComposition.createInstance(); projectWallPrevViewer.init(el.id); }
-    const walls = projectWallGeometryForSegments(segs || []);
+    // o viewer só desenha parede que tem lista de móveis (assemblies), mesmo vazia
+    const walls = projectWallGeometryForSegments(segs || []).map((w) => Object.assign({ assemblies: [] }, w));
     projectWallPrevViewer.renderFreeformWalls(walls, viewerRoomEnvConfig(), null, { floorAssemblies: [] });
   } catch (e) { console.warn('[prévia 3D das paredes]', e); }
 }
