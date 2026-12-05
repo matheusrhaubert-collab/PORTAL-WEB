@@ -609,7 +609,7 @@ function createViewerComposition3D() {
     // Precisa do RectAreaLightUniformsLib (baixado no 1º uso); sem ele, nada.
     if (!stuLedLibOk()) { stuLedCarregaLib().then(() => { if (stuOn && stuLedOn) { stuLedMonta(); stuMarca(); } }).catch(() => {}); return; }
     itens.slice(0, STU_LED_MAX).forEach((it) => {
-      const l = new THREE.RectAreaLight(0xffd29a, 0, it.comp, STU_LED_FAIXA_M);
+      const l = new THREE.RectAreaLight(0xffb040, 0, it.comp, STU_LED_FAIXA_M);
       l.position.copy(it.centro).addScaledVector(it.n, STU_LED_AFASTA_M - 0.04);
       const x = new THREE.Vector3(); x[it.longo] = 1;
       const z = it.n.clone().negate();               // a luz emite pro -Z = pra fora da peça
@@ -645,7 +645,7 @@ function createViewerComposition3D() {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(sv > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
       const halo = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-        map: stuLedHaloTex(), color: 0xffcf8f, transparent: true, opacity: 0, depthWrite: false,
+        map: stuLedHaloTex(), color: 0xffa62e, transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
       }));
       halo.position.copy(it.centro).addScaledVector(it.n, 0.0015 - 0.04);
@@ -658,7 +658,7 @@ function createViewerComposition3D() {
       stuLedLuzes.push(halo);
     });
   }
-  const STU_LED_HALO_M = 0.483, STU_LED_HALO_OPAC = 0.575, STU_LED_ESCURECE = 0.75;
+  const STU_LED_HALO_M = 0.7245, STU_LED_HALO_OPAC = 0.7475, STU_LED_ESCURECE = 0.75;
   // claridade (0 escuro .. 1 branco) da chapa onde a fita está: média da
   // textura (amostra 16×16) ou a cor do material
   const stuLedLumCache = new Map();
@@ -707,7 +707,7 @@ function createViewerComposition3D() {
     stuLedHaloTx = new THREE.CanvasTexture(cv);
     return stuLedHaloTx;
   }
-  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 16.1;
+  const STU_LED_FAIXA_M = 0.012, STU_LED_AFASTA_M = 0.006, STU_LED_FORCA = 20.93; // 05/12 7ª rodada: +30% força, halo +50% alcance, cor âmbar (luz 0xffb040, halo 0xffa62e)
   function stuLedLibOk() { return !!(THREE.RectAreaLightUniformsLib && THREE.UniformsLib && THREE.UniformsLib.LTC_FLOAT_1); }
   function stuLedCarregaLib() {
     if (stuLedLibOk()) return Promise.resolve();
