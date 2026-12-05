@@ -1141,6 +1141,9 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     let h = '';
     if (todas) h += fb('finv', ivT('inv') + ' ' + (ns.join(', ') || '') + ' ✓', true);
     else if (adm) h += fb(s0.qbo && s0.qbo.connected && !ped.some((o) => o.invoice_number && !o.qbo_invoice_id) ? 'fqb' : 'finvman', gerTxt, false);
+    // 04/12 (Matt: "é o próprio cliente que gera a invoice"): dealer (dono/gerente/financeiro, nunca o vendedor)
+    // gera a invoice da pasta no QuickBooks; a função confere loja, pasta e pedido aprovado
+    else if (!cxSeller() && !ns.length && !ped.some((o) => o.invoice_number && !o.qbo_invoice_id)) h += fb('fqb', gerTxt, false);
     else if (ns.length) h += fb('finv', ivT('inv') + ' ' + ns.join(', '), false);
     if (adm) h += '<button type="button" class="cx-mini" data-cx="finvman" data-k="' + cEsc(k) + '" title="' + cEsc(manTit) + '" style="color:#555">✎</button>';
     return h;
@@ -2931,7 +2934,7 @@ function cxQbFoot() {
 }
 async function cxQbAction(a, b) {
   const s = cxState.scope;
-  if (!s || !cxAdmin()) return;
+  if (!s || !(cxAdmin() || (a === 'qbgroup' && !cxSeller()))) return;
   if (cxState.qbBusy) return alert(qbT('busy'));
   if (a === 'qbgroup' && Array.isArray(b) && b.some((id) => { const o = s.orders.find((x) => x.id === id); return o && o.invoice_number && !o.qbo_invoice_id; })) {
     return alert({ pt: 'Esses pedidos já têm invoice cadastrada (feita direto no QuickBooks). Não vou criar outra.', es: 'Estos pedidos ya tienen factura registrada (hecha en QuickBooks). No se creará otra.' }[cxLang()] || 'These orders already have an invoice on file (made directly in QuickBooks). A new one will not be created.');

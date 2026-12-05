@@ -312,15 +312,18 @@
   // qual quer assistir"). Vídeo novo = 1 linha em VIDEOS + arquivos
   // assets/tutorial/<nome>-<pt|en|es>.mp4 e o pôster <nome>-<lang>.jpg.
   const VIDEOS = [
-    { nome: 'tutorial', dur: '2:57',
+    { nome: 'tutorial', dur: '3:00',
       t: { pt: 'Boas-vindas: tour rápido', en: 'Welcome: quick tour', es: 'Bienvenida: recorrido rápido' },
       s: { pt: 'Paredes, módulos, cores, render, plano técnico e proposta.', en: 'Walls, cabinets, colors, render, technical plan and proposal.', es: 'Paredes, módulos, colores, render, plano técnico y propuesta.' } },
-    { nome: 'central', dur: '1:10',
+    { nome: 'central', dur: '1:13',
       t: { pt: 'Central de Pedidos', en: 'Order Center', es: 'Central de Pedidos' },
       s: { pt: 'Pastas, projetos, envio pra fábrica e acompanhamento dos pedidos.', en: 'Folders, projects, sending to the factory and tracking orders.', es: 'Carpetas, proyectos, envío a la fábrica y seguimiento de pedidos.' } },
-    { nome: 'favoritos', dur: '1:27',
+    { nome: 'favoritos', dur: '1:30',
       t: { pt: 'Favoritos', en: 'Favorites', es: 'Favoritos' },
-      s: { pt: 'Salve uma composição e reuse em outro projeto, esticando as medidas.', en: 'Save a composition and reuse it in another project, stretching the sizes.', es: 'Guarda una composición y reutilízala en otro proyecto, estirando las medidas.' } }
+      s: { pt: 'Salve uma composição e reuse em outro projeto, esticando as medidas.', en: 'Save a composition and reuse it in another project, stretching the sizes.', es: 'Guarda una composición y reutilízala en otro proyecto, estirando las medidas.' } },
+    { nome: 'pedido', dur: '2:07',
+      t: { pt: 'Do projeto à coleta', en: 'From project to pickup', es: 'Del proyecto a la recogida' },
+      s: { pt: 'Enviar pra fábrica, termos, invoice, pagamento, produção, embalagem e coleta.', en: 'Send to factory, terms, invoice, payment, production, packing and pickup.', es: 'Enviar a la fábrica, términos, factura, pago, producción, embalaje y recogida.' } }
   ];
   const VT = {
     pt: { tit: 'Vídeos tutoriais', sub: 'Escolha o que você quer assistir.', fechar: 'Fechar' },
