@@ -7146,3 +7146,7 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-tamp-demo-svg .td-e { fill: #c9a27a; stroke: #6b4a2a; stroke-width: .8; }
 .po-tamp-demo-svg .td-dim { font-size: 9px; fill: #333; font-weight: 600; }
 .po-tamp-demo-svg .td-cap { font-size: 9px; fill: #777; text-anchor: middle; }
+/* Construtor: peças do módulo de catálogo (05/12) */
+.po-proj-lib-cat { margin-top: 12px; padding-top: 8px; border-top: 1px solid #ece7e0; }
+.po-proj-lib-cat-tit { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a847b; margin: 0 0 6px; }
+.po-proj-lib-item-cat.fora .po-proj-lib-item-n { opacity: .45; text-decoration: line-through; }

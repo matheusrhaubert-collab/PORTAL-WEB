@@ -1755,6 +1755,62 @@ function fillProjectBuilderItens() {
   lista.querySelectorAll('.po-proj-lib-item-del').forEach((b) => {
     b.addEventListener('click', (ev) => { ev.stopPropagation(); removeProjectBuilderItem(itens[Number(b.dataset.item)]); });
   });
+  fillProjectBuilderItensCatalogo(lista, fmt);
+}
+
+// PEÇAS DO MÓDULO DE CATÁLOGO (05/12, Matt: "abri um projeto, quero trocar
+// pra glass shelf mas não mostra os internos pra deletar e recolocar").
+// Módulo pronto (Wall Cabinet CUSTOM etc.) tem prateleira/porta/divisória no
+// CADASTRO, fora da árvore do Construtor — por isso a lista ficava (0).
+// Aqui aparecem com lixeira = mesmo "remover peça" do Peças do móvel
+// (removedPieceIds); removida fica riscada com ↺ pra voltar. Depois é só pôr
+// a peça nova (ex.: prateleira de vidro) pelo Construtor.
+const PROJ_CAT_INTERNO_RE = /prateleira|shelf|estante|divis|divider|porta|door|vidro|glass|gaveta|drawer|cabide|\brod\b|cesto|basket|painel fixo/i;
+function fillProjectBuilderItensCatalogo(lista, fmt) {
+  const slot = projectSlots.find((s) => s.id === projectBuilderSlotId);
+  if (!slot || !Array.isArray(slot.pieces) || !slot.pieces.length || typeof resolvePiecesForViewer !== 'function') return;
+  let linhas = [];
+  try {
+    let cad = (typeof applySlotDoorModelToCatalogPieces === 'function') ? applySlotDoorModelToCatalogPieces(slot, slot.pieces) : slot.pieces;
+    cad = cad.filter((p) => !p.client_optional || (slot.selectedOptionalIds || []).includes(p.id));
+    const parts = resolvePiecesForViewer(cad, { W: slot.width_mm, H: slot.height_mm, D: slot.depth_mm },
+      slot.colorsByRole, slot.shelfQuantities, slot.dimOverrides, slot.pieceColorOverrides) || [];
+    linhas = (typeof flatProjectPieces === 'function' ? flatProjectPieces(parts) : []);
+  } catch (e) { linhas = []; }
+  const vistos = new Set();
+  const itens = [];
+  linhas.forEach(({ p, grupo }) => {
+    const id = p.piece_id;
+    if (id == null || vistos.has(id)) return;
+    const nome = (grupo ? grupo + ' · ' : '') + (p.reference || p.module_name || '');
+    if (!PROJ_CAT_INTERNO_RE.test(nome)) return;
+    vistos.add(id);
+    const v = [Number(p.width_mm) || 0, Number(p.height_mm) || 0, Number(p.depth_mm) || 0].sort((a, b) => b - a);
+    itens.push({ id, nome, dim: fmt(v[0]) + ' × ' + fmt(v[1]) });
+  });
+  if (!itens.length) return;
+  const vazio = lista.querySelector('.po-proj-builder-itens-vazio');
+  if (vazio) vazio.remove();
+  const rem = slot.removedPieceIds || [];
+  const tx = { pt: ['Peças do módulo', 'Remover esta peça', 'Voltar a peça'], en: ['Module parts', 'Remove this part', 'Bring the part back'], es: ['Piezas del módulo', 'Quitar esta pieza', 'Devolver la pieza'] }[(window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en'] || ['Module parts', 'Remove this part', 'Bring the part back'];
+  const sec = document.createElement('div');
+  sec.className = 'po-proj-lib-cat';
+  sec.innerHTML = '<div class="po-proj-lib-cat-tit">' + escapeHtmlCutlist(tx[0]) + '</div>' + itens.map((it, i) => {
+    const fora = rem.includes(it.id);
+    return '<div class="po-proj-lib-item po-proj-lib-item-cat' + (fora ? ' fora' : '') + '">'
+      + '<span class="po-proj-lib-item-n"><b>' + escapeHtmlCutlist(it.nome) + '</b><small>' + escapeHtmlCutlist(it.dim) + '</small></span>'
+      + '<button type="button" class="po-proj-lib-item-del" data-cat="' + i + '" title="' + escapeHtmlCutlist(fora ? tx[2] : tx[1]) + '">'
+      + (fora ? '↺' : PROJ_LIB_ICON_TRASH) + '</button></div>';
+  }).join('');
+  lista.appendChild(sec);
+  sec.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const it = itens[Number(b.dataset.cat)];
+    if (typeof pushProjectUndoState === 'function') pushProjectUndoState();
+    if ((slot.removedPieceIds || []).includes(it.id)) restoreProjectSlotPiece(slot, it.id);
+    else removeProjectSlotPiece(slot, it.id);
+    try { rebuildProjectBuilder(); } catch (e) { fillProjectBuilderItens(); }
+  }));
 }
 
 function fillProjectBuilderLibGrid() {
