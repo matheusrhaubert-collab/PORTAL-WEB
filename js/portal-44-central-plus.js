@@ -1129,7 +1129,7 @@ function cxGerTxt() { return { pt: 'Gerar invoice', es: 'Generar factura' }[cxLa
 function cxPendentesDaPasta(k, itens) {
   if (cxSeller()) return [];
   const s = cxState.scope || {};
-  const lista = itens || cxNetRows().filter((o) => cxFolderKey(o) === k);
+  const lista = itens || (s.orders || []).filter((o) => cxFolderKey(o) === k);   // todos os pedidos (cxNetRows só tem os da aba aberta)
   return lista.filter((o) => !o._proj && o.status === 'submitted' && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id])));
 }
 // botão na coluna "Próxima etapa" do pedido aguardando aprovação (05/12)
@@ -1171,7 +1171,7 @@ async function cxGerarInvoicePasta(k) {
       Object.assign(o, data[0]);
     }
   }
-  const ids = cxNetRows().filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
+  const ids = (s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
   ids.forEach((id) => { const o = s.orders.find((x) => x.id === id); const p = pend.find((x) => x.id === id); if (o && p) Object.assign(o, { status: p.status, account_id: p.account_id, price_net_total: p.price_net_total, delivery_address: p.delivery_address }); });
   cxState.qbConfirmado = true;
   try { await cxQbAction('qbgroup', ids); } finally { cxState.qbConfirmado = false; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }
