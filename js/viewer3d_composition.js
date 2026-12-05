@@ -875,10 +875,89 @@ function createViewerComposition3D() {
     if (!stuHqFeito && n - stuUltMov > 300) {
       stuHqFeito = true; stuSetPR(Math.min((window.devicePixelRatio || 1) * 1.5, 3));
       stuLedAcende(true);
-      stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; return;
+      stuAtualizaSombras(); stuRenderHQ(); stuUltRender = n; return;
     }
     // rede de segurança: algo mudou sem passar por evento (carga assíncrona)
     if (n - stuUltRender > 2000) { stuAtualizaSombras(); renderer.render(scene, camera); stuUltRender = n; }
+  }
+  // OCLUSÃO DE AMBIENTE só no quadro parado (05/12, Matt: "melhorar quando o
+  // mouse para, sem pesar"): SSAO (three r128, examples/js) escurece cantos,
+  // encontros de peça e o fundo atrás de prateleira — 1 quadro só, ao parar.
+  // As libs vêm do CDN no 1º uso; até lá (ou se falhar) o quadro é o normal.
+  // Quadro parado = SSAO (cantos e encontros escurecem) + brilho de quina
+  // (a quina "pega luz", como canto levemente arredondado) + grão fininho
+  // (tira o ar de cor chapada). Tudo num shader só, 1 vez ao parar.
+  const STU_AO_FORCA = 0.9, STU_BORDA = 0.07, STU_GRAO = 0.025;
+  let stuAO = null, stuAOCarregando = false, stuAOFalhou = false;
+  function stuAOCarrega() {
+    if (stuAOCarregando || stuAOFalhou) return;
+    stuAOCarregando = true;
+    const base = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/';
+    // ordem importa: SSAOPass estende THREE.Pass (EffectComposer.js)
+    const lista = ['shaders/CopyShader.js', 'postprocessing/EffectComposer.js', 'math/SimplexNoise.js', 'shaders/SSAOShader.js', 'postprocessing/SSAOPass.js'];
+    const um = (p) => new Promise((ok, erro) => {
+      const s = document.createElement('script'); s.src = base + p; s.onload = ok; s.onerror = () => erro(new Error(p));
+      document.head.appendChild(s);
+    });
+    const carrega = THREE.SSAOPass ? Promise.resolve() : (window.__legnoAOLibs || (window.__legnoAOLibs = lista.reduce((pr, p) => pr.then(() => um(p)), Promise.resolve())));
+    carrega.then(() => { stuAOCarregando = false; if (stuOn) { stuHqFeito = false; stuUltMov = 0; } })
+      .catch((e) => { stuAOCarregando = false; stuAOFalhou = true; window.__legnoAOLibs = null; console.warn('[estúdio] oclusão', e); });
+  }
+  const STU_AO_FS = 'uniform sampler2D tBeauty; uniform sampler2D tAO; uniform sampler2D tDepth; uniform sampler2D tNormal; uniform vec2 px; uniform float forca; uniform float borda; uniform float grao; varying vec2 vUv;\n'
+    + 'float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }\n'
+    + 'void main(){ vec4 b = texture2D(tBeauty, vUv); float d = texture2D(tDepth, vUv).x;\n'
+    + ' if (d >= 0.99999) { gl_FragColor = linearToOutputTexel(b); return; }\n'
+    + ' float ao = mix(1.0, texture2D(tAO, vUv).r, forca);\n'
+    + ' vec3 n = texture2D(tNormal, vUv).xyz; float e = 0.0; vec2 o[4];\n'
+    + ' o[0]=vec2(px.x,0.); o[1]=vec2(-px.x,0.); o[2]=vec2(0.,px.y); o[3]=vec2(0.,-px.y);\n'
+    + ' for (int i=0;i<4;i++){ if (texture2D(tDepth, vUv+o[i]).x < 0.99999) e += length(texture2D(tNormal, vUv+o[i]).xyz - n); }\n'
+    + ' e = clamp(e*0.6, 0.0, 1.0);\n'
+    + ' vec3 c = b.rgb * ao + vec3(e * borda);\n'
+    + ' c *= 1.0 + (h(vUv*1000.0) - 0.5) * grao;\n'
+    + ' gl_FragColor = linearToOutputTexel(vec4(c, b.a)); }';   // o render target guarda linear; a tela é sRGB
+  function stuAOMonta(w, h) {
+    if (stuAO && stuAO.persp !== !!camera.isPerspectiveCamera) { try { stuAO.pass.dispose(); } catch (e) { /* ok */ } stuAO = null; }
+    if (!stuAO) {
+      if (!THREE.SSAOPass || !THREE.FullScreenQuad) return null;
+      const pass = new THREE.SSAOPass(scene, camera, w, h);
+      // halo do LED e sombra de contato não entram na conta de canto/quina
+      const ov = pass.overrideVisibility.bind(pass), rv = pass.restoreVisibility.bind(pass);
+      let escondidos = [];
+      pass.overrideVisibility = function () {
+        ov(); escondidos = [];
+        pass.scene.traverse((o) => { if (o.visible && o.userData && (o.userData.stuLedHalo || o.userData.__stuSombra || o.isSprite)) { escondidos.push(o); o.visible = false; } });
+      };
+      pass.restoreVisibility = function () { rv(); escondidos.forEach((o) => { o.visible = true; }); escondidos = []; };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { tBeauty: { value: null }, tAO: { value: null }, tDepth: { value: null }, tNormal: { value: null },
+          px: { value: new THREE.Vector2(1 / w, 1 / h) }, forca: { value: STU_AO_FORCA }, borda: { value: STU_BORDA }, grao: { value: STU_GRAO } },
+        vertexShader: THREE.CopyShader.vertexShader, fragmentShader: STU_AO_FS, depthTest: false, depthWrite: false,
+      });
+      stuAO = { pass, mat, quad: new THREE.FullScreenQuad(mat), w, h, persp: !!camera.isPerspectiveCamera };
+    }
+    if (stuAO.w !== w || stuAO.h !== h) { stuAO.pass.setSize(w, h); stuAO.w = w; stuAO.h = h; }
+    const u = stuAO.mat.uniforms, p = stuAO.pass;
+    u.tBeauty.value = p.beautyRenderTarget.texture; u.tAO.value = p.blurRenderTarget.texture;
+    u.tDepth.value = p.normalRenderTarget.depthTexture; u.tNormal.value = p.normalRenderTarget.texture;
+    u.px.value.set(1 / w, 1 / h);
+    return stuAO;
+  }
+  function stuRenderHQ() {
+    if (!THREE.SSAOPass || stuAOFalhou) { stuAOCarrega(); renderer.render(scene, camera); return; }
+    try {
+      const db = renderer.getDrawingBufferSize(new THREE.Vector2());
+      const ao = stuAOMonta(Math.max(1, db.x), Math.max(1, db.y));
+      if (!ao) { renderer.render(scene, camera); return; }
+      const p = ao.pass;
+      p.scene = scene; p.camera = camera;
+      // distâncias do SSAO são em profundidade normalizada (near..far)
+      const faixa = Math.max(0.1, (camera.far || 100) - (camera.near || 0.01));
+      p.kernelRadius = 0.12; p.minDistance = 0.001 / faixa; p.maxDistance = 0.3 / faixa;
+      p.output = THREE.SSAOPass.OUTPUT.Blur; p.renderToScreen = true;
+      p.render(renderer, null);
+      renderer.setRenderTarget(null);
+      ao.quad.render(renderer);
+    } catch (e) { stuAOFalhou = true; console.warn('[estúdio] oclusão', e); renderer.render(scene, camera); }
   }
   function setStudioMode(on) {
     if (!renderer || !scene) return Promise.resolve(false);
