@@ -98,6 +98,7 @@
     'wall_editor.front': '◧ de frente',
     'wall_editor.front_title': 'Ver a parede selecionada de frente e mudar a altura de cada ponta (duplo clique na parede também abre)',
     'wall_editor.plan': 'Planta',
+    'wall_editor.back_plan': '← Planta',
     'wall_editor.height_left': 'Altura esquerda',
     'wall_editor.height_right': 'Altura direita',
     'wall_editor.preview3d': 'Prévia 3D',
@@ -548,8 +549,6 @@
       '        <button type="button" class="po-wall-tool" data-acao="ab-passage" data-i18n="wall_editor.add_passage">+ passagem</button>',
       '      </div>',
       '      <p class="po-wall-hint po-wall-gap" id="po-wall-gap"></p>',
-      '      <p class="po-wall-hint" data-i18n-html="wall_editor.hint_drag"></p>',
-      '      <p class="po-wall-hint" data-i18n-html="wall_editor.hint_disconnect"></p>',
       '      <p class="po-wall-hint" id="po-wall-resumo"></p>',
       '      <div class="po-wall-side-title" style="margin-top:6px;" data-i18n="wall_editor.preview3d">Prévia 3D</div>',
       '      <div class="po-wall-prev3d" id="po-wall-prev3d"></div>',
@@ -563,6 +562,7 @@
       '    </div>',
       '  </div>',
       '  <div class="po-wall-footer">',
+      '    <button type="button" class="secondary po-wall-voltar-planta" data-acao="elev-sair" id="po-wall-voltar-planta" style="display:none"><span data-i18n="wall_editor.back_plan">&larr; Planta</span></button>',
       '    <button type="button" class="secondary" data-acao="cancelar" data-i18n="wall_editor.cancel">Cancelar</button>',
       '    <button type="button" class="po-wall-ok" data-acao="ok" data-i18n="wall_editor.ok">OK</button>',
       '  </div>',
@@ -959,7 +959,10 @@
     const r = alturasDaParede(s);
     const L = r.L, Hm = Math.max(r.hE, r.hD, 300);
     const M = Math.max(L, Hm) * 0.12;
-    const bar = el('div', { class: 'po-wall-elev-bar' }, stage);
+    // HTML de verdade (el() cria elemento SVG, que não desenha <div>/<input>)
+    const bar = document.createElement('div');
+    bar.className = 'po-wall-elev-bar';
+    stage.appendChild(bar);
     bar.innerHTML = '<button type="button" class="po-wall-tool" data-acao="elev-sair">&larr; ' + (tr('wall_editor.plan') || 'Planta') + '</button>'
       + '<strong>' + (tr('wall_editor.section_wall') || 'Parede') + ' ' + (s.i + 1) + '</strong>'
       + '<label>' + (tr('wall_editor.height_left') || 'Altura esquerda') + ' <input type="text" inputmode="decimal" id="po-wall-elev-e" value="' + mmParaNumeroWE(r.hE, unidade) + '"> <span class="po-wall-un">' + unidadeAbrevWE(unidade) + '</span></label>'
@@ -989,10 +992,39 @@
       el('rect', { x, y: -(y0 + h), width: w, height: h, fill: o.type === 'window' ? '#d6e8f2' : '#fff', stroke: '#4a7fa8', 'stroke-width': fino }, svg);
     });
     // cotas
-    const txt = (x, y, s2, ext) => { const t2 = el('text', Object.assign({ x, y, 'font-size': K / 32, fill: '#6f665a', 'font-family': 'sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, ext || {}), svg); t2.textContent = s2; };
-    txt(L / 2, M * 0.5, mmParaNumeroWE(L, unidade));
-    txt(-M * 0.5, -r.hE / 2, mmParaNumeroWE(r.hE, unidade), { transform: 'rotate(-90 ' + (-M * 0.5) + ' ' + (-r.hE / 2) + ')' });
-    txt(L + M * 0.5, -r.hD / 2, mmParaNumeroWE(r.hD, unidade), { transform: 'rotate(-90 ' + (L + M * 0.5) + ' ' + (-r.hD / 2) + ')' });
+    const txt = (x, y, s2, ext) => { const t2 = el('text', Object.assign({ x, y, 'font-size': K / 32, fill: '#6f665a', 'font-family': 'sans-serif', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }, ext || {}), svg); t2.textContent = s2; return t2; };
+    // COTA CLICÁVEL (05/12, Matt: "quero clicar aqui e já alterar"): clicar no
+    // número abre um campo em cima dele; Enter aplica, Esc cancela.
+    const editavel = (t2, valorMm, aplicar) => {
+      t2.setAttribute('style', 'cursor:text');
+      t2.setAttribute('text-decoration', 'underline');
+      t2.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      t2.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const rs = stage.getBoundingClientRect(), rt = t2.getBoundingClientRect();
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.inputMode = 'decimal'; inp.className = 'po-wall-cota-edit';
+        inp.value = mmParaNumeroWE(valorMm, unidade);
+        inp.style.left = (rt.left + rt.width / 2 - rs.left) + 'px';
+        inp.style.top = (rt.top + rt.height / 2 - rs.top) + 'px';
+        stage.appendChild(inp);
+        inp.focus(); inp.select();
+        let feito = false;
+        const fim = (ok) => {
+          if (feito) return; feito = true;
+          const v = ok ? numeroParaMmWE(inp.value, unidade) : null;
+          inp.remove();
+          if (v != null && v > 0) aplicar(v); else desenha();
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fim(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(false); } });
+        inp.addEventListener('blur', () => fim(true));
+      });
+    };
+    editavel(txt(L / 2, M * 0.5, mmParaNumeroWE(L, unidade)), L, (v) => { setComp(s.c, s.i, Math.max(MIN_COMPRIMENTO, v)); desenha(); });
+    editavel(txt(-M * 0.5, -r.hE / 2, mmParaNumeroWE(r.hE, unidade), { transform: 'rotate(-90 ' + (-M * 0.5) + ' ' + (-r.hE / 2) + ')' }), r.hE,
+      (v) => { const at = alturasDaParede(s); setAlturasLado(s, Math.max(300, v), at.hD); desenha(); });
+    editavel(txt(L + M * 0.5, -r.hD / 2, mmParaNumeroWE(r.hD, unidade), { transform: 'rotate(-90 ' + (L + M * 0.5) + ' ' + (-r.hD / 2) + ')' }), r.hD,
+      (v) => { const at = alturasDaParede(s); setAlturasLado(s, at.hE, Math.max(300, v)); desenha(); });
     // alças nos dois cantos de cima: arrastar pra cima/baixo muda a altura
     [['e', 0, r.hE], ['d', L, r.hD]].forEach(([lado, x, hh]) => {
       const c = el('circle', { cx: x, cy: -hh, r: K / 70, fill: '#fff', stroke: '#e0921f', 'stroke-width': fino * 2.2, class: 'po-wall-handle', style: 'cursor:ns-resize' }, svg);
@@ -1005,6 +1037,15 @@
           nh = e.shiftKey ? Math.round(nh) : Math.round(nh / 10) * 10;
           nh = Math.max(300, Math.min(15000, nh));
           const at = alturasDaParede(s);
+          // ÍMÃ (05/12, Matt: "quero que ela alinhe quando encontrar a outra"):
+          // perto da altura do outro lado (ou do pé-direito do ambiente) gruda
+          // nela. Shift = sem ímã.
+          if (!e.shiftKey) {
+            const tol = Math.max(30, K / 45);
+            const alvos = [lado === 'e' ? at.hD : at.hE, estado.ceilingMm].filter((v) => Number(v) > 0);
+            const perto = alvos.find((v) => Math.abs(nh - v) <= tol);
+            if (perto != null) nh = perto;
+          }
           if (lado === 'e') setAlturasLado(s, nh, at.hD); else setAlturasLado(s, at.hE, nh);
           desenha();
         };
@@ -1022,6 +1063,8 @@
     stage.innerHTML = '';
     const btnF = document.getElementById('po-wall-frente-btn');
     if (btnF) btnF.classList.toggle('on', !!estado.elev);
+    const btnV = document.getElementById('po-wall-voltar-planta');
+    if (btnV) btnV.style.display = estado.elev && selecionada() ? '' : 'none';
     if (estado.elev && desenhaElevacao(stage)) { agendaPrevia(); return; }
     estado.elev = false;
 

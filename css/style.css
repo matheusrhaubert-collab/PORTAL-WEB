@@ -7097,3 +7097,16 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-wall-tool.on { background: #e0921f; color: #fff; border-color: #e0921f; }
 .po-wall-prev3d { position: relative; width: 100%; height: 190px; border-radius: 10px; overflow: hidden; background: #f4f2ee; border: 1px solid #e2ddd6; }
 .po-wall-prev3d canvas { display: block; width: 100% !important; height: 100% !important; }
+.po-wall-cota-edit { position: absolute; z-index: 4; width: 96px; min-height: 34px; transform: translate(-50%, -50%); text-align: center; font-size: 14px; border: 2px solid #e0921f; border-radius: 8px; background: #fff; }
+.po-wall-voltar-planta { min-height: 32px; padding: 0 12px; font-size: 12px; margin-right: auto; }
+
+/* Editor de paredes sem rolagem no painel (05/12, Matt: "tira esse scroll,
+   deixa tudo à vista nem que aumente a tela, tira aquele monte de texto"):
+   janela maior, painel mais largo e campos em linha (rótulo | campo). */
+.po-wall-card { width: min(1320px, 96vw); height: min(940px, 96vh); }
+.po-wall-side { width: 290px; gap: 7px; padding: 12px 14px; overflow-y: auto; scrollbar-width: none; }
+.po-wall-side::-webkit-scrollbar { display: none; }
+.po-wall-side label { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.po-wall-side label > span:first-child { flex: 1 1 auto; }
+.po-wall-side label > input { width: 96px; flex: none; padding: 5px 8px; }
+.po-wall-side .po-wall-prev3d { height: 170px; flex: none; }
