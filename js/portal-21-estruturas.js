@@ -74,8 +74,17 @@ function showProjectStructuresMessage(msg) {
 
 async function insertProjectWallStructure(key) {
   const def = PROJECT_WALL_STRUCTURES.find((d) => d.key === key);
-  const m = projectWallStructureModule(key);
+  let m = projectWallStructureModule(key);
   if (!def) return;
+  // 05/12 (Matt: "fui colocar um switch" → aviso da migration 200, que já
+  // estava rodada): o clique veio antes do catálogo terminar de carregar.
+  // Espera o catálogo (até 20 s) antes de dizer que não existe.
+  for (let i = 0; !m && i < 40; i++) {
+    if (i === 0) showProjectStructuresMessage(I18n.t('step1.loading_modules'));
+    await new Promise((r) => setTimeout(r, 500));
+    m = projectWallStructureModule(key);
+  }
+  if (m) showProjectStructuresMessage('');
   if (!m) {
     showProjectStructuresMessage(I18n.t('project_structures.missing', { name: I18n.t('project_structures.item_' + key) }));
     return;
