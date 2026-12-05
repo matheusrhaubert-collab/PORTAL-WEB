@@ -225,8 +225,12 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     cofre.className = 'psb-cofre';
     const rows = document.createElement('div');
     rows.className = 'psb-rows';
-    const primeiro = bs[0].el;
-    primeiro.parentNode.insertBefore(rows, primeiro);
+    // âncora = o filho DIRETO do painel que contém o 1º bloco (num painel/
+    // tamponamento o 1º bloco é uma cor, que mora dentro do quadro "Cores" —
+    // e esse quadro é escondido logo abaixo; o resumo não pode ir junto)
+    let primeiro = bs[0].el;
+    while (primeiro.parentNode && primeiro.parentNode !== panel) primeiro = primeiro.parentNode;
+    panel.insertBefore(rows, primeiro.parentNode === panel ? primeiro : panel.firstChild);
     rows.innerHTML = `<h4>${esc(t('finish'))}<small>${esc(t('tag'))}</small></h4>` + bs.map((b) =>
       `<button type="button" class="psb-row${aberto === b.key ? ' on' : ''}" data-psb="${esc(b.key)}" aria-expanded="${aberto === b.key}">
         <span class="psb-th">${b.thumb}</span>
