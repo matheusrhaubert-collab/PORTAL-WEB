@@ -199,7 +199,7 @@ const itemBd3 = { id: 'e3', code: 'PUX-EDGE-300-BK', name: 'Edge 300', kind: 'pu
   attrs: { tipo: 'barra', formato: 'borda', furos: 3, entre_furos_mm: 127, comprimento_mm: 300, largura_mm: 42, altura_mm: 18, cor_hex: '#1a1a1a' } };
 const bd = g.handleModelFromItem(itemBd), bd3 = g.handleModelFromItem(itemBd3);
 ok('modelo: formato borda, 2 e 3 furos a 127', bd.formato === 'borda' && bd.furos === 2 && bd3.furos === 3 && bd3.entre_furos_mm === 127);
-let eb = g.applyHandleConfigDeep(lista, Object.assign({}, bd, { door_pos: 'middle', drawer_pos: 'center' }));
+let eb = g.applyHandleConfigDeep(lista, Object.assign({}, bd, { door_pos: 'middle', door_orient: 'vertical', drawer_pos: 'center' }));
 let pe = eb.find((x) => x.id === 'p1'), fe = eb.find((x) => x.id === 'f1');
 ok('porta (dobradiça esq.), em pé: entra pela borda direita', pe.handle.borda === 'right');
 let rp = g.resolvePiecesForViewer(eb, { W: 600, H: 720, D: 580 }, cores, {}, {}, {});
@@ -213,7 +213,7 @@ let plf = hp(fe.handle, 600, 179);
 ok('gaveta: centro no meio da borda de cima, parafusos a 10 dela', plf.cu === 300 && plf.cv === 179 && plf.points.every((q) => q.v === 169));
 // dobradiça à direita -> entra pela esquerda: encolhe E anda 1 mm
 const portaDir = Object.assign({}, porta, { id: 'p2', piece_id: 'p2', opening_type: 'hinge_right', hinge_side: 'right', offset_x_formula: '100' });
-eb = g.applyHandleConfigDeep([lateral, portaDir], Object.assign({}, bd, { door_pos: 'top', drawer_pos: 'center' }));
+eb = g.applyHandleConfigDeep([lateral, portaDir], Object.assign({}, bd, { door_pos: 'top', door_orient: 'vertical', drawer_pos: 'center' }));
 rp = g.resolvePiecesForViewer(eb, { W: 600, H: 720, D: 580 }, cores, {}, {}, {});
 rPorta = rp.find((x) => x.reference === 'Porta');
 ok('dobradiça dir.: borda esquerda, 399 de largura', eb[1].handle.borda === 'left' && Math.abs(rPorta.width_mm - 399) < 0.01);
@@ -229,6 +229,12 @@ ok('linha comprada do puxador de borda (1 por frente)', eb.filter((x) => x._hand
 m = marcasDe(g.applyHandleConfigDeep(lista, Object.assign({}, bd, { door_pos: 'middle', drawer_pos: 'center' })));
 ok('.ban: 2 marcas na porta + 2 na frente', m.out.length === 4, m.out.length);
 ok('puxador comum NÃO encolhe a porta', Math.abs(g.resolvePiecesForViewer(comB, { W: 600, H: 720, D: 580 }, cores, {}, {}, {}).find((x) => x.reference === 'Porta').width_mm - 400) < 0.01);
+// 05/12: Roma no automático = deitado em porta < 1 m (borda de cima); porta alta continua em pé
+eb = g.applyHandleConfigDeep([lateral, porta], Object.assign({}, bd, { door_pos: 'top', drawer_pos: 'center', dims: { W: 600, H: 720, D: 580 } }));
+ok('Roma auto, porta de 700: deitado, borda de cima', eb[1].handle.orient === 'horizontal' && eb[1].handle.borda === 'top', eb[1].handle.orient + '/' + eb[1].handle.borda);
+const portaAlta = Object.assign({}, porta, { id: 'p9', piece_id: 'p9', height_formula: 'H-20' });
+eb = g.applyHandleConfigDeep([lateral, portaAlta], Object.assign({}, bd, { door_pos: 'middle', drawer_pos: 'center', dims: { W: 600, H: 2100, D: 580 } }));
+ok('Roma auto, porta de 2080 (fórmula): em pé', eb[1].handle.borda === 'right' && eb[1].handle.orient === 'auto', eb[1].handle.orient + '/' + eb[1].handle.borda);
 console.log('\n— puxador acompanha a troca de lado da dobradiça (28/11)');
 {
   const cfgB = Object.assign({}, barra, { door_pos: 'middle', door_orient: 'vertical' });

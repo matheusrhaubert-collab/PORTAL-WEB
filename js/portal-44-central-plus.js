@@ -3880,6 +3880,110 @@ async function cxGetProjectStoreForSave(opts) {
   } catch (e) { return null; }
 }
 
+// ---------- SALVAR PROJETO NOVO: uma janela só (05/12) ----------
+// Matt: "qual a diferença entre PO e nome do projeto? e nem pede nome da pasta.
+// isso tá confuso". Antes: prompt do navegador com o nome + (admin) janela de
+// loja e PO, e a pasta nunca era pedida. Agora, no 1º salvar, UMA janela:
+//   · Nome do projeto = o AMBIENTE (Kitchen, Master Closet…);
+//   · Pasta = o CLIENTE / a OBRA (junta os ambientes dele na Central), com as
+//     pastas que a pessoa já tem pra escolher;
+//   · (só admin, projeto da fábrica) Loja + PO; a PO é o nome que sai na
+//     etiqueta da fábrica e já vem igual à pasta (dá pra mudar).
+// Devolve { name, client_folder, account_id?, po_name? } ou false (cancelou).
+const SVN_TXT = {
+  pt: { title: 'Salvar projeto', name: 'Nome do projeto', name_h: 'O ambiente. Ex.: Kitchen, Master Closet, Lavanderia.', folder: 'Pasta (cliente / obra)', folder_h: 'Junta todos os ambientes do mesmo cliente na Central. Escolha uma pasta que já existe ou digite uma nova.', folder_ph: 'Ex.: Residência Smith', store: 'Loja', store_h: 'Projeto feito pela fábrica precisa ficar numa loja.', po: 'PO (nome na etiqueta da fábrica)', po_h: 'Já vem igual à pasta. Só mude se a etiqueta precisar de outro nome.', ok: 'Salvar', cancel: 'Cancelar', need_name: 'Digite o nome do projeto.', need_store: 'Escolha a loja e digite a PO.' },
+  en: { title: 'Save project', name: 'Project name', name_h: 'The room. E.g. Kitchen, Master Closet, Laundry.', folder: 'Folder (client / job)', folder_h: 'Groups all rooms of the same client in the Order Center. Pick an existing folder or type a new one.', folder_ph: 'E.g. Smith Residence', store: 'Store', store_h: 'A project made by the factory must belong to a store.', po: 'PO (name on the factory label)', po_h: 'Starts the same as the folder. Only change it if the label needs another name.', ok: 'Save', cancel: 'Cancel', need_name: 'Type the project name.', need_store: 'Choose the store and type the PO.' },
+  es: { title: 'Guardar proyecto', name: 'Nombre del proyecto', name_h: 'El ambiente. Ej.: Cocina, Clóset principal, Lavandería.', folder: 'Carpeta (cliente / obra)', folder_h: 'Agrupa todos los ambientes del mismo cliente en la Central. Elija una carpeta existente o escriba una nueva.', folder_ph: 'Ej.: Residencia Smith', store: 'Tienda', store_h: 'Un proyecto hecho por la fábrica debe pertenecer a una tienda.', po: 'PO (nombre en la etiqueta de fábrica)', po_h: 'Viene igual a la carpeta. Cámbiela solo si la etiqueta necesita otro nombre.', ok: 'Guardar', cancel: 'Cancelar', need_name: 'Escriba el nombre del proyecto.', need_store: 'Elija la tienda y escriba la PO.' }
+};
+function svnT(k) {
+  let l = 'en';
+  try { l = String(I18n.getLanguage()).slice(0, 2); } catch (e) { /* en */ }
+  return (SVN_TXT[l] || SVN_TXT.en)[k] || SVN_TXT.en[k] || k;
+}
+async function cxSaveNewDialog(defName) {
+  // pastas que a pessoa já tem
+  let pastas = [];
+  try {
+    const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null;
+    if (uid) {
+      const { data } = await supabaseClient.from('user_projects').select('client_folder').eq('client_user_id', uid).not('client_folder', 'is', null).limit(2000);
+      const vis = {};
+      (data || []).forEach((r) => { const f = String(r.client_folder || '').trim(); if (f && !vis[f.toLowerCase()]) { vis[f.toLowerCase()] = 1; pastas.push(f); } });
+      pastas.sort((a, b) => a.localeCompare(b));
+    }
+  } catch (e) { /* sem lista */ }
+  // loja (só admin, projeto da fábrica)
+  let lojas = null, fab = null;
+  if (cxOn() && cxAdmin() && !cxPdfLoteRodando()) {
+    try {
+      const probe = await supabaseClient.from('user_projects').select('id, account_id').limit(1);
+      if (!probe.error) {
+        const tr = await supabaseClient.rpc('account_tree');
+        if (!tr.error) {
+          lojas = (tr.data || []).filter((a) => a.kind !== 'factory' && a.status !== 'draft' && a.status !== 'rejected' && a.status !== 'suspended')
+            .sort((a, b) => String(a.trade_name || a.legal_name || '').localeCompare(String(b.trade_name || b.legal_name || '')));
+          fab = (tr.data || []).find((a) => a.kind === 'factory');
+        }
+      }
+    } catch (e) { lojas = null; }
+  }
+  cxCss();
+  return await new Promise((resolve) => {
+    const ov = document.createElement('div');
+    ov.className = 'cx-save-ov';
+    const campo = (rot, dica, html) => '<label><span>' + cEsc(rot) + '</span>' + html + '<small class="cx-svn-h">' + cEsc(dica) + '</small></label>';
+    ov.innerHTML = '<div class="cx-save-box"><h3>' + cEsc(svnT('title')) + '</h3>'
+      + campo(svnT('name'), svnT('name_h'), '<input type="text" class="cx-svn-name" maxlength="80" autocomplete="off" value="' + cEsc(defName || '') + '">')
+      + campo(svnT('folder'), svnT('folder_h'), '<input type="text" class="cx-svn-folder" maxlength="80" autocomplete="off" list="cx-svn-folders" placeholder="' + cEsc(svnT('folder_ph')) + '"><datalist id="cx-svn-folders">' + pastas.map((f) => '<option value="' + cEsc(f) + '">').join('') + '</datalist>')
+      + (lojas ? campo(svnT('store'), svnT('store_h'), '<select class="cx-save-store"><option value="">' + cEsc(cT('sv_pick')) + '</option>'
+          + lojas.map((a) => '<option value="' + cEsc(a.id) + '">' + cEsc(a.trade_name || a.legal_name || '—') + '</option>').join('') + '<option value="__new">' + cEsc(cT('mv_new')) + '</option></select>')
+        + campo(svnT('po'), svnT('po_h'), '<input type="text" class="cx-save-po" maxlength="60" autocomplete="off">') : '')
+      + '<p class="error cx-save-err" style="display:none"></p>'
+      + '<div class="cx-save-foot"><button type="button" class="secondary" data-x="0">' + cEsc(svnT('cancel')) + '</button><button type="button" data-x="1">' + cEsc(svnT('ok')) + '</button></div></div>';
+    const nm = ov.querySelector('.cx-svn-name'), fd = ov.querySelector('.cx-svn-folder');
+    const sel = ov.querySelector('.cx-save-store'), po = ov.querySelector('.cx-save-po'), err = ov.querySelector('.cx-save-err');
+    let poMexido = false;
+    if (po) {
+      po.addEventListener('input', () => { poMexido = true; });
+      fd.addEventListener('input', () => { if (!poMexido) po.value = fd.value; });
+    }
+    if (sel) sel.addEventListener('change', async () => {
+      if (sel.value !== '__new') return;
+      const nome = (prompt(cT('mv_new_q')) || '').trim();
+      if (!nome) { sel.value = ''; return; }
+      const { data, error } = await supabaseClient.from('accounts').insert({ kind: 'dealer', status: 'active', parent_account_id: fab ? fab.id : null, trade_name: nome }).select('id').single();
+      if (error) { err.textContent = error.message; err.style.display = ''; sel.value = ''; return; }
+      const o = document.createElement('option'); o.value = data.id; o.textContent = nome;
+      sel.insertBefore(o, sel.querySelector('option[value="__new"]')); sel.value = data.id;
+      cxState.accNames[data.id] = nome; cxState.scope = null;
+    });
+    const fim = (r) => { ov.remove(); resolve(r); };
+    const salva = () => {
+      const name = nm.value.trim();
+      if (!name) { err.textContent = svnT('need_name'); err.style.display = ''; nm.focus(); return; }
+      const r = { name, client_folder: fd.value.trim() || null };
+      if (sel) {
+        if (!sel.value || sel.value === '__new' || !po.value.trim()) { err.textContent = svnT('need_store'); err.style.display = ''; return; }
+        r.account_id = sel.value; r.po_name = po.value.trim();
+        cxState.scope = null;
+      }
+      fim(r);
+    };
+    ov.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-x]');
+      if (!b) return;
+      if (b.getAttribute('data-x') === '0') fim(false); else salva();
+    });
+    ov.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); salva(); }
+      if (e.key === 'Escape') fim(false);
+      e.stopPropagation();
+    });
+    document.body.appendChild(ov);
+    nm.focus(); nm.select();
+  });
+}
+
 // ---------- embrulhos ----------
 (function cxWrap() {
   if (typeof window.cuAfterRender === 'function') {
@@ -3931,7 +4035,7 @@ function cxCss() {
     '.cx-ro{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted,#766f64)}.cx-ro .cx-po{color:var(--text,#2b2621);font-weight:600}.cx-ro i{font-style:normal;opacity:.5}',
     '.cx-go{display:flex;gap:10px;align-items:center;flex-basis:100%}.cx-go button{margin:0;padding:7px 16px}.cx-st{font-size:12px}.cx-st.ok{color:#2e7d4f}.cx-st.err{color:var(--danger,#b3432f)}',
     '.cx-lostbar{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:6px 0 2px}.cx-lostbar button{margin:0;padding:4px 12px;font-size:12px}',
-    '.cx-save-ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10003;pointer-events:auto!important;user-select:auto!important;display:flex;align-items:center;justify-content:center;padding:16px}.cx-save-box{background:var(--panel,#fff);color:var(--text,#2b2621);border-radius:12px;padding:20px 22px;max-width:440px;width:100%;display:flex;flex-direction:column;gap:10px}.cx-save-box h3,.cx-save-box p{margin:0}.cx-save-box label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#766f64)}.cx-save-box select,.cx-save-box input{padding:9px 10px;border:1px solid var(--border,#e0ddd6);border-radius:8px;font-size:14px;background:#fff;color:var(--text,#2b2621);width:100%;margin:0}.cx-save-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}.cx-save-foot button{margin:0}',
+    '.cx-save-ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10003;pointer-events:auto!important;user-select:auto!important;display:flex;align-items:center;justify-content:center;padding:16px}.cx-save-box{background:var(--panel,#fff);color:var(--text,#2b2621);border-radius:12px;padding:20px 22px;max-width:440px;width:100%;display:flex;flex-direction:column;gap:10px}.cx-save-box h3,.cx-save-box p{margin:0}.cx-save-box label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted,#766f64)}.cx-save-box select,.cx-save-box input{padding:9px 10px;border:1px solid var(--border,#e0ddd6);border-radius:8px;font-size:14px;background:#fff;color:var(--text,#2b2621);width:100%;margin:0}.cx-save-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}.cx-save-foot button{margin:0}.cx-svn-h{font-size:11px;color:#8a8378;line-height:1.3}',
     '.cx-storecell{cursor:pointer}.cx-storecell:hover b{text-decoration:underline}.cx-swap{color:var(--muted,#766f64);font-size:12px}.cx-storesel,.cx-moveall{padding:6px 8px;border:1px solid var(--border,#e0ddd6);border-radius:8px;font-size:13px;background:#fff;max-width:260px;width:auto;margin:0}.cx-moveall{margin-left:auto}',
     '.cx-gtable>thead th{cursor:pointer;white-space:nowrap}.cx-gtable>tbody>tr.cx-grow>td{white-space:normal}.cx-loja2{max-width:220px;overflow:hidden;text-overflow:ellipsis}.cx-loja2 .hint{font-size:11px}.cx-gexp>td{padding:0 0 10px 34px;background:rgba(0,0,0,.015)}.cx-inner{overflow:auto}.cx-inner .cx-table{margin:0}.cx-inner .cx-table thead th{font-size:11px}',
     '.cx-hmenu{max-height:70vh;overflow:auto}.cx-quem{font-size:12px;color:var(--muted,#766f64)}',

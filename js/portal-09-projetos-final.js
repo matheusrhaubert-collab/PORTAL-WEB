@@ -321,7 +321,17 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
     // Nome da PO". Só pergunta pro admin e só enquanto o projeto não tem loja;
     // pros outros devolve null (o banco põe a empresa de quem criou). false =
     // cancelou: não salva.
-    if (typeof getProjectStoreForSave === 'function') {
+    // PROJETO NOVO (05/12): uma janela só com nome do projeto (ambiente),
+    // pasta (cliente/obra) e — admin — loja + PO. Ver cxSaveNewDialog (portal-44).
+    let novoDlg = null;
+    if (!overwriteId && !opts && typeof cxSaveNewDialog === 'function') {
+      if (document.getElementById('po-save-veu')) projSaveVeu('hidden');
+      novoDlg = await cxSaveNewDialog(window.projectImportedName || I18n.t('project.default_name'));
+      if (novoDlg === false) { refreshProjectSaveIndicator(); return null; }
+      projSaveVeu('saving');
+      if (novoDlg.client_folder) basePayload.client_folder = String(novoDlg.client_folder).slice(0, 80);
+      if (novoDlg.account_id) { basePayload.account_id = novoDlg.account_id; basePayload.po_name = novoDlg.po_name; }
+    } else if (typeof getProjectStoreForSave === 'function') {
       if (document.getElementById('po-save-veu')) projSaveVeu('hidden'); // a janela da loja precisa de clique
       const lojaPo = await getProjectStoreForSave({ projectId: overwriteId || null });
       if (!opts && lojaPo !== false) projSaveVeu('saving');
@@ -379,6 +389,7 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
       statusEl.textContent = I18n.t('project.updated_status', { name: loadedProjectFavorite ? loadedProjectFavorite.name : '' });
     } else {
       const name = (opts && opts.name) ? String(opts.name).trim()
+        : novoDlg ? novoDlg.name
         : (prompt(I18n.t('project.name_prompt'), window.projectImportedName || I18n.t('project.default_name')) || '').trim();
       if (!name) return null;
       const { data, error } = await runWithCacheFallback((payload) => supabaseClient
@@ -387,7 +398,7 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
         .select('id, name')
         .single());
       if (error) throw error;
-      loadedProjectFavorite = { id: data.id, name: data.name, ai_preview_url: null, updated_at: new Date().toISOString(), client_folder: (opts && opts.clientFolder) ? String(opts.clientFolder).trim().slice(0, 80) : null };
+      loadedProjectFavorite = { id: data.id, name: data.name, ai_preview_url: null, updated_at: new Date().toISOString(), client_folder: (opts && opts.clientFolder) ? String(opts.clientFolder).trim().slice(0, 80) : ((novoDlg && novoDlg.client_folder) || null) };
       window.projectImportedName = null;
       statusEl.textContent = I18n.t('project.saved_status');
     }

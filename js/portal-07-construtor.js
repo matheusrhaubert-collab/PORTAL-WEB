@@ -4088,7 +4088,9 @@ function projectSlotHandleCfg(slot) {
   const cfg = Object.assign({}, m ? limpo(m) : { item_id: null }, { door_pos: door, drawer_pos: h.drawerPos || 'center',
     door_orient: h.doorOrient || 'auto', drawer_orient: h.drawerOrient || 'auto',
     // 2 knobs por gaveta: a conta de "é knob" é feita por frente (handleQtyOnFront)
-    drawer_qty: String(h.drawerQty) === '2' ? 2 : 1 });
+    drawer_qty: String(h.drawerQty) === '2' ? 2 : 1,
+    // medidas do módulo: altura da porta pela fórmula (Roma deitado em porta < 1 m)
+    dims: { W: Number(slot.width_mm) || 0, H: Number(slot.height_mm) || 0, D: Number(slot.depth_mm) || 0 } });
   if (porPeca) cfg.por_peca = porPeca;
   return cfg;
 }

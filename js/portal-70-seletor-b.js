@@ -65,6 +65,11 @@
 .psb-row.on .psb-th{background:#fff}
 .psb-th img,.psb-th span{width:100%;height:100%;object-fit:cover;display:block}
 .psb-th svg{max-width:100%;max-height:100%}
+.psb-th-multi{width:auto!important;gap:4px;background:none!important;overflow:visible}
+.psb-th-multi>.psb-mini{width:44px!important;height:62px!important;margin:0!important;border-radius:7px;overflow:hidden;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px #e6e2dc;cursor:pointer}
+.psb-th-multi>.psb-mini:hover,.psb-th-multi>.psb-mini.on{box-shadow:0 0 0 2px #8a6a3b}
+.psb-th-multi>.psb-mini>img,.psb-th-multi>.psb-mini>span{width:100%!important;height:100%!important;object-fit:cover;display:block}
+.psb-th-multi>.psb-mais{width:30px!important;background:#f1eee9;color:#6b645b;font-size:12px;font-weight:700;cursor:default}
 .psb-tx{flex:1;display:flex;flex-direction:column;min-width:0}
 .psb-tx small{font-size:12.5px;color:#6b645b}
 .psb-tx strong{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -162,12 +167,23 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
   const ROD_RE = /\brod\b|cabide|perchero|var[aã]o/i;
   function ehRod(nome) { return ROD_RE.test(String(nome || '')); }
   const THUMB_PRETO = '<span style="display:block;width:100%;height:100%;border-radius:8px;background:#1f1f1f"></span>';
+  // CORES MISTURADAS (05/12, Matt: "quando tem mais de uma, cabem uns 3
+  // quadrinhos lado a lado; se passar de 3 coloca +... o usuário pode trocar só
+  // os selecionados daquela cor e não interfere nos outros"): um quadrinho por
+  // cor (as 3 mais usadas, depois "+N"). Clicar num quadrinho abre a troca SÓ
+  // pros módulos que estão com aquela cor (abertoTodos = 'tc:<papel>|<cor>').
+  function multiHtml(b) {
+    const l = b.multi || [];
+    const mostra = l.slice(0, l.length > 4 ? 3 : 4); // até 4 quadrinhos; mais que isso = 3 + "+N"
+    const resto = l.length - mostra.length;
+    return `<span class="psb-th psb-th-multi">${mostra.map((x) => `<span class="psb-mini${String(abertoTodos || '') === b.key + '|' + x.c.id ? ' on' : ''}" data-psb-sub="${esc(x.c.id)}" title="${esc(x.c.name)} (${x.n})">${thumbCor(x.c)}</span>`).join('')}${resto > 0 ? `<span class="psb-mini psb-mais" title="${esc(l.slice(mostra.length).map((x) => x.c.name).join(', '))}">+${resto}</span>` : ''}</span>`;
+  }
   function linhaHtml(b, attr, on) {
     if (b.fixo) return `<div class="psb-row psb-fixo"><span class="psb-th">${THUMB_PRETO}</span><span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(t('black'))}</strong></span><span class="psb-go psb-go-fixo">${esc(t('fixed'))}</span></div>`;
     return `<button type="button" class="psb-row${on ? ' on' : ''}" ${attr}="${esc(b.key)}" aria-expanded="${on}">
-        <span class="psb-th">${b.thumb}</span>
+        ${b.multi ? multiHtml(b) : `<span class="psb-th">${b.thumb}</span>`}
         <span class="psb-tx"><small>${esc(b.label)}</small><strong>${esc(b.value)}</strong></span>
-        <span class="psb-go">${esc(t('change'))}</span></button>`;
+</button>`;
   }
 
   // Lê os blocos que o painel do módulo acabou de desenhar.
@@ -397,14 +413,35 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
   }
   function corComum(g) {
     let comum = null, primeira = null;
+    const cont = new Map(); // id da cor -> { c, n } (05/12: quadrinhos das cores quando misturado)
     for (const id of g.slotIds) {
       const s = projectSlots.find((x) => x.id === id);
       const c = corDoModulo(s, g.roleId);
       if (!c) continue;
       if (!primeira) primeira = c;
       if (comum === null) comum = c; else if (comum && String(comum.id) !== String(c.id)) comum = false;
+      const k = String(c.id);
+      if (!cont.has(k)) cont.set(k, { c, n: 0 });
+      cont.get(k).n++;
     }
-    return { comum: comum || null, misto: comum === false, primeira };
+    const lista = [...cont.values()].sort((a, b) => b.n - a.n);
+    if (lista.length) primeira = lista[0].c; // miniatura = a mais usada
+    return { comum: comum || null, misto: comum === false, primeira, lista };
+  }
+  // Troca a cor do papel SÓ nos módulos que estão com `deId` (mesmas regras de
+  // applyColorRoleToAllProjectSlots: cor permitida no módulo, plywood > 2400).
+  function aplicaSoDaCor(g, deId, cor) {
+    projectSlots.forEach((slot) => {
+      if (g.slotIds && g.slotIds.has && !g.slotIds.has(slot.id)) return;
+      const atual = corDoModulo(slot, g.roleId);
+      if (!atual || String(atual.id) !== String(deId)) return;
+      const ok = g._bySlot ? (g.slotColorIds && g.slotColorIds.get(slot.id)) : (g.moduleColorIds && slot.module && g.moduleColorIds.get(slot.module.id));
+      if (ok && ok.has && !ok.has(cor.id)) return;
+      if (typeof projectPlywoodBlocked === 'function' && projectPlywoodBlocked(slot, cor)) return;
+      try { applyColorToProjectSlot(slot, g.roleId, cor); recomputeProjectSlotPricing(slot); } catch (e) { console.warn('[seletor B]', e); }
+    });
+    if (typeof renderProjectCanvas === 'function') renderProjectCanvas();
+    if (typeof markProjectDirty === 'function') markProjectDirty();
   }
   const thumbCor = (c) => c ? (c.texture_url ? `<img src="${esc(c.texture_url)}" alt="">` : `<span style="background:${esc(c.swatch_hex || '#ccc')}"></span>`) : '';
   async function montaTodos() {
@@ -447,22 +484,27 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     groups.forEach((g) => {
       const cc = corComum(g);
       const nome = (g.roleName && window.I18n && I18n.role) ? I18n.role(g.roleName) : (g.roleName || '');
-      itens.push({ fixo: ehRod(g.roleName) || ehRod(nome), key: 'tc:' + g.roleId, grupo: g, comum: cc.comum, label: nome, value: cc.comum ? cc.comum.name : (cc.misto ? t('mixed') : t('none')), thumb: thumbCor(cc.comum || cc.primeira) });
+      itens.push({ fixo: ehRod(g.roleName) || ehRod(nome), key: 'tc:' + g.roleId, grupo: g, comum: cc.comum, label: nome, value: cc.comum ? cc.comum.name : (cc.misto ? t('mixed') : t('none')), thumb: thumbCor(cc.comum || cc.primeira), multi: cc.misto ? cc.lista : null });
     });
     if (!itens.length) return;
     const rows = document.createElement('div');
     rows.className = 'psb-rows';
-    rows.innerHTML = `<h4>${esc(t('allMods'))}<small>${esc(t('tag'))}</small></h4>` + itens.map((b) => linhaHtml(b, 'data-psbt', abertoTodos === b.key)).join('');
+    rows.innerHTML = `<h4>${esc(t('allMods'))}<small>${esc(t('tag'))}</small></h4>` + itens.map((b) => linhaHtml(b, 'data-psbt', String(abertoTodos || '').split('|')[0] === b.key)).join('');
     const hint = panel.querySelector('#po-proj-config-empty-hint');
     if (hint && hint.parentNode === panel) hint.after(rows); else panel.prepend(rows);
     rows.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-psbt]'); if (!b) return;
-      abertoTodos = abertoTodos === b.dataset.psbt ? null : b.dataset.psbt;
+      const sub = ev.target.closest('[data-psb-sub]');
+      const chave = sub ? b.dataset.psbt + '|' + sub.dataset.psbSub : b.dataset.psbt;
+      abertoTodos = abertoTodos === chave ? null : chave;
       busca = ''; filtroCor = 'all'; filtroPux = 'all';
       montaTodos();
     });
 
-    const it = itens.find((b) => b.key === abertoTodos);
+    const [abKey, abSub] = String(abertoTodos || '').split('|');
+    const it = itens.find((b) => b.key === abKey);
+    // quadrinho de uma cor só: a cor ainda existe no papel? (senão abre o geral)
+    const subCor = (it && abSub && it.multi) ? (it.multi.find((x) => String(x.c.id) === abSub) || null) : null;
     document.body.classList.toggle('psb-aberto', !!it);
     if (!it) { abertoTodos = null; return; }
     const fly = document.createElement('section');
@@ -470,16 +512,23 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     fly.setAttribute('aria-label', it.label);
     const ehCor = !!it.grupo;
     const temBusca = ehCor || it.key === 'handle';
-    fly.innerHTML = `<div class="psb-hd"><h3>${esc(it.label)} · ${esc(t('allMods'))}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
+    fly.innerHTML = `<div class="psb-hd"><h3>${esc(it.label)} · ${esc(subCor ? subCor.c.name + ' (' + subCor.n + ')' : t('allMods'))}</h3>${temBusca ? `<input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(busca)}">` : ''}<button type="button" class="psb-x" aria-label="${esc(t('close'))}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2L12 12M12 2L2 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div class="psb-bd"></div><div class="psb-ft"><button type="button" class="psb-ok">${esc(t('done'))}</button></div>`;
     panel.appendChild(fly);
     const bd = fly.querySelector('.psb-bd');
     if (ehCor) {
       const g = it.grupo;
-      bd.innerHTML = `<div class="psb-grid">${g.colors.map((c) => `<button type="button" class="psb-sw${it.comum && String(it.comum.id) === String(c.id) ? ' on' : ''}" data-cid="${esc(c.id)}" title="${esc(c.name)}" data-psb-grain="${c.has_grain ? 'w' : 's'}">${c.texture_url ? `<img src="${esc(c.texture_url)}" alt="">` : `<i style="background:${esc(c.swatch_hex || '#ccc')}"></i>`}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
+      bd.innerHTML = `<div class="psb-grid">${g.colors.map((c) => `<button type="button" class="psb-sw${(subCor ? String(subCor.c.id) === String(c.id) : (it.comum && String(it.comum.id) === String(c.id))) ? ' on' : ''}" data-cid="${esc(c.id)}" title="${esc(c.name)}" data-psb-grain="${c.has_grain ? 'w' : 's'}">${c.texture_url ? `<img src="${esc(c.texture_url)}" alt="">` : `<i style="background:${esc(c.swatch_hex || '#ccc')}"></i>`}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
       bd.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-cid]'); if (!b) return;
         const c = g.colors.find((x) => String(x.id) === b.dataset.cid);
         if (!c || typeof applyColorRoleToAllProjectSlots !== 'function') return;
+        if (subCor) {
+          // só os módulos que estavam com a cor do quadrinho; o resto não muda
+          aplicaSoDaCor(g, subCor.c.id, c);
+          abertoTodos = it.key + '|' + c.id; // segue aberto na cor nova
+          montaTodos();
+          return;
+        }
         Promise.resolve(applyColorRoleToAllProjectSlots(g, c)).then(() => montaTodos(), () => montaTodos());
       });
       const flt = document.createElement('div'); flt.className = 'psb-flt';

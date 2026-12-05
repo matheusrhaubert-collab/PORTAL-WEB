@@ -1355,8 +1355,22 @@ const HANDLE_POS = {
   // PUXADOR DE BORDA (2026-11-15): a aba dele passa por cima da borda da
   // porta, então a porta encolhe isto do lado em que ele entra.
   borda_recuo_mm: 1,
-  borda_furo_mm: 10           // furo (atrás) até a borda onde o puxador entra
+  borda_furo_mm: 10,          // furo (atrás) até a borda onde o puxador entra
+  // ROMA DEITADO (2026-12-05, Matt: "puxador Roma para porta abaixo de 1 metro
+  // de altura sempre entrar horizontal"): porta mais baixa que isto, no
+  // sentido automático, leva o Roma deitado (borda de cima).
+  roma_deitado_ate_mm: 1000
 };
+// Altura da porta (mm) pra regra do Roma: número direto ou fórmula com o
+// W/H/D do módulo (cfg.dims, mandado pelo portal). Sem dado = 0 (não decide).
+function handlePortaAlturaMm(p, dims) {
+  const f = p && p.height_formula;
+  const n = Number(f);
+  if (f != null && String(f).trim() !== '' && isFinite(n)) return n;
+  if (!dims || typeof Pricing === 'undefined' || !Pricing.evalFormula) return 0;
+  try { return Number(Pricing.evalFormula(f, { W: Number(dims.W) || 0, H: Number(dims.H) || 0, D: Number(dims.D) || 0 })) || 0; }
+  catch (e) { return 0; }
+}
 
 // PORTA DE VIDRO SEM MADEIRA não leva puxador que parafusa pela frente (Matt,
 // 13/11) — é a porta de perfil de alumínio + vidro (nenhuma chapa fabricada).
@@ -1553,7 +1567,11 @@ function applyHandleConfigDeepInner(list, cfg, insideDrawer) {
       mudou = true;
       const hs = handleHingeSideOfRow(p);
       const posDaFrente = kind === 'drawer' ? (cfg.drawer_pos || 'center') : (cfg.door_pos || 'top');
-      const orientDaFrente = (kind === 'drawer' ? cfg.drawer_orient : cfg.door_orient) || 'auto';
+      let orientDaFrente = (kind === 'drawer' ? cfg.drawer_orient : cfg.door_orient) || 'auto';
+      if (cfg.formato === 'borda' && kind === 'door' && orientDaFrente === 'auto') {
+        const alt = handlePortaAlturaMm(p, cfg.dims);
+        if (alt > 0 && alt < HANDLE_POS.roma_deitado_ate_mm) orientDaFrente = 'horizontal';
+      }
       const bordaLado = cfg.formato === 'borda' ? handleEdgeSide(kind, hs, orientDaFrente, posDaFrente) : null;
       if (bordaLado) p = handleEdgeShrink(p, bordaLado, HANDLE_POS.borda_recuo_mm);
       out.push(Object.assign({}, p, {
@@ -1564,7 +1582,7 @@ function applyHandleConfigDeepInner(list, cfg, insideDrawer) {
           largura_mm: cfg.largura_mm, altura_mm: cfg.altura_mm, cor_hex: cfg.cor_hex,
           formato: cfg.formato || null, tampo_hex: cfg.tampo_hex || null, base_hex: cfg.base_hex || null,
           kind, hinge: hs, pos: kind === 'drawer' ? (cfg.drawer_pos || 'center') : (cfg.door_pos || 'top'),
-          orient: (kind === 'drawer' ? cfg.drawer_orient : cfg.door_orient) || 'auto',
+          orient: orientDaFrente,
           // 2 KNOBS NA MESMA FRENTE DE GAVETA (2026-11-15, Matt, foto das
           // gavetas com dois knobs): só gaveta + puxador de 1 furo.
           qty: handleQtyOnFront(cfg, kind),
