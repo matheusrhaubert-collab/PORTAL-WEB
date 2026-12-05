@@ -23,9 +23,9 @@
   window.__legnoSeletorB = true;
 
   const TXT = {
-    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: 'Seletor B (só admin)', all: 'Todas', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
-    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: 'Selector B (admin only)', all: 'All', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
-    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: 'Selector B (solo admin)', all: 'Todos', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
+    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: 'Seletor B (só admin)', all: 'Todas', pulls: 'Alças', edge: 'Borda', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
+    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: 'Selector B (admin only)', all: 'All', pulls: 'Pulls', edge: 'Edge', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
+    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: 'Selector B (solo admin)', all: 'Todos', pulls: 'Tiradores', edge: 'Borde', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
   };
   const t = (k) => { const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || (document.documentElement.lang || 'en').slice(0, 2); return (TXT[l] || TXT.en)[k] || TXT.en[k]; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,6 +38,7 @@
   let aberto = null;      // chave do bloco aberto no painel grande
   let busca = '';
   let filtroCor = 'all';
+  let filtroPux = 'all';   // aba do puxador: all | knob | pull | pull:128 | edge
   let abertoTodos = null, seqTodos = 0;
   let slotDoAberto = null;
 
@@ -97,6 +98,8 @@
 .psb-bd .po-proj-color-swatch img,.psb-bd .po-proj-color-swatch span{display:block!important;object-fit:cover}
 .psb-flt{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 0}
 .psb-flt button{min-height:34px;border-radius:17px;padding:0 14px;font-size:13px;font-weight:600;border:1px solid #ddd7cf;background:#fff;color:#1d1b18;cursor:pointer}
+.psb-flt .psb-sep{width:1px;align-self:stretch;margin:4px 2px;background:#e2ddd6}
+.psb-bd .po-proj-handle-grupo[data-psb-hide],.psb-bd .psb-pux-antes[data-psb-hide]{display:none!important}
 .psb-flt button.on{background:#1d1b18;border-color:#1d1b18;color:#fff}
 .psb-bd .po-proj-door-model-card .psb-foto{display:block;width:100%;aspect-ratio:0.82;object-fit:cover;border-radius:10px;background:#f6f5f3}
 .psb-bd .po-proj-door-model-card:not(.po-proj-handle-card){background:#fff!important;color:#1d1b18!important;border:1px solid #e2ddd6!important;box-shadow:none!important;display:flex!important;flex-direction:column;gap:6px;align-items:stretch}
@@ -248,6 +251,55 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
       const ok = okF && (!q || (el.getAttribute('title') || el.textContent || '').toLowerCase().includes(q));
       if (ok) el.removeAttribute('data-psb-hide'); else el.setAttribute('data-psb-hide', '');
     });
+    // abas do puxador: some o grupo fora da aba e o grupo sem cartão visível
+    fly.querySelectorAll('.psb-bd [data-psb-pt]').forEach((gr) => {
+      const tp = gr.getAttribute('data-psb-pt');
+      let ok = filtroPux === 'all' || tp === filtroPux || (filtroPux === 'pull' && tp.indexOf('pull:') === 0);
+      if (ok && gr.querySelector('.po-proj-handle-card') && !gr.querySelector('.po-proj-handle-card:not([data-psb-hide])')) ok = false;
+      if (ok) gr.removeAttribute('data-psb-hide'); else gr.setAttribute('data-psb-hide', '');
+    });
+  }
+
+  // ABAS POR TIPO DE PUXADOR (2026-12-05, Matt: "colocar as abas com tipos
+  // de puxador pra filtrar melhor"): Todos · Knobs · Alças (todas) · Borda,
+  // e cada medida de alça. Tipo de cada grupo tirado do título que o
+  // portal-07 põe (projectHandleGroups); "Sem puxador" fica só em Todos.
+  function abasPux(fly) {
+    const bd = fly.querySelector('.psb-bd');
+    const grupos = bd ? Array.from(bd.querySelectorAll('.po-proj-handle-grupo')) : [];
+    if (grupos.length < 2) return;
+    const tr = (k) => { try { return (window.I18n && I18n.t(k)) || ''; } catch (e) { return ''; } };
+    const tKnob = tr('project.handle_group_knobs'), tEdge = tr('project.handle_group_edge');
+    const medidas = [];
+    grupos.forEach((gr) => {
+      const tit = ((gr.querySelector('.po-proj-handle-grupo-titulo') || {}).textContent || '').replace(/\s*·\s*\d+\s*$/, '').trim();
+      let tp;
+      if (tKnob && tit === tKnob) tp = 'knob';
+      else if (tEdge && tit === tEdge) tp = 'edge';
+      else { const mm = (tit.match(/(\d+)\s*mm/i) || [])[1]; tp = mm ? 'pull:' + mm : 'pull:?'; if (mm) medidas.push(mm); }
+      gr.setAttribute('data-psb-pt', tp);
+    });
+    Array.from(bd.querySelectorAll('.po-proj-door-model-cards')).forEach((c) => {
+      if (!c.closest('.po-proj-handle-grupo') && c.querySelector('.po-proj-handle-card')) { c.classList.add('psb-pux-antes'); c.setAttribute('data-psb-pt', 'none'); }
+    });
+    const tem = (tp) => grupos.some((g) => g.getAttribute('data-psb-pt') === tp);
+    const abas = [['all', t('all')]];
+    if (tem('knob')) abas.push(['knob', 'Knobs']);
+    if (medidas.length) abas.push(['pull', t('pulls')]);
+    if (tem('edge')) abas.push(['edge', t('edge')]);
+    const sub = medidas.length > 1 ? medidas.map((mm) => ['pull:' + mm, mm + ' mm']) : [];
+    if (!abas.concat(sub).some((a) => a[0] === filtroPux)) filtroPux = 'all';
+    const flt = document.createElement('div'); flt.className = 'psb-flt psb-flt-pux';
+    const bt = (a) => `<button type="button" data-psb-p="${esc(a[0])}" class="${filtroPux === a[0] ? 'on' : ''}">${esc(a[1])}</button>`;
+    flt.innerHTML = abas.map(bt).join('') + (sub.length ? '<span class="psb-sep"></span>' + sub.map(bt).join('') : '');
+    fly.insertBefore(flt, bd);
+    flt.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-psb-p]'); if (!b) return;
+      filtroPux = b.dataset.psbP;
+      flt.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      filtra(fly);
+      bd.scrollTop = 0;
+    });
   }
 
   function fecha() {
@@ -263,7 +315,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     if (!slotId) { aberto = null; montaTodos(); return; }
     document.body.classList.remove('psb-todos-on'); abertoTodos = null;
     if (panel.querySelector('.po-group-panel')) { aberto = null; document.body.classList.remove('psb-aberto'); return; }
-    if (slotDoAberto !== slotId) { aberto = null; busca = ''; filtroCor = 'all'; slotDoAberto = slotId; }
+    if (slotDoAberto !== slotId) { aberto = null; busca = ''; filtroCor = 'all'; filtroPux = 'all'; slotDoAberto = slotId; }
     const bs = blocos(panel);
     if (!bs.length) { document.body.classList.remove('psb-aberto'); return; }
     css();
@@ -291,7 +343,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
       const b = ev.target.closest('[data-psb]');
       if (!b) return;
       aberto = aberto === b.dataset.psb ? null : b.dataset.psb;
-      busca = ''; filtroCor = 'all';
+      busca = ''; filtroCor = 'all'; filtroPux = 'all';
       window.renderProjectConfigPanel();
     });
 
@@ -306,6 +358,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     panel.appendChild(fly);   // filho do painel: os seletores do portal continuam achando tudo
     fly.querySelector('.psb-bd').appendChild(blocoAberto.el);
     trocaFotos(fly);
+    if (blocoAberto.key === 'handle') abasPux(fly);
     if (blocoAberto.cor && marcaVeio(fly)) {
       const flt = document.createElement('div'); flt.className = 'psb-flt';
       flt.innerHTML = [['all', t('all')], ['s', t('solid')], ['w', t('wood')]].map((f) => `<button type="button" data-psb-f="${f[0]}" class="${filtroCor === f[0] ? 'on' : ''}">${esc(f[1])}</button>`).join('');
@@ -405,7 +458,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     rows.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-psbt]'); if (!b) return;
       abertoTodos = abertoTodos === b.dataset.psbt ? null : b.dataset.psbt;
-      busca = ''; filtroCor = 'all';
+      busca = ''; filtroCor = 'all'; filtroPux = 'all';
       montaTodos();
     });
 
@@ -441,6 +494,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     } else {
       bd.appendChild(it.el);
       trocaFotos(fly);
+      if (it.key === 'handle') abasPux(fly);
     }
     posiciona(fly, panel);
     const fechaT = () => { abertoTodos = null; busca = ''; montaTodos(); };
