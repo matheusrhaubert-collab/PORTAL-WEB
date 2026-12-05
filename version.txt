@@ -1,3 +1,3 @@
-﻿data: 2026-12-05 14:58:38
-cache: 202612051458
-mensagem: Tamponamento 4 opcoes + emenda, LED ambar, cabide metal fosco, sombra estudio, piso padrao, Roma deitado, quadrinhos de cor, modelos pra toda a selecao, prateleira de vidro
+﻿data: 2026-12-05 15:11:24
+cache: 202612051511
+mensagem: Seletor B (modulo e todos), Versao estudio (so admin), piso na frente da parede

@@ -3831,6 +3831,7 @@ async function setProjectSlotDoorModel(slot, modelId, opts) {
   // Módulo pronto não passa por projectLayoutRowsForSlot (sem Construtor):
   // as cores próprias do modelo (perfil/vidro) entram aqui.
   try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ }
+  try { projectShakerAjustaCor(slot); } catch (e) { /* ok */ }
   try { recomputeProjectSlotPricing(slot); } catch (e) { console.error('[modelo de porta] preço:', e); }
   if (lote) return 'ok';
   renderProjectCanvas();
@@ -3918,6 +3919,7 @@ async function setProjectSlotPieceDoorModel(slot, pieceId, modelId) {
   slot.doorModelPorPeca = Object.keys(mapa).length ? mapa : null;
   projectSlotLimpaPapeisDeModelos(slot, antesEmUso);
   try { applySlotDoorModelColors(slot); } catch (e) { /* ok */ }
+  try { projectShakerAjustaCor(slot); } catch (e) { /* ok */ }
   try { recomputeProjectSlotPricing(slot); } catch (e) { console.error('[modelo da porta] preço:', e); }
   renderProjectCanvas();
   renderProjectConfigPanel();

@@ -121,8 +121,46 @@ function projectPlywoodBlocked(slot, color) {
 }
 // Opções de cor que podem aparecer pra este slot/papel.
 function projectSlotColorOptions(slot, roleId) {
-  const opts = (slot && slot.colorOptionsByRole && slot.colorOptionsByRole[roleId]) || [];
-  return projectSlotMaxDimMm(slot) > PLYWOOD_MAX_MM ? opts.filter((c) => !projectColorIsPlywood(c)) : opts;
+  let opts = (slot && slot.colorOptionsByRole && slot.colorOptionsByRole[roleId]) || [];
+  if (projectSlotMaxDimMm(slot) > PLYWOOD_MAX_MM) opts = opts.filter((c) => !projectColorIsPlywood(c));
+  return projectShakerFiltraCores(slot, roleId, opts);
+}
+// PORTA SHAKER (05/12, Matt): só 4 cores — White Classic, Fog Grey, Cashemere
+// e Vicenza — no quadro E no painel de dentro, e o de dentro é SEMPRE a cor
+// do quadro (o papel "Painel Shaker" fica só com o par da cor da porta).
+const PROJECT_SHAKER_CORES = ['white classic', 'fog grey', 'cashemere', 'vicenza'];
+function projectSlotTemShaker(slot) {
+  try { return typeof projectSlotModelosEmUso === 'function' && projectSlotModelosEmUso(slot).some((m) => /shaker/i.test(String(m.slug || '') + ' ' + String(m.name || ''))); }
+  catch (e) { return false; }
+}
+function projectShakerCorOk(c) {
+  const n = String((c && c.name) || '').toLowerCase().trim();
+  return !/painel/.test(n) && PROJECT_SHAKER_CORES.some((k) => n === k || n.startsWith(k + ' '));
+}
+function projectShakerFiltraCores(slot, roleId, opts) {
+  if (!opts.length || !projectSlotTemShaker(slot)) return opts;
+  const role = (colorRolesCache || []).find((r) => r.id === roleId);
+  const nome = role ? role.name : '';
+  if (nome === 'Porta/Frente') {
+    const f = opts.filter(projectShakerCorOk);
+    return f.length ? f : opts;
+  }
+  if (/painel shaker/i.test(nome) && typeof projectPainelDaFrente === 'function') {
+    const par = projectPainelDaFrente(slot, opts);
+    return par ? [par] : opts;
+  }
+  return opts;
+}
+// Modelo shaker entrou: cor da porta fora das 4 vira White Classic (ou a 1ª).
+function projectShakerAjustaCor(slot) {
+  if (!slot || !projectSlotTemShaker(slot)) return;
+  const role = (colorRolesCache || []).find((r) => r.name === 'Porta/Frente');
+  if (!role) return;
+  const atual = (slot.colorsByRole || {})[role.id];
+  if (atual && projectShakerCorOk(atual)) { if (typeof projectPainelSegueFrente === 'function') projectPainelSegueFrente(slot, role.id); return; }
+  const ok = projectSlotColorOptions(slot, role.id).filter(projectShakerCorOk);
+  const alvo = ok.find((c) => /^white classic/i.test(c.name)) || ok[0];
+  if (alvo) applyColorToProjectSlot(slot, role.id, alvo);
 }
 
 // AGREGADO DE LARGURA FIXA NO INTERIOR (21/11, Matt: "quando coloco o trash e
