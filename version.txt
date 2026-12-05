@@ -1,3 +1,3 @@
-﻿data: 2026-12-05 15:13:59
-cache: 202612051513
+﻿data: 2026-12-05 15:20:56
+cache: 202612051520
 mensagem: Seletor B (modulo e todos), Versao estudio (so admin), piso na frente da parede

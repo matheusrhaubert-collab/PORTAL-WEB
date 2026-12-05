@@ -1766,27 +1766,36 @@ function fillProjectBuilderItens() {
 // (removedPieceIds); removida fica riscada com ↺ pra voltar. Depois é só pôr
 // a peça nova (ex.: prateleira de vidro) pelo Construtor.
 const PROJ_CAT_INTERNO_RE = /prateleira|shelf|estante|divis|divider|porta|door|vidro|glass|gaveta|drawer|cabide|\brod\b|cesto|basket|painel fixo/i;
-function fillProjectBuilderItensCatalogo(lista, fmt) {
-  const slot = projectSlots.find((s) => s.id === projectBuilderSlotId);
-  if (!slot || !Array.isArray(slot.pieces) || !slot.pieces.length || typeof resolvePiecesForViewer !== 'function') return;
-  let linhas = [];
+// Peças internas do cadastro, UMA por linha de cima (porta de 2 folhas = 1
+// item, não perfil por perfil). part = peça resolvida (medida/posição).
+function projectBuilderCatalogoInternos(slot) {
+  if (!slot || !Array.isArray(slot.pieces) || !slot.pieces.length || typeof resolvePiecesForViewer !== 'function') return [];
+  let parts = [];
   try {
     let cad = (typeof applySlotDoorModelToCatalogPieces === 'function') ? applySlotDoorModelToCatalogPieces(slot, slot.pieces) : slot.pieces;
     cad = cad.filter((p) => !p.client_optional || (slot.selectedOptionalIds || []).includes(p.id));
-    const parts = resolvePiecesForViewer(cad, { W: slot.width_mm, H: slot.height_mm, D: slot.depth_mm },
+    parts = resolvePiecesForViewer(cad, { W: slot.width_mm, H: slot.height_mm, D: slot.depth_mm },
       slot.colorsByRole, slot.shelfQuantities, slot.dimOverrides, slot.pieceColorOverrides) || [];
-    linhas = (typeof flatProjectPieces === 'function' ? flatProjectPieces(parts) : []);
-  } catch (e) { linhas = []; }
-  const vistos = new Set();
-  const itens = [];
-  linhas.forEach(({ p, grupo }) => {
-    const id = p.piece_id;
-    if (id == null || vistos.has(id)) return;
-    const nome = (grupo ? grupo + ' · ' : '') + (p.reference || p.module_name || '');
-    if (!PROJ_CAT_INTERNO_RE.test(nome)) return;
+  } catch (e) { parts = []; }
+  const nomesDentro = (p) => (p.children || p.child_pieces || []).map((c) => (c && (c.reference || c.module_name)) || '').join(' ');
+  const out = [], vistos = new Set();
+  parts.forEach((p) => {
+    const id = p && (p.piece_id != null ? p.piece_id : p.id);
+    if (id == null) return;
+    if (vistos.has(id)) { const j = out.find((o) => o.id === id); if (j) j.todas.push(p); return; }
+    const nome = String(p.reference || p.module_name || '');
+    if (!PROJ_CAT_INTERNO_RE.test(nome + ' ' + nomesDentro(p))) return;
     vistos.add(id);
+    out.push({ id, nome, part: p, todas: [p], frente: /porta|door|frente|front|gaveta|drawer/i.test(nome) || p.role === 'front' });
+  });
+  return out;
+}
+function fillProjectBuilderItensCatalogo(lista, fmt) {
+  const slot = projectSlots.find((s) => s.id === projectBuilderSlotId);
+  const itens = projectBuilderCatalogoInternos(slot).map((it) => {
+    const p = it.part;
     const v = [Number(p.width_mm) || 0, Number(p.height_mm) || 0, Number(p.depth_mm) || 0].sort((a, b) => b - a);
-    itens.push({ id, nome, dim: fmt(v[0]) + ' × ' + fmt(v[1]) });
+    return { id: it.id, nome: it.nome, dim: fmt(v[0]) + ' × ' + fmt(v[1]) };
   });
   if (!itens.length) return;
   const vazio = lista.querySelector('.po-proj-builder-itens-vazio');
@@ -2564,6 +2573,22 @@ function renderProjectBuilderStage() {
       + ' de ' + dg.modulo.join('×') + ' (' + dg.fonte + ')' : '');
   if (dg && (dg.fonte === 'palpite' || Math.round(z.w) >= dg.modulo[0])) dica.style.color = '#b0503c';
   stage.appendChild(dica);
+  // peças internas do CADASTRO (módulo pronto) desenhadas por cima, pra o
+  // cliente ver o que tem dentro e tirar pela lista "Peças do módulo" (05/12)
+  try {
+    const rem = slot.removedPieceIds || [];
+    const gK = projBuilderSvgEl('g', { 'pointer-events': 'none' }, svg);
+    projectBuilderCatalogoInternos(slot).forEach((it) => {
+      if (it.frente || rem.includes(it.id)) return;
+      it.todas.forEach((p) => {
+      const x = Number(p.offset_x_mm) || 0, y = Number(p.offset_y_mm) || 0;
+      const w = Number(p.width_mm) || 0, h = Number(p.height_mm) || 0;
+      if (w <= 0 || h <= 0) return;
+      projBuilderSvgEl('rect', { x, y: sy(y, h), width: w, height: Math.max(h, sw * 4), fill: '#a89d8c', stroke: '#6f6658', 'stroke-width': sw, opacity: 0.85 }, gK);
+      });
+    });
+  } catch (e) { /* desenho de apoio */ }
+
 }
 
 // ==========================================================================
