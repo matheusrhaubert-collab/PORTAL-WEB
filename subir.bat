@@ -20,6 +20,15 @@ REM     subir.bat "recorte da gola no ban"
 setlocal
 cd /d "%~dp0"
 
+REM Stream Deck (e atalhos) rodam o .bat escondido: a janela nao aparece e
+REM parece que nada aconteceu. Aqui ele se reabre numa janela visivel.
+if not defined SUBIR_VISIVEL (
+  set "SUBIR_VISIVEL=1"
+  start "Subir portal" cmd /c ""%~f0" %*"
+  exit /b
+)
+
+
 if "%~1"=="" (
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0subir.ps1"
 ) else (

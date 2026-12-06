@@ -99,7 +99,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
       <canvas id="v3d"></canvas>
       <p class="hint">3D: toque num bloco para selecionar · arraste as setas laranja para esticar (lados, frente/trás e para cima) · arraste o bloco para mover · arraste o fundo para girar · roda/pinça para zoom.</p>
       <div class="under">
-        <div><svg id="plan" class="plan"></svg><p class="hint">Vista de cima (frente embaixo). Arraste um tipo do catálogo para cá; arraste bloco ou setas para editar. Clique fora de um bloco para desselecionar. Ímã: ao arrastar, o bloco gruda no meio da gaveta (linha tracejada) e nas bordas dos vizinhos — a linha rosa mostra onde grudou.</p></div>
+        <div><svg id="plan" class="plan"></svg><p class="hint">Vista de cima (frente embaixo). Arraste um tipo do catálogo para cá; arraste bloco ou setas para editar. Clique fora de um bloco para desselecionar. Ctrl+C / Ctrl+V copia e cola um bloco já configurado. Ímã: ao arrastar, o bloco gruda no meio da gaveta (linha tracejada) e nas bordas dos vizinhos — a linha rosa mostra onde grudou.</p></div>
         <div class="selbox" id="selbox"></div>
       </div>
       <div class="msg" id="msg"></div>
@@ -593,14 +593,15 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
     if (!L.cabe) return caixa0;
     const tS = 3, folgaT = 0.2, tr = 1.6, prof = 2.5, tg = Math.tan(L.a);
     const v0 = p.wall, pe = (p.compPote || 110) * Math.cos(L.a);
-    const span = Math.max(tS + 10, Math.min(L.run, pe * 0.8));
-    const nS = span < 60 ? 2 : 3;
+    // o último suporte fica embaixo da PONTA LEVANTADA do pote (~90% dele), nunca além da caixa
+    const span = Math.max(tS + 10, Math.min(pe * 0.9, p.d - 2 * p.wall - 2, L.run + tS));
+    const nS = span < 60 ? 2 : span < 140 ? 3 : 4;
     const xa = p.wall + 0.3, xb = p.w - p.wall - 0.3;      // 0,3 mm de folga de cada lado
     const { U, H } = perfilBercos(p, L, xa, xb);
     let caixa = caixa0, prev = null;
     const partes = [];
     for (let k = 0; k < nS; k++) {
-      const va = v0 + 6 + (span - 6 - tS) * k / (nS - 1), s = (va - v0) * tg;
+      const va = v0 + 6 + (span - 6 - tS) * k / (nS - 1), s = Math.min((va - v0) * tg, Math.max(0, p.h - p.floor - L.c0));
       // suporte em pé, no lugar (pra ver no 3D)
       const emPe = solidoTopo(U, H.map(h => h + s), [va, va + tS], [0, 0], p.floor);
       prev = prev ? juntar(prev, emPe) : emPe;
@@ -941,7 +942,7 @@ function drawSel() {
   const b = blocos[sel];
   if (!b) { $('selbox').innerHTML = '<h2>Bloco selecionado</h2><p class="vazio">Nenhum. Toque num bloco na planta ou no 3D.</p>'; return; }
   const f = (k, l, v) => `<label>${l}<input data-s="${k}" type="number" step="1" value="${fmt(v)}"></label>`;
-  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}</div>
+  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}</div></div>
     <div class="row">${f('w', 'Largura', b.w)}${f('d', 'Profundidade', b.d)}${f('h', 'Altura', b.h)}</div>
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
     <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm.</p>${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}`;
@@ -1030,6 +1031,8 @@ $('selbox').addEventListener('click', e => {
   const b = blocos[sel]; if (!b) return;
   if (e.target.id === 'bInt') { b.internos = !b.internos; if (b.internos && (b.divCols || 1) * (b.divRows || 1) === 1) { b.divCols = 2; b.divRows = 1; } render(); }
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
+  if (e.target.id === 'bCopiar') copiarBloco();
+  if (e.target.id === 'bColar') colarBloco();
 });
 $('selbox').addEventListener('change', e => {
   const kf = e.target.dataset.f;
@@ -1164,6 +1167,35 @@ $('bAuto').onclick = () => {
   n.forEach(b => b.h = hPadrao());
   blocos.push(...n); say(n.length ? `${n.length} bloco(s) adicionado(s).` : 'Gaveta já está cheia.'); render();
 };
+// ---------- COPIAR / COLAR (Ctrl+C / Ctrl+V): duplica um bloco já configurado ----------
+let copiado = null;
+function copiarBloco() {
+  const b = blocos[sel]; if (!b) { say('Selecione um bloco para copiar.'); return false; }
+  copiado = JSON.parse(JSON.stringify(b)); say(`Bloco ${sel + 1} copiado — Ctrl+V para colar.`); return true;
+}
+function colarBloco() {
+  if (!copiado) { say('Nada copiado ainda: selecione um bloco e aperte Ctrl+C.'); return; }
+  const { W, D } = G(), nb = JSON.parse(JSON.stringify(copiado)), w = nb.w, d = nb.d;
+  if (w > W || d > D) { say('Esse bloco é maior que a gaveta.'); return; }
+  const livre = (x, y) => x >= -0.01 && y >= -0.01 && x + w <= W + 0.01 && y + d <= D + 0.01 && !blocos.some(o => bate(o, { x, y, w, d }));
+  const ref = blocos[sel] || copiado;
+  // 1º: colado ao lado do original (direita, embaixo, esquerda, em cima); 2º: primeiro espaço livre da gaveta
+  const tent = [[ref.x + ref.w, ref.y], [ref.x, ref.y + ref.d], [ref.x - w, ref.y], [ref.x, ref.y - d]];
+  let pos = tent.find(([x, y]) => livre(x, y));
+  if (!pos) {
+    const pz = 5;
+    for (let y = 0; y + d <= D + 0.01 && !pos; y += pz) for (let x = 0; x + w <= W + 0.01; x += pz) if (livre(x, y)) { pos = [x, y]; break; }
+  }
+  if (!pos) { say(`Não cabe outro ${fmt(w)} × ${fmt(d)} mm na gaveta — libere espaço ou diminua o bloco.`); return; }
+  nb.x = pos[0]; nb.y = pos[1]; blocos.push(nb); sel = blocos.length - 1;
+  say(`Colado: ${C.TIPOS[nb.tipo].nome} ${fmt(w)} × ${fmt(d)} mm com a mesma configuração.`); render();
+}
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const k = (e.key || '').toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'c') { if (copiarBloco()) e.preventDefault(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); colarBloco(); }
+});
 document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0 && !/INPUT/.test(document.activeElement.tagName)) $('bDel').click(); if (e.key === 'Escape') { sel = -1; render(); } });
 function gavInfo() {
   const { W, D, H } = G();
@@ -1465,6 +1497,8 @@ if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add(
 
 function render() {
   if (sel >= blocos.length) sel = -1;
+  // temperos: profundidade nunca menor que o pote deitado (vale pra blocos colados, grade e projetos antigos)
+  blocos.forEach((b, i) => { if (b.tipo === 'temperos' && b.d < minProfTemp(b) - 0.01) { const s0 = sel, m0 = $('msg').textContent; corrigeTemp(i); sel = s0; if (b.d < minProfTemp(b) - 0.01) say(`Temperos ${i + 1}: o pote (${b.compPote || 110} mm) é maior que a caixa — a ponta fica sem apoio. Aumente a profundidade para ${minProfTemp(b)} mm.`); else if (m0) say(m0); } });
   autoSalvar();
   drawPlan(); drawSel();
   const items = calc();
