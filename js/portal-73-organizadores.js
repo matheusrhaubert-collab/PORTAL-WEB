@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612061420';
+  const VERSAO = '202612061830';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -99,7 +99,7 @@
     mat.nome = (ref.info && ref.info.color_name) || null;
     const matFundo = fundo ? Object.assign(materialDe(fundo.mesh) || {}, { nome: fundo.info && fundo.info.color_name }) : null;
     const r1 = (v) => Math.round(v * 10) / 10;
-    return { W: r1(W), D: r1(D), H: r1(H), exato, mat, matFundo };
+    return { W: r1(W), D: r1(D), H: r1(H), exato, mat, matFundo, ori: { x: xi0, y: yi0, zFrente: zi1, zFundo: zi0 } };
   }
 
   function listarGavetas() {
@@ -113,7 +113,7 @@
       if (!porSlot.has(d.slotId)) porSlot.set(d.slotId, []);
       d.group.updateMatrixWorld(true);
       const y = new THREE.Vector3().setFromMatrixPosition(d.group.matrixWorld).y;
-      porSlot.get(d.slotId).push({ ...med, y });
+      porSlot.get(d.slotId).push({ ...med, y, group: d.group });
     });
     const proj = (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.id) ? String(loadedProjectFavorite.id) : 'sem-projeto';
     const nomeProj = (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.name) ? loadedProjectFavorite.name : '';
@@ -125,11 +125,64 @@
       lista.forEach((g, i) => out.push({
         chave: proj + ':' + slotId + ':' + (i + 1),
         rotulo: nomeMod + ' — ' + t('gaveta') + ' ' + (i + 1) + (lista.length > 1 ? '/' + lista.length : ''),
-        nomeProj, W: g.W, D: g.D, H: g.H, exato: g.exato, mat: g.mat, matFundo: g.matFundo
+        nomeProj, W: g.W, D: g.D, H: g.H, exato: g.exato, mat: g.mat, matFundo: g.matFundo, group: g.group, ori: g.ori
       }));
     });
     return out;
   }
+
+  // ---------------- ORGANIZADORES DENTRO DA GAVETA, NO 3D DO PROJETO (06/12) ----------------
+  // Matt: "quero ver os divisores nas gavetas". O que foi montado na tela (salvo por gaveta, chave
+  // projeto:módulo:nº) vira 3D dentro do GRUPO da própria gaveta — então abre e fecha junto com ela.
+  // A cena é remontada a cada mudança do projeto: confere de tempos em tempos e recoloca.
+  const K_PROJ = 'legno_org_projetos_v1', K_CFG = 'legno_org_cfg_v5';
+  const CFG_PADRAO = { folga: 0.6, parede: 1.68, fundo: 1.0, raio: 4, camada: 0.2 };
+  let carregandoCore = false;
+  function garanteCore() {
+    if (window.OrgCore) return true;
+    if (!carregandoCore) {
+      carregandoCore = true;
+      const sc = document.createElement('script'); sc.src = 'js/organizadores-core.js?v=' + VERSAO; document.head.appendChild(sc);
+    }
+    return false;
+  }
+  function lerJSON(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
+  function montarOrganizadores(est, cfg) {
+    const C = window.OrgCore, TH = THREE;
+    const raiz = new TH.Group(); raiz.name = 'organizadores';
+    const dentro = new TH.Group(); dentro.rotation.x = -Math.PI / 2; raiz.add(dentro);   // mm da tela -> eixos da gaveta
+    raiz.scale.setScalar(0.001);                                                        // cena em metro
+    const D = (+est.gD || 0) * (est.unid === 'pol' ? 25.4 : 1);
+    (est.blocos || []).forEach((b) => {
+      try {
+        const p = C.blocoParams({ ...b, textura: b.textura || 'liso', direcao: b.direcao || 'profundidade' }, cfg);
+        const m = C.meshOrganizador(p);
+        const mesh = new TH.Mesh(C.geometriaComUV(TH, m), C.materialFilamento(TH, false));
+        mesh.position.set(b.x + cfg.folga / 2, D - b.y - b.d + cfg.folga / 2, 0);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        dentro.add(mesh);
+      } catch (e) { /* bloco com problema não derruba a cena */ }
+    });
+    return raiz;
+  }
+  function aplicarNoProjeto() {
+    if (typeof THREE === 'undefined' || !garanteCore()) return;
+    const lst = listarGavetas(); if (!lst) return;
+    const salvos = lerJSON(K_PROJ), cfg = Object.assign({}, CFG_PADRAO, lerJSON(K_CFG));
+    lst.forEach((g) => {
+      const est = salvos[g.chave], grp = g.group;
+      const sig = est ? (est.quando || '') + '|' + (est.blocos || []).length + '|' + JSON.stringify(g.ori) : '';
+      if (grp.userData.__orgSig === sig) return;
+      if (grp.userData.__orgObj) { grp.remove(grp.userData.__orgObj); grp.userData.__orgObj.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); grp.userData.__orgObj = null; }
+      grp.userData.__orgSig = sig;
+      if (!est || !(est.blocos || []).length) return;
+      const obj = montarOrganizadores(est, cfg);
+      // origem = canto esquerdo/frente da parte de DENTRO da gaveta, em cima do fundo
+      obj.position.set(g.ori.x, g.ori.y, g.ori.zFrente);
+      grp.add(obj); grp.userData.__orgObj = obj;
+    });
+  }
+  setInterval(() => { try { if (window.LEGNO_IS_ADMIN === true) aplicarNoProjeto(); } catch (e) { /* cena ainda montando */ } }, 1500);
 
   // ---------------- janela ----------------
   let overlay = null, frame = null, frameOk = false, fila = null, escolhida = null;
@@ -184,8 +237,7 @@
       document.body.appendChild(overlay);
       frame = overlay.querySelector('#org-frame');
       frame.addEventListener('load', () => { frameOk = true; if (fila) { const m = fila; fila = null; enviar(m); } });
-      // carimbo novo a cada abertura do portal: a tela dos organizadores nunca vem velha do cache
-      frame.src = 'organizadores-gaveta.html?embed=1&v=' + VERSAO + '-' + Date.now();
+      frame.src = 'organizadores-gaveta.html?embed=1&v=' + VERSAO;
       overlay.querySelector('#org-fechar').onclick = () => { overlay.style.display = 'none'; };
       overlay.querySelector('#org-atu').onclick = pintarLista;
       document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && overlay && overlay.style.display !== 'none') overlay.style.display = 'none'; });
