@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612061400';
+  const VERSAO = '202612061420';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -32,6 +32,26 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // ---------------- medida interna de uma gaveta, a partir das peças da cena ----------------
+  // peça "dona" do mesh (sobe a árvore até achar o userData.pieceInfo que o viewer grava em cada peça)
+  function donoPeca(o, raiz) {
+    let x = o;
+    while (x && x !== raiz.parent) { if (x.userData && x.userData.pieceInfo) return x; x = x.parent; }
+    return null;
+  }
+  function materialDe(mesh) {
+    const mm = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const m = mm.find((q) => q && (q.map || q.color)) || mm[0];
+    if (!m) return null;
+    const out = { cor: m.color ? '#' + m.color.getHexString() : null, textura: null };
+    const img = m.map && m.map.image;
+    if (img) {
+      try {
+        if (img.toDataURL) out.textura = img.toDataURL('image/jpeg', 0.85);        // textura desenhada (canvas)
+        else if (img.currentSrc || img.src) out.textura = img.currentSrc || img.src; // imagem do catálogo
+      } catch (e) { out.textura = img.currentSrc || img.src || null; }
+    }
+    return out;
+  }
   function medirGaveta(group) {
     if (typeof THREE === 'undefined' || !group) return null;
     group.updateMatrixWorld(true);
@@ -39,37 +59,47 @@
     const caixas = [];
     group.traverse((o) => {
       if (!o.isMesh || !o.geometry) return;
+      // só peças de verdade da CAIXA da gaveta: fora frente/fachada, puxador e decoração
+      const dono = donoPeca(o, group);
+      if (!dono || dono.userData.isFrontPiece || dono.userData.isDecorPiece) return;
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
       const b = o.geometry.boundingBox.clone().applyMatrix4(m);
       const s = new THREE.Vector3(); b.getSize(s);
-      if (s.x > 0 && s.y > 0 && s.z > 0) caixas.push({ b, s });
+      if (s.x > 0 && s.y > 0 && s.z > 0) caixas.push({ b, s, mesh: o, info: dono.userData.pieceInfo });
     });
     if (!caixas.length) return null;
     const tudo = new THREE.Box3(); caixas.forEach((c) => tudo.union(c.b));
     const T = tudo.getSize(new THREE.Vector3()), C = tudo.getCenter(new THREE.Vector3());
     const FINO = 0.03; // 30 mm (unidade da cena = metro)
-    // frente solta (só o painel da frente desliza): não é caixa de gaveta
-    if (T.z < 0.05 || T.x < 0.06) return null;
+    if (T.z < 0.05 || T.x < 0.06) return null;   // só a frente desliza: não é caixa de gaveta
     const lat = caixas.filter((c) => c.s.x < FINO && c.s.y > FINO && c.s.z > FINO);
     const fun = caixas.filter((c) => c.s.y < FINO && c.s.x > FINO && c.s.z > FINO);
     const fz = caixas.filter((c) => c.s.z < FINO && c.s.x > FINO && c.s.y > FINO);
     let xi0 = tudo.min.x, xi1 = tudo.max.x, yi0 = tudo.min.y, yi1 = tudo.max.y, zi0 = tudo.min.z, zi1 = tudo.max.z;
-    const esq = lat.filter((c) => c.b.getCenter(new THREE.Vector3()).x < C.x), dir = lat.filter((c) => c.b.getCenter(new THREE.Vector3()).x >= C.x);
+    const cen = (c) => c.b.getCenter(new THREE.Vector3());
+    const esq = lat.filter((c) => cen(c).x < C.x), dir = lat.filter((c) => cen(c).x >= C.x);
     if (esq.length) xi0 = Math.max(...esq.map((c) => c.b.max.x));
     if (dir.length) xi1 = Math.min(...dir.map((c) => c.b.min.x));
-    if (fun.length) { const f = fun.reduce((a, c) => (c.s.x * c.s.z > a.s.x * a.s.z ? c : a)); yi0 = f.b.max.y; }
+    let fundo = null;
+    if (fun.length) { fundo = fun.reduce((a, c) => (c.s.x * c.s.z > a.s.x * a.s.z ? c : a)); yi0 = fundo.b.max.y; }
     if (lat.length) yi1 = Math.max(...lat.map((c) => c.b.max.y));
-    const tras = fz.filter((c) => c.b.getCenter(new THREE.Vector3()).z < C.z), fre = fz.filter((c) => c.b.getCenter(new THREE.Vector3()).z >= C.z);
+    const tras = fz.filter((c) => cen(c).z < C.z), fre = fz.filter((c) => cen(c).z >= C.z);
     if (tras.length) zi0 = Math.max(...tras.map((c) => c.b.max.z));
     if (fre.length) zi1 = Math.min(...fre.map((c) => c.b.min.z));
     let W = (xi1 - xi0) * 1000, D = (zi1 - zi0) * 1000, H = (yi1 - yi0) * 1000;
-    // sem laterais/fundo reconhecíveis: medida externa menos 15 mm de cada lado
+    const exato = lat.length >= 2 && fz.length >= 1 && !!fundo;
     if (!lat.length) W = T.x * 1000 - 30;
     if (!fz.length) D = T.z * 1000 - 30;
-    if (!fun.length || !lat.length) H = T.y * 1000 - 15;
+    if (!fundo || !lat.length) H = T.y * 1000 - 15;
     if (!(W > 30 && D > 30 && H > 10)) return null;
-    return { W: Math.round(W), D: Math.round(D), H: Math.round(H) };
+    // COR / MATERIAL: o da lateral (cai pro fundo); nome da cor vem do catálogo (pieceInfo.color_name)
+    const ref = lat[0] || fundo || caixas[0];
+    const mat = materialDe(ref.mesh) || {};
+    mat.nome = (ref.info && ref.info.color_name) || null;
+    const matFundo = fundo ? Object.assign(materialDe(fundo.mesh) || {}, { nome: fundo.info && fundo.info.color_name }) : null;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    return { W: r1(W), D: r1(D), H: r1(H), exato, mat, matFundo };
   }
 
   function listarGavetas() {
@@ -95,7 +125,7 @@
       lista.forEach((g, i) => out.push({
         chave: proj + ':' + slotId + ':' + (i + 1),
         rotulo: nomeMod + ' — ' + t('gaveta') + ' ' + (i + 1) + (lista.length > 1 ? '/' + lista.length : ''),
-        nomeProj, W: g.W, D: g.D, H: g.H
+        nomeProj, W: g.W, D: g.D, H: g.H, exato: g.exato, mat: g.mat, matFundo: g.matFundo
       }));
     });
     return out;
@@ -113,13 +143,15 @@
     if (lst === null) { box.innerHTML = '<p class="org-vazio">' + esc(t('semvista')) + '</p>'; return; }
     if (!lst.length) { box.innerHTML = '<p class="org-vazio">' + esc(t('nenhuma')) + '</p>'; return; }
     box.innerHTML = lst.map((g, i) => '<button type="button" class="org-gav' + (escolhida === g.chave ? ' on' : '') + '" data-i="' + i + '">'
-      + '<b>' + esc(g.rotulo) + '</b><span>' + g.W + ' × ' + g.D + ' × ' + g.H + ' mm ' + esc(t('interno')) + '</span></button>').join('');
+      + '<b>' + esc(g.rotulo) + '</b><span>' + g.W + ' × ' + g.D + ' × ' + g.H + ' mm ' + esc(t('interno')) + (g.exato ? '' : ' ≈') + '</span>'
+      + (g.mat && (g.mat.nome || g.mat.cor) ? '<span class="org-mat"><i style="background:' + esc(g.mat.cor || '#ccc') + (g.mat.textura && /^(data:|https?:)/.test(g.mat.textura) ? ';background-image:url(' + esc(g.mat.textura) + ');background-size:cover' : '') + '"></i>' + esc(g.mat.nome || '') + '</span>' : '')
+      + '</button>').join('');
     box.onclick = (e) => {
       const b = e.target.closest('.org-gav'); if (!b) return;
       const g = lst[+b.dataset.i]; escolhida = g.chave;
       box.querySelectorAll('.org-gav').forEach((x) => x.classList.toggle('on', x === b));
       overlay.querySelector('#org-dica').style.display = 'none';
-      enviar({ tipo: 'legno-gaveta', chave: g.chave, nome: (g.nomeProj ? g.nomeProj + ' · ' : '') + g.rotulo, W: g.W, D: g.D, H: g.H });
+      enviar({ tipo: 'legno-gaveta', chave: g.chave, nome: (g.nomeProj ? g.nomeProj + ' · ' : '') + g.rotulo, W: g.W, D: g.D, H: g.H, exato: g.exato, mat: g.mat, matFundo: g.matFundo });
     };
   }
   function abrir() {
@@ -140,6 +172,7 @@
         + '#org-overlay .org-gav b{display:block;font-size:13px}#org-overlay .org-gav span{font-size:12px;color:#6b6f76}'
         + '#org-overlay .org-gav.on{border-color:#f06a1d;box-shadow:0 0 0 2px #f06a1d inset;background:#fff}'
         + '#org-overlay .org-vazio{font-size:13px;color:#6b6f76}'
+        + '#org-overlay .org-mat{display:flex!important;align-items:center;gap:6px;margin-top:4px}#org-overlay .org-mat i{width:16px;height:16px;border-radius:4px;border:1px solid #d8d2c8;flex:none}'
         + '#org-overlay .org-tela{flex:1;position:relative;min-width:0}'
         + '#org-overlay iframe{width:100%;height:100%;border:0;border-radius:12px;background:#f4f1ec}'
         + '#org-overlay #org-dica{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#1f1d1a;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px}'
@@ -151,7 +184,8 @@
       document.body.appendChild(overlay);
       frame = overlay.querySelector('#org-frame');
       frame.addEventListener('load', () => { frameOk = true; if (fila) { const m = fila; fila = null; enviar(m); } });
-      frame.src = 'organizadores-gaveta.html?embed=1&v=' + VERSAO;
+      // carimbo novo a cada abertura do portal: a tela dos organizadores nunca vem velha do cache
+      frame.src = 'organizadores-gaveta.html?embed=1&v=' + VERSAO + '-' + Date.now();
       overlay.querySelector('#org-fechar').onclick = () => { overlay.style.display = 'none'; };
       overlay.querySelector('#org-atu').onclick = pintarLista;
       document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && overlay && overlay.style.display !== 'none') overlay.style.display = 'none'; });

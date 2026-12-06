@@ -528,6 +528,8 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   }
   function meshTemperos(p) {
     const L = layoutTemp(p);
+    const acab = p.acab || (p.fechado ? 'fechado' : 'encaixe');
+    if (acab === 'encaixe') return meshTemperosEncaixe(p, L);
     let m = p.fechado ? meshQuadro(p) : meshAberto(p);
     if (!L.cabe) return p.fechado ? meshAberto(p) : m;
     const us = [], hs = [], x0 = p.wall;
@@ -566,6 +568,62 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
     return m;
   }
 
+  // perfil dos berços (corte vertical) entre xa e xb: terra em c0, meio-cilindro inclinado (elipse) em cada berço
+  function perfilBercos(p, L, xa, xb) {
+    const us = [xa], hs = [L.c0];
+    for (let k = 0; k < L.n; k++) {
+      const uc = p.wall + L.rib / 2 + L.pitch * (k + 0.5), N = 24;
+      for (let i = 0; i <= N; i++) { const t = -1 + 2 * i / N; us.push(uc + t * L.r); hs.push(L.c0 - L.prof * Math.sqrt(Math.max(0, 1 - t * t))); }
+    }
+    us.push(xb); hs.push(L.c0);
+    const U = [], H = []; us.forEach((u, i) => { if (u >= xa - 1e-6 && u <= xb + 1e-6 && (!U.length || u > U[U.length - 1] + 1e-6)) { U.push(u); H.push(hs[i]); } });
+    return { U, H };
+  }
+  function girarDeitado(sol) { // em pé -> deitado na mesa (espessura vira Z); rotação, não espelho
+    const V = sol.V.map(([x, y, z]) => [x, z, -y]);
+    const mn = [0, 1, 2].map(k => Math.min(...V.map(v => v[k])));
+    return { V: V.map(v => [v[0] - mn[0], v[1] - mn[1], v[2] - mn[2]]), T: sol.T };
+  }
+  // CAIXA + SUPORTES DE ENCAIXE (06/12, Matt: "está demorando muito... quero dividir na caixa e aí
+  // colocamos o suporte dentro"): a caixa sai aberta e simples, com trilhos nas paredes; os suportes
+  // (selas com os meio-cilindros) imprimem DEITADOS, separados — poucas camadas, rápido — e encaixam
+  // em pé nos trilhos. Os suportes acompanham o pote (frente até ~80% dele), não a caixa toda.
+  function meshTemperosEncaixe(p, L) {
+    const caixa0 = meshAberto(p);
+    if (!L.cabe) return caixa0;
+    const tS = 3, folgaT = 0.2, tr = 1.6, prof = 2.5, tg = Math.tan(L.a);
+    const v0 = p.wall, pe = (p.compPote || 110) * Math.cos(L.a);
+    const span = Math.max(tS + 10, Math.min(L.run, pe * 0.8));
+    const nS = span < 60 ? 2 : 3;
+    const xa = p.wall + 0.3, xb = p.w - p.wall - 0.3;      // 0,3 mm de folga de cada lado
+    const { U, H } = perfilBercos(p, L, xa, xb);
+    let caixa = caixa0, prev = null;
+    const partes = [];
+    for (let k = 0; k < nS; k++) {
+      const va = v0 + 6 + (span - 6 - tS) * k / (nS - 1), s = (va - v0) * tg;
+      // suporte em pé, no lugar (pra ver no 3D)
+      const emPe = solidoTopo(U, H.map(h => h + s), [va, va + tS], [0, 0], p.floor);
+      prev = prev ? juntar(prev, emPe) : emPe;
+      // o mesmo suporte deitado (pra imprimir)
+      partes.push({ nome: 'Suporte ' + (k + 1), mesh: girarDeitado(solidoTopo(U, H.map(h => h + s), [0, tS], [0, 0], 0)) });
+      // trilhos nas duas paredes (dois de cada lado, abraçando o suporte), só até a altura da "terra"
+      const zt = p.floor + L.c0 + s;
+      [[va - folgaT - tr, va - folgaT], [va + tS + folgaT, va + tS + folgaT + tr]].forEach(([y0, y1]) => {
+        caixa = juntar(caixa, caixaSolida(p.wall, p.wall + prof, y0, y1, p.floor, zt));
+        caixa = juntar(caixa, caixaSolida(p.w - p.wall - prof, p.w - p.wall, y0, y1, p.floor, zt));
+      });
+    }
+    partes.unshift({ nome: 'Caixa', mesh: caixa });
+    const m = juntar(caixa, prev);
+    m.partes = partes; m.selas = nS;
+    return m;
+  }
+  function caixaSolida(x0, x1, y0, y1, z0, z1) {
+    const V = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]];
+    const T = [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+    return { V, T };
+  }
+
   function meshVolume(m) { // mm³
     let v = 0;
     for (const [a, b, c] of m.T) {
@@ -590,7 +648,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, fechado: !!b.fechado,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, fechado: !!b.fechado, acab: b.acab,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
@@ -898,10 +956,11 @@ function painelTemp(b) {
   if (!L.n) av += '<p class="msg">Nenhum berço cabe na largura com esse diâmetro.</p>';
   else if (!L.cabe) av += '<p class="msg">A caixa é baixa demais para a rampa: aumente a altura do bloco ou diminua a inclinação.</p>';
   if (L.alturaPote > Hg) av += `<p class="msg">O pote deitado a ${fmt(L.a * 180 / Math.PI)}° sobe até ${fmt(L.alturaPote)} mm, mas a gaveta tem ${fmt(Hg)} mm de altura útil: a gaveta de cima vai bater. ${amax ? `Com esse pote, o máximo que cabe é ${amax}°.` : 'Esse pote não cabe deitado nessa gaveta.'}</p>`;
-  const fe = b.fechado ? 'fechado' : 'selas', o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
+  const fe = b.acab || (b.fechado ? 'fechado' : 'encaixe'), o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
   return `<h2 style="margin-top:14px">Temperos inclinados</h2>
-    <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('selas', 'Vazado (selas)')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
-    ${b.fechado ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
+    <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
+    ${fe === 'encaixe' ? '<p class="hint">A caixa sai aberta, com trilhos nas paredes. Os suportes com os berços imprimem <b>deitados e separados</b> (3 mm, poucas camadas) e encaixam em pé nos trilhos. O 3MF já vem com a caixa e os suportes deitados.</p>' : ''}
+    ${fe === 'fechado' ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
     <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 40)}</div>
     <p class="hint">${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente. Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
 }
@@ -974,7 +1033,7 @@ $('selbox').addEventListener('click', e => {
 });
 $('selbox').addEventListener('change', e => {
   const kf = e.target.dataset.f;
-  if (kf === 'fechadoSel' && blocos[sel]) { blocos[sel].fechado = e.target.value === 'fechado'; render(); return; }
+  if (kf === 'fechadoSel' && blocos[sel]) { blocos[sel].acab = e.target.value; blocos[sel].fechado = e.target.value === 'fechado'; render(); return; }
   if (kf && blocos[sel]) { blocos[sel][kf] = e.target.value; render(); return; }
   const k2 = e.target.dataset.c2;
   if (k2 && blocos[sel]) {
@@ -995,7 +1054,7 @@ const plan = $('plan');
 function drawPlan() {
   const { W, D } = G(), m = 14, hr = Math.max(7, Math.max(W, D) / 34);
   plan.setAttribute('viewBox', `${-m} ${-m} ${W + 2 * m} ${D + 2 * m}`);
-  let s = `<rect x="${-m}" y="${-m}" width="${W + 2 * m}" height="${D + 2 * m}" rx="6" fill="var(--wood)"/>
+  let s = `<rect x="${-m}" y="${-m}" width="${W + 2 * m}" height="${D + 2 * m}" rx="6" fill="${(matGaveta && matGaveta.cor) || 'var(--wood)'}"/>
     <rect x="0" y="0" width="${W}" height="${D}" fill="light-dark(#efe6d6,#2a2520)"/>`;
   blocos.forEach((b, i) => {
     const on = i === sel, lbl = `${fmt(b.w)}×${fmt(b.d)}`, f = Math.max(7, Math.min(Math.min(b.w, b.d) / 7, (b.w - 8) / (lbl.length * 0.62)));
@@ -1108,7 +1167,7 @@ $('bAuto').onclick = () => {
 document.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0 && !/INPUT/.test(document.activeElement.tagName)) $('bDel').click(); if (e.key === 'Escape') { sel = -1; render(); } });
 function gavInfo() {
   const { W, D, H } = G();
-  $('gavInfo').textContent = `${fmt(W)} × ${fmt(D)} × ${fmt(H)} mm  =  ${(W / 25.4).toFixed(2)}" × ${(D / 25.4).toFixed(2)}" × ${(H / 25.4).toFixed(2)}". Medida de DENTRO da gaveta (entre as laterais, da frente ao fundo, e a altura livre até a gaveta de cima).`;
+  $('gavInfo').textContent = `${fmt(W)} × ${fmt(D)} × ${fmt(H)} mm  =  ${(W / 25.4).toFixed(2)}" × ${(D / 25.4).toFixed(2)}" × ${(H / 25.4).toFixed(2)}". Medida de DENTRO da gaveta (entre as laterais, da frente ao fundo, e a altura livre até a gaveta de cima).` + (matGaveta && matGaveta.nome ? ` Material da gaveta: ${matGaveta.nome}.` : '');
 }
 $('unid').addEventListener('change', () => {
   const para = $('unid').value, k = para === 'pol' ? 1 / 25.4 : 25.4;
@@ -1162,10 +1221,17 @@ const nomeArq = b => `${Math.round(b.w)}x${Math.round(b.d)}x${Math.round(b.h)}`;
 function baixar(items, nome) {
   if (!items.length) { say('Nenhum bloco para exportar.'); return; }
   let x = 3, y = 3, linha = 0;
-  const objs = items.map(it => {
-    if (x + it.p.w > 253) { x = 3; y += linha + 6; linha = 0; }
-    const o = { nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`, mesh: it.mesh, x, y };
-    x += it.p.w + 6; linha = Math.max(linha, it.p.d); return o;
+  const pecas = [];
+  items.forEach(it => {
+    if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh }));
+    else pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`, mesh: it.mesh });
+  });
+  const objs = pecas.map(pc => {
+    const xs = pc.mesh.V.map(v => v[0]), ys = pc.mesh.V.map(v => v[1]);
+    const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
+    if (x + w > 253) { x = 3; y += linha + 6; linha = 0; }
+    const o = { nome: pc.nome, mesh: pc.mesh, x: x - Math.min(...xs), y: y - Math.min(...ys) };
+    x += w + 6; linha = Math.max(linha, d); return o;
   });
   const blob = new Blob([C.gerar3MF(objs)], { type: 'model/3mf' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome + '.3mf';
@@ -1175,6 +1241,25 @@ $('b3mf').onclick = () => { const { W, D } = G(); baixar(calc(), `Organizadores 
 $('b3mfSel').onclick = () => { const it = calc()[sel]; if (it) baixar([it], `Organizador ${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`); };
 
 // ---------- 3D ----------
+// ---------- COR / MATERIAL da gaveta do projeto (vem do portal, portal-73) ----------
+let matGaveta = null, matFundoGaveta = null;
+const texCache = {};
+function texturaDe(src) {
+  if (!src || !window.THREE) return null;
+  if (!texCache[src]) {
+    const ld = new THREE.TextureLoader(); ld.setCrossOrigin('anonymous');
+    texCache[src] = ld.load(src, () => { try { render(); } catch (e) {} }, undefined, () => { texCache[src] = null; });
+    texCache[src].wrapS = texCache[src].wrapT = THREE.RepeatWrapping;
+  }
+  return texCache[src];
+}
+function matCaixa(mat, a, b) {
+  const cor = (mat && mat.cor) || '#d9b98c';
+  const base = mat && mat.textura ? texturaDe(mat.textura) : null;
+  if (!base || !base.image) return new THREE.MeshLambertMaterial({ color: cor });   // textura ainda carregando: cor por enquanto
+  const tx = base.clone(); tx.needsUpdate = true; tx.repeat.set(Math.max(0.2, a / 600), Math.max(0.2, b / 600));
+  return new THREE.MeshLambertMaterial({ map: tx, color: 0xffffff });
+}
 let R = null;
 function init3D() {
   if (!window.THREE) { $('v3d').replaceWith(Object.assign(document.createElement('p'), { className: 'hint', textContent: '3D indisponível (sem internet para carregar three.js).' })); return; }
@@ -1249,9 +1334,8 @@ function build3D(items) {
   while (g.children.length) { const c = g.children.pop(); c.traverse(o => { o.geometry && o.geometry.dispose(); }); }
   R.blocos = []; R.setas = [];
   const { W, D, H } = G(), t = 15;
-  const wood = new THREE.MeshLambertMaterial({ color: 0xd9b98c });
-  const box = (w, d, h, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), wood); m.position.set(x + w / 2, y + d / 2, z + h / 2); g.add(m); };
-  box(W + 2 * t, D + 2 * t, t, -t, -t, -t);
+  const box = (w, d, h, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), matCaixa(mat || matGaveta, Math.max(w, d), Math.max(h, Math.min(w, d)))); m.position.set(x + w / 2, y + d / 2, z + h / 2); g.add(m); };
+  box(W + 2 * t, D + 2 * t, t, -t, -t, -t, matFundoGaveta || matGaveta);
   box(t, D + 2 * t, H, -t, -t, 0); box(t, D + 2 * t, H, W, -t, 0);
   box(W, t, H, 0, D, 0);
   box(W, t, H * .8, 0, -t, 0);
@@ -1300,7 +1384,7 @@ function paint3D() {
 const K_AUTO = 'legno_org_estado_v1', K_PROJ = 'legno_org_projetos_v1';
 function estado() {
   return { v: 1, nome: $('pNome').value, unid: $('unid').value, gW: $('gW').value, gD: $('gD').value, gH: $('gH').value,
-    hAll: $('hAll').value, passo: $('passo').value, tipo, blocos: JSON.parse(JSON.stringify(blocos)) };
+    hAll: $('hAll').value, passo: $('passo').value, tipo, blocos: JSON.parse(JSON.stringify(blocos)), mat: matGaveta, matFundo: matFundoGaveta };
 }
 function aplicarEstado(e) {
   if (!e || !Array.isArray(e.blocos)) return false;
@@ -1309,6 +1393,7 @@ function aplicarEstado(e) {
   ['gW', 'gD', 'gH', 'hAll', 'passo'].forEach(k => { if (e[k] != null && e[k] !== '') $(k).value = e[k]; });
   $('pNome').value = e.nome || '';
   tipo = C.TIPOS[e.tipo] ? e.tipo : 'aberto';
+  matGaveta = e.mat || null; matFundoGaveta = e.matFundo || null;
   blocos = e.blocos.filter(b => b && C.TIPOS[b.tipo]); sel = -1;
   return true;
 }
@@ -1352,11 +1437,12 @@ window.addEventListener('message', ev => {
   // medida interna sempre a da gaveta real (em mm)
   $('unid').value = 'mm'; document.querySelectorAll('.un').forEach(x => x.textContent = 'mm');
   $('gW').value = m.W; $('gD').value = m.D; $('gH').value = m.H;
+  matGaveta = m.mat || null; matFundoGaveta = m.matFundo || null;
   $('pNome').value = m.nome || m.chave;
   const { W, D, H } = G(); blocos = blocos.filter(b => b.x + b.w <= W + 0.01 && b.y + b.d <= D + 0.01); blocos.forEach(b => b.h = Math.min(b.h, H));
   $('hAll').value = hPadrao();
   drawTipos(); gavInfo(); infoGrade(); render(); fitCam(); listarProj(m.chave);
-  say(salvo ? 'Gaveta aberta com o que já estava montado.' : 'Gaveta nova: arraste os tipos para dentro dela.');
+  say((salvo ? 'Gaveta aberta com o que já estava montado.' : 'Gaveta nova: arraste os tipos para dentro dela.') + (m.exato === false ? ' Medida aproximada (não achei todas as peças da caixa) — confira.' : ''));
 });
 if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add('embed');
 
