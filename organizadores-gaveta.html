@@ -1346,6 +1346,23 @@ function build3D(items) {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: it.i === sel ? 0x6f9cf0 : 0x50555d }));
     m.position.set(it.b.x + cfg.folga / 2, D - it.b.y - it.b.d + cfg.folga / 2, 0);
     m.userData.i = it.i; g.add(m); R.blocos.push(m);
+    // TEMPEROS: mostra os potes deitados (transparentes) pra conferir o apoio
+    if (it.b.tipo === 'temperos' && C.layoutTemp) {
+      const L = C.layoutTemp(it.p);
+      if (L.cabe) {
+        const rj = L.r - 1, lp = it.p.compPote || 110, ca = Math.cos(L.a), sa = Math.sin(L.a);
+        const mat = new THREE.MeshLambertMaterial({ color: 0xc9772b, transparent: true, opacity: 0.55 });
+        for (let k = 0; k < L.n; k++) {
+          const uc = it.p.wall + L.rib / 2 + L.pitch * (k + 0.5);
+          // fundo do pote encostado na parede da frente; deitado no fundo do berço, inclinado a(°)
+          const y0 = it.p.wall + rj * sa, z0 = it.p.floor + L.c0 - L.prof + rj / ca;
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(rj, rj, lp, 32), mat);
+          cyl.rotation.x = L.a;                   // eixo do cilindro (Y) deita no sentido frente->fundo, subindo a(°)
+          cyl.position.set(m.position.x + uc, m.position.y + y0 + (lp / 2) * ca, z0 + (lp / 2) * sa);
+          g.add(cyl);
+        }
+      }
+    }
     if (it.chapa) {
       const c = it.chapa, pl = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.d, c.esp), new THREE.MeshLambertMaterial({ color: 0xc8a06a }));
       pl.position.set(m.position.x + it.p.w / 2, m.position.y + it.p.d / 2, c.z + c.esp / 2); g.add(pl);
