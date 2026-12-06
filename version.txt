@@ -1,3 +1,3 @@
-﻿data: 2026-12-06 18:35:21
+﻿data: 2026-12-06 18:35:31
 cache: 202612061835
-mensagem: Portal: ajustes de 2026-12-06 18:35:21
+mensagem: Portal: ajustes de 2026-12-06 18:35:31
