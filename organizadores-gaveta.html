@@ -43,6 +43,7 @@ tr.sel td{background:light-dark(#e8f0ff,#1b2a44)}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}.kpis div{background:var(--bg);border-radius:8px;padding:8px}.kpis span{display:block;font-size:12px;color:var(--mut)}.kpis b{font-size:18px}
 details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
 .scroll{overflow-x:auto}
+.embed .top h1{display:none}.embed .top{padding:8px 14px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -1314,13 +1315,14 @@ function aplicarEstado(e) {
 const lerProj = () => { try { return JSON.parse(localStorage.getItem(K_PROJ) || '{}'); } catch (err) { return {}; } };
 function listarProj(escolhido) {
   const ps = lerProj(), nomes = Object.keys(ps).sort((a, b) => (ps[b].quando || '').localeCompare(ps[a].quando || ''));
-  $('pLista').innerHTML = nomes.length ? nomes.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n.replace(/</g, '&lt;')}</option>`).join('') : '<option value="">(nenhum ainda)</option>';
+  $('pLista').innerHTML = nomes.length ? nomes.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${String(ps[n].nome || n).replace(/</g, '&lt;')}</option>`).join('') : '<option value="">(nenhum ainda)</option>';
   if (escolhido) $('pLista').value = escolhido;
 }
-let autoT = null;
+let autoT = null, chaveGaveta = null;   // chave = gaveta do projeto do portal (aba Organizadores)
 function autoSalvar() {
   clearTimeout(autoT);
-  autoT = setTimeout(() => { try { localStorage.setItem(K_AUTO, JSON.stringify(estado())); const st = $('pStatus'); if (!st.textContent || st.textContent.startsWith('salvo automaticamente') || Date.now() - (st._t || 0) > 4000) st.textContent = 'salvo automaticamente ' + new Date().toLocaleTimeString().slice(0, 5); } catch (err) {} }, 300);
+  autoT = setTimeout(() => { try { localStorage.setItem(K_AUTO, JSON.stringify(estado()));
+    if (chaveGaveta) { const ps = lerProj(); ps[chaveGaveta] = { ...estado(), quando: new Date().toISOString() }; localStorage.setItem(K_PROJ, JSON.stringify(ps)); } const st = $('pStatus'); if (!st.textContent || st.textContent.startsWith('salvo automaticamente') || Date.now() - (st._t || 0) > 4000) st.textContent = 'salvo automaticamente ' + new Date().toLocaleTimeString().slice(0, 5); } catch (err) {} }, 300);
 }
 $('pSalvar').onclick = () => {
   const n = $('pNome').value.trim(); if (!n) { $('pStatus').textContent = 'Dê um nome ao projeto para salvar.'; $('pNome').focus(); return; }
@@ -1339,6 +1341,24 @@ $('pExcluir').onclick = () => {
 };
 $('pNovo').onclick = () => { blocos = []; sel = -1; $('pNome').value = ''; render(); $('pStatus').textContent = 'Projeto novo (o anterior continua na lista se você salvou).'; };
 ['gW', 'gD', 'gH', 'hAll', 'passo', 'pNome', 'unid'].forEach(id => $(id).addEventListener('change', autoSalvar));
+// ---------- DENTRO DO PORTAL (aba Organizadores, portal-73): recebe a gaveta escolhida ----------
+window.addEventListener('message', ev => {
+  const m = ev.data; if (!m || m.tipo !== 'legno-gaveta' || !m.chave) return;
+  if (ev.origin !== location.origin && location.protocol !== 'file:') return;
+  if (chaveGaveta) { try { const ps = lerProj(); ps[chaveGaveta] = { ...estado(), quando: new Date().toISOString() }; localStorage.setItem(K_PROJ, JSON.stringify(ps)); } catch (err) {} }
+  chaveGaveta = m.chave;
+  const salvo = lerProj()[m.chave];
+  if (salvo) aplicarEstado(salvo); else { blocos = []; sel = -1; }
+  // medida interna sempre a da gaveta real (em mm)
+  $('unid').value = 'mm'; document.querySelectorAll('.un').forEach(x => x.textContent = 'mm');
+  $('gW').value = m.W; $('gD').value = m.D; $('gH').value = m.H;
+  $('pNome').value = m.nome || m.chave;
+  const { W, D, H } = G(); blocos = blocos.filter(b => b.x + b.w <= W + 0.01 && b.y + b.d <= D + 0.01); blocos.forEach(b => b.h = Math.min(b.h, H));
+  $('hAll').value = hPadrao();
+  drawTipos(); gavInfo(); infoGrade(); render(); fitCam(); listarProj(m.chave);
+  say(salvo ? 'Gaveta aberta com o que já estava montado.' : 'Gaveta nova: arraste os tipos para dentro dela.');
+});
+if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add('embed');
 
 function render() {
   if (sel >= blocos.length) sel = -1;

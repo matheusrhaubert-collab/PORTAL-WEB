@@ -1,0 +1,189 @@
+// ==========================================================================
+// ORGANIZADORES DE GAVETA — botão novo na barra da aba Projetos, SÓ ADMIN
+// (06/12, Matt: "coloca essa tela como uma aba dentro do nosso studio legno.
+// um botao novo que abre essa tela, ele encontra as gavetas, o usuario
+// seleciona a gaveta e comeca a configurar. so pro adm ver isso por enquanto")
+//
+//  - O botão só aparece com window.LEGNO_IS_ADMIN === true (rpc is_admin(), portal-26).
+//  - Abre uma janela por cima do portal: à esquerda as GAVETAS do projeto
+//    (achadas na cena 3D: peças que deslizam, ViewerProjectEdit.listDrawerGroups),
+//    à direita a tela organizadores-gaveta.html num iframe (mesma origem).
+//  - A medida INTERNA de cada gaveta sai das peças dela na cena: laterais
+//    (finas em X), fundo (fino em Y), frente/traseira da caixa (finas em Z).
+//    O usuário pode corrigir a medida na própria tela.
+//  - Cada gaveta tem uma chave (projeto + módulo + nº da gaveta); a tela
+//    salva o que foi montado nessa chave, então voltar na mesma gaveta abre
+//    o que já estava feito.
+//  - Textos pt/en/es aqui mesmo (mesmo padrão do portal-71).
+// ==========================================================================
+(function () {
+  'use strict';
+  if (window.__legnoOrganizadores) return;
+  window.__legnoOrganizadores = true;
+
+  const VERSAO = '202612061400';
+  const TXT = {
+    pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
+    en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
+    es: { btn: 'Organizadores de cajón', titulo: 'Organizadores de cajón', gavetas: 'Cajones del proyecto', nenhuma: 'No hay cajones en este proyecto. Agregue un módulo con cajones (o abra un proyecto) y haga clic en Actualizar.', atualizar: 'Actualizar', fechar: 'Cerrar', gaveta: 'Cajón', escolha: 'Elija un cajón a la izquierda para empezar.', interno: 'interior', semvista: 'Abra la vista 3D del proyecto para encontrar los cajones.' }
+  };
+  const lang = () => { try { const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || document.documentElement.lang || 'pt'; return TXT[String(l).slice(0, 2)] ? String(l).slice(0, 2) : 'pt'; } catch (e) { return 'pt'; } };
+  const t = (k) => TXT[lang()][k] || TXT.pt[k];
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ---------------- medida interna de uma gaveta, a partir das peças da cena ----------------
+  function medirGaveta(group) {
+    if (typeof THREE === 'undefined' || !group) return null;
+    group.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    const caixas = [];
+    group.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      const b = o.geometry.boundingBox.clone().applyMatrix4(m);
+      const s = new THREE.Vector3(); b.getSize(s);
+      if (s.x > 0 && s.y > 0 && s.z > 0) caixas.push({ b, s });
+    });
+    if (!caixas.length) return null;
+    const tudo = new THREE.Box3(); caixas.forEach((c) => tudo.union(c.b));
+    const T = tudo.getSize(new THREE.Vector3()), C = tudo.getCenter(new THREE.Vector3());
+    const FINO = 0.03; // 30 mm (unidade da cena = metro)
+    // frente solta (só o painel da frente desliza): não é caixa de gaveta
+    if (T.z < 0.05 || T.x < 0.06) return null;
+    const lat = caixas.filter((c) => c.s.x < FINO && c.s.y > FINO && c.s.z > FINO);
+    const fun = caixas.filter((c) => c.s.y < FINO && c.s.x > FINO && c.s.z > FINO);
+    const fz = caixas.filter((c) => c.s.z < FINO && c.s.x > FINO && c.s.y > FINO);
+    let xi0 = tudo.min.x, xi1 = tudo.max.x, yi0 = tudo.min.y, yi1 = tudo.max.y, zi0 = tudo.min.z, zi1 = tudo.max.z;
+    const esq = lat.filter((c) => c.b.getCenter(new THREE.Vector3()).x < C.x), dir = lat.filter((c) => c.b.getCenter(new THREE.Vector3()).x >= C.x);
+    if (esq.length) xi0 = Math.max(...esq.map((c) => c.b.max.x));
+    if (dir.length) xi1 = Math.min(...dir.map((c) => c.b.min.x));
+    if (fun.length) { const f = fun.reduce((a, c) => (c.s.x * c.s.z > a.s.x * a.s.z ? c : a)); yi0 = f.b.max.y; }
+    if (lat.length) yi1 = Math.max(...lat.map((c) => c.b.max.y));
+    const tras = fz.filter((c) => c.b.getCenter(new THREE.Vector3()).z < C.z), fre = fz.filter((c) => c.b.getCenter(new THREE.Vector3()).z >= C.z);
+    if (tras.length) zi0 = Math.max(...tras.map((c) => c.b.max.z));
+    if (fre.length) zi1 = Math.min(...fre.map((c) => c.b.min.z));
+    let W = (xi1 - xi0) * 1000, D = (zi1 - zi0) * 1000, H = (yi1 - yi0) * 1000;
+    // sem laterais/fundo reconhecíveis: medida externa menos 15 mm de cada lado
+    if (!lat.length) W = T.x * 1000 - 30;
+    if (!fz.length) D = T.z * 1000 - 30;
+    if (!fun.length || !lat.length) H = T.y * 1000 - 15;
+    if (!(W > 30 && D > 30 && H > 10)) return null;
+    return { W: Math.round(W), D: Math.round(D), H: Math.round(H) };
+  }
+
+  function listarGavetas() {
+    const v = (typeof ViewerProjectEdit !== 'undefined' && ViewerProjectEdit) ? ViewerProjectEdit : null;
+    if (!v || typeof v.listDrawerGroups !== 'function') return null;
+    const slots = (typeof projectSlots !== 'undefined' && Array.isArray(projectSlots)) ? projectSlots : [];
+    const porSlot = new Map();
+    v.listDrawerGroups().forEach((d) => {
+      const med = medirGaveta(d.group);
+      if (!med) return;
+      if (!porSlot.has(d.slotId)) porSlot.set(d.slotId, []);
+      d.group.updateMatrixWorld(true);
+      const y = new THREE.Vector3().setFromMatrixPosition(d.group.matrixWorld).y;
+      porSlot.get(d.slotId).push({ ...med, y });
+    });
+    const proj = (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.id) ? String(loadedProjectFavorite.id) : 'sem-projeto';
+    const nomeProj = (typeof loadedProjectFavorite !== 'undefined' && loadedProjectFavorite && loadedProjectFavorite.name) ? loadedProjectFavorite.name : '';
+    const out = [];
+    porSlot.forEach((lista, slotId) => {
+      lista.sort((a, b) => b.y - a.y); // de cima pra baixo
+      const slot = slots.find((s) => s.id === slotId) || {};
+      const nomeMod = (slot.module && (slot.module.name || slot.module.reference)) || ('#' + slotId);
+      lista.forEach((g, i) => out.push({
+        chave: proj + ':' + slotId + ':' + (i + 1),
+        rotulo: nomeMod + ' — ' + t('gaveta') + ' ' + (i + 1) + (lista.length > 1 ? '/' + lista.length : ''),
+        nomeProj, W: g.W, D: g.D, H: g.H
+      }));
+    });
+    return out;
+  }
+
+  // ---------------- janela ----------------
+  let overlay = null, frame = null, frameOk = false, fila = null, escolhida = null;
+  function enviar(msg) {
+    if (frameOk && frame && frame.contentWindow) frame.contentWindow.postMessage(msg, '*');
+    else fila = msg;
+  }
+  function pintarLista() {
+    const box = overlay.querySelector('#org-lista');
+    const lst = listarGavetas();
+    if (lst === null) { box.innerHTML = '<p class="org-vazio">' + esc(t('semvista')) + '</p>'; return; }
+    if (!lst.length) { box.innerHTML = '<p class="org-vazio">' + esc(t('nenhuma')) + '</p>'; return; }
+    box.innerHTML = lst.map((g, i) => '<button type="button" class="org-gav' + (escolhida === g.chave ? ' on' : '') + '" data-i="' + i + '">'
+      + '<b>' + esc(g.rotulo) + '</b><span>' + g.W + ' × ' + g.D + ' × ' + g.H + ' mm ' + esc(t('interno')) + '</span></button>').join('');
+    box.onclick = (e) => {
+      const b = e.target.closest('.org-gav'); if (!b) return;
+      const g = lst[+b.dataset.i]; escolhida = g.chave;
+      box.querySelectorAll('.org-gav').forEach((x) => x.classList.toggle('on', x === b));
+      overlay.querySelector('#org-dica').style.display = 'none';
+      enviar({ tipo: 'legno-gaveta', chave: g.chave, nome: (g.nomeProj ? g.nomeProj + ' · ' : '') + g.rotulo, W: g.W, D: g.D, H: g.H });
+    };
+  }
+  function abrir() {
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'org-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.innerHTML = '<style>'
+        + '#org-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,18,16,.55);display:flex;flex-direction:column;padding:12px;box-sizing:border-box;font-family:inherit}'
+        + '#org-overlay .org-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:#fff}'
+        + '#org-overlay .org-bar h2{flex:1;margin:0;font-size:16px;font-weight:600}'
+        + '#org-overlay .org-bar button{border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}'
+        + '#org-overlay .org-bar button.org-x{background:#fff;color:#1f1d1a;border:0;font-weight:600}'
+        + '#org-overlay .org-corpo{flex:1;display:flex;gap:10px;min-height:0}'
+        + '#org-overlay .org-lado{width:270px;flex:none;background:#fff;border-radius:12px;padding:12px;overflow:auto}'
+        + '#org-overlay .org-lado h3{margin:0 0 8px;font-size:14px}'
+        + '#org-overlay .org-gav{display:block;width:100%;text-align:left;border:1px solid #e3ded5;background:#faf8f4;border-radius:8px;padding:9px 10px;margin-bottom:6px;cursor:pointer;font:inherit;color:#1f1d1a}'
+        + '#org-overlay .org-gav b{display:block;font-size:13px}#org-overlay .org-gav span{font-size:12px;color:#6b6f76}'
+        + '#org-overlay .org-gav.on{border-color:#f06a1d;box-shadow:0 0 0 2px #f06a1d inset;background:#fff}'
+        + '#org-overlay .org-vazio{font-size:13px;color:#6b6f76}'
+        + '#org-overlay .org-tela{flex:1;position:relative;min-width:0}'
+        + '#org-overlay iframe{width:100%;height:100%;border:0;border-radius:12px;background:#f4f1ec}'
+        + '#org-overlay #org-dica{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#1f1d1a;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px}'
+        + '@media(max-width:800px){#org-overlay .org-corpo{flex-direction:column}#org-overlay .org-lado{width:auto;max-height:30vh}}'
+        + '</style>'
+        + '<div class="org-bar"><h2 id="org-tit"></h2><button type="button" id="org-atu"></button><button type="button" class="org-x" id="org-fechar"></button></div>'
+        + '<div class="org-corpo"><div class="org-lado"><h3 id="org-gtit"></h3><div id="org-lista"></div></div>'
+        + '<div class="org-tela"><iframe id="org-frame" title="Organizadores"></iframe><div id="org-dica"></div></div></div>';
+      document.body.appendChild(overlay);
+      frame = overlay.querySelector('#org-frame');
+      frame.addEventListener('load', () => { frameOk = true; if (fila) { const m = fila; fila = null; enviar(m); } });
+      frame.src = 'organizadores-gaveta.html?embed=1&v=' + VERSAO;
+      overlay.querySelector('#org-fechar').onclick = () => { overlay.style.display = 'none'; };
+      overlay.querySelector('#org-atu').onclick = pintarLista;
+      document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && overlay && overlay.style.display !== 'none') overlay.style.display = 'none'; });
+    }
+    overlay.querySelector('#org-tit').textContent = t('titulo');
+    overlay.querySelector('#org-gtit').textContent = t('gavetas');
+    overlay.querySelector('#org-atu').textContent = t('atualizar');
+    overlay.querySelector('#org-fechar').textContent = t('fechar');
+    const dica = overlay.querySelector('#org-dica');
+    dica.textContent = t('escolha'); dica.style.display = escolhida ? 'none' : '';
+    overlay.style.display = 'flex';
+    pintarLista();
+  }
+
+  // ---------------- botão na barra da aba Projetos (só admin) ----------------
+  function criarBotao() {
+    if (document.getElementById('po-proj-tb-org-btn')) return;
+    const ref = document.getElementById('po-proj-tb-drawers-btn');
+    if (!ref || !ref.parentNode) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'po-proj-tb-org-btn';
+    b.className = 'po-tb-icon-card po-tb-icon-only po-tb-so-icone';
+    b.title = t('btn'); b.setAttribute('aria-label', t('btn'));
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">'
+      + '<rect x="3" y="6" width="18" height="13" rx="1.5"/><path d="M10 6v13M3 12.5h7M14 10h4v6h-4z"/></svg>';
+    b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); abrir(); });
+    ref.parentNode.insertBefore(b, ref.nextSibling);
+  }
+  function removerBotao() { const b = document.getElementById('po-proj-tb-org-btn'); if (b) b.remove(); }
+  setInterval(() => {
+    try { if (window.LEGNO_IS_ADMIN === true) criarBotao(); else removerBotao(); } catch (e) { /* aba ainda não carregou */ }
+  }, 1500);
+  window.legnoAbrirOrganizadores = abrir;
+})();
