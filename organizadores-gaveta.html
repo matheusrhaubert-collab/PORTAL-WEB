@@ -947,6 +947,8 @@ function drawSel() {
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
     <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm.</p>${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}`;
 }
+// potes de tempero padrão (diâmetro × altura do cilindro, mm) — pedido do Matt 06/12
+const POTES = [[47, 115], [56, 170], [56, 125], [70, 160]];
 function painelTemp(b) {
   if (b.tipo !== 'temperos') return '';
   const p = C.blocoParams(b, cfg), L = C.layoutTemp(p), f = (k, l, v) => `<label>${l}<input data-c2="${k}" type="number" min="1" step="1" value="${fmt(v)}"></label>`;
@@ -962,6 +964,8 @@ function painelTemp(b) {
     <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
     ${fe === 'encaixe' ? '<p class="hint">A caixa sai aberta, com trilhos nas paredes. Os suportes com os berços imprimem <b>deitados e separados</b> (3 mm, poucas camadas) e encaixam em pé nos trilhos. O 3MF já vem com a caixa e os suportes deitados.</p>' : ''}
     ${fe === 'fechado' ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
+    <div class="presets">${POTES.map(([dd, cc]) => `<button data-pote="${dd}x${cc}" class="${(b.diamPote || 45) === dd && (b.compPote || 110) === cc ? 'pri' : ''}">${dd} × ${cc}</button>`).join('')}</div>
+    <p class="hint" style="margin-top:4px">Tamanhos padrão de pote: diâmetro × altura (mm).</p>
     <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 40)}</div>
     <p class="hint">${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente. Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
 }
@@ -1031,6 +1035,8 @@ $('selbox').addEventListener('click', e => {
   const b = blocos[sel]; if (!b) return;
   if (e.target.id === 'bInt') { b.internos = !b.internos; if (b.internos && (b.divCols || 1) * (b.divRows || 1) === 1) { b.divCols = 2; b.divRows = 1; } render(); }
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
+  const bp = e.target.closest('[data-pote]');
+  if (bp) { const [dd, cc] = bp.dataset.pote.split('x').map(Number); b.diamPote = dd; b.compPote = cc; corrigeTemp(sel); render(); }
   if (e.target.id === 'bCopiar') copiarBloco();
   if (e.target.id === 'bColar') colarBloco();
 });
