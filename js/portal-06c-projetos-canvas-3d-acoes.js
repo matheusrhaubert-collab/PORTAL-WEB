@@ -219,7 +219,7 @@ function projectSlotClampedDimensionMm(slot, axis, mm) {
     const presets = axis === 'width' ? (slot.widthPresetsMm || []) : (slot.heightPresetsMm || []);
     if (presets.length) return Pricing.pickNearestPreset(presets, Number(mm) || 0);
   }
-  const minMm = Number(m[`${axis}_min_mm`] || 0);
+  let minMm = Number(m[`${axis}_min_mm`] || 0);
   let maxMm = Number(m[`${axis}_max_mm`]);
   if (!(maxMm > 0)) maxMm = Infinity;
   // Mesma regra de insertProjectModuleDefault (pedido do usuário, 2026-07-24:
@@ -237,6 +237,18 @@ function projectSlotClampedDimensionMm(slot, axis, mm) {
   maxMm = Math.min(maxMm, projectSlotMaxDimForDrilling(slot, axis));
   // plywood escolhido: nenhuma medida passa de 2400 (chapa 1220 × 2440)
   if (projectSlotUsesPlywood(slot)) maxMm = Math.min(maxMm, PLYWOOD_MAX_MM);
+  // CLOSET CANTO 90° (07/12): largura/profundidade não passam pra dentro da
+  // asa — mínimo = asa daquele lado + vão aberto (100). Asa B corre na largura,
+  // asa A na profundidade. Diminuir a lateral libera diminuir o móvel.
+  if ((axis === 'width' || axis === 'depth') && /corner 90|canto 90/i.test(String(m.name || ''))) {
+    try {
+      const c = projectCanto90Info(slot);
+      if (c && c.semPorta) {
+        const asa = axis === 'width' ? c.asaBMm : c.asaAMm;
+        minMm = Math.max(minMm, asa + (Pricing.CANTO90_CLOSET_VAO_MIN_MM || 100));
+      }
+    } catch (e) { /* segue com o mínimo do cadastro */ }
+  }
   return clamp(Number(mm) || 0, minMm, maxMm);
 }
 

@@ -1985,9 +1985,10 @@
   const CANTO90_ASA_MAX_MM = 700;
   const CANTO90_PORTA_MIN_MM = 100;
   const CANTO90_PORTA_MAX_MM = 600;
-  const CANTO90_CLOSET_ASA_MIN_MM = 300;
+  // 07/12 (Matt: "20 x 20 inches mínimo de cada lado, bem pequeno mesmo"): asa 250 e vão aberto 100
+  const CANTO90_CLOSET_ASA_MIN_MM = 250;
   const CANTO90_CLOSET_ASA_MAX_MM = 800;
-  const CANTO90_CLOSET_VAO_MIN_MM = 300;
+  const CANTO90_CLOSET_VAO_MIN_MM = 100;
   // 1019: o fundo da asa em X (W − E − asa B) tem que caber na máquina (≤ 1000)
   const CANTO90_CLOSET_VAO_MAX_MM = 1019;
   const CANTO90_CABIDE_PADRAO_MM = 1870;
@@ -2170,6 +2171,11 @@
           if (chave === 'width_formula' && CANTO90_RE_D.test(v) && !CANTO90_RE_W.test(v)) eixoX = false;
           if (chave === 'depth_formula' && CANTO90_RE_W.test(v) && !CANTO90_RE_D.test(v)) eixoX = true;
           novo[chave] = troca(v, eixoX ? asas.b : asas.a);
+          // cabide do closet (centro a 270 do fundo): asa MENOR que o padrão
+          // centraliza o cabide na asa quando 270 passa do meio (07/12, closet raso)
+          novo[chave] = novo[chave].replace(/se\(menor\(([0-9.]+)-E,540\),270,/g, function (m0, n) {
+            return Number(n) < P0 - 0.01 ? 'se(menor(' + n + '-E,540),min(270,(' + n + '-E)/2),' : m0;
+          });
         });
       }
       if (mudaCabide && typeof novo.offset_y_formula === 'string' && CANTO90_RE_ASA.test(String(p.reference || ''))) {
@@ -2538,7 +2544,7 @@
     setFormulaGlobals,
     applyVeioFrentes, veioFrentesDe,
     applyCanto90Asas, canto90AsasDe, canto90TemAsas, canto90FaixaAsa, CANTO90_ASA_PADRAO_MM,
-    canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90TemNiveis, canto90NiveisDe, CANTO90_NIVEL_MIN_VAO_MM, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
+    CANTO90_CLOSET_VAO_MIN_MM, canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90TemNiveis, canto90NiveisDe, CANTO90_NIVEL_MIN_VAO_MM, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
     applyCanto45Corte, canto45CorteDe, canto45TemChanfro, canto45FaixaCorte, canto45PortaDoCorte, canto45CorteDaPorta,
     CANTO45_CORTE_PADRAO_MM, CANTO45_PORTA_MIN_MM, CANTO45_PORTA_MAX_MM, CANTO45_LATERAL_MIN_MM,
     calculatePiece,

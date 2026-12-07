@@ -2,7 +2,7 @@
 # So LE (arquivos, processos, registro de impressao). Nao mexe na maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-07.2 ncstudio-c'
+$VERSAO = '2026-12-07.3 ncstudio-d'
 $ErrorActionPreference = 'SilentlyContinue'
 trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
@@ -86,6 +86,9 @@ function LeImpressao {
 $script:estadoExtra = [ordered]@{}
 $TEXTO_EXT = @('.log', '.txt', '.ini', '.xml', '.csv', '.json', '.cfg', '.dat', '.lst', '.his', '.rep')
 $IGNORA_RUIDO = '(?i)(Sunlogin|ToDesk|Huorong|HipsDaemon|HipsTray|PopBlock|usysdiag|KMSpico|Service_KMS|WifiAutoInstall|DismHost|wmiadap)'
+# 07/12: a 07.2 copiou bancos do WeChat do operador (D:\Nc65\Documentos\WeChat Files). Dados
+# pessoais NUNCA saem da maquina: nada de WeChat/Tencent/QQ, documentos do usuario, navegador.
+$PESSOAL = '(?i)\\(WeChat|WeChat Files|Tencent|QQ|Chrome|Google|Mozilla|Documents|Downloads|Pictures|Videos|Music|Desktop|AppData)\\|\\\u6587\u6863\\'
 $IGNORA_PROC = '^(?i)C:\\(Windows|Program Files( \(x86\))?\\(Windows|Microsoft|Google|Mozilla|Common Files|WindowsApps|Internet Explorer|Realtek|Intel|NVIDIA|AMD)|ProgramData\\Microsoft|LegnoMonitor)'
 
 function Discos {
@@ -182,6 +185,7 @@ function Detetive($pastas) {
     foreach ($f in $arqs) {
       if ($vistos[$f.FullName]) { continue }; $vistos[$f.FullName] = 1
       $ext = $f.Extension.ToLower()
+      if ($f.FullName -match $PESSOAL) { continue }
       if ($f.FullName -match $IGNORA_RUIDO -or $f.FullName -match '(?i)\\AppData\\Local\\(Google|Microsoft|Packages|Mozilla)|\\(Temp|INetCache|Cache)\\') { continue }
       $mud = $f.LastWriteTime; if ($f.CreationTime -gt $mud) { $mud = $f.CreationTime }
       if ($mud -gt $de -and $mud -le $agora) {
@@ -350,7 +354,7 @@ function InvestigaNc {
   # manda o CONTEUDO inteiro (texto ate 60 KB) quando muda. Binario: so tamanho + inicio em hex.
   foreach ($raiz in $PASTAS_NC) {
     if (-not (Test-Path $raiz)) { continue }
-    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)tool|cutter|drill|\bbit|spindle|head|magazine|broca|knife|\u5200|\u94bb|\u4e3b\u8f74|\u5200\u5e93' -and $_.Extension -notmatch '(?i)^\.(dll|exe|png|bmp|jpg|ico|qm|pak|ttf|cur|gif|pdb|lib)$' -and $_.Length -lt 2MB } | Select-Object -First 40)) {
+    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)tool|cutter|drill|\bbit|spindle|head|magazine|broca|knife|\u5200|\u94bb|\u4e3b\u8f74|\u5200\u5e93' -and $_.Extension -notmatch '(?i)^\.(dll|exe|png|bmp|jpg|ico|qm|pak|ttf|cur|gif|pdb|lib)$' -and $_.Length -lt 2MB -and $_.FullName -notmatch $PESSOAL } | Select-Object -First 40)) {
       $k = 'tool_' + $f.FullName
       $sig = [string]$f.Length + '@' + $f.LastWriteTime.ToString('o')
       if ($mem[$k] -eq $sig) { continue }
@@ -382,7 +386,7 @@ function InvestigaNc {
   $nDb = 0
   foreach ($raiz in $PASTAS_NC) {
     if (-not (Test-Path $raiz) -or $nDb -ge 8) { continue }
-    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '(?i)^\.(db|sqlite|sqlite3|db3|mdb|accdb|sdb)$' -and $_.Length -gt 0 -and $_.Length -le 512KB -and $_.FullName -notmatch $IGNORA_RUIDO } | Select-Object -First 8)) {
+    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '(?i)^\.(db|sqlite|sqlite3|db3|mdb|accdb|sdb)$' -and $_.Length -gt 0 -and $_.Length -le 512KB -and $_.FullName -notmatch $IGNORA_RUIDO -and $_.FullName -notmatch $PESSOAL -and $_.FullName -match '(?i)Weihong|NcStudio|Naiky|Machine|Ncfiles' } | Select-Object -First 8)) {
       if ($nDb -ge 8) { break }
       $k = 'db_' + $f.FullName
       $sig = [string]$f.Length + '@' + $f.LastWriteTime.ToString('o')
@@ -406,7 +410,7 @@ function InvestigaNc {
   if (-not $mem['nc_arvore_' + $VERSAO]) {
     foreach ($raiz in $PASTAS_NC) {
       if (-not (Test-Path $raiz)) { continue }
-      $lst = @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $IGNORA_RUIDO -and $_.Extension -notmatch '(?i)^\.(dll|exe|png|bmp|jpg|ico|qm|pak|ttf|cur|gif)$' } |
+      $lst = @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $IGNORA_RUIDO -and $_.FullName -notmatch $PESSOAL -and $_.Extension -notmatch '(?i)^\.(dll|exe|png|bmp|jpg|ico|qm|pak|ttf|cur|gif)$' } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 120 | ForEach-Object { $_.FullName.Substring($raiz.Length) + ' (' + $_.Length + ' b, ' + $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm') + ')' })
       Pedacos 'nc_arvore' ('arquivos de ' + $raiz + ' (mais novos primeiro, sem dll/exe/imagem)') $lst
     }
