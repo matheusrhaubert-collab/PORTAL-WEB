@@ -1734,7 +1734,7 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
       // deixa o card de Meus projetos com o MESMO valor da proposta
       try {
         const vivo = items.reduce((acc, it) => acc + Number(it.total_price || 0), 0);
-        if (row.id && vivo > 0) await supabaseClient.from('user_projects').update({ cached_value_usd: vivo }).eq('id', row.id);
+        if (row.id && vivo > 0) await supabaseClient.from('user_projects').update({ cached_value_usd: vivo }).eq('id', row.id).is('frozen_order_id', null);
       } catch (e) { /* só conveniência */ }
       let photos = [];
       let refs = [];

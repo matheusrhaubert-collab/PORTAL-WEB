@@ -281,7 +281,9 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
     let cachedValueUsd = null;
     try {
       cachedValueUsd = await computeOpenProjectLiveTotal();
-    } catch (e) { /* sem cache — card recalcula em background */ }
+    } catch (e) { /* sem cache */ }
+    // 07/12: valor não fechou = erro de cadastro (módulo sem preço) — avisa qual
+    if (cachedValueUsd === null && window.LegnoRecalculo) { try { window.LegnoRecalculo.avisoSemPreco(); } catch (e) { /* ok */ } }
     const basePayload = {
       slots: slotsPayload,
       wall_width_mm: mainWidthMm,
@@ -471,86 +473,10 @@ async function computeOpenProjectLiveTotal() {
   return total;
 }
 
-async function computeProjectSlotsTotal(slotConfigs) {
-  if (!Array.isArray(slotConfigs) || slotConfigs.length === 0) return { total: 0, skipped: 0 };
-  if (!allModules.length) await loadModules();
-  const pieceColorOverrideColorIds = slotConfigs.flatMap((s) =>
-    Object.values(s.piece_color_overrides || {}).flatMap((perRole) => Object.values(perRole).map((e) => e.color_id))
-  );
-  const colorIds = [...new Set(
-    slotConfigs.flatMap((s) => (s.selected_colors || []).map((c) => c.color_id))
-      .concat(pieceColorOverrideColorIds)
-      .filter(Boolean)
-  )];
-  const hingeIds = [...new Set(slotConfigs.map((s) => s.hinge_model_id).filter(Boolean))];
-  const slideIds = [...new Set(slotConfigs.map((s) => s.slide_model_id).filter(Boolean))];
-  const [colorsRes, hingeRes, slideRes] = await Promise.all([
-    colorIds.length ? supabaseClient.from('colors').select('*').in('id', colorIds) : { data: [] },
-    hingeIds.length ? supabaseClient.from('hinge_models').select('*').in('id', hingeIds) : { data: [] },
-    slideIds.length ? supabaseClient.from('slide_models').select('*').in('id', slideIds) : { data: [] }
-  ]);
-  const colorById = new Map((colorsRes.data || []).map((c) => [c.id, c]));
-  const hingeById = new Map((hingeRes.data || []).map((h) => [h.id, h]));
-  const slideById = new Map((slideRes.data || []).map((s) => [s.id, s]));
-
-  let total = 0;
-  let skipped = 0;
-  for (const cfg of slotConfigs) {
-    const module = allModules.find((m) => m.id === cfg.module_id);
-    if (!module) { skipped += 1; continue; }
-    // 22/11: este cálculo (só pro card de projeto antigo sem valor gravado)
-    // lê as peças do CADASTRO — não enxerga o interior do Construtor
-    // (cfg.layout). Módulo com interior conta como "não calculado": o total
-    // fica marcado como parcial e NÃO é gravado como valor fixo (gravava só o
-    // preço da caixa, e a Central mostrava esse número).
-    if (cfg.layout) { skipped += 1; continue; }
-    try {
-      const piecesList = await loadRecursivePiecesForModule(module.id);
-      if (!piecesList || piecesList.length === 0) { skipped += 1; continue; }
-      const optionalIds = cfg.selected_optional_ids || [];
-      const removedIds = cfg.removed_piece_ids || [];
-      // + LED embutido (2026-09-30): a usinagem por metro entra no valor salvo
-      const effectivePieces = applyLedConfigsDeep(filterRemovedPiecesDeep(piecesList
-        .filter((p) => !p.client_optional || optionalIds.includes(p.id)), removedIds), cfg.led_configs || null);
-      const effectivePiecesAj = (typeof applyPieceAdjustmentsDeep === 'function')
-        ? applyPieceAdjustmentsDeep(effectivePieces, cfg.piece_adjustments || null) : effectivePieces;
-      await loadModuleColors(module.id); // preenche moduleColorsByRole pra ESTE módulo, igual restoreFavoriteProject
-      const colorsByRole = {};
-      (cfg.selected_colors || []).forEach((sc) => {
-        const color = colorById.get(sc.color_id);
-        if (color) colorsByRole[sc.role_id] = color;
-      });
-      collectUsedColorRoleIds(effectivePieces).forEach((roleId) => {
-        if (colorsByRole[roleId]) return;
-        const fallback = (moduleColorsByRole[roleId] || [])[0];
-        if (fallback) colorsByRole[roleId] = fallback;
-      });
-      const hingeModel = cfg.hinge_model_id ? (hingeById.get(cfg.hinge_model_id) || null) : null;
-      const slideModel = cfg.slide_model_id ? (slideById.get(cfg.slide_model_id) || null) : null;
-      const pieceColorOverrides = {};
-      Object.keys(cfg.piece_color_overrides || {}).forEach((pieceId) => {
-        const perRole = cfg.piece_color_overrides[pieceId];
-        const resolved = {};
-        Object.keys(perRole).forEach((roleId) => {
-          const color = colorById.get(perRole[roleId].color_id);
-          if (color) resolved[roleId] = color;
-        });
-        if (Object.keys(resolved).length) pieceColorOverrides[pieceId] = resolved;
-      });
-      const result = module.is_decoration
-        ? { total: 0 }
-        : Pricing.calculateModulePrice({
-          module, pieces: effectivePiecesAj, colorsByRole, hingeModel, slideModel,
-          shelfQuantities: cfg.shelf_quantities || {}, dimOverrides: cfg.dim_overrides || {},
-          pieceColorOverrides,
-          width_mm: cfg.width_mm, height_mm: cfg.height_mm, depth_mm: cfg.depth_mm,
-          markupMultiplier: resolveMarkupMultiplierForModule(module)
-        });
-      total += Number(result.total) || 0;
-    } catch (calcErr) { skipped += 1; } // catálogo mudou e a config não fecha mais — não entra na soma
-  }
-  return { total, skipped };
-}
+// computeProjectSlotsTotal (cálculo SIMPLIFICADO do card) APAGADO em 07/12/2026:
+// não enxergava o interior do Construtor e deixou o CLOSET ELIZA (importado
+// pela Amy) sem valor -> $0 na Central. Valor de projeto agora só sai do
+// motor completo (computeOpenProjectLiveTotal) — ver js/portal-75-recalculo.js.
 
 // Seletor "Projetos de:" (migration 265) — só aparece pro dealer com pelo
 // menos 1 vendedor. Repreenchido toda vez que a lista da equipe carrega.
@@ -1001,24 +927,10 @@ async function loadProjectFavoritesList() {
     if (t) l.slots = t.slots;
   });
 
-  // Backfill sequencial de propósito (mesmo motivo interno de
-  // computeProjectSlotsTotal/restoreFavoriteProject: loadModuleColors mexe
-  // no global moduleColorsByRole).
-  for (const { el, slots, proj } of legacySpans) {
-    try {
-      const { total, skipped } = await computeProjectSlotsTotal(slots);
-      renderCardTotal(el, total, skipped);
-      // Persiste SÓ se calculou tudo (skipped=0) — um total parcial salvo
-      // viraria um valor "fixo" errado pra sempre; parcial continua
-      // recalculando nas próximas aberturas até o catálogo se resolver.
-      if (skipped === 0 && cacheColumnAvailable) {
-        supabaseClient.from('user_projects').update({ cached_value_usd: total }).eq('id', proj.id)
-          .then(() => {}, () => {});
-      }
-    } catch (err) {
-      el.textContent = '';
-    }
-  }
+  // 07/12: projeto sem valor gravado NÃO é mais calculado aqui (o cálculo
+  // simplificado errava com Construtor). O valor sai do motor completo ao
+  // salvar, ao abrir e logo depois de importar (portal-75). Card mostra —.
+  for (const { el } of legacySpans) { if (el) el.textContent = '—'; }
 }
 
 // Toggle antigo (po-proj-fav-list-toggle-btn/po-proj-fav-list-wrap) foi
@@ -1349,6 +1261,11 @@ async function importSharedFolderByCode(code) {
   }));
   const { data: ins, error: insErr } = await supabaseClient.from('user_projects').insert(payloads).select('id');
   if (insErr) throw insErr;
+  // 07/12: o valor de cada cópia é CALCULADO aqui, pelo motor completo, com
+  // as peças da cópia — nunca copiado da origem (portal-75).
+  if (window.LegnoRecalculo && (ins || []).length) {
+    try { await window.LegnoRecalculo.recalcularVarios(ins.map((r) => r.id)); } catch (e) { console.error('[importar pasta] cálculo:', e); }
+  }
   const input = document.getElementById('po-proj-import-code');
   if (input) input.value = '';
   if (statusEl) statusEl.textContent = I18n.t('fav.folder_import_success', { folder, n: (ins || []).length });
@@ -1786,9 +1703,13 @@ async function restoreFavoriteProject(fav, bindAsFavorite = true) {
     if (bindAsFavorite && fav.id) {
       (async () => {
         try {
+          // 07/12: espera o interior do Construtor montar antes de somar (senão o
+          // valor podia sair só com a caixa) e NUNCA grava em projeto com pedido.
+          if (fav.frozen_order_id) return;
+          if (typeof projectWaitInteriorsReady === 'function') await projectWaitInteriorsReady();
           const total = await computeOpenProjectLiveTotal();
           if (total != null && loadedProjectFavorite && loadedProjectFavorite.id === fav.id) {
-            await supabaseClient.from('user_projects').update({ cached_value_usd: total }).eq('id', fav.id);
+            await supabaseClient.from('user_projects').update({ cached_value_usd: total }).eq('id', fav.id).is('frozen_order_id', null);
             // 22/11: a Central guarda a lista em memória — sem isto ela seguia com o
             // valor velho do projeto depois de ele ser recalculado aqui.
             try { if (typeof cxState !== 'undefined' && cxState) cxState.scope = null; } catch (eCx) { /* sem a Central nova */ }

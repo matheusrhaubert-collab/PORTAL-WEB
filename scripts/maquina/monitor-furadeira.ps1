@@ -2,8 +2,9 @@
 # So LE (arquivos, processos, registro de impressao). Nao mexe na maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-05.1 ncstudio'
+$VERSAO = '2026-12-07.2 ncstudio-c'
 $ErrorActionPreference = 'SilentlyContinue'
+trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
 $ult   = Join-Path $dados 'ultimo'
@@ -20,8 +21,8 @@ $MAQ_KEY = '51e2b8dab7339142fe88bcb10d9c6e3850b682032521b86a'
 $DURACAO_S = 120
 $RAPIDO_S  = 2
 $LENTO_S   = 30
-# 05/12: o PC comanda a furadeira -> o monitor roda com prioridade minima pra nunca disputar CPU com o NcStudio
-try { (Get-Process -Id $PID).PriorityClass = 'Idle' } catch {}
+# 07/12: prioridade abaixo do normal (Idle deixava a rodada em 8 min com o NcStudio ligado)
+try { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' } catch {}
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $script:erros = New-Object System.Collections.ArrayList
@@ -268,13 +269,30 @@ function InvestigaNc {
   if ($mem['nc_em']) { try { $ult = [datetime]::Parse($mem['nc_em'], $inv) } catch {} }
   $procNc = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -match '(?i)Weihong|NcStudio|Naiky' })
   $ncAberto = @($procNc | Where-Object { $_.Name -match '^(?i)NcStudio' }).Count -gt 0
+  Etapa 'nc registro'
   # registro: muda quando o operador abre arquivo -> olha a cada rodada lenta, manda so o que mudou
   $reg = @()
-  foreach ($k in 'HKLM:\SOFTWARE\Weihong', 'HKLM:\SOFTWARE\WOW6432Node\Weihong', 'Registry::HKEY_USERS\*\Software\Weihong', 'Registry::HKEY_USERS\*\Software\NcStudio', 'HKLM:\SOFTWARE\WOW6432Node\NcStudio') {
-    foreach ($ch in @(Get-ChildItem $k -Recurse -ErrorAction SilentlyContinue | Select-Object -First 400) + @(Get-Item $k -ErrorAction SilentlyContinue)) {
+  # 07/12: a 07.1 travou AQUI (8 min e caiu, 3 vezes). Valor binario grande virava um
+  # texto gigante ("1 2 3 ...") -> agora binario so diz o tamanho, sem curinga em
+  # HKEY_USERS, e a leitura do registro tem 20 s no maximo.
+  $raizesReg = @('HKLM:\SOFTWARE\Weihong', 'HKLM:\SOFTWARE\WOW6432Node\Weihong', 'HKLM:\SOFTWARE\WOW6432Node\NcStudio')
+  foreach ($sid in @(Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -notmatch '_Classes$' })) {
+    $raizesReg += ('Registry::HKEY_USERS\' + $sid.PSChildName + '\Software\Weihong')
+    $raizesReg += ('Registry::HKEY_USERS\' + $sid.PSChildName + '\Software\NcStudio')
+  }
+  $regT0 = Agora; $regN = 0
+  foreach ($k in $raizesReg) {
+    if (((Agora) - $regT0).TotalSeconds -gt 20 -or $regN -gt 800) { $reg += '(leitura do registro parou: limite de tempo/quantidade)'; break }
+    if (-not (Test-Path $k)) { continue }
+    foreach ($ch in @(Get-Item $k -ErrorAction SilentlyContinue) + @(Get-ChildItem $k -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 200)) {
       if (-not $ch) { continue }
-      foreach ($nome in @($ch.GetValueNames())) {
-        $v = [string]$ch.GetValue($nome)
+      if (((Agora) - $regT0).TotalSeconds -gt 20 -or $regN -gt 800) { break }
+      foreach ($nome in @($ch.GetValueNames() | Select-Object -First 60)) {
+        $regN++
+        $raw = $null; try { $raw = $ch.GetValue($nome, $null, 'DoNotExpandEnvironmentNames') } catch {}
+        if ($raw -is [byte[]]) { $v = 'binario ' + $raw.Length + ' bytes' }
+        elseif ($raw -is [array]) { $v = (@($raw | Select-Object -First 8) -join ', ') + $(if ($raw.Count -gt 8) { ' ... (' + $raw.Count + ' itens)' } else { '' }) }
+        else { $v = [string]$raw }
         if ($v.Length -gt 160) { $v = $v.Substring(0, 160) + '...' }
         $reg += (($ch.Name -replace '^HKEY_[A-Z_]+\\', '') + ' :: ' + $nome + ' = ' + $v)
       }
@@ -287,6 +305,7 @@ function InvestigaNc {
     if (-not $mem['nc_reg']) { Pedacos 'nc_registro' 'registro Weihong/NcStudio' $reg } else { Pedacos 'nc_registro' 'registro Weihong mudou' $mud }
     $mem['nc_reg'] = $sigReg
   }
+  Etapa 'nc portas'
   # portas abertas pelos programas da Weihong + teste do servidor web (so GET, leitura)
   $portas = @()
   try {
@@ -309,15 +328,22 @@ function InvestigaNc {
     $porta = $matches[3]
     foreach ($cam in '/', '/api', '/status', '/api/status', '/api/v1/status') {
       try {
-        $r = Invoke-WebRequest -Uri ('http://127.0.0.1:' + $porta + $cam) -UseBasicParsing -TimeoutSec 3 -Method Get
-        $txt = [string]$r.Content; if ($txt.Length -gt 600) { $txt = $txt.Substring(0, 600) + '...' }
-        Evento 'nc_http' ($pt + $cam + ' -> ' + $r.StatusCode + ' ' + ($r.Headers['Content-Type']) + ' :: ' + $txt)
+        $rq = [Net.HttpWebRequest]::Create('http://127.0.0.1:' + $porta + $cam)
+        $rq.Timeout = 3000; $rq.ReadWriteTimeout = 3000; $rq.Method = 'GET'; $rq.Proxy = $null
+        $rs = $null
+        try { $rs = $rq.GetResponse() } catch [Net.WebException] { $rs = $_.Exception.Response; if (-not $rs) { throw } }
+        $st = $rs.GetResponseStream(); $bb = New-Object byte[] 2048; $lidos = 0
+        while ($lidos -lt 2048) { $q = $st.Read($bb, $lidos, 2048 - $lidos); if ($q -le 0) { break }; $lidos += $q }
+        $rs.Close()
+        $txt = [Text.Encoding]::UTF8.GetString($bb, 0, $lidos); if ($txt.Length -gt 600) { $txt = $txt.Substring(0, 600) + '...' }
+        Evento 'nc_http' ($pt + $cam + ' -> ' + [int]$rs.StatusCode + ' ' + $rs.ContentType + ' :: ' + $txt)
       } catch {
         $m = "$_"; if ($m.Length -gt 200) { $m = $m.Substring(0, 200) }
         Evento 'nc_http' ($pt + $cam + ' -> erro: ' + $m)
       }
     }
   }
+  Etapa 'nc brocas'
   # BROCAS POR CABECOTE (Matt, 05/12: "quero saber quais brocas estao em cada
   # posicao de cada cabecote"): arquivos de ferramenta/broca/cabecote do NcStudio
   # (nome com tool/cutter/drill/bit/spindle/head/magazine/broca ou em chines) ->
@@ -349,6 +375,7 @@ function InvestigaNc {
       } catch { Evento 'nc_ferramenta' ($f.FullName + ' | nao abriu: ' + $_) }
     }
   }
+  Etapa 'nc banco'
   # BANCO DE DADOS da maquina (Matt: "a maquina tem um banco de dados sobre isso"):
   # copia os arquivos de banco do NcStudio (.db/.sqlite/.db3/.mdb/.accdb/.sdb, ate
   # 512 KB) em pedacos base64 quando mudam -> remontados e abertos fora da maquina.
@@ -374,6 +401,7 @@ function InvestigaNc {
       } catch { Evento 'nc_db' ('erro|' + $f.FullName + '|' + $_) }
     }
   }
+  Etapa 'nc arvore'
   # arvore do NcStudio (nomes, tamanho e data) - so na 1a vez desta versao
   if (-not $mem['nc_arvore_' + $VERSAO]) {
     foreach ($raiz in $PASTAS_NC) {
@@ -386,14 +414,19 @@ function InvestigaNc {
   }
 }
 
+# 07/12: a 05.1 caiu 3 vezes sem deixar rastro. Cada etapa pesada grava 'etapa' no
+# arquivo da fila antes de comecar (vai pro banco na rodada seguinte, mesmo se cair).
+function Etapa([string]$nome) { if ($mem['etapas_ok'] -ne $VERSAO) { Evento 'etapa' ($nome + ' (inicio)') } }
+
 function Lento {
   $agora = Agora
   $ultInv = [datetime]::MinValue
   if ($mem['inventario_em']) { try { $ultInv = [datetime]::Parse($mem['inventario_em'], $inv) } catch {} }
   if (($agora - $ultInv).TotalHours -ge 6) { try { Inventario } catch { [void]$script:erros.Add('inventario: ' + $_) } }
-  try { Pendrive } catch { [void]$script:erros.Add('pendrive: ' + $_) }
-  try { BanNoPC } catch { [void]$script:erros.Add('ban no pc: ' + $_) }
-  try { InvestigaNc } catch { [void]$script:erros.Add('ncstudio: ' + $_) }
+  Etapa 'pendrive'; try { Pendrive } catch { [void]$script:erros.Add('pendrive: ' + $_); Evento 'erro' ('pendrive: ' + $_) }
+  Etapa 'ban no pc'; try { BanNoPC } catch { [void]$script:erros.Add('ban no pc: ' + $_); Evento 'erro' ('ban no pc: ' + $_) }
+  Etapa 'ncstudio'; try { InvestigaNc } catch { [void]$script:erros.Add('ncstudio: ' + $_); Evento 'erro' ('ncstudio: ' + $_) }
+  Etapa 'processos'
   $procs = Processos
   $sig = (@($procs | ForEach-Object { $_.Name + '=' + $_.ExecutablePath } | Sort-Object -Unique) -join ' | ')
   if ($mem['procs'] -ne $sig) { Pedacos 'processos' 'programas abertos (fora do Windows)' (@($sig -split ' \| ')); $mem['procs'] = $sig }
@@ -428,6 +461,7 @@ function Lento {
     etiquetas_hoje    = $impHoje
     erros             = @($script:erros)
   }
+  $mem['etapas_ok'] = $VERSAO
   $estado | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $dados 'estado.json') -Encoding UTF8
   return $estado
 }
