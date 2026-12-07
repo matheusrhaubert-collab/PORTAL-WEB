@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612061845';
+  const VERSAO = '202612061945';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -40,7 +40,22 @@
   }
   function materialDe(mesh) {
     const mm = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const m = mm.find((q) => q && (q.map || q.color)) || mm[0];
+    // peça com vários materiais (face + borda com miolo MDP/MDF à mostra): pega o da FACE MAIOR,
+    // senão vinha a textura do miolo (aquele fundo manchado amarelo) em vez da cor da chapa
+    let m = mm[0];
+    const g = mesh.geometry, pos = g && g.attributes && g.attributes.position;
+    if (mm.length > 1 && pos && g.groups && g.groups.length) {
+      const idx = g.index, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), area = {};
+      g.groups.forEach((gr) => {
+        for (let i = gr.start; i < gr.start + gr.count; i += 3) {
+          const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+          a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+          area[gr.materialIndex] = (area[gr.materialIndex] || 0) + b.sub(a).cross(c.sub(a)).length() / 2;
+        }
+      });
+      let best = -1;
+      Object.keys(area).forEach((k) => { if (area[k] > best && mm[k]) { best = area[k]; m = mm[k]; } });
+    } else m = mm.find((q) => q && (q.map || q.color)) || mm[0];
     if (!m) return null;
     const out = { cor: m.color ? '#' + m.color.getHexString() : null, textura: null };
     const img = m.map && m.map.image;
@@ -59,6 +74,9 @@
     const caixas = [];
     group.traverse((o) => {
       if (!o.isMesh || !o.geometry) return;
+      // os organizadores que este arquivo coloca DENTRO da gaveta não entram na medida (senão a medida
+      // mudava a cada volta, os blocos eram remontados mais pra trás e ficavam indo e voltando)
+      for (let x = o; x && x !== group; x = x.parent) if (x.userData && x.userData.__ehOrganizador) return;
       // só peças de verdade da CAIXA da gaveta: fora frente/fachada, puxador e decoração
       const dono = donoPeca(o, group);
       if (!dono || dono.userData.isFrontPiece || dono.userData.isDecorPiece) return;
@@ -149,7 +167,7 @@
   function lerJSON(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
   function montarOrganizadores(est, cfg) {
     const C = window.OrgCore, TH = THREE;
-    const raiz = new TH.Group(); raiz.name = 'organizadores';
+    const raiz = new TH.Group(); raiz.name = 'organizadores'; raiz.userData.__ehOrganizador = true;
     const dentro = new TH.Group(); dentro.rotation.x = -Math.PI / 2; raiz.add(dentro);   // mm da tela -> eixos da gaveta
     raiz.scale.setScalar(0.001);                                                        // cena em metro
     const D = (+est.gD || 0) * (est.unid === 'pol' ? 25.4 : 1);
@@ -175,7 +193,7 @@
     const salvos = lerJSON(K_PROJ), cfg = Object.assign({}, CFG_PADRAO, lerJSON(K_CFG));
     lst.forEach((g) => {
       const est = salvos[g.chave], grp = g.group;
-      const sig = est ? (est.quando || '') + '|' + (est.blocos || []).length + '|' + JSON.stringify(g.ori) : '';
+      const sig = est ? (est.quando || '') + '|' + (est.blocos || []).length + '|' + [g.ori.x, g.ori.y, g.ori.zFrente].map((v) => Math.round(v * 1000)).join(',') : '';
       if (grp.userData.__orgSig === sig) return;
       if (grp.userData.__orgObj) { grp.remove(grp.userData.__orgObj); grp.userData.__orgObj.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); grp.userData.__orgObj = null; }
       grp.userData.__orgSig = sig;
