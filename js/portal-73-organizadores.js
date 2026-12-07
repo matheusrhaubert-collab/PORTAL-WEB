@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612061945';
+  const VERSAO = '202612062035';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -200,7 +200,9 @@
       if (!est || !(est.blocos || []).length) return;
       const obj = montarOrganizadores(est, cfg);
       // origem = canto esquerdo/frente da parte de DENTRO da gaveta, em cima do fundo
-      obj.position.set(g.ori.x, g.ori.y, g.ori.zFrente);
+      // sobe 3 mm acima do fundo: no 3D do projeto (cena em metro) 1 mm de piso do organizador
+      // brigava com o fundo da gaveta e a madeira aparecia por baixo dos blocos
+      obj.position.set(g.ori.x, g.ori.y + 0.003, g.ori.zFrente);
       grp.add(obj); grp.userData.__orgObj = obj;
     });
   }
