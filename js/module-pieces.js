@@ -862,6 +862,7 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
         // (js/viewer3d.js makeBoxMaterials). null = componente ainda na
         // fórmula antiga: desenha como sempre, material único.
         edge_banding: piece.edge_banding == null ? null : Number(piece.edge_banding),
+        countertop: !!piece.countertop,   // Melamine Countertop (388): melamina na frente e nas pontas
         child_pieces: childParts,
         // Rastro da árvore do Construtor (ver comentário grande logo
         // abaixo, "sincroniza a frente com a profundidade REAL do

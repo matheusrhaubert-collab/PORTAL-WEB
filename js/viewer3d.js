@@ -800,6 +800,11 @@ const Viewer3D = (function () {
         const cor = fita();
         return [cor, cor];
       }
+      // MELAMINE COUNTERTOP (migration 388, Matt 06/12: "melamina na frente e
+      // nos lados, deixa atrás sem"): frente (+eixo, o mesmo lado que a
+      // Flatbord 1C usa) e as 2 pontas com a cor; atrás mostra o miolo.
+      if (part.countertop && eixo === m.lKey) return [fita(0), core()];
+      if (part.countertop && eixo === m.cKey) { const f = fita(); return [f, f]; }
       if (eixo === m.lKey) {
         // lados que medem o comprimento: 0 sem fita, 1 fita só num lado
         // (ver comentário de doPar acima), 2 ou 4 fita nos dois.
