@@ -2056,9 +2056,98 @@
     return new RegExp('(^|[^0-9.A-Za-z_])(' + nums.join('|') + ')(?![0-9.A-Za-z_])', 'g');
   }
   const CANTO90_RE_W = /(^|[^A-Za-z_0-9])W(?![A-Za-z_0-9])/, CANTO90_RE_D = /(^|[^A-Za-z_0-9])D(?![A-Za-z_0-9])/;
+  // PRATELEIRAS DO CLOSET CANTO 90° (07/12, Matt: "alterar as bases de lugar,
+  // aumentar, descer, remover, mais shelfs"). dimOverrides.__canto90.niveis =
+  // [{ y_mm, cabide }] = face de BAIXO de cada prateleira em L (as 2 asas
+  // juntas), do chão. Sem a chave = as 2 do cadastro (meio + cabide). Com a
+  // chave, as linhas "Prateleira do meio/do cabide", os cabides e os suportes
+  // em L do cadastro viram MODELO: cada nível copia o par de prateleiras (abaixo
+  // de 1600 = a do meio, tambor embaixo; acima = a do cabide) e, com cabide,
+  // os 2 cabides + suporte em L 100 abaixo. 1º uso de cada modelo mantém o id
+  // do cadastro; as cópias ganham id "<id>~n<k>". Posição presa por fórmula
+  // (min(y, H-2*E-150)) pra nunca passar do topo se a altura mudar.
+  const CANTO90_RE_PRAT = /^Prateleira do (meio|cabide) ([AB]) \(asa em/i;
+  const CANTO90_RE_ROD = /^Cabide( de baixo)? ([AB]) \(asa em/i;
+  const CANTO90_RE_SUP = /^Suporte em L/i;
+  const CANTO90_NIVEL_MIN_VAO_MM = 150;
+  const CANTO90_NIVEL_TROCA_MODELO_MM = 1600;
+  function canto90TemNiveis(pieces) {
+    return (pieces || []).some(function (p) { return p && CANTO90_RE_PRAT.test(String(p.reference || '')); });
+  }
+  // Níveis atuais pro editor: os da chave, senão os do cadastro calculados.
+  function canto90NiveisDe(pieces, dims, dimOverrides, E) {
+    const c = dimOverrides && dimOverrides.__canto90;
+    if (c && Array.isArray(c.niveis)) {
+      return c.niveis.map(function (n) { return { y_mm: Number(n.y_mm) || 0, cabide: !!n.cabide }; })
+        .filter(function (n) { return n.y_mm > 0; }).sort(function (a, b) { return a.y_mm - b.y_mm; });
+    }
+    const e = Number(E) > 0 ? Number(E) : DEFAULT_THICKNESS_MM;
+    const cab = canto90AsasDe(dimOverrides, canto90PadraoDe(pieces)).cab;
+    const vars = { W: Number(dims && dims.W) || 0, H: Number(dims && dims.H) || 0, D: Number(dims && dims.D) || 0, E: e, w: e, h: 0, d: 0, N: 1, COUNT: 1 };
+    const out = [];
+    const rods = (pieces || []).filter(function (p) { return p && CANTO90_RE_ROD.test(String(p.reference || '')); });
+    ['meio', 'cabide'].forEach(function (tipo) {
+      const pr = (pieces || []).find(function (p) {
+        const m = p && CANTO90_RE_PRAT.exec(String(p.reference || ''));
+        return m && m[1].toLowerCase() === tipo;
+      });
+      if (!pr) return;
+      CANTO90_RE_CABIDE.lastIndex = 0;
+      const f = String(pr.offset_y_formula == null ? '0' : pr.offset_y_formula).replace(CANTO90_RE_CABIDE, function (m, antes) { return antes + cab; });
+      let y = 0;
+      try { y = evalFormula(f, vars); } catch (err) { return; }
+      const temRod = rods.some(function (r) { return /de baixo/i.test(String(r.reference)) === (tipo === 'meio'); });
+      out.push({ y_mm: Math.round(y * 10) / 10, cabide: temRod });
+    });
+    return out.sort(function (a, b) { return a.y_mm - b.y_mm; });
+  }
+  function canto90AplicaNiveis(pieces, niveis) {
+    if (!Array.isArray(niveis)) return pieces;
+    const modelo = { meio: {}, cabide: {}, rod: {}, sup: null };
+    let primeiro = -1;
+    const resto = [];
+    pieces.forEach(function (p) {
+      const ref = String((p && p.reference) || '');
+      let m = CANTO90_RE_PRAT.exec(ref);
+      if (m) { const t = m[1].toLowerCase(); if (!modelo[t][m[2].toUpperCase()]) modelo[t][m[2].toUpperCase()] = p; if (primeiro < 0) primeiro = resto.length; return; }
+      m = CANTO90_RE_ROD.exec(ref);
+      if (m) { if (!modelo.rod[m[2].toUpperCase()]) modelo.rod[m[2].toUpperCase()] = p; return; }
+      if (CANTO90_RE_SUP.test(ref) && CANTO90_RE_ASA.test(ref)) { if (!modelo.sup) modelo.sup = p; return; }
+      resto.push(p);
+    });
+    if (primeiro < 0) return pieces;
+    const usados = {};
+    const copia = function (p, ref, yForm) {
+      const n = usados[p.id] = (usados[p.id] || 0) + 1;
+      return Object.assign({}, p, { id: n === 1 ? p.id : (String(p.id) + '~n' + n), reference: ref, offset_y_formula: yForm });
+    };
+    const novas = [];
+    niveis.slice().sort(function (a, b) { return Number(a.y_mm) - Number(b.y_mm); }).forEach(function (nv, i) {
+      const y = Math.round(Number(nv.y_mm) * 10) / 10;
+      if (!(y > 0)) return;
+      const yF = 'min(' + y + ',H-2*E-150)';
+      const alto = y >= CANTO90_NIVEL_TROCA_MODELO_MM;
+      ['B', 'A'].forEach(function (L) {
+        const t = (alto ? (modelo.cabide[L] || modelo.meio[L]) : (modelo.meio[L] || modelo.cabide[L]));
+        if (!t) return;
+        novas.push(copia(t, 'Prateleira ' + (i + 1) + ' ' + L + ' (asa em ' + (L === 'A' ? 'X' : 'Z') + ')', yF));
+      });
+      if (nv.cabide) {
+        ['A', 'B'].forEach(function (L) {
+          const r = modelo.rod[L];
+          if (r) novas.push(copia(r, 'Cabide ' + (i + 1) + ' ' + L + ' (asa em ' + (L === 'A' ? 'X' : 'Z') + ')', yF + '-100'));
+        });
+        if (modelo.sup) novas.push(copia(modelo.sup, 'Suporte em L ' + (i + 1) + ' (asa em X)', yF + '-100'));
+      }
+    });
+    return resto.slice(0, primeiro).concat(novas, resto.slice(primeiro));
+  }
   function applyCanto90Asas(pieces, dimOverrides) {
     if (!dimOverrides || !dimOverrides.__canto90) return pieces;
     if (!canto90TemAsas(pieces)) return pieces;
+    if (Array.isArray(dimOverrides.__canto90.niveis) && canto90TemNiveis(pieces)) {
+      pieces = canto90AplicaNiveis(pieces, dimOverrides.__canto90.niveis);
+    }
     const P0 = canto90PadraoDe(pieces);
     const asas = canto90AsasDe(dimOverrides, P0);
     const mudaAsas = !(Math.abs(asas.a - P0) < 0.01 && Math.abs(asas.b - P0) < 0.01);
@@ -2449,7 +2538,7 @@
     setFormulaGlobals,
     applyVeioFrentes, veioFrentesDe,
     applyCanto90Asas, canto90AsasDe, canto90TemAsas, canto90FaixaAsa, CANTO90_ASA_PADRAO_MM,
-    canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
+    canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90TemNiveis, canto90NiveisDe, CANTO90_NIVEL_MIN_VAO_MM, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
     applyCanto45Corte, canto45CorteDe, canto45TemChanfro, canto45FaixaCorte, canto45PortaDoCorte, canto45CorteDaPorta,
     CANTO45_CORTE_PADRAO_MM, CANTO45_PORTA_MIN_MM, CANTO45_PORTA_MAX_MM, CANTO45_LATERAL_MIN_MM,
     calculatePiece,

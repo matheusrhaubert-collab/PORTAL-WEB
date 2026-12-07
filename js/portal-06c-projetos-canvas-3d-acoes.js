@@ -1404,6 +1404,7 @@ function renderProjectConfigPanel() {
         + linha90('a', I18n.t(c90.espelhado ? 'project.canto90_lat_esquerda' : 'project.canto90_lat_direita'), c90.asaAMm, c90.faixaA)
         + linha90('b', I18n.t(c90.espelhado ? 'project.canto90_lat_frente_dir' : 'project.canto90_lat_frente'), c90.asaBMm, c90.faixaB)
         + (c90.temCabide && c90.faixaCab ? linha90('cab', I18n.t('project.canto90_cabide'), c90.cabideMm, c90.faixaCab) : '')
+        + (c90.temPrateleiras ? `<button type="button" class="secondary po-proj-canto90-prat" style="margin-top:6px;width:100%">✎ ${I18n.t('project.canto90_shelves')}</button>` : '')
         + (c90.temAjuste ? `<button type="button" class="secondary po-proj-canto90-reset" style="margin-top:4px">↺ ${I18n.t('project.canto90_reset')}</button>` : '')
         + `<p class="hint" style="margin:4px 0 0">${I18n.t(c90.semPorta ? 'project.canto90_hint_closet' : 'project.canto90_hint')}</p></div>`;
     }
@@ -1541,6 +1542,9 @@ function renderProjectConfigPanel() {
       } else renderProjectConfigPanel();
     });
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } });
+  });
+  panel.querySelectorAll('.po-proj-canto90-prat').forEach((btn) => {
+    btn.addEventListener('click', () => { if (typeof openProjectModuleBuilder === 'function') openProjectModuleBuilder(slot.id); });
   });
   panel.querySelectorAll('.po-proj-canto90-reset').forEach((btn) => {
     btn.addEventListener('click', () => { pushProjectUndoState(); setProjectSlotCanto90Asa(slot, null, null); });
@@ -6060,13 +6064,18 @@ function projectCanto90Info(slot) {
   // padrão da asa vem do próprio módulo (base 609, closet 533 — 16/11)
   const P0 = Pricing.canto90PadraoDe ? Pricing.canto90PadraoDe(pecas) : Pricing.CANTO90_ASA_PADRAO_MM;
   const semPorta = Pricing.canto90TemPorta ? !Pricing.canto90TemPorta(pecas) : false;
-  const temCabide = Pricing.canto90TemCabide ? Pricing.canto90TemCabide(pecas) : false;
+  // prateleiras editadas no editor do canto (portal-76): a altura do cabide sai de lá
+  const c90 = (slot.dimOverrides && slot.dimOverrides.__canto90) || null;
+  const temNiveis = !!(c90 && Array.isArray(c90.niveis));
+  const temCabide = !temNiveis && (Pricing.canto90TemCabide ? Pricing.canto90TemCabide(pecas) : false);
+  const temPrateleiras = semPorta && !!(Pricing.canto90TemNiveis && Pricing.canto90TemNiveis(pecas));
   const asas = Pricing.canto90AsasDe(slot.dimOverrides, P0);
   const espelhado = Pricing.canto90Espelhado ? Pricing.canto90Espelhado(pecas) : false;   // closet canto 90° · Right
   return { asaAMm: asas.a, asaBMm: asas.b, cabideMm: asas.cab, padraoMm: P0, semPorta, temCabide, espelhado,
     faixaA: Pricing.canto90FaixaAsa(Number(slot.depth_mm), { semPorta }), faixaB: Pricing.canto90FaixaAsa(Number(slot.width_mm), { semPorta }),
     faixaCab: temCabide && Pricing.canto90FaixaCabide ? Pricing.canto90FaixaCabide(Number(slot.height_mm)) : null,
-    temAjuste: !!(slot.dimOverrides && slot.dimOverrides.__canto90) };
+    temPrateleiras, nPrateleiras: temNiveis ? c90.niveis.length : null,
+    temAjuste: !!(c90 && (c90.asa_a_mm || c90.asa_b_mm || c90.cabide_mm)) };
 }
 // lado 'a' | 'b' | 'cab' (altura do cabide, closet); lado null = tudo volta
 // pro padrão do módulo.
@@ -6074,7 +6083,11 @@ function setProjectSlotCanto90Asa(slot, lado, mm) {
   if (!slot) return;
   const novo = { ...(slot.dimOverrides || {}) };
   const info = projectCanto90Info(slot);
-  if (!info || (lado !== 'a' && lado !== 'b' && lado !== 'cab')) delete novo.__canto90;
+  if (!info || (lado !== 'a' && lado !== 'b' && lado !== 'cab')) {
+    const nv = novo.__canto90 && Array.isArray(novo.__canto90.niveis) ? novo.__canto90.niveis : null;
+    delete novo.__canto90;
+    if (info && nv) novo.__canto90 = { niveis: nv };   // ↺ das asas não apaga as prateleiras
+  }
   else {
     const cur = { a: info.asaAMm, b: info.asaBMm, cab: info.cabideMm };
     const faixa = lado === 'a' ? info.faixaA : lado === 'b' ? info.faixaB : info.faixaCab;
@@ -6082,6 +6095,9 @@ function setProjectSlotCanto90Asa(slot, lado, mm) {
     const o = {};
     if (Math.abs(cur.a - info.padraoMm) >= 0.05 || Math.abs(cur.b - info.padraoMm) >= 0.05) { o.asa_a_mm = cur.a; o.asa_b_mm = cur.b; }
     if (info.temCabide && Math.abs(cur.cab - Pricing.CANTO90_CABIDE_PADRAO_MM) >= 0.05) o.cabide_mm = cur.cab;
+    // prateleiras do closet (editor do canto, portal-76) continuam
+    const antigo = (slot.dimOverrides || {}).__canto90;
+    if (antigo && Array.isArray(antigo.niveis)) o.niveis = antigo.niveis;
     if (Object.keys(o).length) novo.__canto90 = o; else delete novo.__canto90;
   }
   slot.dimOverrides = novo;

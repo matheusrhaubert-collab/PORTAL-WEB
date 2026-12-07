@@ -352,8 +352,8 @@
     css();
     if (!document.getElementById('bv-esc-css')) {
       const st = document.createElement('style'); st.id = 'bv-esc-css';
-      st.textContent = '#bv-esc{position:fixed;inset:0;z-index:3790;background:rgba(15,12,9,.6);display:flex;align-items:center;justify-content:center;padding:16px}'
-        + '#bv-esc .bv-ebox{background:#fbf8f3;border-radius:16px;width:min(860px,100%);padding:22px 24px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:inherit}'
+      st.textContent = '#bv-esc{position:fixed;inset:0;z-index:3790;background:rgba(15,12,9,.6);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto}'
+        + '#bv-esc .bv-ebox{margin:auto 0;flex-shrink:0;background:#fbf8f3;border-radius:16px;width:min(860px,100%);padding:22px 24px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);font-family:inherit}'
         + '#bv-esc h3{margin:0;font-size:22px;color:#201c18}#bv-esc .bv-esub{color:#706860;margin:4px 0 16px;font-size:14px}'
         + '#bv-esc .bv-egrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}'
         + '#bv-esc .bv-ecard{all:unset;cursor:pointer;background:#fff;border:1px solid #e6ddd2;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;transition:transform .12s,box-shadow .12s}'
