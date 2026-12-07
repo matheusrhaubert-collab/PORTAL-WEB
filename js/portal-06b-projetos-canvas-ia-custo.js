@@ -3956,7 +3956,8 @@ function renderMoneyFabrica(body, rel) {
   html += secao(I18n.t('money.section_material'));
   Object.keys(rel.material).sort().forEach((cor) => {
     const m = rel.material[cor];
-    html += linha(I18n.t('money.row_board') + escapeHtmlCutlist(cor), m.m2.toFixed(3) + ' m²', m.custo);
+    html += linha(I18n.t('money.row_board') + escapeHtmlCutlist(cor),
+      m.ml != null ? m.ml.toFixed(3) + ' m lin.' + (m.ml_preco ? ' × $' + Number(m.ml_preco).toFixed(2) + ' + ' + (Number(m.ml_quebra) || 0) + '%' : '') : m.m2.toFixed(3) + ' m²', m.custo);
   });
   Object.keys(rel.fita).sort().forEach((cor) => {
     const f = rel.fita[cor];
@@ -4680,6 +4681,8 @@ function collectProjectCostReport(slots) {
         const m = rel.material[cor] || (rel.material[cor] = { m2: 0, custo: 0 });
         m.m2 += (Number(p.area_m2) || 0) * qtd;
         m.custo += Number(p.sheet_cost) || 0;
+        // Melamine Countertop (388): cobrado por METRO LINEAR da barra — mostra metros, não m²
+        if (p.countertop_metros != null) { m.ml = (m.ml || 0) + Number(p.countertop_metros) * qtd; m.ml_preco = p.countertop_preco_metro; m.ml_quebra = p.countertop_quebra_pct; }
       }
 
       if ((Number(p.edge_band_m) || 0) > 0) {
