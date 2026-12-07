@@ -602,9 +602,10 @@
     return novos;
   }
 
-  // FILAMENTO PADRÃO "branco marble" (06/12): cinza bem clarinho com pontinhos mais claros e mais escuros.
-  // Textura desenhada (canvas), igual na tela dos organizadores e no 3D do projeto.
-  const FILAMENTO = { nome: 'Branco marble', base: '#e4e3df' };
+  // FILAMENTO PADRÃO "branco marble" (06/12): cinza claro com pontinhos PRETOS e BRANCOS (Matt: "um pouco
+  // mais escuro, mais cinza, bem pouco, com pontos pretos e brancos"). Textura desenhada (canvas), igual na tela
+  // dos organizadores e no 3D do projeto.
+  const FILAMENTO = { nome: 'Branco marble', base: '#d3d2cd', aresta: 0x8b8a85 };
   let _marble = null;
   function texturaMarble(TH) {
     TH = TH || root.THREE; if (!TH || typeof document === 'undefined') return null;
@@ -614,12 +615,12 @@
     x.fillStyle = FILAMENTO.base; x.fillRect(0, 0, N, N);
     let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);   // sempre o mesmo desenho
     for (let i = 0; i < 2600; i++) {                                   // granulado fino
-      const v = 200 + Math.floor(rnd() * 55); x.fillStyle = `rgba(${v},${v},${v - 3},0.35)`;
+      const v = 190 + Math.floor(rnd() * 50); x.fillStyle = `rgba(${v},${v},${v - 3},0.35)`;
       x.fillRect(rnd() * N, rnd() * N, 1.2, 1.2);
     }
-    for (let i = 0; i < 260; i++) {                                    // bolinhas escuras e claras
-      const esc = rnd() < 0.55, r = 0.6 + rnd() * 1.6, v = esc ? 95 + rnd() * 70 : 248;
-      x.fillStyle = `rgba(${v | 0},${v | 0},${(v - 4) | 0},${esc ? 0.55 : 0.85})`;
+    for (let i = 0; i < 300; i++) {                                    // pontos pretos e brancos
+      const preto = rnd() < 0.5, r = 0.5 + rnd() * 1.3;
+      x.fillStyle = preto ? `rgba(25,25,25,${0.7 + rnd() * 0.3})` : 'rgba(255,255,255,0.95)';
       x.beginPath(); x.arc(rnd() * N, rnd() * N, r, 0, Math.PI * 2); x.fill();
     }
     _marble = new TH.CanvasTexture(cv);
@@ -630,7 +631,47 @@
   function materialFilamento(TH, selecionado) {
     TH = TH || root.THREE;
     const tx = texturaMarble(TH);
-    return new TH.MeshLambertMaterial(tx ? { map: tx, color: selecionado ? 0xb9cff7 : 0xffffff } : { color: selecionado ? 0x9fbcf0 : 0xe4e3df });
+    return new TH.MeshLambertMaterial(tx ? { map: tx, color: selecionado ? 0xb9cff7 : 0xffffff, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 } : { color: selecionado ? 0x9fbcf0 : 0xd3d2cd });
+  }
+  // linhas cinzas nas quinas (só onde a face dobra mais de 25°), pra enxergar melhor as divisões
+  function arestas(TH, geo) {
+    TH = TH || root.THREE;
+    // no fundo (até 4 mm) não desenha: o ripado viraria um borrão de linhas
+    const e = new TH.EdgesGeometry(geo, 25), a = e.attributes.position.array, k = [];
+    for (let i = 0; i < a.length; i += 6) if (a[i + 2] > 4 || a[i + 5] > 4) k.push(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]);
+    e.dispose();
+    const g2 = new TH.BufferGeometry(); g2.setAttribute('position', new TH.Float32BufferAttribute(k, 3));
+    const l = new TH.LineSegments(g2, new TH.LineBasicMaterial({ color: FILAMENTO.aresta }));
+    l.raycast = function () {};   // linha não pega clique
+    return l;
+  }
+  // POTES DE TEMPERO deitados no berço (Matt: "mostra os próprios temperos"): vidro + tempero colorido + tampa preta.
+  // Devolve um grupo em mm, na origem do bloco (mesmo sistema do meshOrganizador). curto = pote não cabe -> vermelho.
+  const CORES_TEMPERO = [0xb5361f, 0x5e7d2a, 0xd9a21b, 0x7a4a24, 0xc46a1c, 0x3f5d21];
+  function potesTemperos(TH, p, curto) {
+    TH = TH || root.THREE;
+    const gr = new TH.Group(), L = layoutTemp(p);
+    if (!L.cabe) return gr;
+    const rj = L.r - 1, lp = p.compPote || 110, ca = Math.cos(L.a), sa = Math.sin(L.a);
+    const tampa = Math.min(18, lp * 0.16), corpo = lp - tampa;
+    const vidro = new TH.MeshLambertMaterial({ color: curto ? 0xe0303a : 0xdfe9ec, transparent: true, opacity: curto ? 0.7 : 0.35, depthWrite: false });
+    const matTampa = new TH.MeshLambertMaterial({ color: curto ? 0x8a1010 : 0x1d1d1d });
+    for (let k = 0; k < L.n; k++) {
+      const uc = p.wall + L.rib / 2 + L.pitch * (k + 0.5);
+      // fundo do pote encostado na parede da frente; deitado no fundo do berço, inclinado a(°)
+      const y0 = p.wall + rj * sa, z0 = p.floor + L.c0 - L.prof + rj / ca;
+      const pote = new TH.Group();
+      const v = new TH.Mesh(new TH.CylinderGeometry(rj, rj, corpo, 32), vidro); v.position.y = corpo / 2; v.renderOrder = 5;
+      const hT = corpo * 0.78;                                       // tempero até ~3/4 do pote
+      const t = new TH.Mesh(new TH.CylinderGeometry(rj - 1.2, rj - 1.2, hT, 28), new TH.MeshLambertMaterial({ color: curto ? 0xe0303a : CORES_TEMPERO[k % CORES_TEMPERO.length] }));
+      t.position.y = 1 + hT / 2;
+      const c = new TH.Mesh(new TH.CylinderGeometry(rj + 0.6, rj + 0.6, tampa, 32), matTampa); c.position.y = corpo + tampa / 2;
+      pote.add(t, v, c);
+      pote.rotation.x = L.a;            // eixo Y do pote deita no sentido frente->fundo, subindo a(°)
+      pote.position.set(uc, y0, z0);    // base do pote (o grupo começa no fundo do pote)
+      gr.add(pote);
+    }
+    return gr;
   }
   // UVs por projeção (mm / 60): os pontinhos ficam do mesmo tamanho em qualquer bloco
   function geometriaComUV(TH, mesh) {
@@ -648,6 +689,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

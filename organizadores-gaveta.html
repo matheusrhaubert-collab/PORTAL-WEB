@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612061930"></script>
+<script src="js/organizadores-core.js?v=202612062025"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -456,13 +456,13 @@ const plan = $('plan');
 function drawPlan() {
   const { W, D } = G(), m = 14, hr = Math.max(7, Math.max(W, D) / 34);
   plan.setAttribute('viewBox', `${-m} ${-m} ${W + 2 * m} ${D + 2 * m}`);
-  let s = `<defs><pattern id="marble" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#e4e3df"/><circle cx="3" cy="4" r="0.9" fill="#8f8d87"/><circle cx="12" cy="2" r="0.6" fill="#fbfbf9"/><circle cx="8" cy="11" r="1.1" fill="#a3a19b"/><circle cx="15" cy="13" r="0.7" fill="#77756f"/><circle cx="2" cy="15" r="0.8" fill="#ffffff"/><circle cx="11" cy="16" r="0.5" fill="#8f8d87"/></pattern></defs>
+  let s = `<defs><pattern id="marble" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#d3d2cd"/><circle cx="3" cy="4" r="0.8" fill="#1e1e1e"/><circle cx="12" cy="2" r="0.7" fill="#ffffff"/><circle cx="8" cy="11" r="0.9" fill="#2a2a2a"/><circle cx="15" cy="13" r="0.6" fill="#ffffff"/><circle cx="2" cy="15" r="0.8" fill="#ffffff"/><circle cx="11" cy="16" r="0.5" fill="#1e1e1e"/></pattern></defs>
     <rect x="${-m}" y="${-m}" width="${W + 2 * m}" height="${D + 2 * m}" rx="6" fill="${(matGaveta && matGaveta.cor) || 'var(--wood)'}"/>
     <rect x="0" y="0" width="${W}" height="${D}" fill="light-dark(#efe6d6,#2a2520)"/>`;
   blocos.forEach((b, i) => {
     const on = i === sel, lbl = `${fmt(b.w)}×${fmt(b.d)}`, f = Math.max(7, Math.min(Math.min(b.w, b.d) / 7, (b.w - 8) / (lbl.length * 0.62)));
     s += `<rect data-i="${i}" x="${b.x + .5}" y="${b.y + .5}" width="${b.w - 1}" height="${b.d - 1}" rx="4"
-      fill="${on ? '#cfe0ff' : 'url(#marble)'}" stroke="${on ? 'var(--sel)' : '#8d8b85'}" stroke-width="${on ? 3 : 1.5}" style="cursor:move"/>
+      fill="${on ? '#cfe0ff' : 'url(#marble)'}" stroke="${on ? 'var(--sel)' : '#6f6e69'}" stroke-width="${on ? 3 : 1.5}" style="cursor:move"/>
       <text x="${b.x + b.w / 2}" y="${b.y + b.d / 2 + f / 3}" text-anchor="middle" font-size="${f}" fill="#4a4a46" pointer-events="none" ${on ? 'display="none"' : ''}>${lbl}</text>`;
   });
   blocos.forEach(b => {
@@ -776,23 +776,11 @@ function build3D(items) {
     const m = new THREE.Mesh(geo, C.materialFilamento(THREE, it.i === sel));   // filamento padrão: branco marble
     m.position.set(it.b.x + cfg.folga / 2, D - it.b.y - it.b.d + cfg.folga / 2, 0);
     m.userData.i = it.i; g.add(m); R.blocos.push(m);
-    // TEMPEROS: mostra os potes deitados (transparentes) pra conferir o apoio
-    if (it.b.tipo === 'temperos' && C.layoutTemp) {
-      const L = C.layoutTemp(it.p);
-      if (L.cabe) {
-        const rj = L.r - 1, lp = it.p.compPote || 110, ca = Math.cos(L.a), sa = Math.sin(L.a);
-        const curto = it.b.d < minProfTemp(it.b) - 0.01;   // caixa menor que o pote: mostra em vermelho
-        const mat = new THREE.MeshLambertMaterial({ color: curto ? 0xe0303a : 0xc9772b, transparent: true, opacity: curto ? 0.75 : 0.55 });
-        for (let k = 0; k < L.n; k++) {
-          const uc = it.p.wall + L.rib / 2 + L.pitch * (k + 0.5);
-          // fundo do pote encostado na parede da frente; deitado no fundo do berço, inclinado a(°)
-          const y0 = it.p.wall + rj * sa, z0 = it.p.floor + L.c0 - L.prof + rj / ca;
-          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(rj, rj, lp, 32), mat);
-          cyl.rotation.x = L.a;                   // eixo do cilindro (Y) deita no sentido frente->fundo, subindo a(°)
-          cyl.position.set(m.position.x + uc, m.position.y + y0 + (lp / 2) * ca, z0 + (lp / 2) * sa);
-          g.add(cyl);
-        }
-      }
+    const ar = C.arestas(THREE, geo); ar.position.copy(m.position); g.add(ar);   // linhas cinzas nas quinas
+    // TEMPEROS: mostra os potes (vidro + tempero + tampa) deitados no berço
+    if (it.b.tipo === 'temperos' && C.potesTemperos) {
+      const pt = C.potesTemperos(THREE, it.p, it.b.d < minProfTemp(it.b) - 0.01);   // vermelho se não couber
+      pt.position.copy(m.position); pt.traverse(o => { o.raycast = () => {}; }); g.add(pt);
     }
     if (it.chapa) {
       const c = it.chapa, pl = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.d, c.esp), new THREE.MeshLambertMaterial({ color: 0xc8a06a }));
