@@ -182,7 +182,7 @@
             if (typeof projectWaitInteriorsReady === 'function') await projectWaitInteriorsReady();
             const total = await computeOpenProjectLiveTotal();
             if (total == null) throw new Error('—');
-            const { error } = await supabaseClient.from('user_projects').update({ cached_value_usd: total }).eq('id', row.id).is('frozen_order_id', null);
+            const { error } = await supabaseClient.from('user_projects').update({ cached_value_usd: total, cached_value_at: new Date().toISOString() }).eq('id', row.id).is('frozen_order_id', null);
             if (error) throw error;
             r.depois = total;
             if (typeof projectDirty !== 'undefined') projectDirty = false;

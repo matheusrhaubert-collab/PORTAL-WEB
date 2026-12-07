@@ -77,8 +77,9 @@
         const falta = modulosSemPreco();
         throw new Error(falta.length ? t('sem_preco', { lista: Array.from(new Set(falta)).join(', ') }) : t('falhou'));
       }
+      // cached_value_at: o banco troca pela hora dele (migration 392) — marca "calculado agora"
       const { data: upd, error: e2 } = await supabaseClient.from('user_projects')
-        .update({ cached_value_usd: total }).eq('id', row.id).is('frozen_order_id', null).select('id');
+        .update({ cached_value_usd: total, cached_value_at: new Date().toISOString() }).eq('id', row.id).is('frozen_order_id', null).select('id');
       if (e2) throw e2;
       if (typeof projectDirty !== 'undefined') projectDirty = false;
       return { nome, total, pulado: !(upd && upd.length) };
@@ -161,5 +162,67 @@
     return res;
   }
 
-  window.LegnoRecalculo = { recalcularUm, recalcularVarios, modulosSemPreco, avisoSemPreco };
+  // ---------- ETAPA 2 (opção A): projetos DESATUALIZADOS ----------
+  // migration 392: o banco marca price_catalog_state.changed_at toda vez que
+  // muda uma tabela que entra no preço; cada projeto guarda cached_value_at
+  // (quando foi calculado). Desatualizado = em design (sem pedido, não
+  // arquivado) e calculado antes da última mudança, ou nunca calculado.
+  // Botão só do admin, no título da Central: "Recalcular desatualizados (N)".
+  const TXT2 = {
+    pt: { btn: 'Recalcular desatualizados ({n})', tip: 'Projetos em design calculados antes da última mudança de preço no catálogo. Projetos que já são pedido nunca entram.', conf: 'Recalcular {n} projeto(s) pelo motor completo? Leva alguns segundos por projeto e o editor fica ocupado até terminar.' },
+    en: { btn: 'Recalculate outdated ({n})', tip: 'Projects in design priced before the last catalog price change. Projects that are already orders never enter.', conf: 'Recalculate {n} project(s) with the full engine? It takes a few seconds per project and the editor stays busy until it ends.' },
+    es: { btn: 'Recalcular desactualizados ({n})', tip: 'Proyectos en diseño calculados antes del último cambio de precio en el catálogo. Los que ya son pedido nunca entran.', conf: '¿Recalcular {n} proyecto(s) con el motor completo? Tarda unos segundos por proyecto y el editor queda ocupado hasta terminar.' }
+  };
+  const t2 = (k, v) => { let s = (TXT2[lang()] || TXT2.en)[k]; Object.keys(v || {}).forEach((x) => { s = s.split('{' + x + '}').join(v[x]); }); return s; };
+
+  async function idsDesatualizados() {
+    const { data: est, error: e1 } = await supabaseClient.from('price_catalog_state').select('changed_at').eq('id', 1).maybeSingle();
+    if (e1 || !est) return null; // migration 392 não rodou
+    const ids = [];
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await supabaseClient.from('user_projects').select('id')
+        .is('frozen_order_id', null).is('archived_at', null)
+        .or('cached_value_at.is.null,cached_value_at.lt."' + est.changed_at + '"')
+        .order('updated_at', { ascending: false }).range(de, de + 999);
+      if (error) return null;
+      (data || []).forEach((r) => ids.push(r.id));
+      if (!data || data.length < 1000) break;
+    }
+    return ids;
+  }
+
+  let botaoOcupado = false;
+  async function atualizaBotao() {
+    if (window.LEGNO_IS_ADMIN !== true) return;
+    const h = document.querySelector('h2[data-i18n="my_orders.title"]');
+    if (!h) return;
+    let b = document.getElementById('rcl-desat');
+    const ids = await idsDesatualizados();
+    if (ids == null || !ids.length) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button'; b.id = 'rcl-desat';
+      b.style.cssText = 'margin-left:12px;font-size:12.5px;padding:4px 10px;border-radius:6px;border:1px solid #c9a227;background:#fff8e1;color:#5a4632;cursor:pointer;vertical-align:middle';
+      h.appendChild(b);
+      b.addEventListener('click', async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (botaoOcupado || st.rodando) return;
+        const lista = await idsDesatualizados();
+        if (!lista || !lista.length) { b.remove(); return; }
+        if (!confirm(t2('conf', { n: lista.length }))) return;
+        botaoOcupado = true;
+        try { await recalcularVarios(lista); } finally { botaoOcupado = false; atualizaBotao(); }
+      });
+    }
+    b.textContent = t2('btn', { n: ids.length });
+    b.title = t2('tip');
+  }
+  // atualiza ao entrar na Central (e uma vez depois do login)
+  document.addEventListener('click', (e) => {
+    const tab = e.target.closest && e.target.closest('.portal-tab-btn[data-tab="po-tab-my-orders"]');
+    if (tab) setTimeout(() => { atualizaBotao().catch(() => {}); }, 300);
+  });
+  setTimeout(() => { atualizaBotao().catch(() => {}); }, 8000);
+
+  window.LegnoRecalculo = { recalcularUm, recalcularVarios, modulosSemPreco, avisoSemPreco, idsDesatualizados, atualizaBotao };
 })();

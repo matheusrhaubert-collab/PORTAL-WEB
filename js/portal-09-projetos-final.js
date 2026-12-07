@@ -294,7 +294,7 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
       // e projeto novo ignora as duas de cima. Cabe no jsonb que já existe.
       wall_segments: projectWallSegments.length ? projectWallSegments : null,
       ...(thumbnailDataUrl ? { thumbnail_data_url: thumbnailDataUrl } : {}),
-      ...(cachedValueUsd !== null ? { cached_value_usd: cachedValueUsd } : {})
+      ...(cachedValueUsd !== null ? { cached_value_usd: cachedValueUsd, cached_value_at: new Date().toISOString() } : {})
     };
     // Roda a operação; se falhar POR CAUSA de uma coluna que ainda não existe
     // no banco (migration pendente), TIRA essa coluna do payload e tenta de
@@ -340,7 +340,7 @@ async function saveProjectFavoriteInner(overwriteId, opts) {
       if (lojaPo === false) return null;
       if (lojaPo) Object.assign(basePayload, lojaPo);
     }
-    const OPTIONAL_COLUMNS = ['wall_segments', 'cached_value_usd', 'thumbnail_data_url', 'client_folder', 'client_info', 'floor_texture', 'geometria', 'bancada', 'account_id', 'po_name'];
+    const OPTIONAL_COLUMNS = ['wall_segments', 'cached_value_usd', 'cached_value_at', 'thumbnail_data_url', 'client_folder', 'client_info', 'floor_texture', 'geometria', 'bancada', 'account_id', 'po_name'];
     const runWithCacheFallback = async (op) => {
       let payload = basePayload;
       let res = await op(payload);
@@ -1709,7 +1709,7 @@ async function restoreFavoriteProject(fav, bindAsFavorite = true) {
           if (typeof projectWaitInteriorsReady === 'function') await projectWaitInteriorsReady();
           const total = await computeOpenProjectLiveTotal();
           if (total != null && loadedProjectFavorite && loadedProjectFavorite.id === fav.id) {
-            await supabaseClient.from('user_projects').update({ cached_value_usd: total }).eq('id', fav.id).is('frozen_order_id', null);
+            await supabaseClient.from('user_projects').update({ cached_value_usd: total, cached_value_at: new Date().toISOString() }).eq('id', fav.id).is('frozen_order_id', null);
             // 22/11: a Central guarda a lista em memória — sem isto ela seguia com o
             // valor velho do projeto depois de ele ser recalculado aqui.
             try { if (typeof cxState !== 'undefined' && cxState) cxState.scope = null; } catch (eCx) { /* sem a Central nova */ }
