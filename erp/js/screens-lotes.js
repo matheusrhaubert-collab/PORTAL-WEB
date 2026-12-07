@@ -957,10 +957,11 @@ LOTES_UI.detail = function (params, d) {
       return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
         (g.duplada ? ' style="border-color:#e0c47a;background:#fffdf5"' : '') + '>' +
         '<summary>' + swG(g.color, 46) +
-          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + (g.duplado39 ? '🧱 PAINEL 1 1/2" DUPLADO · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
+          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + (g.duplado39 ? '🧱 PAINEL 1 1/2" DUPLADO · ' : '') + (g.barra ? '📏 COUNTERTOP · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
             '<div class="lp-sub">' + g.rows.length + ' linhas · fita ' + g.edge_m.toFixed(2).replace('.', ',') + ' m' +
               (g.duplada ? ' · peças coladas (2 chapas) — separadas do resto da cor, fora do plano por padrão' : '') +
-              (g.duplado39 ? ' · peça final — cada uma sai no plano do refilo (D0001…), não no plano da cor' : '') + '</div></div>' +
+              (g.duplado39 ? ' · peça final — cada uma sai no plano do refilo (D0001…), não no plano da cor' : '') +
+              (g.barra ? ' · barra comprada — plano especial só de comprimento (gerar separado das chapas)' : '') + '</div></div>' +
           (semCor ? UI.pill('sem cor — não entra no nesting', 'erp-pill-danger') : '') +
           '<div class="lp-num"><b>' + g.qty + '</b><span>peças</span></div>' +
           '<div class="lp-num"><b>' + LOTES_UI.m2(g.area_m2).replace(' m²', '') + '</b><span>m²</span></div>' +
@@ -1283,8 +1284,9 @@ LOTES_UI.planNew = function (params, d) {
     const def = g.color && g.color.default_sheet_size_id ? g.color.default_sheet_size_id : '';
     const opts = sizeOptions.replace('value="' + def + '"', 'value="' + def + '" selected');
     return '<tr>' +
-      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada ? '' : ' checked') + '> ' +
-        (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+      '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada || g.barra ? '' : ' checked') + '> ' +
+        (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + (g.barra ? '<b style="color:#1f5f8a">📏 COUNTERTOP ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+        (g.barra ? '<div class="erp-xs" style="color:#1f5f8a;margin-left:26px">plano especial: só corte de comprimento na barra (sem refile) — gere sozinho, num plano separado</div>' : '') +
         (g.duplada && !g._planoTodo ? '<div class="erp-xs" style="color:#8a6d1f;margin-left:26px">peças coladas — marque só se for cortar agora (saem em chapa própria)</div>' : '') +
         (g._planoTodo ? '<div class="erp-xs" style="color:#2f6b3d;font-weight:700;margin-left:26px">✓ já no plano ' + UI.esc(g._planos.join(', ')) + '</div>'
           : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">parte já no plano ' + UI.esc(g._planos.join(', ')) + ' — confira antes de rodar</div>' : '') + '</td>' +
@@ -1487,7 +1489,7 @@ LOTES_UI.nestRun = function (opts) {
 LOTES_UI.gerarPlano = async function (btn) {
   const st = LOTES_UI._state;
   if (!st) return;
-  const params = LOTES_UI.readParams();
+  let params = LOTES_UI.readParams();
   const picked = {};
   document.querySelectorAll('.plano-grupo:checked').forEach(function (c) { picked[c.value] = true; });
   const sizeByKey = {};
@@ -1495,6 +1497,23 @@ LOTES_UI.gerarPlano = async function (btn) {
 
   const groups = st.groups.filter(function (g) { return g.color_id && picked[g.key]; });
   if (!groups.length) { LOTES_UI.toast('Marque pelo menos um material.', true); return; }
+  /* MELAMINE COUNTERTOP (migration 388): o plano das barras é ESPECIAL (só
+     corte de comprimento) — sai num plano próprio, nunca junto das chapas. */
+  if (groups.some(function (g) { return g.barra; }) && groups.some(function (g) { return !g.barra; })) {
+    LOTES_UI.toast('O countertop sai num plano especial separado — gere ele sozinho (desmarque as chapas).', true);
+    return;
+  }
+  /* Plano só de barras: sem refile em volta (a barra já vem acabada; a
+     largura 648 = profundidade da peça), só corte de comprimento, sem girar,
+     sem empilhar. Etiqueta, apontar, embalagem e retalho de barra seguem o
+     plano de sempre. */
+  if (groups.every(function (g) { return g.barra; })) {
+    params = Object.assign({}, params, {
+      trim_left_mm: 0, trim_right_mm: 0, trim_top_mm: 0, trim_bottom_mm: 0,
+      allow_rotation: true, stack_mode: 'nenhum', deep_search: false,   // girar = só encaixar 648 na largura da barra (cor sem veio)
+      name: (params.name || '') + ' · barra countertop (só comprimento)'
+    });
+  }
 
   LOTES_UI.busy(btn, true, 'Otimizando…');
   /* Trava a tela com barra (01/12, UI.trava): uma etapa por material, peso =

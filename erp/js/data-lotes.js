@@ -1056,6 +1056,9 @@ LOTES.ehDuplada = function (row) {
   return /duplag|duplad/i.test(String(row.reference || '') + ' ' + String(row.description || ''));
 };
 
+/* Cor vendida/comprada em BARRA (migration 388 — Melamine Countertop). */
+LOTES.ehBarra = function (color) { return !!(color && Number(color.bar_length_mm) > 0); };
+
 LOTES.groupPieces = function (pieces, colors) {
   const colorById = {};
   (colors || []).forEach(function (c) { colorById[c.id] = c; });
@@ -1065,10 +1068,15 @@ LOTES.groupPieces = function (pieces, colors) {
     const d39 = p.duplado_role === 'final';   // painel 1 1/2" (migration 385)
     const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm) + (dup ? '|duplada' : '') + (d39 ? '|duplado39' : '');
     if (!map.has(key)) {
+      const corG = p.color_id ? (colorById[p.color_id] || null) : null;
       map.set(key, {
         key: key,
         duplada: dup,
         duplado39: d39,
+        /* MELAMINE COUNTERTOP (migration 388): cor comprada em barra
+           (colors.bar_length_mm) — plano ESPECIAL, só corte de comprimento
+           (Matt 06/12), separado das chapas. Ver LOTES.ehBarra. */
+        barra: LOTES.ehBarra(corG),
         color_id: p.color_id || null,
         color: p.color_id ? (colorById[p.color_id] || null) : null,
         color_name: p.color_name || (colorById[p.color_id] && colorById[p.color_id].name) || 'Sem cor definida',

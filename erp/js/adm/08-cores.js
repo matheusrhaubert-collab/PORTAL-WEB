@@ -223,6 +223,11 @@ window.editColor = function (id) {
   // Fita larga do painel 1 1/2" duplado (migration 385) — vazio = usa a normal
   const ew = document.getElementById('color-edge-wide-price');
   if (ew) ew.value = (c.edge_wide_price_per_linear_m === null || c.edge_wide_price_per_linear_m === undefined) ? '' : c.edge_wide_price_per_linear_m;
+  // Barra por metro linear (migration 388 — Melamine Countertop)
+  [['color-bar-length', 'bar_length_mm'], ['color-bar-price', 'bar_price'], ['color-bar-waste', 'bar_waste_pct']].forEach(function (x) {
+    const el = document.getElementById(x[0]);
+    if (el) el.value = (c[x[1]] === null || c[x[1]] === undefined) ? '' : c[x[1]];
+  });
   document.getElementById('color-active').checked = c.active;
   document.getElementById('color-swatch-hex').value = c.swatch_hex || '#cccccc';
   // Substrato (migration 088) — cor antiga vem sem a coluna preenchida; o
@@ -323,6 +328,11 @@ document.getElementById('color-form').addEventListener('submit', async (e) => {
   // Migration 385 — fita larga do painel duplado (só manda se o campo existe)
   const ewIn = document.getElementById('color-edge-wide-price');
   if (ewIn) payload.edge_wide_price_per_linear_m = ewIn.value === '' ? null : parseFloat(ewIn.value);
+  // Migration 388 — barra por metro linear (só manda se o campo existe)
+  [['color-bar-length', 'bar_length_mm'], ['color-bar-price', 'bar_price'], ['color-bar-waste', 'bar_waste_pct']].forEach(function (x) {
+    const el = document.getElementById(x[0]);
+    if (el) payload[x[1]] = el.value === '' ? null : parseFloat(el.value);
+  });
   const selRender = document.getElementById('color-render-kind');
   if (selRender) payload.render_kind = selRender.value || null;
   if (id) {

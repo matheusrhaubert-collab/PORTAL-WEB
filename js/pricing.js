@@ -814,7 +814,7 @@
     // leva fita — peça que nasce cortada ao meio de uma chapa mais larga já
     // fitada nas duas bordas (ver Ripa em [[flatbord_1c_ripa_pareamento]]).
     const ebEf = receitaFita(piece, pieceDims && pieceDims.width_mm, pieceDims && pieceDims.height_mm, pieceDims && pieceDims.depth_mm);
-    const passadas = ebEf === 2 ? 2 : ebEf === 4 ? 4 : ebEf === 1 ? 1 : 0;
+    const passadas = piece.countertop ? 2 : ebEf === 2 ? 2 : ebEf === 4 ? 4 : ebEf === 1 ? 1 : 0;
     const fita = passadas
       ? passadas * processLabor.fita_passada + num(pieceDims.edge_band_m) * processLabor.fita_metro
       : 0;
@@ -899,6 +899,13 @@
     return eb;
   }
   function edgeBandMeters(piece, ctx) {
+    // MELAMINE COUNTERTOP (migration 388, Matt 06/12: "cobrar fita nas
+    // pontas"): a barra já vem com a lista da frente; fita só nos 2 topos
+    // cortados = os 2 lados CURTOS (largura do plano da máquina).
+    if (piece && piece.countertop) {
+      const mc = pecaNaMaquina(ctx.w, ctx.h, ctx.d, piece.positioning);
+      return 2 * mc.largura / 1000;
+    }
     const receita = receitaFita(piece, ctx && ctx.w, ctx && ctx.h, ctx && ctx.d);
     if (receita === 0) return 0;
     if (receita === 1 || receita === 2 || receita === 4) {
@@ -1331,6 +1338,25 @@
       edge_cost = pieceDims.edge_band_m * (precoLarga > 0 ? precoLarga : 0) * qty;
       dupladoInfo = { area_chapa_m2: areaChapa, fita_sem_preco: !(precoLarga > 0) };
     }
+    // MATERIAL EM BARRA POR METRO LINEAR (migration 388, Melamine Countertop).
+    // Matt (06/12): "compro sempre em barra de 120 polegadas, só uma
+    // profundidade; preciso cobrar por metro linear; quebra de 30%" + "cálculo
+    // de peça fabricada variável mais mão de obra". A cor com bar_length_mm
+    // troca o m² de chapa por:
+    //   comprimento (m) × (bar_price ÷ barra em m) × (1 + bar_waste_pct/100)
+    // Fita (2 pontas) e mão de obra seguem como peça fabricada. Barra sem
+    // preço = $0 + countertop_sem_preco (REGRA: preço que falta nunca é
+    // substituído por outro — mostra $0 e avisa).
+    let barraInfo = null;
+    if (!materialCor && !soMaoDeObra && !comprado && color && num(color.bar_length_mm) > 0) {
+      const mqB = pecaNaMaquina(pieceDims.width_mm, pieceDims.height_mm, pieceDims.depth_mm, piece.positioning);
+      const metros = mqB.comprimento / 1000;
+      const precoBarra = num(color.bar_price);
+      const quebra = num(color.bar_waste_pct);
+      const precoMetro = precoBarra > 0 ? precoBarra / (num(color.bar_length_mm) / 1000) : 0;
+      sheet_cost = metros * precoMetro * (1 + quebra / 100) * qty;
+      barraInfo = { metros: metros, preco_metro: precoMetro, quebra_pct: quebra, sem_preco: !(precoBarra > 0) };
+    }
     // Mão de obra: por processo (migration 090) ou pela labor do componente,
     // NUNCA as duas. Os 62 componentes antigos apontam pra uma labor que já
     // embute cortar+fitar+furar; somar processos em cima cobraria duas vezes.
@@ -1540,6 +1566,11 @@
       duplado: ehDuplado ? true : undefined,
       duplado_area_chapa_m2: dupladoInfo ? dupladoInfo.area_chapa_m2 : undefined,
       duplado_fita_sem_preco: dupladoInfo && dupladoInfo.fita_sem_preco ? true : undefined,
+      // Melamine Countertop (migration 388): metro linear da barra
+      countertop_metros: barraInfo ? barraInfo.metros : undefined,
+      countertop_preco_metro: barraInfo ? barraInfo.preco_metro : undefined,
+      countertop_quebra_pct: barraInfo ? barraInfo.quebra_pct : undefined,
+      countertop_sem_preco: barraInfo && barraInfo.sem_preco ? true : undefined,
       duplagem_cost: ehDuplado ? duplagem_cost : undefined,
       positioning: piece.positioning || null,
       area_m2: pieceDims.area_m2,

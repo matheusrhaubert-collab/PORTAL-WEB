@@ -24,6 +24,11 @@ ADM_TELAS['tab-colors'] = `
         <div><label>Preço fita ($/m linear)</label><input id="color-edge-price" type="number" step="0.01" required /></div>
         <div><label title="Fita larga do painel 1 1/2&quot; duplado (39 mm). Vazio = usa o preço da fita normal.">Preço fita 1 1/2" duplado ($/m)</label><input id="color-edge-wide-price" type="number" step="0.01" placeholder="vazio = fita normal" /></div>
       </div>
+      <div class="row" title="Melamine Countertop (migration 388): material comprado em BARRA de profundidade fixa e vendido por metro linear. Preenchido = o preço usa a barra no lugar do $/m² da chapa e o lote manda essa cor pro plano especial (só comprimento). Vazio = chapa normal.">
+        <div><label>Barra — comprimento (mm)</label><input id="color-bar-length" type="number" step="1" placeholder="vazio = chapa normal" /></div>
+        <div><label>Barra — preço de compra ($)</label><input id="color-bar-price" type="number" step="0.01" placeholder="ex.: 199" /></div>
+        <div><label>Barra — quebra (%)</label><input id="color-bar-waste" type="number" step="0.1" placeholder="ex.: 30" /></div>
+      </div>
       <label>Textura (imagem da chapa — usada no site e no visualizador 3D)</label>
       <input id="color-texture-file" type="file" accept="image/*" />
       <div id="color-texture-preview" style="margin-top:8px;"></div>
