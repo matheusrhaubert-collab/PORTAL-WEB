@@ -43,11 +43,24 @@ PROMOBL.load = async function () {
     const bo = await LOTES.erp().from('batch_orders').select('order_id, batches(code)').in('order_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
     (bo.data || []).forEach(function (x) { lote[x.order_id] = (x.batches && x.batches.code) || '?'; });
   } catch (e) { /* sem lote */ }
+  // 07/12/2026 (pedido 00061): peças que já estão no lote mas não vieram por esta tela
+  // (entraram direto no lote) — conta as batch_pieces pra não mostrar "sem lista" nem oferecer subir de novo
+  const noLote = {};
+  const idsLote = Object.keys(lote);
+  for (let i = 0; i < idsLote.length; i += 150) {
+    for (let de = 0; ; de += 1000) {
+      let r2;
+      try { r2 = await LOTES.erp().from('batch_pieces').select('order_id, quantity').in('order_id', idsLote.slice(i, i + 150)).range(de, de + 999); } catch (e) { break; }
+      const rows = (r2 && r2.data) || [];
+      rows.forEach(function (x) { noLote[x.order_id] = (noLote[x.order_id] || 0) + (Number(x.quantity) || 0); });
+      if (rows.length < 1000) break;
+    }
+  }
   const lojas = {};
   const acc = pedidos.map(function (o) { return o.account_id; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
   if (acc.length) { try { const a = await sb.from('accounts').select('id, trade_name, legal_name').in('id', acc); (a.data || []).forEach(function (x) { lojas[x.id] = x.trade_name || x.legal_name || ''; }); } catch (e) { /* sem 306 */ } }
   const cores = await LOTES.colors();
-  PROMOBL._st = { pedidos: pedidos, contagem: contagem, lote: lote, lojas: lojas, cores: cores, grupos: null, arquivo: '' };
+  PROMOBL._st = { pedidos: pedidos, contagem: contagem, lote: lote, noLote: noLote, lojas: lojas, cores: cores, grupos: null, arquivo: '' };
   return PROMOBL._st;
 };
 
@@ -61,12 +74,13 @@ PROMOBL.render = function (params, d) {
 // linha da tabela de pedidos (separada pra redesenhar depois de gravar — 30/11)
 PROMOBL.linhaHtml = function (o, d) {
     const c = d.contagem[o.id];
+    const nl = !c && d.noLote && d.noLote[o.id] ? d.noLote[o.id] : 0;   // peças já no lote, sem lista desta tela
     return '<tr data-row="' + UI.esc(o.id) + '"><td><b>' + PROMOBL.num(o) + '</b></td><td>' + UI.esc(d.lojas[o.account_id] || '—') + '</td><td>' + UI.esc(o.po_name || '—') +
       (o.client_name && o.client_name !== o.po_name ? ' <span class="pl-hint">· ' + UI.esc(o.client_name) + '</span>' : '') + '</td>' +
       '<td class="pl-r">' + (o.promob_meta && o.promob_meta.xml_total != null ? UI.money(o.promob_meta.xml_total) : '—') + '</td>' +
-      '<td>' + (c ? '<span class="pl-ok">' + c.pecas + ' peças</span>' : '<span class="pl-falta">sem lista</span>') + '</td>' +
+      '<td>' + (c ? '<span class="pl-ok">' + c.pecas + ' peças</span>' : nl ? '<span class="pl-ok" title="As peças entraram direto no lote, não por esta tela">' + nl + ' peças no lote</span>' : '<span class="pl-falta">sem lista</span>') + '</td>' +
       '<td>' + (d.lote[o.id] ? UI.esc(d.lote[o.id]) : '—') + '</td>' +
-      '<td><button type="button" class="pl-mini pl-up" data-pl="sobe" data-id="' + UI.esc(o.id) + '">' + (c ? '↻ Trocar lista' : '⬆ Subir lista') + '</button> ' +
+      '<td>' + (nl ? '<span class="pl-hint">já está no lote</span> ' : '<button type="button" class="pl-mini pl-up" data-pl="sobe" data-id="' + UI.esc(o.id) + '">' + (c ? '↻ Trocar lista' : '⬆ Subir lista') + '</button> ') +
       (c ? '<button type="button" class="pl-mini" data-pl="limpa" data-id="' + UI.esc(o.id) + '">Apagar lista</button>' : '') + '</td></tr>';
 };
 PROMOBL.atualizaLinha = function (id) {
@@ -287,7 +301,7 @@ PROMOBL.grupoHtml = function (nome, pecas, gi) {
   const opsPed = '<option value="">— escolha o pedido PROMOB —</option>' + st.pedidos.map(function (o) {
     const c = st.contagem[o.id];
     return '<option value="' + UI.esc(o.id) + '"' + (sug && sug.id === o.id ? ' selected' : '') + '>' + PROMOBL.num(o) + ' · ' + UI.esc(o.po_name || '—') +
-      (st.lojas[o.account_id] ? ' · ' + UI.esc(st.lojas[o.account_id]) : '') + (c ? ' (já tem ' + c.pecas + ' peças)' : '') + '</option>';
+      (st.lojas[o.account_id] ? ' · ' + UI.esc(st.lojas[o.account_id]) : '') + (c ? ' (já tem ' + c.pecas + ' peças)' : st.noLote && st.noLote[o.id] ? ' (já tem ' + st.noLote[o.id] + ' peças no lote)' : '') + '</option>';
   }).join('');
   const opsCor = function (sel) { return '<option value="">— cor? —</option>' + st.cores.map(function (c) { return '<option value="' + UI.esc(c.id) + '"' + (c.id === sel ? ' selected' : '') + '>' + UI.esc(c.name) + (c.thickness_mm ? ' · ' + c.thickness_mm + ' mm' : '') + '</option>'; }).join(''); };
   return '<div class="pl-g' + (ehAlvo ? ' pl-alvo' : '') + '" data-g="' + gi + '"><h4>' + UI.esc(nome) + '</h4>' +
@@ -347,6 +361,7 @@ PROMOBL.grava = async function (gi, acrescenta) {
   const o = st.pedidos.find(function (x) { return x.id === pedId; });
   const tem = st.contagem[pedId];
   if (tem && !acrescenta && !confirm('O pedido ' + PROMOBL.num(o) + ' já tem ' + tem.pecas + ' peças na lista. Substituir pela lista deste projeto?')) return;
+  if (!tem && st.noLote && st.noLote[pedId] && !confirm('ATENÇÃO: o pedido ' + PROMOBL.num(o) + ' já tem ' + st.noLote[pedId] + ' peças dentro do lote ' + st.lote[pedId] + ' (entraram direto no lote). Gravar esta lista pode DUPLICAR peças no corte. Continuar mesmo assim?')) return;
   if (st.lote[pedId] && !confirm('O pedido ' + PROMOBL.num(o) + ' já está no lote ' + st.lote[pedId] + '. Depois de gravar, use "Recarregar peças" no lote (só funciona sem plano de corte salvo). Continuar?')) return;
   const nomeCor = {}; st.cores.forEach(function (c) { nomeCor[c.id] = c.name; });
   const base = acrescenta && tem ? tem.linhas : 0;
