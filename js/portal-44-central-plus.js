@@ -213,6 +213,7 @@ async function cxLoadExtra() {
       cxState.accLoaded = true;
       try {
         const { data: card } = await supabaseClient.rpc('my_account_card');
+        cxState.accRole = card ? card.role : null;
         if (card && ['owner', 'manager', 'finance'].includes(card.role)) {
           const { data: a } = await supabaseClient.from('accounts').select('id, trade_name, legal_name, phone, billing_email, factory_discount_pct, status').eq('id', card.id).maybeSingle();
           cxState.acc = a || null;
@@ -1969,8 +1970,15 @@ async function cxDeleteOrders(ids) {
 // 22/11 (2ª rodada, Matt: "coloquei um projeto como ordem, quero voltar pra projeto, não achei o botão"):
 // o ENVIAR FÁBRICA já aprova na hora, então o pedido nunca fica 'submitted'. Volta também o APROVADO
 // enquanto a fábrica não liberou a produção e não há invoice / pagamento / comprovante / lote.
+// 07/12 (Matt: dealer não tinha "voltar pra projeto" no pedido do vendedor dele): dono/gerente da
+// loja do pedido também volta (banco: migration 393). Vendedor continua só no próprio pedido.
+function cxDealerDoPedido(o) {
+  if (cxSeller() || !['owner', 'manager'].includes(cxState.accRole)) return false;
+  const acc = cxState.acc && cxState.acc.id;
+  return !!(acc && o.account_id === acc);
+}
 function cxPodeVoltar(o) {
-  if (!o || o._proj || !o.source_project_id || !(o.client_user_id === cxMe() || cxAdmin())) return false;
+  if (!o || o._proj || !o.source_project_id || !(o.client_user_id === cxMe() || cxAdmin() || cxDealerDoPedido(o))) return false;
   if (o.status === 'submitted') return true;
   if (o.status !== 'approved' || o.pickup_released_at) return false;
   // invoice do PORTAL emitida não trava (22/11, 3ª rodada: Matt gerou a invoice e o botão sumiu) — ela é cancelada junto,
@@ -1990,7 +1998,7 @@ async function cxBackToProject(id) {
   try {
     const { data, error } = await supabaseClient.from('orders').delete().eq('id', id).in('status', ['submitted', 'approved']).is('paid_at', null).select('id');
     if (error) throw error;
-    if (!data || !data.length) return alert(o.client_user_id === cxMe() ? T('my_orders.back_to_project_not_pending') : odT('back_326'));
+    if (!data || !data.length) return alert(o.client_user_id === cxMe() ? T('my_orders.back_to_project_not_pending') : (cxAdmin() ? odT('back_326') : 'Could not return this order to the project (migration 393 pending).'));
   } catch (e) { return alert((e && e.message) || String(e)); }
   cxState.scope = null;
   if (typeof myOrdersLoaded !== 'undefined') myOrdersLoaded = false;
