@@ -1588,7 +1588,9 @@ function cxCartaoEtapas(o) {
   // ---- 2 pedido de fábrica
   let sec2;
   if (ehProj) {
-    const podeEnviar = cxAdmin() || (o.client_user_id === cxMe() && !cxSeller());
+    // 07/12 (Matt: pedido do vendedor voltou pra projeto e o dealer ficou sem "Send to factory"):
+    // dono/gerente da loja do projeto também envia (banco: migration 395). Vendedor continua sem enviar.
+    const podeEnviar = cxAdmin() || (o.client_user_id === cxMe() && !cxSeller()) || cxDealerDoPedido(o);
     sec2 = '<div class="lc-sec lc-off">' + hd(2, lcT('ped'), '', cEsc(lcT('nao_env')))
       + '<div class="lc-vazio">' + cEsc(lcT('ped_vazio')) + '</div>'
       + '<div class="lc-btns">' + (podeEnviar ? cx('sendfab', sfT('btn'), 'go') : '') + '</div></div>';
@@ -2890,7 +2892,7 @@ async function cxSendFactoryRun(o, w, f) {
     try { const g = await cxGeocode(f.addr); if (g) { upd.jobsite_lat = g.lat; upd.jobsite_lng = g.lng; upd.jobsite_geocoded_at = agora; } } catch (e) { /* sem mapa */ }
     const aceite = { terms_accepted_at: agora, terms_accepted_by: cxMe(), terms_version: (window.LegnoOrderTerms && LegnoOrderTerms.version) || SF_TERMS_VERSION };
     if (o.client_user_id && o.client_user_id !== cxMe()) {
-      // ADMIN enviando projeto de outra conta: o pedido é do DONO do projeto (e da loja dele)
+      // ADMIN (ou o DEALER da loja, 07/12) enviando projeto de outra pessoa: o pedido é do DONO do projeto (e da loja dele)
       const sc = cxState.scope || {};
       const tm = (sc.team || {})[o.client_user_id] || {}; const em = (sc.emails || {})[o.client_user_id] || {};
       upd.client_user_id = o.client_user_id;
