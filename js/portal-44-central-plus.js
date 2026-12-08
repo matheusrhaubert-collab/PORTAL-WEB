@@ -296,7 +296,10 @@ async function cxLoadNetFlag() {
     const tm = await supabaseClient.rpc('account_team');
     (tr.data || []).forEach((a) => { cxState.accNames[a.id] = a.trade_name || a.legal_name || ''; });
     const lojas = (tr.data || []).filter((a) => a.kind !== 'factory').length;
-    cxState.hasNet = lojas > 1 || (tm.data || []).length > 1;
+    // 08/12 (caso Toledo): dealer SOZINHO na loja também usa a lista nova (pastas dos
+    // pedidos PROMOB, Importar PROMOB, invoice da pasta). Antes só quem tinha loja
+    // abaixo ou colega na equipe; a loja de uma pessoa só caía na tabela antiga.
+    cxState.hasNet = lojas >= 1 || (tm.data || []).length > 1;
   } catch (e) { cxState.hasNet = false; }
   if (typeof mpRender === 'function' && typeof mpState !== 'undefined' && mpState.central) mpRender();
 }
