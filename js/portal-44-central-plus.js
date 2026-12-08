@@ -2995,7 +2995,7 @@ function cxQbFoot() {
   const s = cxState.scope;
   if (!s || !cxAdmin()) return '';
   // 05/12: dados de pagamento da fábrica (Zelle / wire) também aqui, sem precisar abrir um pedido
-  const pcfg = s.payOk ? '<button type="button" class="cx-link" data-cx="paycfg">' + cEsc(pcT().tit + ' (Zelle / wire)') + '</button>' : '';
+  const pcfg = s.payOk ? '<button type="button" class="cx-link" data-cx="paycfg">' + cEsc(pcfgT().tit + ' (Zelle / wire)') + '</button>' : '';
   if (s.qbo === undefined || !s.qbo) return pcfg; // em todas as abas (21/11: Matt não achou na aba All)
   return pcfg + (s.qbo.connected
     ? '<button type="button" class="cx-link" data-cx="qbconn">' + cEsc(qbT('conn_ok', { c: s.qbo.company_name || '—', e: s.qbo.environment || '' })) + '</button>'
@@ -3560,7 +3560,7 @@ const PCFG_TXT = {
   es: { tit: 'Datos de pago de la fábrica', zh: 'Zelle', zto: 'Zelle de la fábrica (e-mail o teléfono registrado en Zelle)', zname: 'Nombre que aparece en Zelle', disc: 'Descuentos', dz: 'Descuento Zelle / Wire (%)', de: 'Descuento pago total anticipado (%)', wh: 'Wire (transferencia bancaria)', bank: 'Banco', benef: 'Beneficiario (titular de la cuenta)', baddr: 'Dirección del beneficiario', acct: 'Número de cuenta', rout: 'Routing number para WIRE', rout_h: 'Use el routing de WIRE que muestra el banco — el routing de depósito directo/ACH no sirve para wire.', swift: 'SWIFT (solo wire internacional)', bkaddr: 'Dirección del banco', note: 'Nota para el cliente', save: 'Guardar', cancel: 'Cancelar', saved: '✓ Guardado', prev: 'El dealer verá:', lb: { bank: 'Bank', benef: 'Beneficiary', baddr: 'Beneficiary address', acct: 'Account number', rout: 'Wire routing (ABA)', swift: 'SWIFT', bkaddr: 'Bank address', note: 'Note' } }
 };
 const PCFG_CAMPOS = ['bank', 'benef', 'baddr', 'acct', 'rout', 'swift', 'bkaddr', 'note'];
-function pcT() { return PCFG_TXT[cxLang()] || PCFG_TXT.en; }
+function pcfgT() { return PCFG_TXT[cxLang()] || PCFG_TXT.en; }
 // texto gravado (uma linha "Rótulo: valor") → campos; linha sem rótulo conhecido vai pra observação
 function pcLeWire(txt) {
   const out = {}; const lb = PCFG_TXT.en.lb; const extra = [];
@@ -3574,7 +3574,7 @@ function pcLeWire(txt) {
 function pcMontaWire(v) { const lb = PCFG_TXT.en.lb; return PCFG_CAMPOS.filter((c) => String(v[c] || '').trim()).map((c) => lb[c] + ': ' + String(v[c]).trim()).join('\n'); }
 function cxPayCfgOpen() {
   if (!cxAdmin()) return;
-  const s = cxState.scope || {}; const T = cxPayTerms(); const t = pcT(); const E = cEsc;
+  const s = cxState.scope || {}; const T = cxPayTerms(); const t = pcfgT(); const E = cEsc;
   const w = pcLeWire((s.payTerms || {}).wire_info);
   // só o que não é número de conta vem sugerido (empresa e endereço do Sunbiz, banco = Chase)
   if (!w.bank) w.bank = 'JPMorgan Chase Bank, N.A.';
