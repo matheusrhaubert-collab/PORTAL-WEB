@@ -4749,7 +4749,25 @@ function renderProjectLedList(slot) {
       + '<small>' + escapeHtmlCutlist(med) + '</small>'
       + (qtd ? '<span class="po-led-badge">' + escapeHtmlCutlist(I18n.t('led.badge')) + (qtd > 1 ? ' × ' + qtd : '') + '</span>' : '')
       + '</button>';
-  }).join('');
+  }).join('') + ledBarrasInfoHtml(slot);
+}
+
+// BARRAS DE LED (08/12, migration 397): quantas barras inteiras de 2 m o
+// módulo leva — mesma conta do preço (Pricing.ledBarrasDoModulo no breakdown).
+function ledBarrasInfoHtml(slot) {
+  const bd = slot && slot.result && slot.result.breakdown;
+  const linhas = Array.isArray(bd) ? bd.filter((p) => p && /^led-barras/.test(String(p.piece_id))) : [];
+  if (!linhas.length) return '';
+  const mMod = linhas.reduce((t, l) => t + (Number(l.led_total_m) || 0), 0);
+  let tot = [];
+  try {
+    tot = Pricing.ledBarrasInteiras((typeof projectSlots !== 'undefined' ? projectSlots : [])
+      .map((s) => s && s.result && s.result.breakdown).filter(Boolean));
+  } catch (e) { tot = []; }
+  const nTot = tot.reduce((t, x) => t + x.barras, 0);
+  const mTot = tot.reduce((t, x) => t + x.metros, 0);
+  return '<p class="hint po-led-barras">' + escapeHtmlCutlist(I18n.t('led.bars_info',
+    { m: mMod.toFixed(2), mt: mTot.toFixed(2), n: nTot })) + '</p>';
 }
 
 function ledPecaSelecionada(slot) {

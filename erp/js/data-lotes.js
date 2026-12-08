@@ -1999,7 +1999,7 @@ LOTES.processosDosItens = function (items, orderById, piById) {
           const unit = (it && it.unit) || p.purchased_item_unit || 'un';
           const qtd = Number(p.purchased_item_qty) > 0 ? Number(p.purchased_item_qty) * mult : q;
           somaFer(catDoItem(it, p), (it && it.id) || p.purchased_item_name || ref, (it && it.name) || p.purchased_item_name || ref,
-            it && it.code, unit, qtd, pedido, mod);
+            it && it.code, unit, qtd, pedido, mod, (p.led_barras != null || (it && it.kind === 'led_barra')) ? { ledBarra: true } : undefined);
         }
         if (LOTES.ehGavetaDovetail(p)) {
           const k = /^DOVETAIL\b/i.test(ref) ? ref : dims.join('x');
@@ -2073,6 +2073,15 @@ LOTES.processosDosItens = function (items, orderById, piById) {
     dovetail: dovetail.reduce(function (s, g) { return s + g.quantity; }, 0),
     ferragens: fer.size
   };
+  // BARRA DE LED (08/12, migration 397): cada módulo leva a FRAÇÃO de barra
+  // que usa (o cliente corta e divide) — na separação vai a barra inteira,
+  // sempre arredondada pra cima no total.
+  fer.forEach(function (f) {
+    if (f.ledBarra && f.total > 0) {
+      f.total = Math.ceil(f.total - 1e-6);
+      Object.keys(f.porMod).forEach(function (k) { f.porMod[k] = Math.round(f.porMod[k] * 100) / 100; });
+    }
+  });
   const ferragens = LOTES.listaFerragens(Array.from(fer.values()));
   return { aluminio: aluminio, vidros: vidros, vidrosPorTipo: Object.keys(porTipoVidro).map(function (k) { return porTipoVidro[k]; }),
     montagem: montagem, dovetail: dovetail, ferragens: ferragens, contagem: cont };

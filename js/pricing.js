@@ -1563,6 +1563,10 @@
       tilt_angle_deg: Number(piece.tilt_angle_deg) || undefined,
       // Painel 1 1/2" duplado (migration 385): o lote (data-lotes) põe a
       // espessura 2× a da cor e prepara as 2 flatbords (+20 mm, sem fita).
+      // LED embutido (08/12): metros de fita nesta peça (todas as unidades) —
+      // calculateModulePrice soma e manda as BARRAS de 2 m (ver ledBarrasDoModulo).
+      led_m: piece.led ? (ledMetros(piece, pieceDims) * qty || undefined) : undefined,
+      led_m_por_modelo: piece.led ? ledMetrosPorModelo(piece, pieceDims, qty) : undefined,
       duplado: ehDuplado ? true : undefined,
       duplado_area_chapa_m2: dupladoInfo ? dupladoInfo.area_chapa_m2 : undefined,
       duplado_fita_sem_preco: dupladoInfo && dupladoInfo.fita_sem_preco ? true : undefined,
@@ -2341,6 +2345,95 @@
   // child_breakdown se houver peças-módulo aninhadas, sempre em base de
   // CUSTO) + cost_total (custo puro, uso interno/admin) + total (custo x
   // margem — o único valor que o cliente deve ver).
+  // ==========================================================================
+  // BARRAS DE LED (2026-12-08, Matt: "vamos fornecer a barra de led inteira
+  // sempre. se precisar mais de uma enviamos duas. nunca vamos cortar a barra.
+  // a barra tem 2 metros, o custo é 7 dólares... calcular e enviar as barras
+  // (sempre a mais) como item de almoxarifado"). A barra = perfil de alumínio
+  // + difusor de plástico, item comprado código LED-BARRA-2M (migration 397,
+  // attrs.comprimento_mm). Soma os metros de LED de TODAS as peças do módulo
+  // (led_m do breakdown, × quantidade das peças-módulo) e arredonda PRA CIMA
+  // em barras inteiras. Por MÓDULO: cada módulo leva as barras dele (o LED
+  // não emenda de um móvel pro outro). Sem o item cadastrado: 2000 mm e $0
+  // com aviso (nunca adivinhar preço).
+  // LIGADA AO MODELO DE PERFIL (08/12, 2ª rodada — Matt: "vender a barra por
+  // unidade... calcula quantas unidades conforme os rasgos do led. preciso
+  // linkar ela lá no model profile"): o perfil (item led_perfil, o modelo da
+  // janela do LED) aponta pra barra vendida em attrs.barra_item_id (ERP >
+  // Itens comprados, campo "Barra de LED vendida"). Sem link = barra padrão
+  // LED-BARRA-2M. Cada barra diferente vira uma linha.
+  const LED_BARRA_CODIGO = 'LED-BARRA-2M';
+  function ledBarraDoModelo(modeloId) {
+    const mod = modeloId != null ? purchasedItemsById[modeloId] : null;
+    const a = (mod && mod.attrs) || {};
+    if (a.barra_item_id && purchasedItemsById[a.barra_item_id]) return purchasedItemsById[a.barra_item_id];
+    if (a.barra_codigo) { const x = itemPorCodigo(a.barra_codigo); if (x) return x; }
+    return itemPorCodigo(LED_BARRA_CODIGO);
+  }
+  function ledMetrosPorModelo(piece, pieceDims, qty) {
+    if (!piece || !piece.led || !pieceDims) return undefined;
+    const part = Object.assign({}, piece, { width_mm: pieceDims.width_mm, height_mm: pieceDims.height_mm, depth_mm: pieceDims.depth_mm });
+    const out = {};
+    ledLista(piece.led).forEach(function (um) {
+      const L = ledLayoutDaPeca(part, um);
+      if (!L || L.erro || !(L.comprimento_mm > 0)) return;
+      const k = um.modelo_id != null ? String(um.modelo_id) : '';
+      out[k] = (out[k] || 0) + L.comprimento_mm / 1000 * (qty || 1);
+    });
+    return Object.keys(out).length ? out : undefined;
+  }
+  function ledMetrosDoBreakdown(lista, fator, acc) {
+    (lista || []).forEach(function (p) {
+      if (!p) return;
+      if (p.is_module) { ledMetrosDoBreakdown(p.child_breakdown, fator * (p.quantity || 1), acc); return; }
+      const pm = p.led_m_por_modelo || (Number(p.led_m) > 0 ? { '': Number(p.led_m) } : null);
+      if (!pm) return;
+      Object.keys(pm).forEach(function (k) { acc[k] = (acc[k] || 0) + (Number(pm[k]) || 0) * fator; });
+    });
+    return acc;
+  }
+  // -> lista [{ item, barras, barra_mm, metros, custo, sem_preco }], uma por barra
+  function ledBarrasDoModulo(breakdown) {
+    const porModelo = ledMetrosDoBreakdown(breakdown, 1, {});
+    const porBarra = {};
+    Object.keys(porModelo).forEach(function (mid) {
+      const m = porModelo[mid];
+      if (!(m > 0.0005)) return;
+      const it = ledBarraDoModelo(mid || null);
+      const k = it ? String(it.id) : '';
+      if (!porBarra[k]) porBarra[k] = { item: it, metros: 0 };
+      porBarra[k].metros += m;
+    });
+    return Object.keys(porBarra).map(function (k) {
+      const it = porBarra[k].item, metros = porBarra[k].metros;
+      const barraMm = (it && it.attrs && Number(it.attrs.comprimento_mm) > 0) ? Number(it.attrs.comprimento_mm) : 2000;
+      // SOMA NO PROJETO (08/12, Matt: "ele pode cortar sim / pode somar"): o
+      // módulo paga a FRAÇÃO de barra que usa (metros ÷ comprimento da barra);
+      // o arredondamento pra barra inteira é no TOTAL (separação do lote e
+      // resumo do projeto: Pricing.ledBarrasInteiras).
+      const barras = Math.round(metros * 1000 / barraMm * 10000) / 10000;
+      const unit = it ? Number(it.purchase_price) || 0 : 0;
+      return { item: it, barras: barras, barra_mm: barraMm, metros: metros, custo: unit * barras, sem_preco: !(unit > 0) };
+    });
+  }
+  // Barras inteiras de uma lista de breakdowns (projeto/pedido): soma as
+  // frações por barra e arredonda pra cima. -> [{ item_id, nome, barras, metros }]
+  function ledBarrasInteiras(breakdowns) {
+    const acc = {};
+    (breakdowns || []).forEach(function (bd) {
+      (bd || []).forEach(function (p) {
+        if (!p || !/^led-barras/.test(String(p.piece_id))) return;
+        const k = p.purchased_item_id || '';
+        if (!acc[k]) acc[k] = { item_id: p.purchased_item_id || null, nome: p.purchased_item_name, fracao: 0, metros: 0 };
+        acc[k].fracao += Number(p.led_barras) || 0;
+        acc[k].metros += Number(p.led_total_m) || 0;
+      });
+    });
+    return Object.keys(acc).map(function (k) {
+      const a = acc[k];
+      return { item_id: a.item_id, nome: a.nome, barras: Math.ceil(a.fracao - 1e-6), metros: Math.round(a.metros * 1000) / 1000 };
+    });
+  }
   const OVERSIZE = { min_mm: 1100, pct: 20 };
   function isOversizePanel(module, w, h, d) {
     const m = module || {};
@@ -2397,6 +2490,30 @@
         result.total += custoCorredica;
       }
     }
+
+    // Barras de LED do módulo inteiro (08/12) — linha comprada própria, entra
+    // na margem dos comprados, no pedido, no $ Fábrica e na separação do lote.
+    ledBarrasDoModulo(result.breakdown).forEach(function (ledBarras, n) {
+      const itB = ledBarras.item;
+      result.breakdown.push({
+        piece_id: n ? 'led-barras-' + n : 'led-barras',
+        reference: tr('pricing.led_bar_row', null, 'LED bar 2 m (profile + diffuser)'),
+        description: null, origin: 'comprado', is_module: false, quantity: ledBarras.barras,
+        width_mm: 0, height_mm: 0, depth_mm: 0, area_m2: 0, edge_band_m: 0,
+        sheet_cost: 0, edge_cost: 0, labor_cost: 0, hinge_cost: 0, hinge_count: 0, slide_cost: 0,
+        purchased_cost: ledBarras.custo,
+        purchased_item_id: itB ? itB.id : null,
+        purchased_item_name: (itB && itB.name) || 'LED bar 2 m',
+        purchased_item_unit: 'un',
+        purchased_item_qty: ledBarras.barras,
+        purchased_margin_profile_id: (itB && itB.margin_profile_id) || null,
+        led_barras: ledBarras.barras, led_barra_mm: ledBarras.barra_mm,
+        led_total_m: Math.round(ledBarras.metros * 1000) / 1000,
+        led_barra_sem_preco: ledBarras.sem_preco ? true : undefined,
+        piece_total: ledBarras.custo, labor_breakdown: null
+      });
+      result.total += ledBarras.custo;
+    });
 
     // ======================================================================
     // ITENS COMPRADOS (migration 119) — margem própria, aplicada aqui no topo
@@ -2570,7 +2687,7 @@
     DUPLADO_SOBRA_MM,
     setHoleCounts,
     processLaborFor,
-    ledComprimentoMm, ledMetros, ledEixos, ledLayout, ledLayoutDaPeca, ledNormaliza, ledLista,
+    ledComprimentoMm, ledMetros, ledEixos, ledBarrasDoModulo, ledBarrasInteiras, LED_BARRA_CODIGO, ledLayout, ledLayoutDaPeca, ledNormaliza, ledLista,
     // Migration 119 — itens comprados. Os três são publicadores (o chamador
     // avisa ANTES de pedir o preço), mesma mecânica de setProcessLabor/
     // setHoleCounts e pelo mesmo motivo: são ~8 pontos chamando

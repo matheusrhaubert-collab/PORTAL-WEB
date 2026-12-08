@@ -36,6 +36,8 @@ const PURCHASED_KIND_LABELS = {
   // LED embutido (migration 183): um item deste grupo = um MODELO na janela
   // do LED do portal. Largura/profundidade do rasgo vão em Atributos (JSON).
   led_perfil: 'Perfil de LED',
+  // Barra vendida (migration 397): ligada ao perfil em attrs.barra_item_id.
+  led_barra: 'Barra de LED',
   // Porta de vidro (migration 187): matéria-prima escolhida como "cor".
   perfil_aluminio: 'Perfil de alumínio',
   vidro: 'Vidro',
@@ -190,6 +192,7 @@ window.purchasedItemEdit = function (id) {
   if (attrs) attrs.value = it.attrs ? JSON.stringify(it.attrs) : '';
   const linkEl = document.getElementById('purchased-item-link');
   if (linkEl) linkEl.value = (it.attrs && it.attrs.link_compra) || '';
+  ledBarCampo(it.kind, it.attrs && it.attrs.barra_item_id);
 };
 
 window.purchasedItemDelete = async function (id) {
@@ -233,6 +236,13 @@ if (purchasedItemForm) {
       if (link) attrs.link_compra = link; else delete attrs.link_compra;
     }
 
+    // barra de LED vendida (perfil de LED, migration 397)
+    if (document.getElementById('purchased-item-kind').value === 'led_perfil') {
+      const bar = (document.getElementById('purchased-item-ledbar') || {}).value || '';
+      attrs = Object.assign({}, attrs);
+      if (bar) attrs.barra_item_id = bar; else delete attrs.barra_item_id;
+    }
+
     const payload = {
       name: document.getElementById('purchased-item-name').value.trim(),
       code: document.getElementById('purchased-item-code').value.trim() || null,
@@ -272,7 +282,28 @@ function purchasedItemFormReset() {
   f.reset();
   document.getElementById('purchased-item-id').value = '';
   document.getElementById('purchased-item-active').checked = true;
+  ledBarCampo(null, '');
 }
+// BARRA DE LED ligada ao PERFIL (08/12, migration 397): só aparece com o
+// grupo "Perfil de LED"; opções = itens do grupo "Barra de LED".
+function ledBarCampo(kind, valor) {
+  const wrap = document.getElementById('purchased-item-ledbar-wrap');
+  const sel = document.getElementById('purchased-item-ledbar');
+  if (!wrap || !sel) return;
+  const k = kind != null ? kind : (document.getElementById('purchased-item-kind') || {}).value;
+  wrap.style.display = k === 'led_perfil' ? '' : 'none';
+  const atual = valor !== undefined ? (valor || '') : sel.value;
+  const barras = (purchasedItemsCache || []).filter((i) => i && i.kind === 'led_barra');
+  sel.innerHTML = '<option value="">— barra padrão (LED-BARRA-2M) —</option>' + barras.map((b) =>
+    '<option value="' + b.id + '">' + String(b.name || b.code || b.id).replace(/</g, '&lt;')
+    + (b.code ? ' · ' + String(b.code).replace(/</g, '&lt;') : '') + ' · $' + Number(b.purchase_price || 0).toFixed(2) + '</option>').join('');
+  sel.value = atual;
+}
+(function () {
+  const kindSel = document.getElementById('purchased-item-kind');
+  if (kindSel) kindSel.addEventListener('change', () => ledBarCampo());
+})();
+
 const purchasedItemClear = document.getElementById('purchased-item-clear');
 if (purchasedItemClear) purchasedItemClear.addEventListener('click', purchasedItemFormReset);
 

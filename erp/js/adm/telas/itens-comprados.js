@@ -57,6 +57,7 @@ ADM_TELAS['tab-purchased-items'] = `
             <option value="acessorio">Acessório</option>
             <option value="perfil_aluminio">Perfil de alumínio (porta de vidro) — attrs: {"comprimento_mm":2600}</option>
             <option value="vidro">Vidro (porta de vidro)</option>
+            <option value="led_barra">Barra de LED vendida (perfil + difusor) — attrs: {"comprimento_mm":2000}</option>
             <option value="led_perfil">Perfil de LED (rasgo) — attrs: {"largura_mm":17.5,"profundidade_mm":7.5}</option>
             <option value="outro">Outro</option>
           </select>
@@ -107,6 +108,12 @@ ADM_TELAS['tab-purchased-items'] = `
         <label>Atributos</label>
         <p class="hint">Preenchido na fase 2 (dobradiça: ângulo, copo, tipo · corrediça: comprimento, tipo).</p>
         <textarea id="purchased-item-attrs" rows="3" placeholder='{"angulo":110,"copo_mm":35}'></textarea>
+      </div>
+
+      <div id="purchased-item-ledbar-wrap" style="display:none;">
+        <label>Barra de LED vendida com este perfil</label>
+        <select id="purchased-item-ledbar"><option value="">— barra padrão (LED-BARRA-2M) —</option></select>
+        <p class="hint">O projeto soma os metros de rasgo deste perfil e cobra barras INTEIRAS desta barra (sempre arredonda pra cima).</p>
       </div>
 
       <label>Link de compra <span class="hint">(onde comprar — Amazon, site do fornecedor)</span></label>
