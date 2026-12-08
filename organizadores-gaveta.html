@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612072231"></script>
+<script src="js/organizadores-core.js?v=202612072239"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -481,8 +481,9 @@ function drawPlan() {
     if (b.tipo !== 'temperos') return;
     const p = C.blocoParams(b, cfg), L = C.layoutTemp(p), o = cfg.folga / 2;
     for (let k = 0; k < L.n; k++) {
-      const uc = p.wall + L.rib / 2 + L.pitch * (k + 0.5);
-      s += `<rect x="${b.x + o + uc - L.r}" y="${b.y + o + p.wall}" width="${2 * L.r}" height="${p.d - 2 * p.wall}" rx="${L.r}" fill="#2b2f35" stroke="#8a9099" pointer-events="none"/>`;
+      // caixa + chapa: potes nos centros da chapa (espaço igual); outros acabamentos: berços
+      const uc = L.chapa ? L.centros[k] : p.wall + L.rib / 2 + L.pitch * (k + 0.5), r = L.chapa ? L.R : L.r;
+      s += `<rect x="${b.x + o + uc - r}" y="${b.y + o + p.wall}" width="${2 * r}" height="${p.d - 2 * p.wall}" rx="${r}" fill="#2b2f35" stroke="#8a9099" pointer-events="none"/>`;
     }
   });
   blocos.forEach(b => {

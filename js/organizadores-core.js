@@ -398,7 +398,8 @@
     const yE = p.d - p.wall - T.apoioL;                                  // borda da linha de apoio
     const zApoio = p.floor + (yE - yf) * tg;                             // topo da linha (embaixo da chapa)
     const P = 2 * R + T.folgaPote, n = Math.max(0, Math.floor((Wp - 2) / P));
-    const centros = []; for (let k = 0; k < n; k++) centros.push(xf + Wp / 2 + (k - (n - 1) / 2) * P);
+    const vaoIgual = n ? (Wp - n * 2 * R) / (n + 1) : 0;                // mesmo espaço entre potes e nas laterais
+    const centros = []; for (let k = 0; k < n; k++) centros.push(xf + vaoIgual * (k + 1) + 2 * R * (k + 0.5));
     const hc = T.esp + T.canH + Math.sqrt(Math.max(0, R * R - meioVao * meioVao));   // eixo do pote acima da face de baixo da chapa
     // fundo do pote longe da parede da frente
     const s0 = Math.max(T.recuoCan, (p.wall + 1 - yf + (hc + R) * sa) / ca);
