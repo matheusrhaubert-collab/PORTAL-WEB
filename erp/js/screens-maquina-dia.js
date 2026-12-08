@@ -168,16 +168,22 @@ MAQD.pecasPorLote = async function () {
   // única (plano + material + nº), não passada — cortar a mesma chapa 2 vezes
   // não soma 2. E plano marcado como CORTADO conta todas as chapas dele.
   const vistas = {}; // planId|material|n -> { batch, pecas }
-  const marca = function (pl, matKey, n, s) {
+  const porSheet = {}; // cut_plan_sheets.id -> { t, certo, manual } (08/12: chapa cortada na tela do plano)
+  const marca = function (pl, matKey, n, s, t, certo) {
     if (!s) return;
     vistas[pl.planId + '|' + matKey + '|' + n] = { batch: pl.batch.id, pecas: (s._pieces || []).length };
+    if (s.id) {
+      const ant = porSheet[s.id];
+      if (t) { if (!ant || ant.manual || (ant.t && t > ant.t)) porSheet[s.id] = { t: t, certo: !!certo }; }
+      else if (!ant) porSheet[s.id] = { manual: true };
+    }
   };
   d.chapas.forEach(function (ch) {
     if (!ch.sheet || !ch.planId) return;
     const pl = MAQD._planos[ch.planId]; if (!pl) return;
     const matKey = Object.keys(pl.porMat).find(function (k) { return Object.values(pl.porMat[k].n).indexOf(ch.sheet) >= 0; });
     if (!matKey) return;
-    for (let i = 0; i < (ch.k || 1); i++) marca(pl, matKey, ch.nChapa + i, pl.porMat[matKey].n[ch.nChapa + i]);
+    for (let i = 0; i < (ch.k || 1); i++) marca(pl, matKey, ch.nChapa + i, pl.porMat[matKey].n[ch.nChapa + i], ch.t, ch.porEtq);
   });
   try {
     const ps = (await erp.from('cut_plans').select('id, version, created_at, status, batch_id').eq('status', 'cortado').gte('created_at', desde.toISOString())).data || [];
@@ -193,8 +199,11 @@ MAQD.pecasPorLote = async function () {
   const v = {};
   Object.keys(vistas).forEach(function (k) { const x = vistas[k]; v[x.batch] = (v[x.batch] || 0) + x.pecas; });
   MAQD._porLote = { t: Date.now(), v: v };
+  MAQD._porSheet = porSheet;
   return v;
 };
+// chapas do plano cortadas pela máquina (08/12, Matt: "mostra aqui o que já foi cortado, vindo da máquina")
+MAQD.chapasCortadas = async function () { await MAQD.pecasPorLote(); return MAQD._porSheet || {}; };
 
 /* RETALHO CONFIRMADO PELA MÁQUINA (03/12, migration 384): passada casada com a chapa
    pelas ETIQUETAS (porEtq = certeza) -> as sobras dessa chapa entram no estoque

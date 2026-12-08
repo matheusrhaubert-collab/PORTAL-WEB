@@ -381,13 +381,68 @@
     const compPote = p.compPote || 110;
     const alturaPote = p.floor + 1.2 + compPote * Math.sin(a) + 2 * r * Math.cos(a);
     const L = { a, r, rib, n, pitch, Wi, Di, prof, c0, lim, run, compPote, alturaPote, cabe: run >= 15 && n > 0 };
-    return (p.acab || (p.fechado ? 'fechado' : 'chapa')) === 'chapa' ? layoutChapaT(p, L) : L;
+    const ac = p.acab || (p.fechado ? 'fechado' : 'guias');
+    return ac === 'guias' ? layoutGuiasT(p, L) : ac === 'chapa' ? layoutChapaT(p, L) : L;
+  }
+  // PEÇA ÚNICA COM GUIAS INCLINADAS (07/12, Matt: "parede uns 3 mm, fundo inteiro mais grosso, guias
+  // inclinadas: começa baixo e na outra ponta fica alto pra deixar o pote inclinado... já deixa aquela
+  // margem configurada pra não empenar"). Caixa com parede/fundo próprios (não os da tela), cantos
+  // arredondados, 2 guias por pote com o topo em rampa, e orelhas nos 4 cantos (anti-empenamento).
+  const TGU = { wall: 2, floor: 2, raio: 5, guiaE: 2.4, folgaGuia: 2, h0: 6, sag: 5, folgaPote: 2, orelhaR: 9, orelhaH: 0.3 };
+  function pGuias(p) { return Object.assign({}, p, { wall: TGU.wall, floor: TGU.floor, radius: Math.max(p.radius || 0, TGU.raio) }); }
+  function layoutGuiasT(p0, base) {
+    const p = pGuias(p0), T = TGU;
+    const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
+    const R = (p.diamPote || 45) / 2, lp = p.compPote || 110;
+    const meioVao = Math.sqrt(Math.max(0, R * R - (R - T.sag) ** 2));   // pote encosta na quina de dentro das guias
+    const Wi = p.w - 2 * p.wall, n = Math.max(0, Math.floor((Wi - 2) / (2 * R + T.folgaPote)));
+    const vaoIgual = n ? (Wi - n * 2 * R) / (n + 1) : 0;
+    const centros = []; for (let k = 0; k < n; k++) centros.push(p.wall + vaoIgual * (k + 1) + 2 * R * (k + 0.5));
+    const yf = p.wall + T.folgaGuia, yb = p.d - p.wall - T.folgaGuia, run = yb - yf;
+    const h1 = T.h0 + run * tg;                                          // altura da guia no fundo
+    const hc = R - T.sag;                                                // eixo do pote acima da quina da guia
+    const s0 = Math.max(0, (p.wall + 1 - yf + (hc + R) * sa) / ca);
+    const alturaPote = p.floor + T.h0 + (s0 + lp) * sa + (hc + R) * ca;
+    return Object.assign({}, base, { chapa: true, guias: true, wall: p.wall, a, ca, sa, R, lp, meioVao, vaoIgual, n, centros, yf, yb, run, h1, hc, s0,
+      lineZ0: p.floor + T.h0, alturaPote, Wp: Wi, Lp: run, cabe: n > 0 && run > 20 && p.floor + h1 < p.h + 0.01 });
+  }
+  function prismaXq(x0, x1, poly) { // polígono convexo (y,z) estendido em x
+    const k = poly.length, V = [], T = [];
+    poly.forEach(([y, z]) => V.push([x0, y, z])); poly.forEach(([y, z]) => V.push([x1, y, z]));
+    for (let i = 1; i < k - 1; i++) T.push([0, i + 1, i], [k, k + i, k + i + 1]);
+    for (let i = 0; i < k; i++) { const j = (i + 1) % k; T.push([i, j, k + j], [i, k + j, k + i]); }
+    const m = { V, T };
+    if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]);
+    return m;
+  }
+  function discoZ(cx, cy, r, z0, z1, seg) {
+    seg = seg || 32; const V = [], T = [];
+    for (let i = 0; i < seg; i++) { const a = 2 * Math.PI * i / seg; V.push([cx + r * Math.cos(a), cy + r * Math.sin(a), z0]); }
+    for (let i = 0; i < seg; i++) { const a = 2 * Math.PI * i / seg; V.push([cx + r * Math.cos(a), cy + r * Math.sin(a), z1]); }
+    for (let i = 1; i < seg - 1; i++) T.push([0, i + 1, i], [seg, seg + i, seg + i + 1]);
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; T.push([i, j, seg + j], [i, seg + j, seg + i]); }
+    const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]); return m;
+  }
+  function meshTemperosGuias(p0, L) {
+    const p = pGuias(p0), T = TGU;
+    let m = meshAberto(p);
+    if (!L.cabe) return m;
+    const z0 = p.floor - 0.01, zf = p.floor + T.h0, zb = p.floor + L.h1;
+    L.centros.forEach(c => {
+      [[c - L.meioVao - T.guiaE, c - L.meioVao], [c + L.meioVao, c + L.meioVao + T.guiaE]].forEach(([x0, x1]) => {
+        m = juntar(m, prismaXq(x0, x1, [[L.yf, z0], [L.yb, z0], [L.yb, zb], [L.yf, zf]]));
+      });
+    });
+    // orelhas anti-empenamento nos 4 cantos (0,3 mm; saem com a mão depois)
+    [[0, 0], [p.w, 0], [p.w, p.d], [0, p.d]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, T.orelhaR, 0, T.orelhaH)); });
+    m.orelhas = true;
+    return m;
   }
   // CAIXA + CHAPA COM CANALETAS (07/12, Matt: "faz em 2 etapas: um box normal com uma linha de apoio
   // e uma chapa fina com canaletas pra cima"): a caixa tem o chão só em QUADRO (moldura) e uma linha
   // de apoio na parede do fundo; a chapa (0,8 mm) imprime deitada e entra inclinada — a frente no
   // quadro, o fundo na linha. Cada pote apoia em 2 canaletas (não dança) e fica 1 mm acima da chapa.
-  const TCH = { pele: 0.2, esp: 1.6, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3 };
+  const TCH = { pele: 0.2, esp: 1.6, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3, triH: 4, triB: 3 };
   function layoutChapaT(p, base) {
     const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
     const R = (p.diamPote || 45) / 2, lp = p.compPote || 110, T = TCH;
@@ -405,12 +460,13 @@
     const s0 = Math.max(T.recuoCan, (p.wall + 1 - yf + (hc + R) * sa) / ca);
     const alturaPote = p.floor + (s0 + lp) * sa + (hc + R) * ca;
     const ledgeOk = zApoio - T.apoioL - 0.3 > p.floor + 0.5 && zApoio + 2 < p.h;
-    return Object.assign({}, base, { chapa: true, a, ca, sa, R, lp, meioVao, xf, Wp, yf, yb, Lp, yE, zApoio, n, centros, hc, s0, alturaPote,
+    return Object.assign({}, base, { chapa: true, vaoIgual, a, ca, sa, R, lp, meioVao, xf, Wp, yf, yb, Lp, yE, zApoio, n, centros, hc, s0, alturaPote,
       run: Lp, cabe: n > 0 && ledgeOk && Lp > 20 });
   }
   function meshTemperos(p) {
     const L = layoutTemp(p);
-    const acab = p.acab || (p.fechado ? 'fechado' : 'chapa');
+    const acab = p.acab || (p.fechado ? 'fechado' : 'guias');
+    if (acab === 'guias') return meshTemperosGuias(p, L);
     if (acab === 'chapa') return meshTemperosChapa(p, L);
     if (acab === 'encaixe') return meshTemperosEncaixe(p, L);
     let m = p.fechado ? meshQuadro(p) : meshAberto(p);
@@ -502,6 +558,12 @@
     m.partes = partes; m.selas = nS;
     return m;
   }
+  function prismaY(y0, y1, tri) { // triângulo (x,z) estendido em y
+    const m = prismaX(y0, y1, tri);
+    m.V = m.V.map(([y, x, z]) => [x, y, z]);
+    if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]);
+    return m;
+  }
   function prismaX(x0, x1, tri) { // triângulo (y,z) estendido em x
     const V = [], T = [];
     tri.forEach(([y, z]) => V.push([x0, y, z])); tri.forEach(([y, z]) => V.push([x1, y, z]));
@@ -516,21 +578,31 @@
     if (!L.cabe) return meshAberto(p);
     // caixa: paredes + chão só em quadro + linha de apoio na parede do fundo
     let caixa = meshQuadro(p);
+    // base (07/12, Matt: "começa com a pele, depois vem só os 6 mm e vai subindo"): 1ª camada = pele inteira
+    // de 0,2 mm cobrindo todo o chão; o quadro de 6 mm começa EM CIMA dela (não divide a 1ª camada).
     const q = Math.min(T.quadro, (p.w - 2 * p.wall) / 3, (p.d - 2 * p.wall) / 3), x0 = p.wall - 0.3, x1 = p.w - p.wall + 0.3, y0 = p.wall - 0.3, y1 = p.d - p.wall + 0.3;
-    caixa = juntar(caixa, caixaSolida(x0, x1, y0, p.wall + q, 0, p.floor));
-    caixa = juntar(caixa, caixaSolida(x0, x1, p.d - p.wall - q, y1, 0, p.floor));
-    caixa = juntar(caixa, caixaSolida(x0, p.wall + q, p.wall + q, p.d - p.wall - q, 0, p.floor));
-    caixa = juntar(caixa, caixaSolida(p.w - p.wall - q, x1, p.wall + q, p.d - p.wall - q, 0, p.floor));
-    // camada fina embaixo do vão do quadro (07/12, Matt: "no vão aberto a impressora se perde") — 1 camada de 0,2
-    caixa = juntar(caixa, caixaSolida(p.wall + q - 0.3, p.w - p.wall - q + 0.3, p.wall + q - 0.3, p.d - p.wall - q + 0.3, 0, T.pele));
+    const zp = Math.min(T.pele, p.floor);
+    caixa = juntar(caixa, caixaSolida(x0, x1, y0, y1, 0, zp));
+    if (p.floor > zp + 0.01) {
+      caixa = juntar(caixa, caixaSolida(x0, x1, y0, p.wall + q, zp, p.floor));
+      caixa = juntar(caixa, caixaSolida(x0, x1, p.d - p.wall - q, y1, zp, p.floor));
+      caixa = juntar(caixa, caixaSolida(x0, p.wall + q, p.wall + q, p.d - p.wall - q, zp, p.floor));
+      caixa = juntar(caixa, caixaSolida(p.w - p.wall - q, x1, p.wall + q, p.d - p.wall - q, zp, p.floor));
+    }
     const yw = p.d - p.wall + 0.3, zt = L.zApoio;
     caixa = juntar(caixa, prismaX(x0, x1, [[yw, zt - T.apoioL - 0.3], [yw, zt], [L.yE, zt]]));   // 45° por baixo: sem suporte
     // chapa deitada (pra imprimir): x = largura, y = comprimento na inclinação
     let chapa = caixaSolida(0, L.Wp, 0, L.Lp, 0, T.esp);
+    // triângulo LINEAR do lado de FORA de cada canaleta, no comprimento todo (07/12, Matt: "pequenos
+    // triângulos... um triângulo linear"): reforço contínuo; fica abaixo do pote (4 de 6 mm) e não encosta nele.
+    const livreFora = L.R - L.meioVao - T.canL + (L.vaoIgual || 0) / 2;
+    const tb = Math.max(1.5, Math.min(T.triB, livreFora - 0.5));
     L.centros.forEach(c => {
       const cx = c - L.xf;
-      [[cx - L.meioVao - T.canL, cx - L.meioVao], [cx + L.meioVao, cx + L.meioVao + T.canL]].forEach(([a, b]) => {
+      [[cx - L.meioVao - T.canL, cx - L.meioVao, -1], [cx + L.meioVao, cx + L.meioVao + T.canL, 1]].forEach(([a, b, lado]) => {
         chapa = juntar(chapa, caixaSolida(a, b, T.recuoCan, L.Lp - T.recuoCan, T.esp - 0.01, T.esp + T.canH));
+        const xr = lado < 0 ? a + 0.2 : b - 0.2, xo = xr + lado * (tb + 0.2), z0 = T.esp - 0.01, z1 = T.esp + T.triH;
+        chapa = juntar(chapa, prismaY(T.recuoCan, L.Lp - T.recuoCan, [[xr, z0], [xo, z0], [xr, z1]]));
       });
     });
     // a mesma chapa no lugar (inclinada), pra ver no 3D
@@ -730,7 +802,7 @@
         const c = new TH.Mesh(new TH.CylinderGeometry(ry + 0.6, ry + 0.6, tp, 32), matTampa); c.position.y = cp + tp / 2;
         pote.add(t, v, c);
         pote.rotation.x = L.a;
-        pote.position.set(uc, L.yf + L.s0 * L.ca - L.hc * L.sa, p.floor + L.s0 * L.sa + L.hc * L.ca);
+        pote.position.set(uc, L.yf + L.s0 * L.ca - L.hc * L.sa, (L.lineZ0 ?? p.floor) + L.s0 * L.sa + L.hc * L.ca);
         gr.add(pote);
       });
       return gr;

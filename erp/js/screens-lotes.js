@@ -1936,7 +1936,8 @@ LOTES_UI.planBody = function (d) {
           ' <span class="erp-muted" style="font-weight:400">(#' + s.index_no + ' no plano)</span> — ' +
           (s.source === 'retalho' ? UI.pill('retalho', 'erp-pill-ok') : UI.esc(s.sheet_size_name || 'Chapa')) + stackBadge + ' · ' +
           UI.swatch(null, s.color_name) + ' ' + LOTES_UI.esp(s.espessura_mm) + 'mm · ' +
-          LOTES_UI.mm(s.width_mm) + ' × ' + LOTES_UI.mm(s.height_mm) + ' mm</div>' +
+          LOTES_UI.mm(s.width_mm) + ' × ' + LOTES_UI.mm(s.height_mm) + ' mm' +
+          ' <span class="pl-cut" data-sid="' + s.id + '" data-plan="' + plan.id + '"' + (s.cut_at ? ' data-cutat="' + s.cut_at + '"' : '') + '></span></div>' +
         '<div class="erp-small erp-muted">' + (s._pieces || []).length + ' peças · aproveitamento ' +
           LOTES_UI.pct(s.used_pct) + (simIdx >= 0 ? ' <button type="button" class="erp-btn-secondary erp-btn-sm" onclick="SIMCORTE.abrir(' + simIdx + ')" title="Mostra o corte passo a passo, na ordem da máquina">▶ Simular corte</button>' : '') + '</div>' +
       '</div>' +
@@ -1983,6 +1984,7 @@ LOTES_UI.planBody = function (d) {
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">' +
       '<span class="erp-muted erp-small">' + grupos.length + ' material(is) · ' + plan._sheets.length + ' chapa(s) · ' +
         plan._sheets.reduce(function (t, s) { return t + (s._pieces || []).length; }, 0) + ' peças</span>' +
+      '<span class="pl-cut-sum" data-plan="' + plan.id + '"></span>' +
       '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.chapasTodas(true, this)">Expandir tudo</button>' +
       '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.chapasTodas(false, this)">Recolher tudo</button>' +
     '</div>' +
@@ -1996,6 +1998,7 @@ LOTES_UI.planBody = function (d) {
           '<div style="flex:1;min-width:180px"><div class="erp-strong">' + UI.esc(g.name) + ' · ' + LOTES_UI.esp(g.esp) + ' mm</div>' +
             '<div class="erp-xs erp-muted">' + g.novas + ' chapa(s) nova(s)' + (g.retalhos ? ' · ' + g.retalhos + ' retalho(s)' : '') +
               (nPilhas ? ' · ' + nPilhas + ' pilha(s) de 2' : '') + '</div></div>' +
+          '<div style="text-align:right" class="pl-cut-g"><div style="font-size:22px;font-weight:700;line-height:1;color:#1f6b3a" data-n>–</div><div class="erp-xs erp-muted">cortadas</div></div>' +
           '<div style="text-align:right"><div style="font-size:22px;font-weight:700;line-height:1">' + total + '</div><div class="erp-xs erp-muted">chapas</div></div>' +
           '<div style="text-align:right"><div style="font-size:22px;font-weight:700;line-height:1">' + g.pecas + '</div><div class="erp-xs erp-muted">peças</div></div>' +
           '<div style="text-align:right"><div style="font-size:22px;font-weight:700;line-height:1">' + LOTES_UI.pct(g.area > 0 ? g.usada / g.area * 100 : 0) + '</div><div class="erp-xs erp-muted">aproveitamento</div></div>' +
@@ -3232,3 +3235,69 @@ LOTES_UI.salvarBarra = async function (itemNome, inputId, btn) {
     LOTES_UI.busy(btn, false);
   }
 };
+
+
+/* CHAPA CORTADA NO PLANO (08/12, Matt: "quero que mostre aqui o que já foi
+   cortado — que venha lá da máquina e deixe atualizado"). Cada chapa do plano
+   ganha um selo: verde "✓ cortada dd/mm hh:mm" quando a seccionadora cortou
+   (passada casada com a chapa pelo MAQD — mesma conta da coluna Cortadas da
+   lista de lotes), "✓ cortada" quando o plano foi marcado como cortado à mão,
+   cinza "aguardando corte" quando não. Atualiza sozinho a cada 1 min enquanto
+   a tela tiver chapas. Horário = relógio da máquina. */
+LOTES_UI._plCutCss = function () {
+  if (document.getElementById('pl-cut-css')) return;
+  const st = document.createElement('style'); st.id = 'pl-cut-css';
+  st.textContent = '.pl-cut .pl-cut-b{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;font-size:11.5px;font-weight:600;vertical-align:1px}' +
+    '.pl-cut-b.ok{background:#e3f3e8;color:#1f6b3a;border:1px solid #a9d8b8}.pl-cut-b.quase{background:#fdf4e0;color:#8a6212;border:1px solid #ecd39a}' +
+    '.pl-cut-b.nao{background:#f1f0ee;color:#8a867f;border:1px solid #dedad3}' +
+    '.pl-cut-sum{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;color:#1f6b3a}';
+  document.head.appendChild(st);
+};
+LOTES_UI._plCutData = function (iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const p2 = function (n) { return String(n).padStart(2, '0'); };
+  return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+};
+LOTES_UI._plCutBusy = false;
+LOTES_UI._plCutLido = 0;
+LOTES_UI._plCutAtualiza = async function (forca) {
+  const els = document.querySelectorAll('.pl-cut[data-sid]');
+  if (!els.length || LOTES_UI._plCutBusy) return;
+  if (!forca && Date.now() - LOTES_UI._plCutLido < 60000 && !document.querySelector('.pl-cut[data-sid]:not([data-pronto])')) return;
+  LOTES_UI._plCutBusy = true; LOTES_UI._plCutCss();
+  let por = {}, ok = true;
+  try {
+    if (typeof MAQD !== 'undefined' && MAQD.chapasCortadas) {
+      if (Date.now() - LOTES_UI._plCutLido >= 60000 && MAQD._porLote) MAQD._porLote.t = 0;   // força ler a máquina de novo
+      por = await MAQD.chapasCortadas();
+    } else ok = false;
+  } catch (e) { ok = false; console.warn('[plano] chapas cortadas', e); }
+  LOTES_UI._plCutLido = Date.now();
+  const porPlano = {};
+  document.querySelectorAll('.pl-cut[data-sid]').forEach(function (el) {
+    const id = el.getAttribute('data-sid'), x = por[id], cutAt = el.getAttribute('data-cutat');
+    let h;
+    if (x && x.t) h = '<span class="pl-cut-b ' + (x.certo ? 'ok' : 'quase') + '" title="' + (x.certo ? 'Cortada pela seccionadora (etiquetas da passada batem com esta chapa)' : 'A máquina cortou uma chapa com este número, mas as etiquetas não confirmam — confira') + '. Horário do relógio da máquina.">✓ cortada ' + LOTES_UI._plCutData(x.t) + '</span>';
+    else if ((x && x.manual) || cutAt) h = '<span class="pl-cut-b ok" title="Plano marcado como cortado (ou retalho confirmado)">✓ cortada' + (cutAt ? ' ' + LOTES_UI._plCutData(cutAt) : '') + '</span>';
+    else h = ok ? '<span class="pl-cut-b nao" title="A máquina ainda não registrou o corte desta chapa">aguardando corte</span>' : '';
+    if (el.innerHTML !== h) el.innerHTML = h;
+    el.setAttribute('data-pronto', '1');
+    const pid = el.getAttribute('data-plan'); porPlano[pid] = porPlano[pid] || { t: 0, c: 0 };
+    porPlano[pid].t++; if ((x && (x.t || x.manual)) || cutAt) porPlano[pid].c++;
+  });
+  // por material: quantas chapas do grupo já cortadas
+  document.querySelectorAll('details.erp-chapas-grupo').forEach(function (dt) {
+    const g = dt.querySelector('.pl-cut-g [data-n]'); if (!g) return;
+    const n = dt.querySelectorAll('.pl-cut-b.ok, .pl-cut-b.quase').length;
+    g.textContent = ok ? n : '–';
+  });
+  // resumo no topo de cada plano aberto
+  Object.keys(porPlano).forEach(function (pid) {
+    const pp = porPlano[pid];
+    document.querySelectorAll('.pl-cut-sum[data-plan="' + pid + '"]').forEach(function (el) {
+      el.textContent = ok ? ('✂ ' + pp.c + ' de ' + pp.t + ' chapa(s) já cortada(s) pela máquina') : '';
+    });
+  });
+  LOTES_UI._plCutBusy = false;
+};
+if (!LOTES_UI._plCutTimer) LOTES_UI._plCutTimer = setInterval(function () { LOTES_UI._plCutAtualiza(false); }, 2000);

@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612072259"></script>
+<script src="js/organizadores-core.js?v=202612080111"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -352,16 +352,17 @@ function painelTemp(b) {
   if (!L.n) av += '<p class="msg">Nenhum berço cabe na largura com esse diâmetro.</p>';
   else if (!L.cabe) av += '<p class="msg">A caixa é baixa demais para a rampa: aumente a altura do bloco ou diminua a inclinação.</p>';
   if (L.alturaPote > Hg) av += `<p class="msg">O pote deitado a ${fmt(L.a * 180 / Math.PI)}° sobe até ${fmt(L.alturaPote)} mm, mas a gaveta tem ${fmt(Hg)} mm de altura útil: a gaveta de cima vai bater. ${amax ? `Com esse pote, o máximo que cabe é ${amax}°.` : 'Esse pote não cabe deitado nessa gaveta.'}</p>`;
-  const fe = b.acab || (b.fechado ? 'fechado' : 'chapa'), o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
+  const fe = b.acab || (b.fechado ? 'fechado' : 'guias'), o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
   return `<h2 style="margin-top:14px">Temperos inclinados</h2>
-    <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('chapa', 'Caixa + chapa com canaletas (mais leve)')}${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
+    <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('guias', 'Peça única com guias inclinadas')}${o('chapa', 'Caixa + chapa com canaletas (mais leve)')}${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
+    ${fe === 'guias' ? `<p class="hint">Peça única: parede de 2 mm, fundo inteiro de 2 mm e cantos arredondados. Cada pote apoia em <b>2 guias</b> que começam com 6 mm na frente e sobem até ${fmt(L.h1 || 0)} mm no fundo — é a guia que inclina o pote. Já sai com <b>orelhas</b> de 0,3 mm nos 4 cantos pra não empenar (tire com a mão depois).</p>` : ''}
     ${fe === 'chapa' ? `<p class="hint">2 peças: a caixa (chão em quadro de 6 mm com 1 camada fina de 0,2 mm no meio + linha de apoio de 2 mm na parede do fundo, a ${fmt(L.zApoio || 0)} mm do chão) e uma chapa de 1,6 mm de ${fmt(L.Wp || 0)} × ${fmt(L.Lp || 0)} mm que imprime <b>deitada</b> e entra inclinada: a frente no quadro, o fundo na linha. Cada pote apoia em <b>2 canaletas</b> de 6 mm e fica 1 mm acima da chapa. O 3MF já vem com as duas peças.</p>` : ''}
     ${fe === 'encaixe' ? '<p class="hint">A caixa sai aberta, com trilhos nas paredes. Os suportes com os berços imprimem <b>deitados e separados</b> (3 mm, poucas camadas) e encaixam em pé nos trilhos. O 3MF já vem com a caixa e os suportes deitados.</p>' : ''}
     ${fe === 'fechado' ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
     <div class="presets">${POTES.map(([dd, cc]) => `<button data-pote="${dd}x${cc}" class="${(b.diamPote || 45) === dd && (b.compPote || 110) === cc ? 'pri' : ''}">${dd} × ${cc}</button>`).join('')}</div>
     <p class="hint" style="margin-top:4px">Tamanhos padrão de pote: diâmetro × altura (mm).</p>
     <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 10)}</div>
-    <p class="hint">${fe === 'chapa' ? `${L.n} pote(s) lado a lado.` : `${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente.`} Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
+    <p class="hint">${L.chapa ? `${L.n} pote(s) lado a lado.` : `${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente.`} Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
 }
 function painelDiv(b) {
   if (b.tipo !== 'divisoria') return '';
