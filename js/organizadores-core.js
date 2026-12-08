@@ -380,11 +380,37 @@
     const run = Math.max(0, Math.min(Di, (lim - c0) / Math.tan(a)));
     const compPote = p.compPote || 110;
     const alturaPote = p.floor + 1.2 + compPote * Math.sin(a) + 2 * r * Math.cos(a);
-    return { a, r, rib, n, pitch, Wi, Di, prof, c0, lim, run, compPote, alturaPote, cabe: run >= 15 && n > 0 };
+    const L = { a, r, rib, n, pitch, Wi, Di, prof, c0, lim, run, compPote, alturaPote, cabe: run >= 15 && n > 0 };
+    return (p.acab || (p.fechado ? 'fechado' : 'chapa')) === 'chapa' ? layoutChapaT(p, L) : L;
+  }
+  // CAIXA + CHAPA COM CANALETAS (07/12, Matt: "faz em 2 etapas: um box normal com uma linha de apoio
+  // e uma chapa fina com canaletas pra cima"): a caixa tem o chão só em QUADRO (moldura) e uma linha
+  // de apoio na parede do fundo; a chapa (0,8 mm) imprime deitada e entra inclinada — a frente no
+  // quadro, o fundo na linha. Cada pote apoia em 2 canaletas (não dança) e fica 1 mm acima da chapa.
+  const TCH = { esp: 0.8, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3 };
+  function layoutChapaT(p, base) {
+    const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
+    const R = (p.diamPote || 45) / 2, lp = p.compPote || 110, T = TCH;
+    const meioVao = Math.sqrt(Math.max(0, R * R - (R - (T.canH - 1)) ** 2));   // pote 1 mm acima da chapa
+    const xf = p.wall + T.folga, Wp = p.w - 2 * p.wall - 2 * T.folga;
+    const yf = p.wall + T.folga, yb = p.d - p.wall - T.folga;
+    const Lp = (yb - yf) / ca;                                           // comprimento da chapa na inclinação
+    const yE = p.d - p.wall - T.apoioL;                                  // borda da linha de apoio
+    const zApoio = p.floor + (yE - yf) * tg;                             // topo da linha (embaixo da chapa)
+    const P = 2 * R + T.folgaPote, n = Math.max(0, Math.floor((Wp - 2) / P));
+    const centros = []; for (let k = 0; k < n; k++) centros.push(xf + Wp / 2 + (k - (n - 1) / 2) * P);
+    const hc = T.esp + T.canH + Math.sqrt(Math.max(0, R * R - meioVao * meioVao));   // eixo do pote acima da face de baixo da chapa
+    // fundo do pote longe da parede da frente
+    const s0 = Math.max(T.recuoCan, (p.wall + 1 - yf + (hc + R) * sa) / ca);
+    const alturaPote = p.floor + (s0 + lp) * sa + (hc + R) * ca;
+    const ledgeOk = zApoio - T.apoioL - 0.3 > p.floor + 0.5 && zApoio + 2 < p.h;
+    return Object.assign({}, base, { chapa: true, a, ca, sa, R, lp, meioVao, xf, Wp, yf, yb, Lp, yE, zApoio, n, centros, hc, s0, alturaPote,
+      run: Lp, cabe: n > 0 && ledgeOk && Lp > 20 });
   }
   function meshTemperos(p) {
     const L = layoutTemp(p);
-    const acab = p.acab || (p.fechado ? 'fechado' : 'encaixe');
+    const acab = p.acab || (p.fechado ? 'fechado' : 'chapa');
+    if (acab === 'chapa') return meshTemperosChapa(p, L);
     if (acab === 'encaixe') return meshTemperosEncaixe(p, L);
     let m = p.fechado ? meshQuadro(p) : meshAberto(p);
     if (!L.cabe) return p.fechado ? meshAberto(p) : m;
@@ -473,6 +499,41 @@
     partes.unshift({ nome: 'Caixa', mesh: caixa });
     const m = juntar(caixa, prev);
     m.partes = partes; m.selas = nS;
+    return m;
+  }
+  function prismaX(x0, x1, tri) { // triângulo (y,z) estendido em x
+    const V = [], T = [];
+    tri.forEach(([y, z]) => V.push([x0, y, z])); tri.forEach(([y, z]) => V.push([x1, y, z]));
+    T.push([0, 1, 2], [3, 5, 4]);
+    for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; T.push([i, j + 3, j], [i, i + 3, j + 3]); }
+    const m = { V, T };
+    if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]);
+    return m;
+  }
+  function meshTemperosChapa(p, L) {
+    const T = TCH;
+    if (!L.cabe) return meshAberto(p);
+    // caixa: paredes + chão só em quadro + linha de apoio na parede do fundo
+    let caixa = meshQuadro(p);
+    const q = Math.min(T.quadro, (p.w - 2 * p.wall) / 3, (p.d - 2 * p.wall) / 3), x0 = p.wall - 0.3, x1 = p.w - p.wall + 0.3, y0 = p.wall - 0.3, y1 = p.d - p.wall + 0.3;
+    caixa = juntar(caixa, caixaSolida(x0, x1, y0, p.wall + q, 0, p.floor));
+    caixa = juntar(caixa, caixaSolida(x0, x1, p.d - p.wall - q, y1, 0, p.floor));
+    caixa = juntar(caixa, caixaSolida(x0, p.wall + q, p.wall + q, p.d - p.wall - q, 0, p.floor));
+    caixa = juntar(caixa, caixaSolida(p.w - p.wall - q, x1, p.wall + q, p.d - p.wall - q, 0, p.floor));
+    const yw = p.d - p.wall + 0.3, zt = L.zApoio;
+    caixa = juntar(caixa, prismaX(x0, x1, [[yw, zt - T.apoioL - 0.3], [yw, zt], [L.yE, zt]]));   // 45° por baixo: sem suporte
+    // chapa deitada (pra imprimir): x = largura, y = comprimento na inclinação
+    let chapa = caixaSolida(0, L.Wp, 0, L.Lp, 0, T.esp);
+    L.centros.forEach(c => {
+      const cx = c - L.xf;
+      [[cx - L.meioVao - T.canL, cx - L.meioVao], [cx + L.meioVao, cx + L.meioVao + T.canL]].forEach(([a, b]) => {
+        chapa = juntar(chapa, caixaSolida(a, b, T.recuoCan, L.Lp - T.recuoCan, T.esp - 0.01, T.esp + T.canH));
+      });
+    });
+    // a mesma chapa no lugar (inclinada), pra ver no 3D
+    const noLugar = { V: chapa.V.map(([x, y, z]) => [x + L.xf, L.yf + y * L.ca - z * L.sa, p.floor + y * L.sa + z * L.ca]), T: chapa.T };
+    const m = juntar(caixa, noLugar);
+    m.partes = [{ nome: 'Caixa', mesh: caixa }, { nome: 'Chapa', mesh: chapa }];
     return m;
   }
   function caixaSolida(x0, x1, y0, y1, z0, z1) {
@@ -656,6 +717,21 @@
     const tampa = Math.min(18, lp * 0.16), corpo = lp - tampa;
     const vidro = new TH.MeshLambertMaterial({ color: curto ? 0xe0303a : 0xdfe9ec, transparent: true, opacity: curto ? 0.7 : 0.35, depthWrite: false });
     const matTampa = new TH.MeshLambertMaterial({ color: curto ? 0x8a1010 : 0x1d1d1d });
+    if (L.chapa) { // caixa + chapa: pote deitado nas 2 canaletas
+      const ry = L.R - 0.5, tp = Math.min(18, L.lp * 0.16), cp = L.lp - tp;
+      L.centros.forEach((uc, k) => {
+        const pote = new TH.Group();
+        const v = new TH.Mesh(new TH.CylinderGeometry(ry, ry, cp, 32), vidro); v.position.y = cp / 2; v.renderOrder = 5;
+        const hT = cp * 0.78, t = new TH.Mesh(new TH.CylinderGeometry(ry - 1.2, ry - 1.2, hT, 28), new TH.MeshLambertMaterial({ color: curto ? 0xe0303a : CORES_TEMPERO[k % CORES_TEMPERO.length] }));
+        t.position.y = 1 + hT / 2;
+        const c = new TH.Mesh(new TH.CylinderGeometry(ry + 0.6, ry + 0.6, tp, 32), matTampa); c.position.y = cp + tp / 2;
+        pote.add(t, v, c);
+        pote.rotation.x = L.a;
+        pote.position.set(uc, L.yf + L.s0 * L.ca - L.hc * L.sa, p.floor + L.s0 * L.sa + L.hc * L.ca);
+        gr.add(pote);
+      });
+      return gr;
+    }
     for (let k = 0; k < L.n; k++) {
       const uc = p.wall + L.rib / 2 + L.pitch * (k + 0.5);
       // fundo do pote encostado na parede da frente; deitado no fundo do berço, inclinado a(°)
