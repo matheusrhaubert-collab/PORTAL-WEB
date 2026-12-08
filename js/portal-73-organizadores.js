@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612080035';
+  const VERSAO = '202612081920';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -154,7 +154,7 @@
   // projeto:módulo:nº) vira 3D dentro do GRUPO da própria gaveta — então abre e fecha junto com ela.
   // A cena é remontada a cada mudança do projeto: confere de tempos em tempos e recoloca.
   const K_PROJ = 'legno_org_projetos_v1', K_CFG = 'legno_org_cfg_v5';
-  const CFG_PADRAO = { folga: 0.6, parede: 1.68, fundo: 1.0, raio: 4, camada: 0.2 };
+  const CFG_PADRAO = { folga: 0.6, parede: 1.6, fundo: 1.0, raio: 4, camada: 0.2 };
   let carregandoCore = false;
   function garanteCore() {
     if (window.OrgCore) return true;
@@ -190,7 +190,7 @@
   function aplicarNoProjeto() {
     if (typeof THREE === 'undefined' || !garanteCore()) return;
     const lst = listarGavetas(); if (!lst) return;
-    const salvos = lerJSON(K_PROJ), cfg = Object.assign({}, CFG_PADRAO, lerJSON(K_CFG));
+    const salvos = lerJSON(K_PROJ), cfg = Object.assign({}, CFG_PADRAO, lerJSON(K_CFG), { parede: 1.6 });   // parede fixa 1,6 (08/12)
     lst.forEach((g) => {
       const est = salvos[g.chave], grp = g.group;
       const sig = est ? (est.quando || '') + '|' + (est.blocos || []).length + '|' + [g.ori.x, g.ori.y, g.ori.zFrente].map((v) => Math.round(v * 1000)).join(',') : '';

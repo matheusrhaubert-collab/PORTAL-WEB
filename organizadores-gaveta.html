@@ -133,7 +133,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
         <button class="pri" id="b3mf">Baixar 3MF (todos)</button>
         <button id="b3mfSel" disabled>3MF do selecionado</button>
       </div>
-      <p class="hint">Arraste o .3mf para o Bambu Studio → Arrange (A) → Slice → Print. O Bambu mostra o tempo e o peso reais: use para calibrar abaixo.</p>
+      <p class="hint">Arraste o .3mf para o Bambu Studio → Arrange (A) → Slice → Print. O Bambu mostra o tempo e o peso reais: use para calibrar abaixo. Toda peça já sai com <b>orelhas</b> (discos de 0,3 mm) nos 4 cantos da base pra não empenar — tire com a mão depois.</p>
       <details>
         <summary>Parâmetros de impressão e custo</summary>
         <div class="row" style="margin-top:8px" id="cfgBox"></div>
@@ -142,13 +142,13 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612081908"></script>
+<script src="js/organizadores-core.js?v=202612081959"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const C = window.OrgCore;
-const CFG_DEF = { folga: 0.6, parede: 1.68, fundo: 1.0, raio: 4, camada: 0.2,
+const CFG_DEF = { folga: 0.6, parede: 1.6, fundo: 1.0, raio: 4, camada: 0.2,
   densidade: 1.24, fluxo: 14.7, preparo_min: 6.5, troca_camada_s: 1.5, preco_kg: 20, preco_hora: 1.5, margem: 100, chapa_m2: 9 };
 const CFG_LBL = { folga: 'Folga por bloco (mm)', parede: 'Parede (mm)', fundo: 'Fundo (mm)', raio: 'Raio canto (mm)',
   camada: 'Camada (mm)', densidade: 'Densidade (g/cm³)', fluxo: 'Fluxo médio (mm³/s)', preparo_min: 'Preparo (min)',
@@ -156,6 +156,8 @@ const CFG_LBL = { folga: 'Folga por bloco (mm)', parede: 'Parede (mm)', fundo: '
 const MAX = 250, MIN = 30, MIN_G = 30, HMIN = 15;
 let cfg = { ...CFG_DEF };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('legno_org_cfg_v5') || '{}')); } catch (e) {}
+// PAREDE FIXA (08/12, Matt: "deixa o padrão desenhado no programa e não muda mais"): 1,6 mm = 4 linhas de 0,4 em toda caixa
+const PAREDE_FIXA = 1.6; cfg.parede = PAREDE_FIXA;
 const fU = () => (document.getElementById('unid') && document.getElementById('unid').value === 'pol') ? 25.4 : 1;
 const G = () => ({ W: (+document.getElementById('gW').value || 300 / fU()) * fU(), D: (+document.getElementById('gD').value || 400 / fU()) * fU(), H: (+document.getElementById('gH').value || 70 / fU()) * fU() });
 const hPadrao = () => Math.min(Math.max(Math.round(+document.getElementById('hAll').value || (G().H - 10)), HMIN), Math.min(MAX, G().H));
@@ -182,7 +184,7 @@ const EPS = 0.01;
 // TEMPEROS: profundidade mínima = pegada do pote deitado (comprimento·cos + diâmetro·sen) + paredes + 5 mm de margem
 const MARGEM_TEMP = 5;
 function minProfTemp(b) {
-  const a = Math.min(60, Math.max(3, b.anguloT || 10)) * Math.PI / 180, dp = (b.diamPote || 45) + 2, lp = b.compPote || 110;
+  const a = Math.min(60, Math.max(3, b.anguloT || 12)) * Math.PI / 180, dp = (b.diamPote || 45) + 2, lp = b.compPote || 110;
   return Math.ceil(lp * Math.cos(a) + dp * Math.sin(a) + 2 * cfg.parede + MARGEM_TEMP + cfg.folga);
 }
 function corrigeTemp(i) {
@@ -327,7 +329,7 @@ $('tipos').onclick = e => {
   render();
 };
 drawTipos();
-$('cfgBox').innerHTML = Object.keys(CFG_LBL).map(k => `<label>${CFG_LBL[k]}<input data-c="${k}" type="number" step="any" value="${cfg[k]}"></label>`).join('');
+$('cfgBox').innerHTML = Object.keys(CFG_LBL).map(k => k === 'parede' ? `<label>${CFG_LBL[k]}<input type="number" value="${PAREDE_FIXA}" disabled title="Padrão fixo: 1,6 mm (4 linhas)"></label>` : `<label>${CFG_LBL[k]}<input data-c="${k}" type="number" step="any" value="${cfg[k]}"></label>`).join('');
 $('cfgBox').oninput = e => { const k = e.target.dataset.c; if (!k) return; cfg[k] = +e.target.value; try { localStorage.setItem('legno_org_cfg_v5', JSON.stringify(cfg)); } catch (err) {} render(); };
 
 // ---------- painel do bloco selecionado ----------
@@ -355,13 +357,13 @@ function painelTemp(b) {
   const fe = b.acab || (b.fechado ? 'fechado' : 'guias'), o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
   return `<h2 style="margin-top:14px">Temperos inclinados</h2>
     <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('guias', 'Peça única com guias inclinadas')}${o('chapa', 'Caixa + chapa com canaletas (mais leve)')}${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
-    ${fe === 'guias' ? `<p class="hint">Peça única: parede de 2 mm, fundo inteiro de 2 mm e cantos arredondados. Cada pote apoia em <b>2 guias</b> que começam com 6 mm na frente e sobem até ${fmt(L.h1 || 0)} mm no fundo — é a guia que inclina o pote. Já sai com <b>orelhas</b> de 0,3 mm nos 4 cantos pra não empenar (tire com a mão depois).</p>` : ''}
+    ${fe === 'guias' ? `<p class="hint">Peça única: parede de 1,6 mm, fundo inteiro de 2 mm e cantos arredondados. Cada pote apoia em <b>2 guias</b> que começam com 6 mm na frente e sobem até ${fmt(L.h1 || 0)} mm no fundo — é a guia que inclina o pote. </p>` : ''}
     ${fe === 'chapa' ? `<p class="hint">2 peças: a caixa (chão em quadro de 6 mm com 1 camada fina de 0,2 mm no meio + linha de apoio de 2 mm na parede do fundo, a ${fmt(L.zApoio || 0)} mm do chão) e uma chapa de 1,6 mm de ${fmt(L.Wp || 0)} × ${fmt(L.Lp || 0)} mm que imprime <b>deitada</b> e entra inclinada: a frente no quadro, o fundo na linha. Cada pote apoia em <b>2 canaletas</b> de 6 mm e fica 1 mm acima da chapa. O 3MF já vem com as duas peças.</p>` : ''}
     ${fe === 'encaixe' ? '<p class="hint">A caixa sai aberta, com trilhos nas paredes. Os suportes com os berços imprimem <b>deitados e separados</b> (3 mm, poucas camadas) e encaixam em pé nos trilhos. O 3MF já vem com a caixa e os suportes deitados.</p>' : ''}
     ${fe === 'fechado' ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
     <div class="presets">${POTES.map(([dd, cc]) => `<button data-pote="${dd}x${cc}" class="${(b.diamPote || 45) === dd && (b.compPote || 110) === cc ? 'pri' : ''}">${dd} × ${cc}</button>`).join('')}</div>
     <p class="hint" style="margin-top:4px">Tamanhos padrão de pote: diâmetro × altura (mm).</p>
-    <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 10)}</div>
+    <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 12)}</div>
     <p class="hint">${L.chapa ? `${L.n} pote(s) lado a lado.` : `${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente.`} Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
 }
 function painelDiv(b) {
@@ -661,6 +663,8 @@ function baixar(items, nome) {
     if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh }));
     else pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`, mesh: it.mesh });
   });
+  // orelhas anti-empenamento em toda peça (08/12)
+  if (C.comOrelhas) pecas.forEach(pc => { pc.mesh = C.comOrelhas(pc.mesh); });
   const objs = pecas.map(pc => {
     const xs = pc.mesh.V.map(v => v[0]), ys = pc.mesh.V.map(v => v[1]);
     const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);

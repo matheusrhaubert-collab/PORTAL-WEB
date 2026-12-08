@@ -369,7 +369,7 @@
     return m;
   }
   function layoutTemp(p) {
-    const a = Math.min(60, Math.max(3, p.anguloT || 10)) * Math.PI / 180;
+    const a = Math.min(60, Math.max(3, p.anguloT || 12)) * Math.PI / 180;
     const r = Math.max(5, (p.diamPote || 45) / 2 + 1);           // +1 mm de folga no raio
     const rib = 3, Wi = p.w - 2 * p.wall, Di = p.d - 2 * p.wall;
     const n = Math.max(0, Math.floor((Wi - rib) / (2 * r + rib)));
@@ -388,11 +388,11 @@
   // inclinadas: começa baixo e na outra ponta fica alto pra deixar o pote inclinado... já deixa aquela
   // margem configurada pra não empenar"). Caixa com parede/fundo próprios (não os da tela), cantos
   // arredondados, 2 guias por pote com o topo em rampa, e orelhas nos 4 cantos (anti-empenamento).
-  const TGU = { wall: 2, floor: 2, raio: 5, guiaE: 2.4, folgaGuia: 2, h0: 6, sag: 5, folgaPote: 2, orelhaR: 9, orelhaH: 0.3 };
+  const TGU = { wall: 1.6, floor: 2, raio: 5, guiaE: 2.4, folgaGuia: 2, h0: 6, sag: 5, folgaPote: 2, orelhaR: 9, orelhaH: 0.3 };
   function pGuias(p) { return Object.assign({}, p, { wall: TGU.wall, floor: TGU.floor, radius: Math.max(p.radius || 0, TGU.raio) }); }
   function layoutGuiasT(p0, base) {
     const p = pGuias(p0), T = TGU;
-    const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
+    const a = Math.min(30, Math.max(0, p.anguloT ?? 12)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
     const R = (p.diamPote || 45) / 2, lp = p.compPote || 110;
     const meioVao = Math.sqrt(Math.max(0, R * R - (R - T.sag) ** 2));   // pote encosta na quina de dentro das guias
     const Wi = p.w - 2 * p.wall, n = Math.max(0, Math.floor((Wi - 2) / (2 * R + T.folgaPote)));
@@ -423,6 +423,15 @@
     for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; T.push([i, j, seg + j], [i, seg + j, seg + i]); }
     const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]); return m;
   }
+  // ORELHAS anti-empenamento (08/12, Matt: "coloca aquelas bolas na base pra não empenar"): 4 discos de
+  // Ø18 × 0,3 mm nos cantos da base de QUALQUER peça, só no 3MF (no 3D da gaveta não aparecem). Saem com a mão.
+  function comOrelhas(mesh) {
+    const xs = mesh.V.map(v => v[0]), ys = mesh.V.map(v => v[1]), zs = mesh.V.map(v => v[2]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), z0 = Math.min(...zs);
+    let m = mesh;
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, TGU.orelhaR, z0, z0 + TGU.orelhaH)); });
+    return m;
+  }
   function meshTemperosGuias(p0, L) {
     const p = pGuias(p0), T = TGU;
     let m = meshAberto(p);
@@ -433,10 +442,7 @@
         m = juntar(m, prismaXq(x0, x1, [[L.yf, z0], [L.yb, z0], [L.yb, zb], [L.yf, zf]]));
       });
     });
-    // orelhas anti-empenamento nos 4 cantos (0,3 mm; saem com a mão depois)
-    [[0, 0], [p.w, 0], [p.w, p.d], [0, p.d]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, T.orelhaR, 0, T.orelhaH)); });
-    m.orelhas = true;
-    return m;
+    return m;   // orelhas: entram no 3MF (comOrelhas), em toda peça
   }
   // CAIXA + CHAPA COM CANALETAS (07/12, Matt: "faz em 2 etapas: um box normal com uma linha de apoio
   // e uma chapa fina com canaletas pra cima"): a caixa tem o chão só em QUADRO (moldura) e uma linha
@@ -444,7 +450,7 @@
   // quadro, o fundo na linha. Cada pote apoia em 2 canaletas (não dança) e fica 1 mm acima da chapa.
   const TCH = { pele: 0.2, esp: 1.6, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3, triH: 4, triB: 3 };
   function layoutChapaT(p, base) {
-    const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
+    const a = Math.min(30, Math.max(0, p.anguloT ?? 12)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
     const R = (p.diamPote || 45) / 2, lp = p.compPote || 110, T = TCH;
     const meioVao = Math.sqrt(Math.max(0, R * R - (R - (T.canH - 1)) ** 2));   // pote 1 mm acima da chapa
     const xf = p.wall + T.folga, Wp = p.w - 2 * p.wall - 2 * T.folga;
@@ -840,6 +846,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
