@@ -159,19 +159,36 @@
         const a = b.getAttribute('data-pgq');
         if (a === 'unlink') { if (!confirm('OK?')) return; await call({ action: 'unlink_customer', account_id: c.acc.id }); }
         else if (a === 'pick') {
-          const q = prompt({ pt: 'Buscar cliente no QuickBooks (parte do nome):', es: 'Buscar cliente en QuickBooks (parte del nombre):' }[lang()] || 'Search QuickBooks customer (part of the name):', c.acc.trade_name || c.acc.legal_name || '');
-          if (q === null) return;
-          const r = await call({ action: 'customers', q: q.trim() });
-          const lst = r.customers || [];
-          if (!lst.length) return alert({ pt: 'Nenhum cliente encontrado.', es: 'Ningún cliente encontrado.' }[lang()] || 'No customer found.');
+          // 08/12 (Matt: "não estou encontrando o customer... dropdown com todos"): lista TODOS
+          // os clientes do QuickBooks, com busca que filtra enquanto digita (nome, empresa, e-mail).
           document.getElementById('pg-qbc')?.remove();
           const ov = document.createElement('div'); ov.id = 'pg-qbc';
-          ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center';
-          ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(520px,94vw);max-height:80vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222"><h3 style="margin:0 0 10px;font-size:16px">QuickBooks</h3>'
-            + lst.map((x) => '<button type="button" data-pgqc="' + E(x.id) + '" style="display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#222;cursor:pointer"><b>' + E(x.name) + '</b>' + (x.company && x.company !== x.name ? ' <span style="color:#777">· ' + E(x.company) + '</span>' : '') + (x.email ? '<br><small style="color:#888">' + E(x.email) + '</small>' : '') + '</button>').join('')
-            + '<div style="text-align:right;margin-top:8px"><button type="button" data-pgqc="" style="color:#333;background:#fff;border:1px solid #ccc;border-radius:6px;padding:6px 12px">Cancel</button></div></div>';
+          ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px';
+          const LQ = { pt: ['Cliente no QuickBooks', 'Buscar por nome, empresa ou e-mail…', 'Carregando os clientes do QuickBooks…', 'Nenhum cliente com esse nome.', 'clientes', 'Cancelar'], es: ['Cliente en QuickBooks', 'Buscar por nombre, empresa o e-mail…', 'Cargando los clientes de QuickBooks…', 'Ningún cliente con ese nombre.', 'clientes', 'Cancelar'] }[lang()] || ['QuickBooks customer', 'Search by name, company or e-mail…', 'Loading QuickBooks customers…', 'No customer with that name.', 'customers', 'Cancel'];
+          ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(560px,94vw);max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+            + '<h3 style="margin:0 0 10px;font-size:16px">' + E(LQ[0]) + '</h3>'
+            + '<input type="search" id="pg-qbc-q" placeholder="' + E(LQ[1]) + '" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ccc;border-radius:8px;font-size:14px;margin-bottom:6px">'
+            + '<div id="pg-qbc-n" style="font-size:12px;color:#888;margin-bottom:6px">' + E(LQ[2]) + '</div>'
+            + '<div id="pg-qbc-l" style="overflow:auto;flex:1;min-height:120px"></div>'
+            + '<div style="text-align:right;margin-top:8px"><button type="button" data-pgqc="" style="color:#333;background:#fff;border:1px solid #ccc;border-radius:6px;padding:6px 12px">' + E(LQ[5]) + '</button></div></div>';
           document.body.appendChild(ov);
-          const cid = await new Promise((ok) => ov.addEventListener('click', (ev) => { const x = ev.target.closest('[data-pgqc]'); if (x) ok(x.getAttribute('data-pgqc')); }));
+          const inp = ov.querySelector('#pg-qbc-q'); inp.value = c.acc.trade_name || c.acc.legal_name || ''; inp.focus(); inp.select();
+          let todos = null;
+          const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+          const pinta = () => {
+            if (!todos) return;
+            const termo = sem(inp.value).trim().split(/\s+/).filter(Boolean);
+            const lst = todos.filter((x) => { const t = sem([x.name, x.company, x.email].join(' ')); return termo.every((w) => t.includes(w)); });
+            ov.querySelector('#pg-qbc-n').textContent = lst.length ? lst.length + ' / ' + todos.length + ' ' + LQ[4] : LQ[3] + ' (' + todos.length + ' ' + LQ[4] + ')';
+            ov.querySelector('#pg-qbc-l').innerHTML = lst.slice(0, 300).map((x) => '<button type="button" data-pgqc="' + E(x.id) + '" style="display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#222;cursor:pointer"><b>' + E(x.name) + '</b>' + (x.company && x.company !== x.name ? ' <span style="color:#777">· ' + E(x.company) + '</span>' : '') + (x.email ? '<br><small style="color:#888">' + E(x.email) + '</small>' : '') + '</button>').join('');
+          };
+          inp.addEventListener('input', pinta);
+          const cidP = new Promise((ok) => {
+            ov.addEventListener('click', (ev) => { const x = ev.target.closest('[data-pgqc]'); if (x) ok(x.getAttribute('data-pgqc')); });
+            inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const f = ov.querySelector('#pg-qbc-l [data-pgqc]'); if (f) ok(f.getAttribute('data-pgqc')); } if (ev.key === 'Escape') ok(''); });
+          });
+          call({ action: 'customers', q: '' }).then((r) => { todos = r.customers || []; pinta(); }, (err) => { ov.querySelector('#pg-qbc-n').textContent = (err && err.message) || String(err); });
+          const cid = await cidP;
           ov.remove();
           if (!cid) return;
           await call({ action: 'link_customer', account_id: c.acc.id, customer_id: cid });

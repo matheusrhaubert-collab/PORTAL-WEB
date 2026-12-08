@@ -239,6 +239,39 @@ async function pbOpen() {
   }, setMsg));
 }
 
+// TRAVA DA TELA NO IMPORTAR (08/12, Matt: "pode demorar um pouco, coloca uma trava e
+// barra de carregamento... pra não perder nada"): véu por cima de tudo, barra por
+// etapa, bloqueia teclado e avisa se tentar fechar/recarregar a página.
+const pbVeuTxt = { pt: ['Importando pedido PROMOB', 'Não feche nem recarregue a página.'], en: ['Importing PROMOB order', 'Do not close or reload the page.'], es: ['Importando pedido PROMOB', 'No cierre ni recargue la página.'] };
+const pbVeuState = { el: null };
+function pbVeuSair(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+function pbVeuTecla(e) { e.preventDefault(); e.stopPropagation(); }
+function pbVeu(pct, msg) {
+  const lg = (typeof cxLang === 'function' ? cxLang() : 'en'); const T = pbVeuTxt[lg] || pbVeuTxt.en;
+  if (pct == null) { // fecha
+    if (pbVeuState.el) { pbVeuState.el.remove(); pbVeuState.el = null; }
+    window.removeEventListener('beforeunload', pbVeuSair); window.removeEventListener('keydown', pbVeuTecla, true);
+    return;
+  }
+  if (!pbVeuState.el) {
+    const v = document.createElement('div');
+    v.id = 'pb-veu';
+    v.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(20,18,16,.55);display:flex;align-items:center;justify-content:center;cursor:wait';
+    v.innerHTML = '<div style="background:#fff;border-radius:12px;padding:22px 26px;width:min(440px,90vw);box-shadow:0 10px 40px rgba(0,0,0,.3);font-family:inherit">'
+      + '<div style="font-weight:700;font-size:17px;margin-bottom:4px">' + pbEsc(T[0]) + '</div>'
+      + '<div style="font-size:12.5px;color:#a33;margin-bottom:14px">' + pbEsc(T[1]) + '</div>'
+      + '<div style="height:10px;background:#eee;border-radius:6px;overflow:hidden"><div class="pbv-bar" style="height:100%;width:0;background:#7a5a3a;transition:width .3s"></div></div>'
+      + '<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:13px;color:#555"><span class="pbv-msg"></span><span class="pbv-pct"></span></div></div>';
+    ['pointerdown', 'click', 'wheel', 'contextmenu'].forEach((t) => v.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); }, true));
+    document.body.appendChild(v); pbVeuState.el = v;
+    window.addEventListener('beforeunload', pbVeuSair); window.addEventListener('keydown', pbVeuTecla, true);
+  }
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  pbVeuState.el.querySelector('.pbv-bar').style.width = p + '%';
+  pbVeuState.el.querySelector('.pbv-pct').textContent = p + '%';
+  if (msg) pbVeuState.el.querySelector('.pbv-msg').textContent = msg;
+}
+
 async function pbRun(w, d, f, setMsg) {
   const adm = typeof cxAdmin === 'function' && cxAdmin();
   if (!d || !f.po || !f.addr) return setMsg(pbT('need'), true);
@@ -276,7 +309,7 @@ async function pbRun(w, d, f, setMsg) {
   w.querySelectorAll('button, input, select').forEach((el) => { el.disabled = true; });
   let orderId = null;
   try {
-    setMsg(pbT('s_order'));
+    setMsg(pbT('s_order')); pbVeu(5, pbT('s_order'));
     const agora = new Date().toISOString();
     const a = (typeof cxState !== 'undefined' && cxState.acc) || {};
     const pedido = {
@@ -296,7 +329,7 @@ async function pbRun(w, d, f, setMsg) {
       throw r1.error;
     }
     orderId = r1.data.id;
-    setMsg(pbT('s_items'));
+    setMsg(pbT('s_items')); pbVeu(15, pbT('s_items'));
     const linhas = d.itens.map((i, n) => ({
       order_id: orderId,
       module_name: i.desc.slice(0, 200),
@@ -309,22 +342,25 @@ async function pbRun(w, d, f, setMsg) {
     for (let i = 0; i < linhas.length; i += 200) {
       const r2 = await sb.from('order_items').insert(linhas.slice(i, i + 200));
       if (r2.error) throw r2.error;
+      pbVeu(15 + 65 * Math.min(1, (i + 200) / linhas.length), pbT('s_items'));
     }
     if (dono && dono.id !== currentUser.id) {
       const rd = await sb.from('orders').update({ client_user_id: dono.id, client_email: dono.email }).eq('id', orderId).select('id');
       if (rd.error) throw rd.error;
     }
     if (termos) await LegnoOrderTerms.record([orderId], termos);
-    setMsg(pbT('s_rel'));
+    setMsg(pbT('s_rel')); pbVeu(85, pbT('s_rel'));
     const upd = { status: 'approved', approved_at: agora };
     if (termos) Object.assign(upd, { terms_accepted_at: agora, terms_accepted_by: currentUser.id, terms_version: LegnoOrderTerms.version || null });
     try { if (typeof cxGeocode === 'function') { const g = await cxGeocode(f.addr); if (g) { upd.jobsite_lat = g.lat; upd.jobsite_lng = g.lng; upd.jobsite_geocoded_at = agora; } } } catch (e) { /* sem mapa */ }
     const r3 = await sb.from('orders').update(upd).eq('id', orderId).eq('status', 'submitted').select('id, factory_number');
     if (r3.error) throw r3.error;
     const fn = r3.data && r3.data[0] && Number(r3.data[0].factory_number) > 0 ? String(Number(r3.data[0].factory_number)).padStart(5, '0') : f.po;
+    pbVeu(100, pbT('s_rel')); pbVeu(null);
     delete w.dataset.busy; w.remove();
     alert(pbT('done', { n: fn }));
   } catch (e) {
+    pbVeu(null);
     // pedido criado mas sem itens = apaga (ainda está submitted, sem aceite)
     if (orderId) {
       try {
@@ -337,6 +373,7 @@ async function pbRun(w, d, f, setMsg) {
     setMsg((e && e.message) || String(e), true);
     return;
   } finally {
+    pbVeu(null);
     if (typeof cxState !== 'undefined') cxState.scope = null;
     if (typeof myOrdersLoaded !== 'undefined') myOrdersLoaded = false;
     if (!document.getElementById('pb-imp') && typeof mpLoad === 'function') mpLoad();

@@ -196,9 +196,20 @@ Deno.serve(async (req: Request) => {
       if (!c0 || !c0.refresh_token || !c0.realm_id) return json(409, { error: "QuickBooks não está conectado.", code: "not_connected" });
       if (acao === "customers") {
         const q = String((body && body.q) || "").trim();
-        const where = q ? ` where DisplayName like '%${qboStr(q)}%'` : "";
-        const r = await qboQuery(c0, `select Id, DisplayName, CompanyName, PrimaryEmailAddr, Active from Customer${where} orderby DisplayName maxresults 50`);
-        let lista = r.Customer || [];
+        // 08/12 (Matt: "puxar dropdown com todos os customers"): sem busca = TODOS os clientes
+        // ativos, de 1000 em 1000 (até 10.000); a tela filtra enquanto digita.
+        let lista: any[] = [];
+        if (!q) {
+          for (let pos = 1; pos <= 10000; pos += 1000) {
+            const rp = await qboQuery(c0, `select Id, DisplayName, CompanyName, PrimaryEmailAddr, Active from Customer orderby DisplayName startposition ${pos} maxresults 1000`);
+            const pg = rp.Customer || [];
+            lista = lista.concat(pg);
+            if (pg.length < 1000) break;
+          }
+        } else {
+          const r = await qboQuery(c0, `select Id, DisplayName, CompanyName, PrimaryEmailAddr, Active from Customer where DisplayName like '%${qboStr(q)}%' orderby DisplayName maxresults 50`);
+          lista = r.Customer || [];
+        }
         if (q && !lista.length) { const r2 = await qboQuery(c0, `select Id, DisplayName, CompanyName, PrimaryEmailAddr, Active from Customer where CompanyName like '%${qboStr(q)}%' maxresults 50`); lista = r2.Customer || []; }
         return json(200, { customers: lista.map((x: any) => ({ id: String(x.Id), name: x.DisplayName, company: x.CompanyName || null, email: x.PrimaryEmailAddr ? x.PrimaryEmailAddr.Address : null })) });
       }
