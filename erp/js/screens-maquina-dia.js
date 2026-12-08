@@ -24,7 +24,8 @@
  * "Etiquetas", comparada com peças + retalhos gerados do plano).
  * Chapas antes do 1º arquivo conhecido (monitor instalado com o arquivo já aberto)
  * ficam com o próximo arquivo que aparecer, se não houve pulo no meio ("deduzido").
- * PENDENTE: qual arquivo está ABERTO quando há vários na pasta (hoje: o último que entrou).
+ * 07/12: evento 'plano_atual' (monitor .5) = arquivo ABERTO no PanelSaw; vale mais que 'plano'.
+ * Evento 'corte_manual' = corte digitado na máquina (painel próprio, fora dos totais).
  */
 const MAQD = {};
 MAQD.MAQ = 'seccionadora';
@@ -63,14 +64,16 @@ MAQD.load = async function (params) {
   const erp = LOTES.erp();
   const evs = await MAQD._todas(function () {
     return erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ)
-      .in('tipo', ['etiqueta', 'contador', 'plano', 'alarme']).gte('event_at', desde.toISOString())
+      .in('tipo', ['etiqueta', 'contador', 'plano', 'plano_atual', 'corte_manual', 'alarme']).gte('event_at', desde.toISOString())
       .order('event_at', { ascending: true }).order('id', { ascending: true });
   });
   // arquivo que já estava na máquina quando a janela começa
   const ant = await erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ).eq('tipo', 'plano')
     .lt('event_at', desde.toISOString()).order('event_at', { ascending: false }).limit(1);
+  const antAb = await erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ).eq('tipo', 'plano_atual')
+    .lt('event_at', desde.toISOString()).order('event_at', { ascending: false }).limit(1);
   const st = await erp.from('machine_status').select('*').eq('machine', MAQD.MAQ).maybeSingle();
-  const d = MAQD.calcula((ant.data || []).concat(evs));
+  const d = MAQD.calcula((ant.data || []).concat(antAb.data || []).sort(function (x, y) { return x.event_at < y.event_at ? -1 : 1; }).concat(evs));
   await MAQD.casaComPlano(d.chapas);
   MAQD.confirmaRetalhos(d.chapas);
   MAQD.resumos(d);
@@ -87,10 +90,18 @@ MAQD.load = async function (params) {
 // chapa foi: o 1º a -> b (subida de até 6) logo depois da volta (até 2 min).
 MAQD.calcula = function (evs) {
   let arq = null, arqEm = null, semArq = [], ciclo = null, espera = null, etqDesde = 0;
-  const chapas = [], etq = [], alarmes = [], navegacao = [];
+  const chapas = [], etq = [], alarmes = [], navegacao = [], manuais = [];
+  let viuAberto = false;
   evs.forEach(function (e) {
-    if (e.tipo === 'plano') {
+    // 07/12 (Matt: "o 35 certeza que não cortamos hoje"): 'plano_atual' = arquivo
+    // ABERTO no PanelSaw (LastImportFileName do SawConfig, monitor .5+). Vale mais
+    // que 'plano' (arquivo que só ENTROU na pasta CUTTING): depois do 1º
+    // 'plano_atual', o 'plano' não troca mais o arquivo.
+    if (e.tipo === 'corte_manual') { manuais.push({ t: e.event_at, det: e.detalhe || '' }); return; }
+    if (e.tipo === 'plano' && viuAberto) return;
+    if (e.tipo === 'plano' || e.tipo === 'plano_atual') {
       arq = MAQD.lerArquivo(e.detalhe); arqEm = e.event_at;
+      if (e.tipo === 'plano_atual') { arq.aberto = true; viuAberto = true; }
       semArq.forEach(function (c) { c.arq = arq; c.arqEm = arqEm; c.deduzido = true; });
       semArq = [];
       return;
@@ -130,10 +141,10 @@ MAQD.calcula = function (evs) {
   });
   // arquivo antigo (> 12 h antes da chapa): a máquina não avisou o arquivo novo
   // (monitor só vê arquivo que ENTRA na pasta CUTTING) -> não casa com plano nenhum
-  chapas.forEach(function (c) { c.arqVelho = !!(c.arq && c.arqEm && new Date(c.t) - new Date(c.arqEm) > 12 * 3600000); });
+  chapas.forEach(function (c) { c.arqVelho = !!(c.arq && !c.arq.aberto && c.arqEm && new Date(c.t) - new Date(c.arqEm) > 12 * 3600000); });
   const vistoAl = {};
   const alUnicos = alarmes.filter(function (a) { const k = a.t + '|' + a.txt; if (vistoAl[k]) return false; vistoAl[k] = true; return true; });
-  return { chapas: chapas, etq: etq, alarmes: alUnicos, navegacao: navegacao };
+  return { chapas: chapas, etq: etq, alarmes: alUnicos, navegacao: navegacao, manuais: manuais };
 };
 
 // número da chapa + arquivo → chapa do plano do ERP (tipo, peças, retalhos gerados)
@@ -147,7 +158,7 @@ MAQD.pecasPorLote = async function () {
   const erp = LOTES.erp();
   const evs = await MAQD._todas(function () {
     return erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ)
-      .in('tipo', ['etiqueta', 'contador', 'plano', 'alarme']).gte('event_at', desde.toISOString())
+      .in('tipo', ['etiqueta', 'contador', 'plano', 'plano_atual', 'corte_manual', 'alarme']).gte('event_at', desde.toISOString())
       .order('event_at', { ascending: true }).order('id', { ascending: true });
   });
   const d = MAQD.calcula(evs);
@@ -277,11 +288,18 @@ MAQD.casaComPlano = async function (chapas) {
     if (!pl) return;
     const mat = pl.porMat[MAQD.norm(c.arq.material)];
     const r = mat && MAQD._casaChapa(c, mat.n);
+    // chapa de 1–2 etiquetas: qualquer contagem "bate" (reimpressão vira pilha falsa)
+    if (r && r.k > 1 && ((r.s._pieces || []).length + (r.s.offcuts_json || []).length) <= 2) { r.k = 1; r.porEtq = false; }
     // 03/12: só confia no arquivo informado se as ETIQUETAS baterem. A máquina
     // avisa o arquivo que ENTROU na pasta CUTTING, não o que está aberto (em
     // 03/12 entraram White Classic + Stone Grey do L0031 juntos e o operador
     // cortou o Stone Grey; de manhã cortou o Natural Carini com o Honey informado).
-    if (r && r.porEtq) MAQD._aplica(c, pl, mat, r);
+    if (r && r.porEtq) { MAQD._aplica(c, pl, mat, r); return; }
+    // arquivo ABERTO na máquina (plano_atual): é ele, mesmo sem a etiqueta bater
+    // (reimpressão, retalho de 1 peça). Chapa = a+1, senão o número que a máquina deu.
+    if (!c.arq.aberto || !mat) return;
+    let ra = r || (c.a != null && mat.n[c.a + 1] ? { n: c.a + 1, k: 1, s: mat.n[c.a + 1], porEtq: false } : null);
+    if (ra) MAQD._aplica(c, pl, mat, ra);
   });
   // 2) a máquina não informou o arquivo (02/12: arquivo não passou pela pasta
   //    CUTTING): procura nos planos salvos ATÉ a hora da passada (últimos 4 dias;
@@ -422,6 +440,10 @@ MAQD.render = function (params, x) {
   const tabAl = alarmes.length ? '<table class="erp-table mqd-t"><tbody>' + alarmes.map(function (a) {
     return '<tr><td style="width:70px">' + hora(a.t) + '</td><td>' + UI.esc(a.txt) + '</td></tr>';
   }).join('') + '</tbody></table>' : '';
+  const manuais = MAQD._manuaisDoDia(d.manuais || [], x.dia);
+  const tabMan = manuais.length ? '<div class="mqd-scroll"><table class="erp-table mqd-t"><thead><tr><th>Hora</th><th class="mqd-r">Peça (mm)</th><th class="mqd-r">Espessura</th><th class="mqd-r">Qtd</th><th>Cortes (mm)</th><th class="mqd-r" title="Vezes seguidas que o operador salvou o mesmo corte">Vezes</th></tr></thead><tbody>' + manuais.map(function (m) {
+    return '<tr><td>' + hora(m.t) + '</td><td class="mqd-r">' + UI.esc(m.chapa) + '</td><td class="mqd-r">' + UI.esc(m.esp) + '</td><td class="mqd-r">' + UI.esc(m.qtd) + '</td><td>' + UI.esc(m.cortes) + '</td><td class="mqd-r">' + m.vezes + '</td></tr>';
+  }).join('') + '</tbody></table></div>' : '';
   return MAQD._css() +
     UI.head('Máquina · dia a dia',
       'Seccionadora — o que foi cortado em cada dia, lido do monitor da máquina. Chapa inteira × retalho e peças vêm do plano de corte do ERP, pelo número da chapa no arquivo da máquina. ' + online, nav) +
@@ -429,9 +451,25 @@ MAQD.render = function (params, x) {
     UI.panel('Chapas por hora', MAQD._grafHoras(r)) +
     UI.panel('Histórico (últimos ' + MAQD.DIAS + ' dias)', MAQD._historico(x)) +
     UI.panel('Chapas cortadas no dia (' + r.chapas.length + ')', tabela) +
+    (tabMan ? UI.panel('Cortes manuais no dia (' + manuais.length + ')', '<p class="erp-muted erp-small" style="margin:0 0 8px">Cortes digitados direto na máquina (tela de corte manual do PanelSaw), fora do plano de corte. Não entram em chapas, peças nem etiquetas acima.</p>' + tabMan) : '') +
     (tabAl ? UI.panel('Alarmes do dia (' + alarmes.length + ')', tabAl) : '') +
     '<p class="erp-muted erp-small">O monitor da máquina foi instalado em 01/12/2026 — antes disso não há histórico (e no próprio dia 01/12 as primeiras chapas da manhã ficaram de fora). ' +
     '"Não achei no plano" = o arquivo da máquina não bateu com um plano salvo no ERP (lote, versão ou material).</p>';
+};
+
+// cortes manuais (evento 'corte_manual' do monitor: Temp\\EditBoard.xml / SimpleCut):
+// "EditBoard.xml | chapa 765 x 2750 | esp 20 | qtd 1 | material  | cortes 60,60,150"
+// O mesmo corte salvo várias vezes seguidas (até 10 min) vira uma linha só.
+MAQD._manuaisDoDia = function (lista, dia) {
+  const out = [];
+  lista.filter(function (m) { return MAQD.diaDe(m.t) === dia; }).forEach(function (m) {
+    const g = function (re) { const x = re.exec(m.det); return x ? x[1].trim() : ''; };
+    const it = { t: m.t, chapa: g(/chapa\s+([^|]+)/), esp: g(/esp\s+([^|]+)/), qtd: g(/qtd\s+([^|]+)/), cortes: g(/cortes\s+([^|]*)/), vezes: 1 };
+    const u = out[out.length - 1];
+    if (u && u.chapa === it.chapa && u.esp === it.esp && u.qtd === it.qtd && u.cortes === it.cortes && new Date(it.t) - new Date(u.tf || u.t) <= 600000) { u.vezes++; u.tf = it.t; return; }
+    out.push(it);
+  });
+  return out.reverse();
 };
 
 MAQD._etqCel = function (c) {

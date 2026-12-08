@@ -2,7 +2,7 @@
 # So LE (arquivos, processos, registro de impressao). Nao mexe na maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-07.3 ncstudio-d'
+$VERSAO = '2026-12-07.4 ncstudio-e'
 $ErrorActionPreference = 'SilentlyContinue'
 trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
@@ -185,7 +185,8 @@ function Detetive($pastas) {
     foreach ($f in $arqs) {
       if ($vistos[$f.FullName]) { continue }; $vistos[$f.FullName] = 1
       $ext = $f.Extension.ToLower()
-      if ($f.FullName -match $PESSOAL) { continue }
+      # .ban passa (a pasta de .ban da furadeira e D:\Nc65\Desktop\porta); o resto do Desktop/WeChat nao
+      if ($f.FullName -match $PESSOAL -and $ext -ne '.ban') { continue }
       if ($f.FullName -match $IGNORA_RUIDO -or $f.FullName -match '(?i)\\AppData\\Local\\(Google|Microsoft|Packages|Mozilla)|\\(Temp|INetCache|Cache)\\') { continue }
       $mud = $f.LastWriteTime; if ($f.CreationTime -gt $mud) { $mud = $f.CreationTime }
       if ($mud -gt $de -and $mud -le $agora) {
@@ -386,7 +387,7 @@ function InvestigaNc {
   $nDb = 0
   foreach ($raiz in $PASTAS_NC) {
     if (-not (Test-Path $raiz) -or $nDb -ge 8) { continue }
-    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '(?i)^\.(db|sqlite|sqlite3|db3|mdb|accdb|sdb)$' -and $_.Length -gt 0 -and $_.Length -le 512KB -and $_.FullName -notmatch $IGNORA_RUIDO -and $_.FullName -notmatch $PESSOAL -and $_.FullName -match '(?i)Weihong|NcStudio|Naiky|Machine|Ncfiles' } | Select-Object -First 8)) {
+    foreach ($f in @(Get-ChildItem $raiz -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '(?i)^\.(db|sqlite|sqlite3|db3|mdb|accdb|sdb)$' -and $_.Length -gt 0 -and $_.Length -le 512KB -and $_.FullName -notmatch $IGNORA_RUIDO -and $_.FullName -notmatch $PESSOAL -and $_.FullName -match '(?i)Weihong|NcStudio|Naiky|Machine|Ncfiles|NcCloud\\TIMELINE' } | Select-Object -First 8)) {
       if ($nDb -ge 8) { break }
       $k = 'db_' + $f.FullName
       $sig = [string]$f.Length + '@' + $f.LastWriteTime.ToString('o')
@@ -403,6 +404,28 @@ function InvestigaNc {
         }
         $mem[$k] = $sig; $nDb++
       } catch { Evento 'nc_db' ('erro|' + $f.FullName + '|' + $_) }
+    }
+  }
+  # 07/12 (.4): ncstudio.dyn (estado/contadores do NcStudio, ~60 KB) muda a cada 2-3 min
+  # com a maquina ligada. Copia no maximo a cada 15 min, so quando mudou.
+  $dyn = 'D:\Weihong\NcStudio\ActiveConfig\ncstudio.dyn'
+  $dynUlt = [datetime]::MinValue; if ($mem['dyn_em']) { try { $dynUlt = [datetime]::Parse($mem['dyn_em'], $inv) } catch {} }
+  if ((Test-Path $dyn) -and ((Agora) - $dynUlt).TotalMinutes -ge 15) {
+    $fd = Get-Item $dyn -Force
+    $sig = [string]$fd.Length + '@' + $fd.LastWriteTime.ToString('o')
+    if ($fd.Length -le 512KB -and $mem['dyn_sig'] -ne $sig) {
+      try {
+        $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+        $fs = [IO.File]::Open($dyn, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+        $buf = New-Object byte[] $fs.Length; [void]$fs.Read($buf, 0, $buf.Length); $fs.Close()
+        $b64 = [Convert]::ToBase64String($buf)
+        $tot = [int][Math]::Ceiling($b64.Length / 1300)
+        $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+        for ($i = 0; $i -lt $tot; $i++) {
+          Evento 'nc_db' ($id + '|' + ($i + 1) + '/' + $tot + '|' + $dyn + '|' + $b64.Substring($i * 1300, [Math]::Min(1300, $b64.Length - $i * 1300)))
+        }
+        $mem['dyn_sig'] = $sig; $mem['dyn_em'] = (Agora).ToString('o')
+      } catch { Evento 'nc_db' ('erro|' + $dyn + '|' + $_) }
     }
   }
   Etapa 'nc arvore'
