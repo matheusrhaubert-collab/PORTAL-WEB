@@ -163,7 +163,7 @@
           // os clientes do QuickBooks, com busca que filtra enquanto digita (nome, empresa, e-mail).
           document.getElementById('pg-qbc')?.remove();
           const ov = document.createElement('div'); ov.id = 'pg-qbc';
-          ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px';
+          ov.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px';
           const LQ = { pt: ['Cliente no QuickBooks', 'Buscar por nome, empresa ou e-mail…', 'Carregando os clientes do QuickBooks…', 'Nenhum cliente com esse nome.', 'clientes', 'Cancelar'], es: ['Cliente en QuickBooks', 'Buscar por nombre, empresa o e-mail…', 'Cargando los clientes de QuickBooks…', 'Ningún cliente con ese nombre.', 'clientes', 'Cancelar'] }[lang()] || ['QuickBooks customer', 'Search by name, company or e-mail…', 'Loading QuickBooks customers…', 'No customer with that name.', 'customers', 'Cancel'];
           ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(560px,94vw);max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
             + '<h3 style="margin:0 0 10px;font-size:16px">' + E(LQ[0]) + '</h3>'
