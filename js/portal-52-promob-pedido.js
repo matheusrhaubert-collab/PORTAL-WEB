@@ -39,7 +39,7 @@ const PB_TXT = {
     po: 'Nome do projeto / PO (vai na etiqueta) *', client: 'Cliente', room: 'Ambiente', addr: 'Endereço da obra *', store: 'Loja (dealer) *', store_pick: '— escolha a loja —',
     cat: 'Categoria', item: 'Item', qty: 'Qtd', price: 'Valor', note: 'O pedido PROMOB não abre visualizador: entram só os itens e o valor do XML. A lista de peças pro corte é ligada pela fábrica.',
     disc: 'Os descontos de pagamento (Zelle/wire e pagamento total) entram na hora de pagar, como nos outros pedidos.',
-    need: 'Escolha o XML e preencha o nome do projeto e o endereço da obra.', need_store: 'Escolha a loja do pedido.',
+    need: 'Escolha o XML e preencha o nome do projeto e o endereço da obra.', need_store: 'Escolha a loja do pedido.', no_owner: 'Essa loja não tem dono ativo: o pedido fica no seu login e o dealer não vai vê-lo. Continuar?',
     bad: 'Este arquivo não parece um XML de pedido do PROMOB.', empty: 'O XML não tem itens com preço.',
     mismatch: 'A soma dos itens ({s}) não bate com o total do XML ({t}). Gere o XML de novo no PROMOB.',
     dup: 'Este projeto do PROMOB já foi importado antes (pedido {n}). Importar de novo cria um pedido DUPLICADO. Continuar mesmo assim?',
@@ -50,7 +50,7 @@ const PB_TXT = {
     po: 'Project name / PO (goes on the label) *', client: 'Client', room: 'Room', addr: 'Job site address *', store: 'Store (dealer) *', store_pick: '— pick the store —',
     cat: 'Category', item: 'Item', qty: 'Qty', price: 'Amount', note: 'A PROMOB order has no viewer: only the XML items and amount come in. The factory links the cutting parts list.',
     disc: 'Payment discounts (Zelle/wire and full payment) apply at payment, like any other order.',
-    need: 'Choose the XML and fill in the project name and job site address.', need_store: 'Pick the store for this order.',
+    need: 'Choose the XML and fill in the project name and job site address.', need_store: 'Pick the store for this order.', no_owner: 'This store has no active owner: the order stays under your login and the dealer will not see it. Continue?',
     bad: 'This file does not look like a PROMOB order XML.', empty: 'The XML has no priced items.',
     mismatch: 'The items add up to {s}, but the XML total is {t}. Export the XML again from PROMOB.',
     dup: 'This PROMOB project was already imported (order {n}). Importing again creates a DUPLICATE order. Continue anyway?',
@@ -61,7 +61,7 @@ const PB_TXT = {
     po: 'Nombre del proyecto / PO (va en la etiqueta) *', client: 'Cliente', room: 'Ambiente', addr: 'Dirección de la obra *', store: 'Tienda (dealer) *', store_pick: '— elija la tienda —',
     cat: 'Categoría', item: 'Ítem', qty: 'Cant', price: 'Valor', note: 'El pedido PROMOB no abre visor: entran solo los ítems y el valor del XML. La fábrica vincula la lista de piezas de corte.',
     disc: 'Los descuentos de pago (Zelle/wire y pago total) se aplican al pagar, como en los demás pedidos.',
-    need: 'Elija el XML y complete el nombre del proyecto y la dirección de la obra.', need_store: 'Elija la tienda del pedido.',
+    need: 'Elija el XML y complete el nombre del proyecto y la dirección de la obra.', need_store: 'Elija la tienda del pedido.', no_owner: 'Esta tienda no tiene dueño activo: el pedido queda en su login y el dealer no lo verá. ¿Continuar?',
     bad: 'Este archivo no parece un XML de pedido de PROMOB.', empty: 'El XML no tiene ítems con precio.',
     mismatch: 'La suma de los ítems ({s}) no coincide con el total del XML ({t}). Genere el XML de nuevo en PROMOB.',
     dup: 'Este proyecto de PROMOB ya fue importado (pedido {n}). Importar de nuevo crea un pedido DUPLICADO. ¿Continuar?',
@@ -254,9 +254,22 @@ async function pbRun(w, d, f, setMsg) {
       }
     } catch (e) { /* sem a 352: o insert abaixo avisa */ }
   }
+  // admin importando pra uma loja: o pedido é do DONO da loja (senão o dealer não enxerga — caso Toledo 08/12)
+  let dono = null;
+  if (adm && f.store) {
+    try {
+      const rm = await sb.from('account_members').select('user_id').eq('account_id', f.store).eq('role', 'owner').eq('active', true).limit(1);
+      const uid = rm.data && rm.data[0] && rm.data[0].user_id;
+      if (uid) {
+        const rp = await sb.from('user_profiles').select('email').eq('user_id', uid).limit(1);
+        dono = { id: uid, email: (rp.data && rp.data[0] && rp.data[0].email) || null };
+      }
+    } catch (e) { /* segue como admin */ }
+    if (!dono && !confirm(pbT('no_owner'))) return;
+  }
   let termos = null;
   if (window.LegnoOrderTerms) {
-    termos = await LegnoOrderTerms.ask({ ref: f.po, owner: currentUser.id });
+    termos = await LegnoOrderTerms.ask({ ref: f.po, owner: dono ? dono.id : currentUser.id });
     if (!termos) return;
   }
   w.dataset.busy = '1';
@@ -296,6 +309,10 @@ async function pbRun(w, d, f, setMsg) {
     for (let i = 0; i < linhas.length; i += 200) {
       const r2 = await sb.from('order_items').insert(linhas.slice(i, i + 200));
       if (r2.error) throw r2.error;
+    }
+    if (dono && dono.id !== currentUser.id) {
+      const rd = await sb.from('orders').update({ client_user_id: dono.id, client_email: dono.email }).eq('id', orderId).select('id');
+      if (rd.error) throw rd.error;
     }
     if (termos) await LegnoOrderTerms.record([orderId], termos);
     setMsg(pbT('s_rel'));
