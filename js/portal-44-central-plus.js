@@ -4471,3 +4471,36 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   }, true);
   window.LegnoColeta = { abre };
 })();
+
+// DIAGNÓSTICO DA CENTRAL (08/12, caso Toledo no Edge): portal.html?diag=central
+// abre uma caixa com o estado da Central nova pro login (sem precisar do Console).
+(function () {
+  try { if (!/[?&]diag=central\b/.test(location.search)) return; } catch (e) { return; }
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99999;max-width:520px;max-height:60vh;overflow:auto;background:#111;color:#9f9;font:12px/1.4 monospace;padding:10px;border-radius:8px;white-space:pre-wrap;margin:0';
+  const erros = [];
+  window.addEventListener('error', (e) => erros.push(String(e.message || e.error)));
+  window.addEventListener('unhandledrejection', (e) => erros.push('promise: ' + String((e.reason && e.reason.message) || e.reason)));
+  const pinta = () => {
+    let d = {};
+    try {
+      const s = typeof cxState !== 'undefined' ? cxState : null;
+      d = {
+        user: typeof currentUser !== 'undefined' && currentUser ? currentUser.email : null,
+        role: typeof currentUserProfile !== 'undefined' && currentUserProfile ? currentUserProfile.role : null,
+        cx_existe: !!s, cx_on: typeof cxOn === 'function' ? cxOn() : null, cx_off: s ? !!s.off : null,
+        scope_err: s && s.scope ? s.scope.err || null : 'sem scope',
+        pedidos: s && s.scope ? s.scope.orders.length : null,
+        pastas: s && s.scope ? [...new Set(s.scope.orders.map((o) => o._folder || '(sem)'))] : null,
+        aba: s && s.net ? s.net.etapa : null,
+        promob: typeof pbState !== 'undefined' ? pbState.ok : 'sem portal-52',
+        mp_central: typeof mpState !== 'undefined' ? !!mpState.central : null,
+        storage: (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return 'ok'; } catch (e) { return 'BLOQUEADO: ' + e.message; } })(),
+        erros: erros.slice(-8)
+      };
+    } catch (e) { d = { falhou: String(e && e.message || e) }; }
+    box.textContent = 'DIAGNÓSTICO CENTRAL (tire um print)\n' + JSON.stringify(d, null, 1);
+    if (!box.parentNode && document.body) document.body.appendChild(box);
+  };
+  setInterval(pinta, 3000);
+})();
