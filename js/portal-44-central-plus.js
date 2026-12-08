@@ -222,7 +222,13 @@ async function cxLoadExtra() {
     }
     cxState.extra = extra; cxState.extraFor = chave;
   } catch (e) {
-    cxState.off = true; // sem a migration 306: este arquivo se desliga
+    // 08/12 (caso Toledo): antes QUALQUER erro aqui desligava a Central nova pro login
+    // (voltava a tela antiga, sem pastas de pedido nem Importar PROMOB). Agora só desliga
+    // quando falta a coluna da 306; outro erro fica no console e a Central segue.
+    const msg = (e && e.message) || String(e);
+    console.error('[Central] cxLoadExtra:', msg, e);
+    if (/room_name|column .* does not exist/i.test(msg)) cxState.off = true;
+    else { cxState.extra = extra; cxState.extraFor = chave; }
   }
   cxState.extraBusy = false;
   if (!cxState.off && typeof mpRender === 'function') mpRender();
