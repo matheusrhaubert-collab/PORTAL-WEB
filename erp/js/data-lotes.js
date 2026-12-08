@@ -807,6 +807,13 @@ LOTES.batch = async function (id) {
   batch._plans = (plans.data || []).filter(function (p) { return p.kind !== 'duplado'; });
   batch._dupPlans = (plans.data || []).filter(function (p) { return p.kind === 'duplado'; });
   batch._orderIds = (orders.data || []).map(function (r) { return r.order_id; });
+  /* EDIÇÃO MANUAL DE PEÇA (migration 396): histórico de quem mudou o quê.
+     Sem a 396 fica vazio, sem derrubar a tela. */
+  batch._edits = [];
+  try {
+    const ed = await erp.from('batch_piece_edits').select('*').eq('batch_id', id).order('edited_at', { ascending: false });
+    if (!ed.error) batch._edits = ed.data || [];
+  } catch (e) { /* sem a 396 */ }
 
   /* Os pedidos vêm de public — leitura, nunca cópia. */
   if (batch._orderIds.length) {

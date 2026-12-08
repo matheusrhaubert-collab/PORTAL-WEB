@@ -920,7 +920,24 @@ LOTES_UI.detail = function (params, d) {
     '.lp-etq:hover{background:#f2efe9}' +
     '.lp-bar{display:flex;gap:8px;align-items:center;margin:0 0 10px}' +
     '.lp-x{background:transparent;border:0;color:var(--muted);font-size:11.5px;padding:2px 6px}.lp-x:hover{color:var(--danger);background:transparent}' +
+    '.lp-edb{background:#fff;border:1px solid var(--border);border-radius:6px;color:var(--accent-dark);font-size:12px;padding:2px 9px;cursor:pointer}' +
+    '.lp-edb:hover{background:#f2efe9}.lp-edb.off{opacity:.45}' +
+    '.lp-edt{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:5px;background:#fff3d6;color:#7a4f1d;font-size:10.5px;cursor:pointer}' +
+    'table.lp-t tr.lp-edl td{background:#fffaf0!important;padding:3px 4px}' +
+    'table.lp-t tr.lp-edl input,table.lp-t tr.lp-edl select{width:100%;min-width:60px;height:26px;padding:0 6px;font-size:12px;border:1px solid #d9c9a8;border-radius:4px;background:#fff}' +
+    'table.lp-t tr.lp-edl input[type=checkbox]{width:auto;min-width:0;height:auto}' +
+    'table.lp-t tr.lp-ed2 td{background:#fffaf0!important;white-space:normal;padding:8px 12px;border-bottom:2px solid #e0c47a}' +
+    '.lp-ed2b{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.lp-ed2b label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}' +
+    '.lp-ed2b input{height:30px;padding:0 8px;border:1px solid #d9c9a8;border-radius:5px;font-size:13px}' +
+    '.lp-ed2b .lp-err{color:var(--danger);font-size:12px;flex-basis:100%}' +
   '</style>';
+  /* EDITAR NA LINHA (08/12, migration 396). Mapa de peças pra o editor e
+     histórico por peça (mais nova primeiro). */
+  LOTES_UI._lpPecas = {};
+  b._pieces.forEach(function (p) { LOTES_UI._lpPecas[p.id] = p; });
+  LOTES_UI._lpEdits = {};
+  (b._edits || []).forEach(function (e) { if (e.batch_piece_id) (LOTES_UI._lpEdits[e.batch_piece_id] = LOTES_UI._lpEdits[e.batch_piece_id] || []).push(e); });
+  LOTES_UI._lpTemPlano = hasPlan;
   const groupsHtml = (d.groups.length ? lpCss +
     '<div class="lp-bar"><button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpTodos(true)">Expandir tudo</button>' +
       '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpTodos(false)">Minimizar tudo</button>' +
@@ -935,7 +952,11 @@ LOTES_UI.detail = function (params, d) {
         const etq = atualPlano && r.id
           ? '<a class="lp-etq" target="_blank" href="#/planos/' + atualPlano.id + '/etiquetas?bp=' + r.id + '" title="Abre só a(s) etiqueta(s) desta linha pra imprimir">🏷 ' + (Number(r.quantity) > 1 ? r.quantity + '×' : 'imprimir') + '</a>'
           : '<span class="erp-xs erp-muted">—</span>';
-        return '<tr>' +
+        const eds = LOTES_UI._lpEdits[r.id] || [];
+        const edTag = eds.length ? '<span class="lp-edt" title="' + UI.esc(eds.map(function (e) {
+            return new Date(e.edited_at).toLocaleString('pt-BR') + ' · ' + e.editor_name + ' · ' + e.reason; }).join('\n')) +
+          '" onclick="LOTES_UI.lpHist(\'' + r.id + '\')">✎ editado' + (eds.length > 1 ? ' ' + eds.length + '×' : '') + '</span>' : '';
+        return '<tr data-bp="' + r.id + '">' +
           '<td>' + UI.esc(r.module_name || '—') + '</td>' +
           '<td class="mu">' + UI.esc(r.client_name || '') + '</td>' +
           '<td class="rf">' + UI.esc(r.reference || '—') + '</td>' +
@@ -951,7 +972,10 @@ LOTES_UI.detail = function (params, d) {
             : r.duplado_role === 'final' ? '<b style="color:#7a4f1d">1 1/2" final</b>'
             : r.source === 'manual'
             ? 'manual <button class="lp-x" title="Remover peça manual" onclick="LOTES_UI.removerPeca(\'' + r.id + '\')">✕</button>'
-            : (r.source === 'cutting_list' ? 'planilha' : 'módulo')) + '</td>' +
+            : (r.source === 'cutting_list' ? 'planilha' : 'módulo')) + edTag + '</td>' +
+          '<td>' + (r.id ? '<button type="button" class="lp-edb' + (hasPlan ? ' off' : '') + '" title="' +
+            (hasPlan ? 'Lote já tem plano de corte — apague o plano pra editar' : 'Editar esta linha') +
+            '" onclick="LOTES_UI.lpEdita(this,\'' + r.id + '\')">✎</button>' : '') + '</td>' +
         '</tr>';
       }).join('');
       return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
@@ -970,13 +994,13 @@ LOTES_UI.detail = function (params, d) {
         (semCor ? '<div class="erp-note" style="margin:10px 16px">Estas peças não têm cor definida no pedido, então não dá pra saber qual chapa usar. ' +
           'Confira o pedido de origem (cor por papel, <span class="erp-mono">selected_colors</span>) — ou acrescente a peça na mão com a cor certa.</div>' : '') +
         '<div class="lp-wrap"><table class="lp-t"><thead><tr class="lp-h">' +
-          [['Módulo'], ['Cliente'], ['Ref.'], ['Descrição'], ['Compr.', 1], ['Larg.', 1], ['Esp.', 1], ['Veio'], ['Fita'], ['Qtd', 1], ['Etiqueta', 0, 1], ['Origem']]
+          [['Módulo'], ['Cliente'], ['Ref.'], ['Descrição'], ['Compr.', 1], ['Larg.', 1], ['Esp.', 1], ['Veio'], ['Fita'], ['Qtd', 1], ['Etiqueta', 0, 1], ['Origem'], ['Editar', 0, 1]]
             .map(function (c, i) {
               return c[2] ? '<th>' + c[0] + '</th>'
                 : '<th class="' + (c[1] ? 'n ' : '') + 'so" title="Clique pra ordenar" onclick="LOTES_UI.lpSort(this,' + i + ',' + (c[1] ? 1 : 0) + ')">' + c[0] + '<i class="ar"></i></th>';
             }).join('') +
         '</tr><tr class="lp-f">' +
-          [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 11].map(function (i) {
+          [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 11, -1].map(function (i) {
             return '<th>' + (i < 0 ? '' : '<input type="search" placeholder="filtrar" data-c="' + i + '" oninput="LOTES_UI.lpFiltra(this)">') + '</th>';
           }).join('') +
         '</tr></thead><tbody>' + linhas + '</tbody></table></div>' +
@@ -2105,6 +2129,7 @@ LOTES_UI.lpToggle = function (el) {
 /* Ordenar pela coluna (clique no título; de novo inverte) e filtro por
    coluna (texto contido, sem diferenciar maiúscula; número aceita >300, <600). */
 LOTES_UI.lpSort = function (th, col, num) {
+  LOTES_UI.lpCancela();
   const tb = th.closest('table'), body = tb.tBodies[0];
   const dir = th.classList.contains('on') && th.dataset.dir === '1' ? -1 : 1;
   tb.querySelectorAll('tr.lp-h th').forEach(function (h) { h.classList.remove('on'); const a = h.querySelector('.ar'); if (a) a.textContent = ''; });
@@ -2120,6 +2145,7 @@ LOTES_UI.lpSort = function (th, col, num) {
   }).forEach(function (tr) { body.appendChild(tr); });
 };
 LOTES_UI.lpFiltra = function (inp) {
+  LOTES_UI.lpCancela();
   const tb = inp.closest('table');
   const fs = Array.prototype.slice.call(tb.querySelectorAll('tr.lp-f input')).filter(function (i) { return i.value.trim(); })
     .map(function (i) { return { c: Number(i.dataset.c), v: i.value.trim().toLowerCase() }; });
@@ -3301,3 +3327,161 @@ LOTES_UI._plCutAtualiza = async function (forca) {
   LOTES_UI._plCutBusy = false;
 };
 if (!LOTES_UI._plCutTimer) LOTES_UI._plCutTimer = setInterval(function () { LOTES_UI._plCutAtualiza(false); }, 2000);
+
+/* ============================================================================
+   EDITAR UMA LINHA DE PEÇA DO LOTE (08/12, migration 396)
+   Matt: "antes de gerar o plano de corte, um editar na linha pra mudar
+   qualquer informação; pra salvar tem que dar o nome e o motivo, e fica
+   gravado quem fez e que horas". A linha vira campos no lugar; embaixo dela
+   aparece Nome + Motivo + Salvar. Grava pela função erp.batch_piece_edit (muda
+   a linha e grava o histórico juntos; recusa se o lote já tem plano).
+   ============================================================================ */
+LOTES_UI.lpCancela = function () {
+  const tr = document.querySelector('table.lp-t tr.lp-edl');
+  if (!tr) return;
+  if (tr._orig != null) tr.innerHTML = tr._orig;
+  tr.classList.remove('lp-edl');
+  const t2 = document.querySelector('table.lp-t tr.lp-ed2');
+  if (t2) t2.remove();
+};
+
+LOTES_UI.lpEdita = async function (btn, id) {
+  if (LOTES_UI._lpTemPlano) {
+    LOTES_UI.toast('Este lote já tem plano de corte. Apague o plano antes de editar peça — senão a etiqueta e o corte ficam diferentes da lista.', true);
+    return;
+  }
+  const p = LOTES_UI._lpPecas && LOTES_UI._lpPecas[id];
+  if (!p) return;
+  LOTES_UI.lpCancela();
+  const tr = btn.closest('tr');
+  let colors = [];
+  try { colors = await LOTES.colors(); } catch (e) { /* segue sem lista */ }
+  const esc = UI.esc;
+  const inp = function (k, v, tipo, extra) {
+    return '<input data-k="' + k + '" type="' + (tipo || 'text') + '" value="' + esc(v == null ? '' : String(v)) + '"' + (extra || '') + '>';
+  };
+  const corOpts = '<option value="">— sem cor —</option>' + colors.map(function (c) {
+    return '<option value="' + c.id + '"' + (c.id === p.color_id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+  }).join('') + (p.color_id && !colors.some(function (c) { return c.id === p.color_id; })
+    ? '<option value="' + p.color_id + '" selected>' + esc(p.color_name || 'cor atual') + '</option>' : '');
+  const fita = Number(p.edge_banding) || 0;
+  tr._orig = tr.innerHTML;
+  tr.classList.add('lp-edl');
+  tr.innerHTML =
+    '<td>' + inp('module_name', p.module_name) + '</td>' +
+    '<td>' + inp('client_name', p.client_name) + '</td>' +
+    '<td>' + inp('reference', p.reference) + '</td>' +
+    '<td style="min-width:220px">' + inp('description', p.description) + '</td>' +
+    '<td>' + inp('comprimento_mm', p.comprimento_mm, 'number', ' min="1" step="0.5" style="text-align:right"') + '</td>' +
+    '<td>' + inp('largura_mm', p.largura_mm, 'number', ' min="1" step="0.5" style="text-align:right"') + '</td>' +
+    '<td>' + inp('espessura_mm', p.espessura_mm, 'number', ' min="1" step="0.1" style="text-align:right;min-width:56px"') + '</td>' +
+    '<td style="text-align:center"><input data-k="has_grain" type="checkbox"' + (p.has_grain ? ' checked' : '') + ' title="Tem veio (não gira na chapa)"></td>' +
+    '<td style="min-width:150px"><div style="display:flex;gap:4px"><select data-k="edge_banding">' +
+      '<option value="0"' + (fita === 0 ? ' selected' : '') + '>sem</option>' +
+      '<option value="2"' + (fita === 2 ? ' selected' : '') + '>2 lados</option>' +
+      '<option value="4"' + (fita === 4 ? ' selected' : '') + '>4 lados</option></select>' +
+      inp('edge_band_m', Number(p.edge_band_m) || 0, 'number', ' min="0" step="0.01" title="Fita em metros (peça vinda de módulo)" style="width:62px;min-width:0"') + '</div></td>' +
+    '<td>' + inp('quantity', p.quantity, 'number', ' min="1" step="1" style="text-align:right;min-width:50px"') + '</td>' +
+    '<td style="min-width:160px"><select data-k="color_id" title="Cor (chapa)">' + corOpts + '</select></td>' +
+    '<td class="mu" style="font-size:11px">editando</td>' +
+    '<td><button type="button" class="lp-x" title="Cancelar" onclick="LOTES_UI.lpCancela()">✕</button></td>';
+  // cor nova = espessura da cor (EGGER 19,5; plywood 18). Dá pra mudar depois.
+  const selCor = tr.querySelector('[data-k="color_id"]');
+  selCor.addEventListener('change', function () {
+    const c = colors.find(function (x) { return x.id === selCor.value; });
+    const e = tr.querySelector('[data-k="espessura_mm"]');
+    if (c && e) e.value = LOTES.espessuraDaCor(c, Number(e.value));
+  });
+  let nome = '';
+  try { nome = localStorage.getItem('erp_lote_editor_nome') || ''; } catch (e) { /* ok */ }
+  const t2 = document.createElement('tr');
+  t2.className = 'lp-ed2';
+  t2.innerHTML = '<td colspan="13"><div class="lp-ed2b">' +
+    '<label>Seu nome *<input type="text" class="lp-ed-nome" value="' + esc(nome) + '" style="width:180px"></label>' +
+    '<label style="flex:1;min-width:260px">Motivo da alteração *<input type="text" class="lp-ed-motivo" placeholder="ex.: medida errada no PROMOB, cliente pediu outra cor…"></label>' +
+    '<button type="button" class="erp-btn erp-btn-sm lp-ed-salvar">Salvar alteração</button>' +
+    '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpCancela()">Cancelar</button>' +
+    '<span class="erp-xs erp-muted" style="flex-basis:100%">Fica gravado: seu nome, o motivo, o login e a hora — e como a linha era antes. ' +
+      (p.source === 'manual' ? '' : 'Atenção: "Recarregar peças" refaz esta linha a partir do pedido e a edição se perde (o histórico fica).') + '</span>' +
+    '<span class="lp-err"></span>' +
+  '</div></td>';
+  tr.after(t2);
+  t2.querySelector('.lp-ed-salvar').addEventListener('click', function () { LOTES_UI.lpSalva(tr, t2, p, colors, this); });
+  t2.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') t2.querySelector('.lp-ed-salvar').click(); if (ev.key === 'Escape') LOTES_UI.lpCancela(); });
+  tr.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') LOTES_UI.lpCancela(); });
+  (nome ? t2.querySelector('.lp-ed-motivo') : t2.querySelector('.lp-ed-nome')).focus();
+};
+
+LOTES_UI.lpSalva = async function (tr, t2, p, colors, btn) {
+  const err = t2.querySelector('.lp-err');
+  const erro = function (m) { err.textContent = m; };
+  erro('');
+  const nome = (t2.querySelector('.lp-ed-nome').value || '').trim();
+  const motivo = (t2.querySelector('.lp-ed-motivo').value || '').trim();
+  if (nome.length < 2) { erro('Escreva o seu nome.'); t2.querySelector('.lp-ed-nome').focus(); return; }
+  if (motivo.length < 3) { erro('Escreva o motivo da alteração.'); t2.querySelector('.lp-ed-motivo').focus(); return; }
+  const v = function (k) { const el = tr.querySelector('[data-k="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value) : null; };
+  const num = function (k) { return Number(String(v(k) || '').replace(',', '.')); };
+  const novo = {
+    module_name: (v('module_name') || '').trim(),
+    client_name: (v('client_name') || '').trim(),
+    reference: (v('reference') || '').trim(),
+    description: (v('description') || '').trim(),
+    comprimento_mm: LOTES.mmCorte(num('comprimento_mm')),
+    largura_mm: LOTES.mmCorte(num('largura_mm')),
+    espessura_mm: num('espessura_mm'),
+    has_grain: !!v('has_grain'),
+    edge_banding: Number(v('edge_banding')) || 0,
+    edge_band_m: num('edge_band_m') || 0,
+    quantity: Math.round(num('quantity')),
+    color_id: v('color_id') || ''
+  };
+  if (!(novo.comprimento_mm > 0) || !(novo.largura_mm > 0) || !(novo.espessura_mm > 0)) { erro('Comprimento, largura e espessura têm que ser maiores que zero.'); return; }
+  if (!(novo.quantity >= 1)) { erro('Quantidade mínima é 1.'); return; }
+  if (novo.edge_band_m < 0) { erro('Fita em metros não pode ser negativa.'); return; }
+  const cor = colors.find(function (c) { return c.id === novo.color_id; });
+  novo.color_name = novo.color_id ? (cor ? cor.name : (p.color_name || '')) : '';
+  // manda só o que mudou
+  const igual = function (a, b) {
+    if (typeof b === 'number' || typeof a === 'number') return Number(a || 0) === Number(b || 0);
+    if (typeof b === 'boolean') return !!a === b;
+    return String(a == null ? '' : a) === String(b == null ? '' : b);
+  };
+  const mud = {};
+  Object.keys(novo).forEach(function (k) { if (!igual(p[k], novo[k])) mud[k] = novo[k]; });
+  if (!('color_id' in mud)) delete mud.color_name;   // nome da cor só acompanha troca de cor
+  if (!Object.keys(mud).length) { erro('Nada mudou na linha.'); return; }
+  LOTES_UI.busy(btn, true, 'Salvando…');
+  try {
+    const r = await LOTES.erp().rpc('batch_piece_edit', { p_piece: p.id, p_changes: mud, p_name: nome, p_reason: motivo });
+    if (r.error) throw r.error;
+    try { localStorage.setItem('erp_lote_editor_nome', nome); } catch (e) { /* ok */ }
+    APP.render();
+    setTimeout(function () { LOTES_UI.toast('Linha alterada e registrada (' + nome + ').'); }, 50);
+  } catch (e) {
+    console.error(e);
+    const m = (e && e.message) || '';
+    erro(/batch_piece_edit|function .* does not exist|could not find the function/i.test(m)
+      ? 'Falta rodar a migration 396 no Supabase (SQL Editor).'
+      : (m || LOTES.explainError(e)));
+    LOTES_UI.busy(btn, false);
+  }
+};
+
+/* Histórico da linha (clique no selo "✎ editado"). */
+LOTES_UI.lpHist = function (id) {
+  const eds = (LOTES_UI._lpEdits && LOTES_UI._lpEdits[id]) || [];
+  if (!eds.length) return;
+  const NOMES = { module_name: 'Módulo', client_name: 'Cliente', reference: 'Ref.', description: 'Descrição', comprimento_mm: 'Compr.',
+    largura_mm: 'Larg.', espessura_mm: 'Esp.', has_grain: 'Veio', edge_banding: 'Fita (lados)', edge_band_m: 'Fita (m)',
+    quantity: 'Qtd', color_id: 'Cor', color_name: 'Cor', module_number: 'Nº módulo', po_name: 'PO' };
+  const fmt = function (x) { return x == null || x === '' ? '—' : (x === true ? 'sim' : x === false ? 'não' : String(x)); };
+  const txt = eds.map(function (e) {
+    const linhas = (e.changed || []).filter(function (k) { return k !== 'color_id'; }).map(function (k) {
+      return '   ' + (NOMES[k] || k) + ': ' + fmt(e.before && e.before[k]) + ' → ' + fmt(e.after && e.after[k]);
+    });
+    return new Date(e.edited_at).toLocaleString('pt-BR') + ' — ' + e.editor_name + (e.edited_by_email ? ' (' + e.edited_by_email + ')' : '') +
+      '\nMotivo: ' + e.reason + '\n' + linhas.join('\n');
+  }).join('\n\n');
+  alert('Histórico de alterações desta linha\n\n' + txt);
+};
