@@ -922,6 +922,8 @@ LOTES_UI.detail = function (params, d) {
     '.lp-x{background:transparent;border:0;color:var(--muted);font-size:11.5px;padding:2px 6px}.lp-x:hover{color:var(--danger);background:transparent}' +
     '.lp-edb{background:#fff;border:1px solid var(--border);border-radius:6px;color:var(--accent-dark);font-size:12px;padding:2px 9px;cursor:pointer}' +
     '.lp-edb:hover{background:#f2efe9}.lp-edb.off{opacity:.45}' +
+    '.lp-edb.lp-del{color:var(--danger)}.lp-edb.lp-del:hover{background:#fdecea}' +
+    'table.lp-t tr.lp-dell td{background:#fdecea!important;text-decoration:line-through;color:#a33}' +
     '.lp-edt{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:5px;background:#fff3d6;color:#7a4f1d;font-size:10.5px;cursor:pointer}' +
     'table.lp-t tr.lp-edl td{background:#fffaf0!important;padding:3px 4px}' +
     'table.lp-t tr.lp-edl input,table.lp-t tr.lp-edl select{width:100%;min-width:60px;height:26px;padding:0 6px;font-size:12px;border:1px solid #d9c9a8;border-radius:4px;background:#fff}' +
@@ -938,10 +940,13 @@ LOTES_UI.detail = function (params, d) {
   LOTES_UI._lpEdits = {};
   (b._edits || []).forEach(function (e) { if (e.batch_piece_id) (LOTES_UI._lpEdits[e.batch_piece_id] = LOTES_UI._lpEdits[e.batch_piece_id] || []).push(e); });
   LOTES_UI._lpTemPlano = hasPlan;
+  LOTES_UI._lpApagadas = (b._edits || []).filter(function (e) { return (e.changed || []).indexOf('deleted') >= 0; });
   const groupsHtml = (d.groups.length ? lpCss +
     '<div class="lp-bar"><button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpTodos(true)">Expandir tudo</button>' +
       '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpTodos(false)">Minimizar tudo</button>' +
       (atualPlano ? '' : '<span class="erp-xs erp-muted">Etiqueta individual aparece depois que o plano de corte for gerado (é ele que cria o código da peça).</span>') +
+      (LOTES_UI._lpApagadas.length ? '<button type="button" class="erp-btn-ghost erp-btn-sm" style="color:var(--danger)" onclick="LOTES_UI.lpHistApagadas()">🗑 ' +
+        LOTES_UI._lpApagadas.length + ' linha(s) apagada(s) — ver</button>' : '') +
     '</div>' : '') +
     d.groups.map(function (g) {
       const semCor = !g.color_id;
@@ -975,7 +980,10 @@ LOTES_UI.detail = function (params, d) {
             : (r.source === 'cutting_list' ? 'planilha' : 'módulo')) + edTag + '</td>' +
           '<td>' + (r.id ? '<button type="button" class="lp-edb' + (hasPlan ? ' off' : '') + '" title="' +
             (hasPlan ? 'Lote já tem plano de corte — apague o plano pra editar' : 'Editar esta linha') +
-            '" onclick="LOTES_UI.lpEdita(this,\'' + r.id + '\')">✎</button>' : '') + '</td>' +
+            '" onclick="LOTES_UI.lpEdita(this,\'' + r.id + '\')">✎</button>' +
+            ' <button type="button" class="lp-edb lp-del' + (hasPlan ? ' off' : '') + '" title="' +
+            (hasPlan ? 'Lote já tem plano de corte — apague o plano pra apagar peça' : 'Apagar esta linha') +
+            '" onclick="LOTES_UI.lpApaga(this,\'' + r.id + '\')">🗑</button>' : '') + '</td>' +
         '</tr>';
       }).join('');
       return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
@@ -3337,6 +3345,9 @@ if (!LOTES_UI._plCutTimer) LOTES_UI._plCutTimer = setInterval(function () { LOTE
    a linha e grava o histórico juntos; recusa se o lote já tem plano).
    ============================================================================ */
 LOTES_UI.lpCancela = function () {
+  const td = document.querySelector('table.lp-t tr.lp-dell');
+  if (td) td.classList.remove('lp-dell');
+  if (td && !document.querySelector('table.lp-t tr.lp-edl')) { const x = document.querySelector('table.lp-t tr.lp-ed2'); if (x) x.remove(); }
   const tr = document.querySelector('table.lp-t tr.lp-edl');
   if (!tr) return;
   if (tr._orig != null) tr.innerHTML = tr._orig;
@@ -3484,4 +3495,69 @@ LOTES_UI.lpHist = function (id) {
       '\nMotivo: ' + e.reason + '\n' + linhas.join('\n');
   }).join('\n\n');
   alert('Histórico de alterações desta linha\n\n' + txt);
+};
+
+/* APAGAR LINHA (08/12): mesma regra do editar — nome + motivo, só antes do
+   plano. Grava a linha inteira no histórico (erp.batch_piece_delete). */
+LOTES_UI.lpApaga = function (btn, id) {
+  if (LOTES_UI._lpTemPlano) {
+    LOTES_UI.toast('Este lote já tem plano de corte. Apague o plano antes de apagar peça.', true);
+    return;
+  }
+  const p = LOTES_UI._lpPecas && LOTES_UI._lpPecas[id];
+  if (!p) return;
+  LOTES_UI.lpCancela();
+  const tr = btn.closest('tr');
+  tr.classList.add('lp-dell');
+  let nome = '';
+  try { nome = localStorage.getItem('erp_lote_editor_nome') || ''; } catch (e) { /* ok */ }
+  const t2 = document.createElement('tr');
+  t2.className = 'lp-ed2';
+  t2.innerHTML = '<td colspan="13"><div class="lp-ed2b">' +
+    '<b style="flex-basis:100%;color:#a33">Apagar esta linha do lote? (' + UI.esc(p.module_name || '') + ' · ' + UI.esc(p.description || '') + ' · ' +
+      p.comprimento_mm + ' × ' + p.largura_mm + ' · qtd ' + p.quantity + ')</b>' +
+    '<label>Seu nome *<input type="text" class="lp-ed-nome" value="' + UI.esc(nome) + '" style="width:180px"></label>' +
+    '<label style="flex:1;min-width:260px">Motivo *<input type="text" class="lp-ed-motivo" placeholder="ex.: peça duplicada, cliente tirou o módulo…"></label>' +
+    '<button type="button" class="erp-btn-danger erp-btn-sm lp-ed-salvar">Apagar linha</button>' +
+    '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.lpCancela()">Cancelar</button>' +
+    '<span class="erp-xs erp-muted" style="flex-basis:100%">Fica gravado: seu nome, o motivo, o login, a hora e a linha inteira como era. ' +
+      (p.source === 'manual' ? '' : 'Atenção: "Recarregar peças" traz esta linha de volta a partir do pedido.') + '</span>' +
+    '<span class="lp-err"></span>' +
+  '</div></td>';
+  tr.after(t2);
+  const ok = t2.querySelector('.lp-ed-salvar');
+  ok.addEventListener('click', async function () {
+    const err = t2.querySelector('.lp-err');
+    const n = (t2.querySelector('.lp-ed-nome').value || '').trim();
+    const m = (t2.querySelector('.lp-ed-motivo').value || '').trim();
+    if (n.length < 2) { err.textContent = 'Escreva o seu nome.'; return; }
+    if (m.length < 3) { err.textContent = 'Escreva o motivo.'; return; }
+    LOTES_UI.busy(ok, true, 'Apagando…');
+    try {
+      const r = await LOTES.erp().rpc('batch_piece_delete', { p_piece: id, p_name: n, p_reason: m });
+      if (r.error) throw r.error;
+      try { localStorage.setItem('erp_lote_editor_nome', n); } catch (e) { /* ok */ }
+      APP.render();
+      setTimeout(function () { LOTES_UI.toast('Linha apagada e registrada (' + n + ').'); }, 50);
+    } catch (e) {
+      console.error(e);
+      const msg = (e && e.message) || '';
+      err.textContent = /batch_piece_delete|does not exist|could not find the function/i.test(msg)
+        ? 'Falta rodar a migration 396 (nova versão) no Supabase.' : (msg || LOTES.explainError(e));
+      LOTES_UI.busy(ok, false);
+    }
+  });
+  t2.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') LOTES_UI.lpCancela(); });
+  (nome ? t2.querySelector('.lp-ed-motivo') : t2.querySelector('.lp-ed-nome')).focus();
+};
+
+LOTES_UI.lpHistApagadas = function () {
+  const l = LOTES_UI._lpApagadas || [];
+  if (!l.length) return;
+  alert('Linhas apagadas deste lote\n\n' + l.map(function (e) {
+    const b = e.before || {};
+    return new Date(e.edited_at).toLocaleString('pt-BR') + ' — ' + e.editor_name + (e.edited_by_email ? ' (' + e.edited_by_email + ')' : '') +
+      '\nMotivo: ' + e.reason + '\nLinha: ' + (b.module_name || '—') + ' · ' + (b.reference || '') + ' · ' + (b.description || '') +
+      ' · ' + b.comprimento_mm + ' × ' + b.largura_mm + ' × ' + b.espessura_mm + ' · ' + (b.color_name || 'sem cor') + ' · qtd ' + b.quantity;
+  }).join('\n\n'));
 };
