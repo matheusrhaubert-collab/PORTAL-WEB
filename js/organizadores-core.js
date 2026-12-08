@@ -387,7 +387,7 @@
   // e uma chapa fina com canaletas pra cima"): a caixa tem o chão só em QUADRO (moldura) e uma linha
   // de apoio na parede do fundo; a chapa (0,8 mm) imprime deitada e entra inclinada — a frente no
   // quadro, o fundo na linha. Cada pote apoia em 2 canaletas (não dança) e fica 1 mm acima da chapa.
-  const TCH = { esp: 0.8, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3 };
+  const TCH = { pele: 0.2, esp: 1.6, canL: 1.6, canH: 6, folga: 0.5, apoioL: 2, quadro: 6, folgaPote: 2, recuoCan: 3 };
   function layoutChapaT(p, base) {
     const a = Math.min(30, Math.max(0, p.anguloT ?? 10)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), tg = Math.tan(a);
     const R = (p.diamPote || 45) / 2, lp = p.compPote || 110, T = TCH;
@@ -521,6 +521,8 @@
     caixa = juntar(caixa, caixaSolida(x0, x1, p.d - p.wall - q, y1, 0, p.floor));
     caixa = juntar(caixa, caixaSolida(x0, p.wall + q, p.wall + q, p.d - p.wall - q, 0, p.floor));
     caixa = juntar(caixa, caixaSolida(p.w - p.wall - q, x1, p.wall + q, p.d - p.wall - q, 0, p.floor));
+    // camada fina embaixo do vão do quadro (07/12, Matt: "no vão aberto a impressora se perde") — 1 camada de 0,2
+    caixa = juntar(caixa, caixaSolida(p.wall + q - 0.3, p.w - p.wall - q + 0.3, p.wall + q - 0.3, p.d - p.wall - q + 0.3, 0, T.pele));
     const yw = p.d - p.wall + 0.3, zt = L.zApoio;
     caixa = juntar(caixa, prismaX(x0, x1, [[yw, zt - T.apoioL - 0.3], [yw, zt], [L.yE, zt]]));   // 45° por baixo: sem suporte
     // chapa deitada (pra imprimir): x = largura, y = comprimento na inclinação

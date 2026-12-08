@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612072239"></script>
+<script src="js/organizadores-core.js?v=202612072259"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -355,7 +355,7 @@ function painelTemp(b) {
   const fe = b.acab || (b.fechado ? 'fechado' : 'chapa'), o = (v, l) => `<option value="${v}" ${v === fe ? 'selected' : ''}>${l}</option>`;
   return `<h2 style="margin-top:14px">Temperos inclinados</h2>
     <div class="row"><label>Acabamento<select data-f="fechadoSel">${o('chapa', 'Caixa + chapa com canaletas (mais leve)')}${o('encaixe', 'Caixa + suportes de encaixe (rápido)')}${o('vazado', 'Vazado, tudo numa peça')}${o('fechado', 'Fechado, sem fundo')}</select></label></div>
-    ${fe === 'chapa' ? `<p class="hint">2 peças: a caixa (chão só em quadro de 6 mm + linha de apoio de 2 mm na parede do fundo, a ${fmt(L.zApoio || 0)} mm do chão) e uma chapa de 0,8 mm de ${fmt(L.Wp || 0)} × ${fmt(L.Lp || 0)} mm que imprime <b>deitada</b> e entra inclinada: a frente no quadro, o fundo na linha. Cada pote apoia em <b>2 canaletas</b> de 6 mm e fica 1 mm acima da chapa. O 3MF já vem com as duas peças.</p>` : ''}
+    ${fe === 'chapa' ? `<p class="hint">2 peças: a caixa (chão em quadro de 6 mm com 1 camada fina de 0,2 mm no meio + linha de apoio de 2 mm na parede do fundo, a ${fmt(L.zApoio || 0)} mm do chão) e uma chapa de 1,6 mm de ${fmt(L.Wp || 0)} × ${fmt(L.Lp || 0)} mm que imprime <b>deitada</b> e entra inclinada: a frente no quadro, o fundo na linha. Cada pote apoia em <b>2 canaletas</b> de 6 mm e fica 1 mm acima da chapa. O 3MF já vem com as duas peças.</p>` : ''}
     ${fe === 'encaixe' ? '<p class="hint">A caixa sai aberta, com trilhos nas paredes. Os suportes com os berços imprimem <b>deitados e separados</b> (3 mm, poucas camadas) e encaixam em pé nos trilhos. O 3MF já vem com a caixa e os suportes deitados.</p>' : ''}
     ${fe === 'fechado' ? '<p class="hint">Fechado: rampa inteira com os berços, sem fundo de caixa por baixo. No Bambu, use preenchimento <b>Lightning</b> (Strength → Sparse infill pattern) — ele só sustenta o topo e gasta quase o mesmo que o vazado.</p>' : ''}
     <div class="presets">${POTES.map(([dd, cc]) => `<button data-pote="${dd}x${cc}" class="${(b.diamPote || 45) === dd && (b.compPote || 110) === cc ? 'pri' : ''}">${dd} × ${cc}</button>`).join('')}</div>
