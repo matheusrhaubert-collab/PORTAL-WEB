@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612082203"></script>
+<script src="js/organizadores-core.js?v=202612082233"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -187,7 +187,16 @@ function minProfTemp(b) {
   const a = Math.min(60, Math.max(3, b.anguloT || 12)) * Math.PI / 180, dp = (b.diamPote || 45) + 2, lp = b.compPote || 110;
   return Math.ceil(lp * Math.cos(a) + dp * Math.sin(a) + 2 * cfg.parede + MARGEM_TEMP + cfg.folga);
 }
+function corrigeVinho(i) {
+  const b = blocos[i]; if (!b || b.tipo !== 'vinho') return;
+  const g = C.GARRAFAS[b.garrafa || 'bordeaux'], need = Math.ceil((b.garrafaL || g.l) + 2 * C.TVI.recuo + cfg.folga);
+  if (b.d >= need - 0.01) return;
+  moverBorda(i, 'b', b.y + need); if (b.d < need - 0.01) moverBorda(i, 't', b.y + b.d - need);
+  guias = { x: null, y: null };
+  say(b.d < need - 0.01 ? `A garrafa precisa de ${need} mm de profundidade e só coube ${fmt(b.d)} mm aqui.` : `Profundidade ajustada para ${fmt(b.d)} mm (garrafa deitada).`);
+}
 function corrigeTemp(i) {
+  corrigeVinho(i);
   const b = blocos[i]; if (!b || b.tipo !== 'temperos') return;
   const need = minProfTemp(b);
   if (need > MAX) { say(`Esse pote deitado precisa de ${need} mm de profundidade — passa do máximo de 250 mm. Diminua o comprimento ou aumente a inclinação.`); return; }
@@ -207,7 +216,7 @@ function moverBorda(i, lado, v) {
   const snap = im ? (q => im.v) : snapG;
   // facas: a profundidade pode passar de 250 (sai em 2 peças com encaixe de luva — 08/12)
   // caixa aberta: um dos lados pode passar de 250 (aberta dupla, 2 peças com luva — 08/12)
-  const MX = (!hz && b.tipo === 'facas') ? MAX_FACAS
+  const MX = b.tipo === 'vinho' ? (hz ? 1000 : MAX_FACAS) : (!hz && b.tipo === 'facas') ? MAX_FACAS
     : ((b.tipo || 'aberto') === 'aberto' && (hz ? b.d - cfg.folga <= MAX : b.w - cfg.folga <= MAX)) ? MAX_FACAS : MAX;
   if (lado === 'r' || lado === 'b') {
     let lim = Math.min(LIM, b[P] + MX); os.filter(o => ov(o, b) && o[P] >= b[P] + b[S] - EPS).forEach(o => lim = Math.min(lim, o[P]));
@@ -285,7 +294,7 @@ function soltarTipo(k, px, py) {
 const borda = (b, lado) => ({ r: b.x + b.w, l: b.x, b: b.y + b.d, t: b.y, h: b.h })[lado];
 
 // ---------- catálogo / config ----------
-const ICON_T = { temperos: '<svg viewBox="0 0 54 40"><path d="M6 34 H48 V12 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="14" width="30" height="11" rx="5.5" transform="rotate(-27 29 20)" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>', divisoria: '<svg viewBox="0 0 54 40"><rect x="6" y="6" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M27 9 V31 M9 20 H45" stroke="currentColor" stroke-width="1.6"/></svg>', cha: '<svg viewBox="0 0 54 40"><rect x="6" y="8" width="42" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 8 V34 M34 8 V34 M10 14 H17 M10 18 H17 M24 14 H31 M38 14 H45 M38 18 H45" stroke="currentColor" stroke-width="1.4"/></svg>', inclinado: '<svg viewBox="0 0 54 40"><path d="M6 34 H48 V8 M6 34 V26 L20 22 V30 L34 18 V26 L48 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>', facas: '<svg viewBox="0 0 54 40"><path d="M6 32 L48 32 L48 10 L6 24 Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 31 V22 M22 31 V19 M30 31 V17 M38 31 V14" stroke="currentColor" stroke-width="1.6"/></svg>', cilindros: '<svg viewBox="0 0 54 40"><rect x="6" y="6" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="20" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="37" cy="20" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>' };
+const ICON_T = { vinho: '<svg viewBox="0 0 54 40"><path d="M6 32 H48" stroke="currentColor" stroke-width="2"/><rect x="8" y="12" width="30" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M38 16 L46 17 V21 L38 22" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14 32 V26 M40 32 V22" stroke="currentColor" stroke-width="2"/></svg>', temperos: '<svg viewBox="0 0 54 40"><path d="M6 34 H48 V12 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="14" y="14" width="30" height="11" rx="5.5" transform="rotate(-27 29 20)" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>', divisoria: '<svg viewBox="0 0 54 40"><rect x="6" y="6" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M27 9 V31 M9 20 H45" stroke="currentColor" stroke-width="1.6"/></svg>', cha: '<svg viewBox="0 0 54 40"><rect x="6" y="8" width="42" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 8 V34 M34 8 V34 M10 14 H17 M10 18 H17 M24 14 H31 M38 14 H45 M38 18 H45" stroke="currentColor" stroke-width="1.4"/></svg>', inclinado: '<svg viewBox="0 0 54 40"><path d="M6 34 H48 V8 M6 34 V26 L20 22 V30 L34 18 V26 L48 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>', facas: '<svg viewBox="0 0 54 40"><path d="M6 32 L48 32 L48 10 L6 24 Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 31 V22 M22 31 V19 M30 31 V17 M38 31 V14" stroke="currentColor" stroke-width="1.6"/></svg>', cilindros: '<svg viewBox="0 0 54 40"><rect x="6" y="6" width="42" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="20" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="37" cy="20" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>' };
 const ICON = '<svg viewBox="0 0 54 40"><path d="M6 14 L27 6 L48 14 L48 30 L27 38 L6 30Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 14 L27 22 L48 14 M27 22 V38" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
 function drawTipos() {
   $('tipos').innerHTML = Object.entries(C.TIPOS).map(([k, t]) =>
@@ -344,7 +353,7 @@ function drawSel() {
   $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}</div></div>
     <div class="row">${f('w', 'Largura', b.w)}${f('d', 'Profundidade', b.d)}${f('h', 'Altura', b.h)}</div>
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
-    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}`;
+    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}${painelVinho(b)}`;
 }
 // potes de tempero padrão (diâmetro × altura do cilindro, mm) — pedido do Matt 06/12
 const POTES = [[47, 115], [56, 170], [56, 125], [70, 160]];
@@ -369,6 +378,16 @@ function painelTemp(b) {
     <p class="hint" style="margin-top:4px">Tamanhos padrão de pote: diâmetro × altura (mm).</p>
     <div class="row">${f('diamPote', 'Diâmetro do pote (mm)', b.diamPote || 45)}${f('compPote', 'Comprimento do pote (mm)', b.compPote || 110)}${f('anguloT', 'Inclinação (°)', b.anguloT || 12)}</div>
     <p class="hint">${L.chapa ? `${L.n} pote(s) lado a lado.` : `${L.n} berço(s) em meio-cilindro de ${fmt(2 * L.r)} mm (pote + 2 mm), uma fileira. O pote apoia em selas vazadas de 3 mm ao longo de ${fmt(L.run)} mm de rampa, com o fundo encostado na parede da frente.`} Profundidade mínima: <b>${minProfTemp(b)} mm</b> (pote deitado + ${MARGEM_TEMP} mm) — dá pra aumentar para preencher o espaço, não diminuir.</p>${av}`;
+}
+function painelVinho(b) {
+  if (b.tipo !== 'vinho') return '';
+  const p = C.blocoParams(b, cfg), L = C.layoutVinho(p), gk = b.garrafa || 'bordeaux', T = C.TVI;
+  const f = (k, l, v) => `<label>${l}<input data-c2="${k}" type="number" min="1" step="1" value="${fmt(v)}"></label>`;
+  return `<h2 style="margin-top:14px">Porta-vinho</h2>
+    <div class="presets">${Object.keys(C.GARRAFAS).map(k => `<button data-garrafa="${k}" class="${k === gk && !b.garrafaD && !b.garrafaL ? 'pri' : ''}">${C.GARRAFAS[k].nome} Ø${C.GARRAFAS[k].d} × ${C.GARRAFAS[k].l}</button>`).join('')}</div>
+    <div class="row" style="margin-top:6px">${f('garrafaD', 'Diâmetro da garrafa (mm)', L.D)}${f('garrafaL', 'Comprimento (mm)', L.Lg)}</div>
+    <p class="hint">${L.n} garrafa(s) deitadas e niveladas, espaço igual entre elas. 2 traves de ${T.esp} mm: a do <b>corpo</b> (${fmt(L.topoC)} mm de altura, meia-lua Ø${fmt(2 * L.R)}) e a do <b>gargalo</b> (${fmt(L.topoG)} mm, meia-lua Ø${fmt(2 * L.rn)}).${L.cortes.length > 2 ? ` Cada trave sai em ${L.cortes.length - 1} pedaços (cortados entre garrafas) que entram no mesmo rasgo.` : ''}</p>
+    <p class="hint"><b>Usinagem do fundo da gaveta:</b> 2 rasgos de ${fmt(T.rasgoL)} × ${fmt(T.rasgoH)} mm de profundidade, na largura toda do bloco (${fmt(p.w - 4)} mm), a <b>${fmt(L.rasgos[0].doFundo)} mm</b> (corpo) e <b>${fmt(L.rasgos[1].doFundo)} mm</b> (gargalo) da borda de trás do bloco. A lingueta de ${T.lingL} × ${T.lingH} mm das traves entra e cola no rasgo.</p>`;
 }
 function painelDiv(b) {
   if (b.tipo !== 'divisoria') return '';
@@ -437,6 +456,8 @@ $('selbox').addEventListener('click', e => {
   const b = blocos[sel]; if (!b) return;
   if (e.target.id === 'bInt') { b.internos = !b.internos; if (b.internos && (b.divCols || 1) * (b.divRows || 1) === 1) { b.divCols = 2; b.divRows = 1; } render(); }
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
+  const bg = e.target.closest('[data-garrafa]');
+  if (bg) { b.garrafa = bg.dataset.garrafa; delete b.garrafaD; delete b.garrafaL; corrigeTemp(sel); render(); }
   const bp = e.target.closest('[data-pote]');
   if (bp) { const [dd, cc] = bp.dataset.pote.split('x').map(Number); b.diamPote = dd; b.compPote = cc; corrigeTemp(sel); render(); }
   if (e.target.id === 'bCopiar') copiarBloco();
@@ -450,7 +471,7 @@ $('selbox').addEventListener('change', e => {
   if (k2 && blocos[sel]) {
     const b = blocos[sel], v = Math.max(0, +e.target.value || 0);
     if (k2 === 'diam') { b.diam = Math.max(5, v); b.cols = 0; b.rows = 0; } else if (k2 === 'largSache') { b.largSache = Math.max(20, v); b.colsCha = 0; } else if (k2 === 'cols' || k2 === 'rows' || k2 === 'nFacas' || k2 === 'fileiras' || k2 === 'colsCha' || k2 === 'divCols' || k2 === 'divRows' || k2 === 'anguloT') b[k2] = Math.max(1, Math.round(v)); else if (k2 === 'degrau') b[k2] = Math.max(0, v); else if (k2 === 'divAltura') b[k2] = Math.min(100, Math.max(10, v)); else b[k2] = Math.max(1, v);
-    if (b.tipo === 'temperos') corrigeTemp(sel);
+    if (b.tipo === 'temperos' || b.tipo === 'vinho') corrigeTemp(sel);
     render(); return;
   }
   const k = e.target.dataset.s, b = blocos[sel]; if (!k || !b) return; const v = +e.target.value; const ps = $('passo').value;
@@ -509,6 +530,12 @@ function drawPlan() {
       const yf = b.y + o + p.d - p.wall - i * L.Lr;   // frente de cada fileira (planta: frente embaixo)
       s += `<line x1="${b.x + o + p.wall}" x2="${b.x + o + p.w - p.wall}" y1="${yf}" y2="${yf}" stroke="#c9ced6" stroke-width="2" pointer-events="none"/>`;
     }
+  });
+  blocos.forEach(b => {
+    if (b.tipo !== 'vinho') return;
+    const p = C.blocoParams(b, cfg), L = C.layoutVinho(p), o = cfg.folga / 2, Y = y => b.y + o + (p.d - y);
+    L.centros.forEach(cx => { s += `<rect x="${b.x + o + cx - L.D / 2}" y="${Y(L.yBase)}" width="${L.D}" height="${L.Lg}" rx="${L.D / 2}" fill="#2a3b2c" stroke="#8a9099" opacity=".85" pointer-events="none"/>`; });
+    [L.yCorpo, L.yGarg].forEach(y => { s += `<rect x="${b.x + o}" y="${Y(y) - C.TVI.esp / 2}" width="${p.w}" height="${C.TVI.esp}" fill="#c9ced6" stroke="#8a9099" pointer-events="none"/>`; });
   });
   blocos.forEach(b => {
     if (b.tipo !== 'facas') return;
@@ -794,6 +821,7 @@ function build3D(items) {
       const pt = C.potesTemperos(THREE, it.p, it.b.d < minProfTemp(it.b) - 0.01);   // vermelho se não couber
       pt.position.copy(m.position); pt.traverse(o => { o.raycast = () => {}; }); g.add(pt);
     }
+    if (it.b.tipo === 'vinho' && C.garrafasVinho) { const gv = C.garrafasVinho(THREE, it.p); gv.position.copy(m.position); gv.traverse(o => { o.raycast = () => {}; }); g.add(gv); }
     if (it.chapa) {
       const c = it.chapa, pl = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.d, c.esp), new THREE.MeshLambertMaterial({ color: 0xc8a06a }));
       pl.position.set(m.position.x + it.p.w / 2, m.position.y + it.p.d / 2, c.z + c.esp / 2); g.add(pl);

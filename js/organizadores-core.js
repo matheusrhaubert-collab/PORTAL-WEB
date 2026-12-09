@@ -115,6 +115,7 @@
     if (p.tipo === 'cha') return meshCha(p);
     if (p.tipo === 'divisoria') return meshDivisoria(p);
     if (p.tipo === 'temperos') return meshTemperos(p);
+    if (p.tipo === 'vinho') return meshVinho(p);
     if ((!p.tipo || p.tipo === 'aberto') && (p.d > PECA_MAX || p.w > PECA_MAX)) return meshAbertaDupla(p);
     if (p.textura === 'sem') return meshQuadro(p);
     if (p.textura === 'chapa') return meshQuadroL(p);
@@ -416,6 +417,77 @@
     if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]);
     return m;
   }
+  // ---------- PORTA-VINHO (08/12, Matt: "usinar o fundo pra encaixar e colar direto o suporte") ----------
+  // Sem caixa: 2 TRAVES atravessando a gaveta — a do corpo (baixa) e a do gargalo (alta) — com a
+  // garrafa DEITADA e NIVELADA (rolha molhada). Embaixo de cada trave uma LINGUETA que entra num RASGO
+  // usinado no fundo da gaveta e é colada. Trave mais larga que PECA_MAX sai em pedaços (mesmo rasgo).
+  const GARRAFAS = { bordeaux: { nome: 'Bordeaux', d: 80, l: 300, gargalo: 30 }, pinot: { nome: 'Pinot Noir', d: 85, l: 300, gargalo: 30 }, champagne: { nome: 'Champagne', d: 90, l: 305, gargalo: 31 } };
+  const TVI = { esp: 8, folga: 0.5, vao: 4, margem: 3, entre: 6, lingL: 6, lingH: 4, rasgoL: 6.4, rasgoH: 4.5, recuo: 5, posCorpo: 0.22, posGarg: 0.86, abraco: 0.3, abracoG: 0.2 };
+  function layoutVinho(p) {
+    const g = GARRAFAS[p.garrafa] || GARRAFAS.bordeaux, T = TVI;
+    const D = p.garrafaD || g.d, Lg = p.garrafaL || g.l, rg = (p.gargaloD || g.gargalo) / 2;
+    const R = D / 2 + T.folga, rn = rg + T.folga + 0.5;
+    const az = T.vao + D / 2;                                            // eixo da garrafa acima do fundo
+    const n = Math.max(0, Math.floor((p.w - 2 * T.margem + T.entre) / (D + T.entre)));
+    const vaoIgual = n ? (p.w - n * D) / (n + 1) : 0;
+    const centros = []; for (let k = 0; k < n; k++) centros.push(vaoIgual * (k + 1) + D * (k + 0.5));
+    const yBase = p.d - T.recuo;                                         // fundo da garrafa (atrás), gargalo pra frente
+    const yCorpo = yBase - Lg * T.posCorpo, yGarg = yBase - Lg * T.posGarg;
+    const topoC = az - R * T.abraco, topoG = az - rn * T.abracoG;
+    // cortes da trave em pedaços <= PECA_MAX, sempre no meio entre duas garrafas
+    const cortes = [0]; const meios = centros.slice(1).map((c, k) => (c + centros[k]) / 2);
+    let ini = 0; while (p.w - ini > PECA_MAX) { const cand = meios.filter(m => m > ini + 10 && m - ini <= PECA_MAX); const c = cand.length ? cand[cand.length - 1] : ini + PECA_MAX; cortes.push(c); ini = c; }
+    cortes.push(p.w);
+    return { g, D, Lg, R, rn, az, n, centros, yBase, yCorpo, yGarg, topoC, topoG, cortes, cabe: n > 0 && yBase - Lg >= -1,
+      rasgos: [{ nome: 'corpo', doFundo: T.recuo + Lg * T.posCorpo }, { nome: 'gargalo', doFundo: T.recuo + Lg * T.posGarg }] };
+  }
+  function perfilTrave(L, r, topo, xa, xb) { // alturas do topo da trave ao longo de x (meia-lua em cada garrafa)
+    const us = [xa], hs = [topo];
+    L.centros.forEach(c => {
+      const hw = Math.sqrt(Math.max(0, r * r - (L.az - topo) ** 2)), N = 24;
+      for (let i = 0; i <= N; i++) { const u = c - hw + 2 * hw * i / N; const dz = Math.sqrt(Math.max(0, r * r - (u - c) ** 2)); us.push(u); hs.push(Math.max(1.2, Math.min(topo, L.az - dz))); }
+    });
+    us.push(xb); hs.push(topo);
+    const U = [], H = []; us.forEach((u, i) => { if (u >= xa - 1e-6 && u <= xb + 1e-6 && (!U.length || u > U[U.length - 1] + 1e-6)) { U.push(u); H.push(hs[i]); } });
+    return { U, H };
+  }
+  function meshVinho(p) {
+    const L = layoutVinho(p), T = TVI;
+    if (!L.cabe) return caixaSolida(0, p.w, 0, p.d, 0, 0.6);
+    let m = null; const partes = [];
+    [['Trave do corpo', L.yCorpo, L.R, L.topoC], ['Trave do gargalo', L.yGarg, L.rn, L.topoG]].forEach(([nome, yc, r, topo]) => {
+      for (let k = 0; k < L.cortes.length - 1; k++) {
+        const xa = L.cortes[k] + (k ? 0.2 : 0), xb = L.cortes[k + 1] - (k < L.cortes.length - 2 ? 0.2 : 0);
+        const { U, H } = perfilTrave(L, r, topo, xa, xb);
+        let tr = solidoTopo(U, H, [yc - T.esp / 2, yc + T.esp / 2], [0, 0], 0);
+        tr = juntar(tr, caixaSolida(xa + 2, xb - 2, yc - T.lingL / 2, yc + T.lingL / 2, -T.lingH, 0.01));   // lingueta (vai no rasgo)
+        m = m ? juntar(m, tr) : tr;
+        const dei = girarDeitado(juntar(solidoTopo(U.map(u => u - xa), H, [0, T.esp], [0, 0], T.lingH), caixaSolida(2, xb - xa - 2, (T.esp - T.lingL) / 2, (T.esp + T.lingL) / 2, 0, T.lingH + 0.01)));
+        partes.push({ nome: nome + (L.cortes.length > 2 ? ' ' + (k + 1) : ''), mesh: dei });
+      }
+    });
+    m.partes = partes;
+    return m;
+  }
+  // garrafas no 3D (vidro verde escuro + cápsula), deitadas, gargalo pra frente
+  function garrafasVinho(TH, p) {
+    TH = TH || root.THREE;
+    const gr = new TH.Group(), L = layoutVinho(p); if (!L.cabe) return gr;
+    const vidro = new TH.MeshLambertMaterial({ color: 0x1f3b22, transparent: true, opacity: 0.85 });
+    const caps = new TH.MeshLambertMaterial({ color: 0x5a1420 });
+    const r = L.D / 2, rg = L.rn - 1, Lc = L.Lg * 0.62, Lo = L.Lg * 0.13, Ln = L.Lg - Lc - Lo;
+    L.centros.forEach(cx => {
+      const g = new TH.Group();
+      const c1 = new TH.Mesh(new TH.CylinderGeometry(r, r, Lc, 40), vidro); c1.position.y = Lc / 2;
+      const c2 = new TH.Mesh(new TH.CylinderGeometry(rg, r, Lo, 40), vidro); c2.position.y = Lc + Lo / 2;
+      const c3 = new TH.Mesh(new TH.CylinderGeometry(rg, rg, Ln, 28), vidro); c3.position.y = Lc + Lo + Ln / 2;
+      const c4 = new TH.Mesh(new TH.CylinderGeometry(rg + 0.4, rg + 0.4, Ln * 0.6, 28), caps); c4.position.y = Lc + Lo + Ln * 0.7;
+      g.add(c1, c2, c3, c4);
+      g.rotation.z = Math.PI; g.position.set(cx, L.yBase, L.az);           // fundo atrás, gargalo pra frente
+      gr.add(g);
+    });
+    return gr;
+  }
   function layoutTemp(p) {
     const a = Math.min(60, Math.max(3, p.anguloT || 12)) * Math.PI / 180;
     const r = Math.max(5, (p.diamPote || 45) / 2 + 1);           // +1 mm de folga no raio
@@ -689,6 +761,7 @@
     inclinado: { nome: 'Fundo inclinado', ativo: true },
     cha: { nome: 'Sachês de chá', ativo: true },
     temperos: { nome: 'Temperos inclinados', ativo: true },
+    vinho: { nome: 'Porta-vinho', ativo: true },
     joias: { nome: 'Porta-joias', ativo: false },
     utensilios: { nome: 'Utensílios', ativo: false },
   };
@@ -696,7 +769,7 @@
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, fechado: !!b.fechado, acab: b.acab,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
@@ -895,6 +968,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, GARRAFAS, TVI, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
