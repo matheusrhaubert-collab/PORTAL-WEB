@@ -1840,7 +1840,7 @@ function fillProjectBuilderLibGrid() {
     // Filler de lateral compartilhada (migration 132) é sintetizado sozinho
     // pela engine (LayoutEngine emitFrontsResolvidos) — nunca é algo que o
     // cliente escolhe e arrasta pro vão, então nunca aparece na biblioteca.
-    .filter((k) => projectBuilderCat[k].slug !== '_filler_lateral_porta')
+    .filter((k) => String(projectBuilderCat[k].slug || '').charAt(0) !== '_')   // agregados internos (_filler, _afastador) nunca na biblioteca
     // Frente de gaveta (2026-08-20, Matt: "ela nao e um item separado do
     // construtor, ela pode ate ficar oculta no construtor. ela vai agregada
     // com a propria gaveta") — mesmo espírito do filler acima:

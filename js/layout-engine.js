@@ -639,6 +639,13 @@
   var GAVETA_INTERNA_COM_PORTA_CAIXOTE_RECUO_MM = 90; // face do caixote
   var GAVETA_INTERNA_COM_PORTA_LATERAL_MM = 39;       // de cada lado (caixote e frente)
   var GAVETA_INTERNA_COM_PORTA_FOLGA_MM = 4;          // baixo/cima/entre
+  // AFASTADOR (08/12, Matt: "uma peça de 39 mm dobrada, como se fosse uma lateral de cada lado dessa
+  // gaveta... pra gaveta abrir sem pegar na dobradiça. Quando inserida já deve vir com o afastador.
+  // Alinhado com as frentes; as frentes 4 mm mais pra dentro que os 39; a gaveta 12 mm menor que o vão
+  // entre as duas placas"). Painel 1 1/2 duplado (migration 385) via agregado interno (migration 398).
+  var AFASTADOR_ACCKEY = '_afastador_gaveta_interna';
+  var AFASTADOR_FRENTE_FOLGA_MM = 4;    // frente -> afastador, de cada lado
+  var AFASTADOR_CAIXOTE_FOLGA_MM = 6;   // caixote -> afastador, de cada lado (12 no total)
   var FRENTE_GAVETA_INTERNA_ACCKEY = 'frente_gaveta_interna';
   // 2026-10-04, 2ª rodada (Matt, com print): "as frentes nao podem ficar
   // encostada na base da gaveta, o corpo deve subir um pouco pra ficar uns
@@ -1210,6 +1217,8 @@
       var zCaixote = box.z + recuoCaixote;
       var prof = Math.max(120, (frenteVao - recuoCaixoteFrente) - zCaixote);
       var lat = comPorta ? GAVETA_INTERNA_COM_PORTA_LATERAL_MM : GAVETA_FOLGA_LADO_MM;
+      var afAcc = comPorta ? findAccBySlug(cat, AFASTADOR_ACCKEY) : null;
+      if (afAcc) lat = GAVETA_INTERNA_COM_PORTA_LATERAL_MM + AFASTADOR_CAIXOTE_FOLGA_MM;   // caixote 6 mm de cada afastador
       // Frentes primeiro: o caixote de cada gaveta se ancora na frente dela.
       var folga = comPorta ? GAVETA_INTERNA_COM_PORTA_FOLGA_MM : GAVETA_INTERNA_SEM_PORTA_FOLGA_MM;
       var hF = (box.h - folga * 2 - folga * (qtd - 1)) / qtd;
@@ -1227,22 +1236,23 @@
           opening_type: 'slide_out',
           // com porta: os 39 mm incluem o espaçador — superfície da corrediça
           // desconhecida aqui, então não informa (dovetail fica na largura padrão)
-          folga_corredica_mm: comPorta ? null : lat,
+          folga_corredica_mm: afAcc ? AFASTADOR_CAIXOTE_FOLGA_MM : (comPorta ? null : lat),
           // Furação da corrediça na lateral (drilling.js collectSlideHoles):
           // a tabela de furos é medida da FRENTE da lateral pensando na
           // gaveta normal (2mm). O caixote sem porta está 25mm mais pra
           // dentro — os furos têm que acompanhar. (O com porta fica a 39mm
           // da lateral, fora do alcance de 30mm do contra-furo: a corrediça
           // vai parafusada no AFASTADOR, que ainda não existe como peça.)
-          slide_recuo_extra_mm: comPorta ? 0 : GAVETA_INTERNA_SEM_PORTA_RECUO_EXTRA_MM
+          slide_recuo_extra_mm: comPorta ? (afAcc ? 17.5 : 0) : GAVETA_INTERNA_SEM_PORTA_RECUO_EXTRA_MM   // com afastador: caixote 19,5 - 2 atrás da frente dele
         });
       }
 
       var frenteAcc = findAccBySlug(cat, FRENTE_GAVETA_INTERNA_ACCKEY);
       if (!frenteAcc) return;   // sem o agregado cadastrado: entra sem frente
       var espF = num(frenteAcc.espessura) || esp;
-      var fx = comPorta ? box.x + GAVETA_INTERNA_COM_PORTA_LATERAL_MM : box.x + GAVETA_INTERNA_SEM_PORTA_FOLGA_MM;
-      var fw = comPorta ? box.w - GAVETA_INTERNA_COM_PORTA_LATERAL_MM * 2 : box.w - GAVETA_INTERNA_SEM_PORTA_FOLGA_MM * 2;
+      var latF = comPorta ? GAVETA_INTERNA_COM_PORTA_LATERAL_MM + (afAcc ? AFASTADOR_FRENTE_FOLGA_MM : 0) : GAVETA_INTERNA_SEM_PORTA_FOLGA_MM;
+      var fx = box.x + latF;
+      var fw = box.w - latF * 2;
       var fz = comPorta
         ? frenteVao - GAVETA_INTERNA_COM_PORTA_CAIXOTE_RECUO_MM          // encosta no caixote
         : frenteVao - GAVETA_INTERNA_SEM_PORTA_FRENTE_RECUO_MM - espF;   // face a 2mm da frente
@@ -1254,6 +1264,17 @@
           w: Math.max(20, fw), h: Math.max(20, hF), d: espF,
           opening_type: 'slide_out',
           slide_distance_mm: Math.min(prof * 0.7, 400)
+        });
+      }
+      // afastadores (DEPOIS do caixote: module-pieces pega o 1º 'content' do vão como caixote)
+      if (afAcc) {
+        var AF = GAVETA_INTERNA_COM_PORTA_LATERAL_MM, faceFrente = fz + espF;
+        [box.x, box.x + box.w - AF].forEach(function (ax, i) {
+          push(node, {
+            kind: 'content', accKey: afAcc.id, label: 'Afastador ' + (i ? 'direito' : 'esquerdo'),
+            x: ax, y: box.y, z: box.z, w: AF, h: box.h, d: Math.max(50, faceFrente - box.z),
+            opening_type: 'none', afastador: true
+          });
         });
       }
     }
