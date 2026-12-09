@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612082036"></script>
+<script src="js/organizadores-core.js?v=202612082203"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -153,7 +153,7 @@ const CFG_DEF = { folga: 0.6, parede: 1.6, fundo: 1.0, raio: 4, camada: 0.2,
 const CFG_LBL = { folga: 'Folga por bloco (mm)', parede: 'Parede (mm)', fundo: 'Fundo (mm)', raio: 'Raio canto (mm)',
   camada: 'Camada (mm)', densidade: 'Densidade (g/cm³)', fluxo: 'Fluxo médio (mm³/s)', preparo_min: 'Preparo (min)',
   troca_camada_s: 'Por camada (s)', preco_kg: 'Filamento ($/kg)', preco_hora: 'Máquina ($/h)', margem: 'Margem (%)', chapa_m2: 'Chapa 1/4" ($/m²)' };
-const MAX = 250, MIN = 30, MIN_G = 30, HMIN = 15;
+const MAX = 250, MAX_FACAS = 480, MIN = 30, MIN_G = 30, HMIN = 15;
 let cfg = { ...CFG_DEF };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('legno_org_cfg_v5') || '{}')); } catch (e) {}
 // PAREDE FIXA (08/12, Matt: "deixa o padrão desenhado no programa e não muda mais"): 1,6 mm = 4 linhas de 0,4 em toda caixa
@@ -205,12 +205,16 @@ function moverBorda(i, lado, v) {
   const im = ima(v, alv); guias = hz ? { x: im ? im.g : null, y: null } : { x: null, y: im ? im.g : null };
   const MIN = (!hz && b.tipo === 'temperos') ? Math.min(MAX, minProfTemp(b)) : MIN_G;   // temperos: não deixa ficar raso demais
   const snap = im ? (q => im.v) : snapG;
+  // facas: a profundidade pode passar de 250 (sai em 2 peças com encaixe de luva — 08/12)
+  // caixa aberta: um dos lados pode passar de 250 (aberta dupla, 2 peças com luva — 08/12)
+  const MX = (!hz && b.tipo === 'facas') ? MAX_FACAS
+    : ((b.tipo || 'aberto') === 'aberto' && (hz ? b.d - cfg.folga <= MAX : b.w - cfg.folga <= MAX)) ? MAX_FACAS : MAX;
   if (lado === 'r' || lado === 'b') {
-    let lim = Math.min(LIM, b[P] + MAX); os.filter(o => ov(o, b) && o[P] >= b[P] + b[S] - EPS).forEach(o => lim = Math.min(lim, o[P]));
+    let lim = Math.min(LIM, b[P] + MX); os.filter(o => ov(o, b) && o[P] >= b[P] + b[S] - EPS).forEach(o => lim = Math.min(lim, o[P]));
     // nunca atravessa vizinho/parede (lim manda); o mínimo só segura quando há espaço pra ele
     b[S] = clamp(snap(v), Math.min(b[P] + MIN, lim), lim) - b[P];
   } else {
-    const f = b[P] + b[S]; let lim = Math.max(0, f - MAX); os.filter(o => ov(o, b) && o[P] + o[S] <= b[P] + EPS).forEach(o => lim = Math.max(lim, o[P] + o[S]));
+    const f = b[P] + b[S]; let lim = Math.max(0, f - MX); os.filter(o => ov(o, b) && o[P] + o[S] <= b[P] + EPS).forEach(o => lim = Math.max(lim, o[P] + o[S]));
     const n = clamp(snap(v), lim, Math.max(lim, f - MIN)); b[P] = n; b[S] = f - n;
   }
 }
@@ -340,7 +344,7 @@ function drawSel() {
   $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}</div></div>
     <div class="row">${f('w', 'Largura', b.w)}${f('d', 'Profundidade', b.d)}${f('h', 'Altura', b.h)}</div>
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
-    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm.</p>${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}`;
+    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}`;
 }
 // potes de tempero padrão (diâmetro × altura do cilindro, mm) — pedido do Matt 06/12
 const POTES = [[47, 115], [56, 170], [56, 125], [70, 160]];
@@ -397,6 +401,7 @@ function painelFacas(b) {
   return `<h2 style="margin-top:14px">Facas</h2>
     <div class="row">${f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da ranhura (mm)', L.slot)}</div>
     <div class="row" style="margin-top:8px">${f('compRanhura', 'Comprimento da rampa (mm)', L.comp)}${f('hFrente', 'Altura na frente (mm)', L.hf)}${f('hFundo', 'Altura no fundo (mm)', L.hb)}</div>
+    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, com 2 abas de 20 mm que entram por dentro das paredes da de trás (encaixe de luva). O 3MF já vem com as duas.</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
     <p class="hint">${L.n} ranhuras de ${fmt(L.slot)} mm e ${L.n + 1} ripas de ${fmt(L.ripa)} mm. A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
 }
 function painelInternos(b) {

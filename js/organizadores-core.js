@@ -115,6 +115,7 @@
     if (p.tipo === 'cha') return meshCha(p);
     if (p.tipo === 'divisoria') return meshDivisoria(p);
     if (p.tipo === 'temperos') return meshTemperos(p);
+    if ((!p.tipo || p.tipo === 'aberto') && (p.d > PECA_MAX || p.w > PECA_MAX)) return meshAbertaDupla(p);
     if (p.textura === 'sem') return meshQuadro(p);
     if (p.textura === 'chapa') return meshQuadroL(p);
     const internos = p.internos && ((p.divCols || 1) > 1 || (p.divRows || 1) > 1);
@@ -193,8 +194,55 @@
     const hf = Math.min(hb, Math.max(p.floor + 2, p.hFrente || 15));
     return { n, slot, ripa, comp, hb, hf, Wi, Di, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
   }
+  // FACAS GRANDES EM 2 PARTES (08/12, Matt: "a faca tem 300 a 350 mm e a impressora faz no máximo 250...
+  // uma caixa aberta em um lado e outra encaixando nessa"). Bloco de facas mais fundo que PECA_MAX sai em
+  // 2 peças: TRÁS (lâminas, com as ripas/ranhuras, aberta na frente) e FRENTE (cabos, aberta atrás, com 2
+  // abas de LUVA que entram por dentro das paredes da de trás). Cantos retos nas duas.
+  const PECA_MAX = 240, LUVA = { comp: 20, folga: 0.2, ponte: 3 };
+  function meshFacasDividida(p, L) {
+    const w = p.w, d = p.d, t = p.wall, F = p.floor, H = p.h;
+    const dA = Math.min(PECA_MAX, d - 40), ys = d - dA;                 // ys = emenda (medida da frente)
+    // PARTE DE TRÁS: fundo, 2 laterais, parede do fundo, aberta na frente
+    let A = caixaSolida(0, w, ys, d, 0, F);
+    A = juntar(A, caixaSolida(0, t, ys, d, 0, H));
+    A = juntar(A, caixaSolida(w - t, w, ys, d, 0, H));
+    A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, d - t, d, 0, H));
+    const comp = L ? Math.max(20, Math.min(L.comp, dA - t - LUVA.comp - 2)) : 0;
+    const y1 = d - t, y0 = y1 - comp;
+    const pts = L ? [[0, L.hf - F], [comp, L.hb - F]] : [];
+    if (L && L.ripa >= 1) for (let i = 0; i <= L.n; i++) {
+      const xa = t + i * (L.ripa + L.slot), xb = xa + L.ripa;
+      A = juntar(A, prisma(pts, xa, xb, F, (u, v, z) => [v, y0 + u, z]));
+    }
+    // PARTE DA FRENTE: fundo, 2 laterais, parede da frente, aberta atrás + abas de luva
+    let B = caixaSolida(0, w, 0, ys, 0, F);
+    B = juntar(B, caixaSolida(0, t, 0, ys, 0, H));
+    B = juntar(B, caixaSolida(w - t, w, 0, ys, 0, H));
+    B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, 0, t, 0, H));
+    const xi = t + LUVA.folga, xe = xi + t, ye = ys + LUVA.comp, zb = F + LUVA.folga;
+    [[xi, xe, 0, xe], [w - xe, w - xi, w - xe, w]].forEach(([a, b, pa, pb]) => {
+      B = juntar(B, caixaSolida(a, b, ys - 0.01, ye, zb, H));                         // aba que entra na de trás
+      B = juntar(B, caixaSolida(pa, pb, ys - LUVA.ponte, ys, F - 0.01, H));           // ponte: liga a aba na parede
+    });
+    const m = juntar(A, B);
+    m.partes = L ? [{ nome: 'Trás (lâminas)', mesh: A }, { nome: 'Frente (cabos)', mesh: B }] : [{ nome: 'Parte 1 (trás)', mesh: A }, { nome: 'Parte 2 (frente)', mesh: B }];
+    m.dividida = { ys, dA, dB: ys + LUVA.comp, comp };
+    return m;
+  }
+  // CAIXA ABERTA DUPLA (08/12, Matt: "cria uma caixa aberta dupla também"): caixa aberta maior que
+  // PECA_MAX na profundidade OU na largura sai em 2 peças com o mesmo encaixe de luva (sem ripas).
+  function meshAbertaDupla(p) {
+    if (p.d > PECA_MAX) return meshFacasDividida(p, null);
+    const q = Object.assign({}, p, { w: p.d, d: p.w });                  // largura grande: faz deitado e gira 90°
+    const gira = mm => ({ V: mm.V.map(([x, y, z]) => [p.w - y, x, z]), T: mm.T });
+    const m0 = meshFacasDividida(q, null), m = gira(m0);
+    m.partes = m0.partes.map(pt => ({ nome: pt.nome.replace('trás', 'direita').replace('frente', 'esquerda'), mesh: gira(pt.mesh) }));
+    m.dividida = m0.dividida;
+    return m;
+  }
   function meshFacas(p) {
     const L = layoutFacas(p);
+    if (p.d > PECA_MAX) return meshFacasDividida(p, L);
     let m = meshAberto(p);
     if (L.ripa < 1) return m;
     const y1 = p.d - p.wall, y0 = y1 - L.comp;            // ripas encostadas na parede do fundo
@@ -429,7 +477,8 @@
     const xs = mesh.V.map(v => v[0]), ys = mesh.V.map(v => v[1]), zs = mesh.V.map(v => v[2]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), z0 = Math.min(...zs);
     let m = mesh;
-    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, TGU.orelhaR, z0, z0 + TGU.orelhaH)); });
+    const k = 7;   // centro 7 mm pra dentro: a orelha passa só ~2 mm da peça (peça de 250 + orelhas cabe na mesa de 256)
+    [[x0 + k, y0 + k], [x1 - k, y0 + k], [x1 - k, y1 - k], [x0 + k, y1 - k]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, TGU.orelhaR, z0, z0 + TGU.orelhaH)); });
     return m;
   }
   function meshTemperosGuias(p0, L) {
@@ -846,6 +895,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
