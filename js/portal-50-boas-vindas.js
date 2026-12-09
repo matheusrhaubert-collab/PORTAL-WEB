@@ -339,6 +339,9 @@
     { nome: 'led', dur: '2:35',
       t: { pt: 'LED embutido', en: 'Built-in LED', es: 'LED empotrado' },
       s: { pt: 'Escolher a peça e o lado, o perfil (canaleta), vários LEDs na mesma peça, duplicar e ver a luz no 3D.', en: 'Pick the piece and the side, the profile (channel), several LEDs on one piece, duplicate and see the light in 3D.', es: 'Elegir la pieza y el lado, el perfil (canal), varios LED en la misma pieza, duplicar y ver la luz en 3D.' } },
+    { nome: 'closet', dur: '4:02',
+      t: { pt: 'Closets', en: 'Closets', es: 'Clósets' },
+      s: { pt: 'Canto 90° (lados com profundidades diferentes, cabides e prateleiras), Construtor com gavetas, porta e prateleira inclinada, puxadores e LED.', en: '90° corner (sides with different depths, rods and shelves), Builder with drawers, door and slanted shelf, handles and LED.', es: 'Esquina de 90° (lados con profundidades distintas, barras y repisas), Constructor con cajones, puerta y estante inclinado, tiradores y LED.' } },
     { nome: 'reportar', dur: '0:36',
       t: { pt: 'Reportar problema ou sugestão', en: 'Report a problem or suggestion', es: 'Reportar problema o sugerencia' },
       s: { pt: 'Mande print ou vídeo, acompanhe o número e a resposta da fábrica.', en: 'Send a screenshot or video, track the number and the factory reply.', es: 'Envíe captura o video, siga el número y la respuesta de la fábrica.' } }
