@@ -195,7 +195,7 @@ ETIQUETA_MODULO.coletar = async function (batchId, orderIdFiltro) {
   const lote = bRes.data || {};
   let orderIds = (boRes.data || []).map(function (r) { return r.order_id; });
   if (orderIdFiltro) orderIds = orderIds.filter(function (id) { return id === orderIdFiltro; });
-  if (!orderIds.length) return { lote: lote, itens: [] };
+  if (!orderIds.length) return { lote: lote, itens: [], todos: [], pedidos: [], view3d: {} };
 
   const corPorId = {};
   ((coresRes && coresRes.data) || []).forEach(function (c) { corPorId[c.id] = c; });
@@ -323,17 +323,19 @@ ETIQUETA_MODULO.coletar = async function (batchId, orderIdFiltro) {
   });
   // QR do instalador (migration 179): link 3D do projeto de onde o pedido
   // veio, já no item. Sem a migration (ou pedido antigo sem origem) = sem QR.
+  const codigoPorPedido = {};
   try {
     const cRes = await sb.rpc('erp_view3d_codes_for_orders', { p_order_ids: orderIds });
     if (cRes.error) throw cRes.error;
-    const codigoPorPedido = {};
     (cRes.data || []).forEach(function (r) { codigoPorPedido[r.order_id] = r.view3d_code; });
     conjuntos.forEach(function (x) {
       const c = codigoPorPedido[x.item.order_id];
       if (c) x.linkInstalador = ETIQUETA_MODULO.PORTAL_URL + '?view3d=' + encodeURIComponent(c) + '&item=' + encodeURIComponent(x.item.id);
     });
   } catch (e) { console.warn('[etiqueta-modulo] sem QR do instalador (migration 179 rodou?):', e && e.message ? e.message : e); }
-  return { lote: lote, itens: conjuntos, totalItens: itens.length };
+  // CAPA DA PASTA (08/12, etiqueta-capa-pasta.js) usa TODOS os itens do
+  // pedido (painéis também) e a lista de pedidos do lote.
+  return { lote: lote, itens: conjuntos, totalItens: itens.length, todos: itens, pedidos: ordRes.data || [], view3d: codigoPorPedido };
 };
 
 /* ------------------------------------------------------------ html */
@@ -462,14 +464,21 @@ ETIQUETA_MODULO.html = function (dados) {
 };
 
 /* Botão: abre a janela com as etiquetas (lote inteiro ou só um pedido). */
-ETIQUETA_MODULO.gerar = async function (batchId, orderId, btn) {
+ETIQUETA_MODULO.gerar = async function (batchId, orderId, btn, modo) {
   const texto = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Montando etiquetas…'; }
   // a janela precisa ser aberta no clique (bloqueador de pop-up), antes do await
   const win = window.open('', '_blank');
   try {
     const dados = await ETIQUETA_MODULO.coletar(batchId, orderId || null);
-    if (!dados.itens.length) {
+    dados.modo = modo || 'tudo';
+    // capa da pasta (1 por pedido): dados extras (imagem do projeto, loja, nome)
+    if (ETIQUETA_MODULO.capaExtras) {
+      if (btn) btn.textContent = 'Montando capas…';
+      try { await ETIQUETA_MODULO.capaExtras(dados); } catch (e) { console.warn('[capa-pasta]', e); }
+    }
+    const temCapa = !!(ETIQUETA_MODULO.capa && dados.pedidos && dados.pedidos.length);
+    if (!dados.itens.length && !temCapa) {
       if (win) win.close();
       alert(dados.totalItens ? 'Este ' + (orderId ? 'pedido' : 'lote') + ' só tem painéis/peças avulsas — a etiqueta de módulo é só pra conjunto (2+ peças); as avulsas já têm a etiqueta de peça.'
         : 'Nenhum item de pedido neste lote' + (orderId ? '/pedido' : '') + '.');

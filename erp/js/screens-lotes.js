@@ -515,7 +515,12 @@ LOTES_UI.list = function (params, d) {
            inteiro, direto do card. */
         (typeof ETIQUETA_MODULO !== 'undefined'
           ? '<button type="button" class="erp-btn erp-btn-secondary erp-btn-sm lp-card-btn" title="Etiqueta ½ Letter de cada módulo do lote (todos os pedidos)" ' +
-            'onclick="ETIQUETA_MODULO.gerar(\'' + b.id + '\', null, this)">🏷️ Montagem de módulos</button>'
+            'onclick="ETIQUETA_MODULO.gerar(\'' + b.id + '\', null, this)">🏷️ Montagem de módulos</button>' +
+            /* CAPA DA PASTA (08/12): ½ Letter por pedido, pra capa da pasta do
+               plano técnico. Também sai junto com as de módulo (antes do 1º
+               módulo de cada pedido). */
+            '<button type="button" class="erp-btn erp-btn-secondary erp-btn-sm lp-card-btn" title="Capa ½ Letter da pasta do plano técnico — uma por pedido do lote" ' +
+            'onclick="ETIQUETA_MODULO.gerar(\'' + b.id + '\', null, this, \'capas\')">📁 Capas de pasta</button>'
           : '') +
       '</div>' +
         '<div class="ll-peds" data-ll-peds="' + b.id + '"><span class="erp-muted erp-small">Carregando pedidos…</span></div>' +
