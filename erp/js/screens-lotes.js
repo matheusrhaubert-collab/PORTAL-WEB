@@ -1065,6 +1065,16 @@ LOTES_UI.detail = function (params, d) {
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
             '<a class="erp-btn erp-btn-sm" href="#/planos/' + atual.id + '">Abrir plano</a>' +
             '<a class="erp-btn erp-btn-secondary erp-btn-sm" href="#/planos/' + atual.id + '/etiquetas">Etiquetas</a>' +
+            /* ETIQUETAS GRANDES (08/12, Matt: "pode colocar a impressão das
+               etiquetas grandes aqui com botão"): ½ Letter de módulo com a
+               capa da pasta de cada pedido (etiqueta-modulo.js +
+               etiqueta-capa-pasta.js), o lote inteiro de uma vez. */
+            (typeof ETIQUETA_MODULO !== 'undefined'
+              ? '<button type="button" class="erp-btn erp-btn-secondary erp-btn-sm" title="Etiquetas ½ Letter: capa da pasta de cada pedido + uma por módulo, lote inteiro" ' +
+                'onclick="ETIQUETA_MODULO.gerar(\'' + b.id + '\', null, this)">🏷️ Etiquetas grandes</button>' +
+                '<button type="button" class="erp-btn erp-btn-secondary erp-btn-sm" title="Só a capa da pasta do plano técnico, uma por pedido" ' +
+                'onclick="ETIQUETA_MODULO.gerar(\'' + b.id + '\', null, this, \'capas\')">📁 Capas de pasta</button>'
+              : '') +
             '<a class="erp-btn erp-btn-ghost erp-btn-sm" href="#/lotes/' + b.id + '/plano">Gerar nova versão</a>' +
           '</div>' +
         '</div>')
