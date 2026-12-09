@@ -1328,6 +1328,34 @@ LOTES.adjustSheetStock = async function (stockRow, delta, reason, note) {
   });
 };
 
+/* Fita em ROLOS (2026-12-09, migration 399): o saldo é em metros (stock_m);
+   roll_m = metros por rolo daquela fita. Sem roll_m devolve null. */
+LOTES.fitaRolos = function (tape, metros) {
+  const r = Number(tape && tape.roll_m);
+  if (!(r > 0)) return null;
+  return (metros == null ? Number(tape.stock_m) || 0 : Number(metros) || 0) / r;
+};
+LOTES.fitaTxt = function (tape, metros) {
+  const m = metros == null ? Number(tape.stock_m) || 0 : Number(metros) || 0;
+  const r = LOTES.fitaRolos(tape, m);
+  const mt = m.toFixed(1).replace('.', ',') + ' m';
+  return r == null ? mt : String(Math.round(r * 10) / 10).replace('.', ',') + ' rolo(s) / ' + mt;
+};
+
+/* Relê a fita antes de mexer no saldo: um plano salvo em outro computador
+   pode ter baixado metros depois que a tela abriu. */
+LOTES.edgeTape = async function (id) {
+  const { data, error } = await LOTES.erp().from('edge_tapes').select('*').eq('id', id).single();
+  if (error) throw error;
+  return data;
+};
+
+LOTES.setEdgeTapeRollM = async function (id, rollM) {
+  const { error } = await LOTES.erp().from('edge_tapes')
+    .update({ roll_m: rollM, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+};
+
 LOTES.adjustEdgeTape = async function (tape, deltaM, reason, note) {
   const novo = Math.round(((Number(tape.stock_m) || 0) + deltaM) * 100) / 100;
   const { error } = await LOTES.erp().from('edge_tapes')
@@ -1550,10 +1578,10 @@ LOTES.savePlan = async function (opts) {
         fita.stock_m = restante;
         if (restante < 0) {
           estoqueAvisos.push('Fita de ' + g.group.color_name + ' ficou NEGATIVA (' +
-            restante.toFixed(1).replace('.', ',') + ' m) — falta fita pra colar este lote.');
+            LOTES.fitaTxt(fita, restante) + ') — falta fita pra colar este lote.');
         } else if (restante <= Number(fita.min_stock_m)) {
           estoqueAvisos.push('Fita de ' + g.group.color_name + ': restam ' +
-            restante.toFixed(1).replace('.', ',') + ' m (mínimo ' + Number(fita.min_stock_m).toFixed(1).replace('.', ',') + ' m).');
+            LOTES.fitaTxt(fita, restante) + ' (mínimo ' + LOTES.fitaTxt(fita, fita.min_stock_m) + ').');
         }
       }
     }

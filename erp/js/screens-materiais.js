@@ -297,22 +297,120 @@ MAT.salvarTamanho = async function (id, btn) {
 };
 
 /* ============================================================
-   Aba FITA
-   ============================================================ */
+   Aba FITA — estoque em ROLOS (2026-12-09, migration 399)
+   ============================================================
+   Matt: "o controle pode ser por metros, mas o estoque controlamos por
+   rolos, cada cor tem uma metragem diferente, então coloca na própria linha
+   quantos metros por rolo". O saldo gravado é em METROS (stock_m), o plano
+   continua baixando metros; rolos = stock_m / roll_m.
+   - Trocar "m por rolo" NÃO muda os metros, só recalcula os rolos.
+   - Digitar os rolos grava rolos × m por rolo (com linha no extrato). */
+MAT.fitaNum = function (txt) {
+  const t = String(txt == null ? '' : txt).trim().replace(',', '.');
+  return t === '' ? null : Number(t);
+};
+MAT.fitaFmt = function (n, casas) {
+  if (n == null) return '';
+  const f = Math.pow(10, casas == null ? 1 : casas);
+  return String(Math.round(n * f) / f).replace('.', ',');
+};
+MAT.fitaErro = function (err) {
+  console.error(err);
+  MAT.toast(/roll_m/.test((err && err.message) || '')
+    ? 'Falta rodar no Supabase a database/migration_399_fita_metros_por_rolo.sql.'
+    : LOTES.explainError(err), true);
+};
+MAT.fitaAchar = function (id) {
+  return (MAT._d.tapes || []).find(function (x) { return x.id === id; });
+};
+
+MAT.fitaTotalHtml = function (t) {
+  const m = Number(t.stock_m) || 0;
+  const min = Number(t.min_stock_m) || 0;
+  const r = Number(t.roll_m) || 0;
+  let det = 'mín ' + (r ? MAT.fitaFmt(min / r) + ' rolo(s)' : min.toFixed(0) + ' m');
+  if (r && m > 0) {
+    const inteiros = Math.floor((m + 0.005) / r);
+    const aberto = m - inteiros * r;
+    if (aberto >= 0.05) det = inteiros + ' inteiro(s) + ' + MAT.fitaFmt(aberto) + ' m · ' + det;
+  }
+  return '<span class="erp-strong' + (m < 0 ? ' erp-pill erp-pill-danger' : '') + '">' +
+    m.toFixed(1).replace('.', ',') + ' m</span>' +
+    '<div class="erp-xs erp-muted">' + det + (m <= min && m >= 0 ? ' · <b>repor</b>' : '') + '</div>';
+};
+
+/* Atualiza só a linha (redesenhar a tela tiraria o cursor do campo seguinte). */
+MAT.fitaPinta = function (id) {
+  const t = MAT.fitaAchar(id);
+  if (!t) return;
+  const poe = function (pre, valor) {
+    const el = document.getElementById(pre + id);
+    if (el && el !== document.activeElement) el.value = valor;
+  };
+  poe('ftm-', MAT.fitaFmt(t.roll_m, 2));
+  poe('ftr-', MAT.fitaFmt(LOTES.fitaRolos(t)));
+  const tot = document.getElementById('ftt-' + id);
+  if (tot) tot.innerHTML = MAT.fitaTotalHtml(t);
+};
+
+MAT.fitaSalvaMetros = async function (id, el) {
+  const t = MAT.fitaAchar(id);
+  if (!t) return;
+  const n = MAT.fitaNum(el.value);
+  if (!(n > 0)) {
+    el.value = MAT.fitaFmt(t.roll_m, 2);
+    MAT.toast('Metros por rolo precisa ser maior que zero.', true);
+    return;
+  }
+  const antes = t.roll_m;
+  t.roll_m = n;
+  MAT.fitaPinta(id);
+  try { await LOTES.setEdgeTapeRollM(id, n); }
+  catch (err) { t.roll_m = antes; el.value = MAT.fitaFmt(antes, 2); MAT.fitaPinta(id); MAT.fitaErro(err); }
+};
+
+MAT.fitaSalvaRolos = async function (id, el) {
+  const t = MAT.fitaAchar(id);
+  if (!t) return;
+  const n = MAT.fitaNum(el.value);
+  const r = Number(t.roll_m) || 0;
+  if (!r || n == null || !(n >= 0)) {
+    el.value = MAT.fitaFmt(LOTES.fitaRolos(t));
+    MAT.toast(!r ? 'Preencha primeiro quantos metros tem por rolo.' : 'Informe a quantidade de rolos (zero ou mais).', true);
+    return;
+  }
+  el.disabled = true;
+  try {
+    const atual = await LOTES.edgeTape(id);
+    const novo = Math.round(n * r * 100) / 100;
+    const delta = Math.round((novo - (Number(atual.stock_m) || 0)) * 100) / 100;
+    if (delta) {
+      await LOTES.adjustEdgeTape(atual, delta, 'ajuste',
+        'Contagem: ' + MAT.fitaFmt(n, 2) + ' rolo(s) × ' + MAT.fitaFmt(r, 2) + ' m');
+    }
+    t.stock_m = novo;
+  } catch (err) { el.value = MAT.fitaFmt(LOTES.fitaRolos(t)); MAT.fitaErro(err); }
+  el.disabled = false;
+  MAT.fitaPinta(id);
+};
+
 MAT.tabFita = function (d) {
   const rows = d.tapes.map(function (t) {
     const c = MAT.colorById(t.color_id);
-    const baixo = Number(t.stock_m) <= Number(t.min_stock_m);
-    const negativo = Number(t.stock_m) < 0;
+    const campo = function (pre, valor, fn, dica) {
+      return '<input type="text" inputmode="decimal" autocomplete="off" id="' + pre + t.id + '" value="' + valor + '" ' +
+        'placeholder="—" title="' + dica + '" style="width:84px;text-align:right" ' +
+        'onchange="' + fn + '(\'' + t.id + '\', this)" onblur="setTimeout(function(){MAT.fitaPinta(\'' + t.id + '\')},0)" ' +
+        'onkeydown="if(event.key===\'Enter\')this.blur()">';
+    };
     return {
       cor: UI.swatch(c && c.swatch_hex, (c && c.name) || t.name || '—') +
         (t.is_default ? ' ' + UI.pill('padrão', 'erp-pill-ok') : ''),
       medida: Number(t.width_mm) + ' × ' + Number(t.thickness_mm) + ' mm' +
         (t.name ? '<div class="erp-xs erp-muted">' + UI.esc(t.name) + '</div>' : ''),
-      estoque: '<span class="erp-strong' + (negativo ? ' erp-pill erp-pill-danger' : '') + '">' +
-        Number(t.stock_m).toFixed(1).replace('.', ',') + ' m</span>' +
-        '<div class="erp-xs erp-muted">mín ' + Number(t.min_stock_m).toFixed(0) + ' m' +
-        (baixo && !negativo ? ' · <b>repor</b>' : '') + '</div>',
+      porRolo: campo('ftm-', MAT.fitaFmt(t.roll_m, 2), 'MAT.fitaSalvaMetros', 'Metros que vêm em cada rolo desta fita'),
+      rolos: campo('ftr-', MAT.fitaFmt(LOTES.fitaRolos(t)), 'MAT.fitaSalvaRolos', 'Rolos em estoque (pode ser 6,5)'),
+      estoque: '<div id="ftt-' + t.id + '">' + MAT.fitaTotalHtml(t) + '</div>',
       local: t.location ? UI.esc(t.location) : '<span class="erp-muted erp-xs">—</span>',
       forn: t.supplier ? UI.esc(t.supplier) : '<span class="erp-muted erp-xs">—</span>',
       acao: '<button class="erp-btn-ghost erp-btn-sm" onclick="MAT.entradaFita(\'' + t.id + '\')">Entrada</button> ' +
@@ -327,13 +425,15 @@ MAT.tabFita = function (d) {
   return UI.panel('Fita de borda',
     '<div class="erp-toolbar">' +
       '<button class="erp-btn-secondary erp-btn-sm" onclick="MAT.editarFita(null)">+ Nova fita</button>' +
-      '<span class="erp-muted erp-small">Estoque em metros. Salvar um plano de corte baixa automaticamente ' +
-        'os metros que o lote consome, na fita <b>padrão</b> daquela cor.</span>' +
+      '<span class="erp-muted erp-small">Estoque em rolos: preencha os metros por rolo e os rolos na própria linha. ' +
+        'Salvar um plano de corte baixa os metros que o lote consome, na fita <b>padrão</b> daquela cor.</span>' +
     '</div>' +
     UI.table([
       { key: 'cor', label: 'Cor / material' },
       { key: 'medida', label: 'Largura × espessura' },
-      { key: 'estoque', label: 'Estoque', align: 'right' },
+      { key: 'porRolo', label: 'Metros por rolo', align: 'right' },
+      { key: 'rolos', label: 'Rolos em estoque', align: 'right' },
+      { key: 'estoque', label: 'Total em metros', align: 'right' },
       { key: 'local', label: 'Local' },
       { key: 'forn', label: 'Fornecedor' },
       { key: 'acao', label: '' }
@@ -349,7 +449,7 @@ MAT.tabFita = function (d) {
 
 MAT.editarFita = function (id) {
   const t = id ? (MAT._d.tapes || []).find(function (x) { return x.id === id; })
-    : { width_mm: 22, thickness_mm: 0.45, stock_m: 0, min_stock_m: 50, is_default: true };
+    : { width_mm: 22, thickness_mm: 0.45, stock_m: 0, min_stock_m: 0, is_default: true };
   if (!t) return;
   const colorOpts = '<option value="">— escolher —</option>' + MAT._d.colors.map(function (c) {
     return '<option value="' + c.id + '"' + (t.color_id === c.id ? ' selected' : '') + '>' + UI.esc(c.name) + '</option>';
@@ -362,8 +462,13 @@ MAT.editarFita = function (id) {
         UI.esc(t.name || '') + '" placeholder="PVC 0,45 Branco TX"></label>' +
       '<label class="erp-field"><span>Largura (mm)</span><input type="number" id="ft-w" step="0.5" min="1" value="' + t.width_mm + '"></label>' +
       '<label class="erp-field"><span>Espessura (mm)</span><input type="number" id="ft-e" step="0.05" min="0.1" value="' + t.thickness_mm + '"></label>' +
-      '<label class="erp-field"><span>Estoque (m)</span><input type="number" id="ft-stock" step="0.1" value="' + t.stock_m + '"></label>' +
-      '<label class="erp-field"><span>Mínimo (m)</span><input type="number" id="ft-min" step="1" min="0" value="' + t.min_stock_m + '"></label>' +
+      '<label class="erp-field"><span>Metros por rolo</span><input type="text" inputmode="decimal" id="ft-rolo" value="' +
+        MAT.fitaFmt(t.roll_m, 2) + '" oninput="MAT.fitaFormConta()"></label>' +
+      '<label class="erp-field"><span>Rolos em estoque</span><input type="text" inputmode="decimal" id="ft-rolos" value="' +
+        MAT.fitaFmt(LOTES.fitaRolos(t)) + '" oninput="this.dataset.mexeu=1;MAT.fitaFormConta()"></label>' +
+      '<label class="erp-field"><span>Mínimo (rolos)</span><input type="text" inputmode="decimal" id="ft-min" value="' +
+        MAT.fitaFmt(LOTES.fitaRolos(t, t.min_stock_m)) + '" oninput="this.dataset.mexeu=1"></label>' +
+      '<div class="erp-field"><span class="erp-xs erp-muted">Total em metros</span><div class="erp-strong" id="ft-total"></div></div>' +
       '<label class="erp-field"><span>Fornecedor</span><input type="text" id="ft-forn" value="' + UI.esc(t.supplier || '') + '"></label>' +
       '<label class="erp-field"><span>Local</span><input type="text" id="ft-loc" value="' + UI.esc(t.location || '') + '"></label>' +
     '</div>' +
@@ -375,27 +480,56 @@ MAT.editarFita = function (id) {
       (id ? '<button class="erp-btn-ghost" onclick="MAT.excluirFita(\'' + id + '\')">Excluir</button>' : '') +
       '<button class="erp-btn-secondary" onclick="MAT.fecharForm()">Cancelar</button>' +
     '</div>');
+  MAT._fitaForm = t;
+  MAT.fitaFormConta();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+/* Rolos/mínimo que a pessoa não digitou acompanham os metros já gravados. */
+MAT.fitaFormConta = function () {
+  const t = MAT._fitaForm;
+  const g = function (x) { return document.getElementById(x); };
+  const r = MAT.fitaNum(g('ft-rolo').value);
+  const ok = r > 0;
+  if (!g('ft-rolos').dataset.mexeu) g('ft-rolos').value = ok ? MAT.fitaFmt(t.stock_m / r) : '';
+  if (!g('ft-min').dataset.mexeu) g('ft-min').value = ok ? MAT.fitaFmt(t.min_stock_m / r) : '';
+  const n = MAT.fitaNum(g('ft-rolos').value);
+  const m = g('ft-rolos').dataset.mexeu && ok && n >= 0 ? n * r : Number(t.stock_m) || 0;
+  g('ft-total').textContent = m.toFixed(1).replace('.', ',') + ' m';
 };
 
 MAT.salvarFita = async function (id, btn) {
   const v = function (x) { const el = document.getElementById(x); return el ? el.value : ''; };
   const colorId = v('ft-cor');
   if (!colorId) { MAT.toast('Escolha a cor — é por ela que o plano acha a fita.', true); return; }
+  const mexeu = function (x) { return !!document.getElementById(x).dataset.mexeu; };
+  const rolo = MAT.fitaNum(v('ft-rolo'));
+  const rolos = mexeu('ft-rolos') ? MAT.fitaNum(v('ft-rolos')) : null;
+  const minRolos = mexeu('ft-min') ? MAT.fitaNum(v('ft-min')) : null;
+  if ((rolo != null && !(rolo > 0)) || (rolo == null && (!id || rolos != null || minRolos != null))) {
+    MAT.toast('Preencha quantos metros tem por rolo.', true); return;
+  }
+  if ((rolos != null && !(rolos >= 0)) || (minRolos != null && !(minRolos >= 0))) {
+    MAT.toast('Rolos e mínimo precisam ser números, zero ou mais.', true); return;
+  }
   LOTES_UI.busy(btn, true, 'Salvando…');
   try {
-    const antes = id ? (MAT._d.tapes || []).find(function (x) { return x.id === id; }) : null;
-    const novoStock = Math.round(Number(v('ft-stock')) * 100) / 100;
-    await LOTES.saveEdgeTape({
+    const antes = id ? await LOTES.edgeTape(id) : null;
+    const stockAntes = antes ? Number(antes.stock_m) || 0 : 0;
+    const novoStock = rolos == null ? stockAntes : Math.round(rolos * rolo * 100) / 100;
+    const campos = {
       id: id || undefined,
       color_id: colorId,
       name: v('ft-nome').trim() || null,
       width_mm: Number(v('ft-w')), thickness_mm: Number(v('ft-e')),
-      stock_m: novoStock, min_stock_m: Number(v('ft-min')) || 0,
+      min_stock_m: minRolos == null ? (antes ? Number(antes.min_stock_m) || 0 : 0) : Math.round(minRolos * rolo * 100) / 100,
       supplier: v('ft-forn').trim() || null, location: v('ft-loc').trim() || null,
       is_default: document.getElementById('ft-def').checked
-    });
-    const delta = novoStock - (antes ? Number(antes.stock_m) : 0);
+    };
+    if (rolos != null) campos.stock_m = novoStock;
+    if (rolo != null) campos.roll_m = rolo;
+    await LOTES.saveEdgeTape(campos);
+    const delta = Math.round((novoStock - stockAntes) * 100) / 100;
     if (delta !== 0 && id) {
       await LOTES.addStockMove({
         kind: 'fita', edge_tape_id: id, color_id: colorId,
@@ -403,7 +537,7 @@ MAT.salvarFita = async function (id, btn) {
       });
     }
     APP.render();
-  } catch (err) { console.error(err); MAT.toast(LOTES.explainError(err), true); LOTES_UI.busy(btn, false); }
+  } catch (err) { MAT.fitaErro(err); LOTES_UI.busy(btn, false); }
 };
 
 MAT.excluirFita = async function (id) {
@@ -415,12 +549,18 @@ MAT.excluirFita = async function (id) {
 MAT.entradaFita = async function (id) {
   const t = (MAT._d.tapes || []).find(function (x) { return x.id === id; });
   if (!t) return;
-  const txt = prompt('Quantos METROS entraram?\n\nUse número negativo para tirar do estoque.');
+  const r = Number(t.roll_m) || 0;
+  if (!r) { MAT.toast('Preencha primeiro, na linha, quantos metros tem por rolo.', true); return; }
+  const txt = prompt('Quantos ROLOS de ' + MAT.fitaFmt(r, 2) + ' m entraram?\n\nUse número negativo para tirar do estoque.');
   if (txt === null) return;
-  const delta = Math.round(Number(txt.replace(',', '.')) * 100) / 100;
+  const n = MAT.fitaNum(txt);
+  const delta = Math.round(n * r * 100) / 100;
   if (!delta) { MAT.toast('Informe um número diferente de zero.', true); return; }
-  try { await LOTES.adjustEdgeTape(t, delta, 'entrada_manual', 'Entrada pela tela de Materiais'); APP.render(); }
-  catch (err) { console.error(err); MAT.toast(LOTES.explainError(err), true); }
+  try {
+    await LOTES.adjustEdgeTape(await LOTES.edgeTape(id), delta, 'entrada_manual',
+      (n > 0 ? 'Entrada: ' : 'Saída: ') + MAT.fitaFmt(Math.abs(n), 2) + ' rolo(s) × ' + MAT.fitaFmt(r, 2) + ' m');
+    APP.render();
+  } catch (err) { MAT.fitaErro(err); }
 };
 
 /* ============================================================
