@@ -730,8 +730,9 @@
     const highV = Math.max(doorH - margin, margin);
     const u = part.hinge_side === 'left' ? cupFromEdge : doorW - cupFromEdge;
     const uMark = part.hinge_side === 'left' ? markFromEdge : doorW - markFromEdge;
+    const vsAj = Array.isArray(part._hingeVs) && part._hingeVs.length === count ? part._hingeVs : null;   // desviada (hingeVsDesviados)
     for (let i = 0; i < count; i++) {
-      const v = count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : doorH / 2;
+      const v = vsAj ? vsAj[i] : (count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : doorH / 2);
       const cup = localToMachine(t, u, v);
       addHole(store, part, {
         face: 'face', x: cup.x, y: cup.y,
@@ -870,8 +871,9 @@
       }
       return;
     }
+    const vsAj = Array.isArray(part._hingeVs) && part._hingeVs.length === count ? part._hingeVs : null;   // desviada (hingeVsDesviados)
     for (let i = 0; i < count; i++) {
-      const v = count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : H / 2;
+      const v = vsAj ? vsAj[i] : (count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : H / 2);
       furar(u, v, Number(settings.hinge_cup_diameter_mm) || 35, Number(settings.hinge_cup_depth_mm) || 13, 'copo_dobradica');
       [-markOffset, markOffset].forEach(function (dm) {
         furar(uMark, v + dm, Number(settings.hinge_mark_diameter_mm) || 3, Number(settings.hinge_mark_depth_mm) || 2, 'marcacao_dobradica');
@@ -1311,6 +1313,7 @@
     const fromFront = Number(settings.hinge_plate_from_front_mm) || 37;
     const spacing = Number(settings.hinge_plate_screw_spacing_mm) || 32;
     const margin = Number(settings.hinge_edge_margin_mm) || 100;
+    (parts || []).forEach(function (p) { if (p) p._hingeVs = null; });   // desvio é recalculado a cada passada
 
     const doors = [];
     let cursorX = 2; // mesmo gap de 2mm do placeFrontGroupInBox
@@ -1395,8 +1398,13 @@
       const mDoor = hingeMargin(settings, door.doorH, door.doorW);
       const lowV = mDoor;
       const highV = Math.max(door.doorH - mDoor, mDoor);
+      const vs0 = [];
+      for (let i = 0; i < count; i++) vs0.push(count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : door.doorH / 2);
+      // DESVIO AUTOMÁTICO (08/12): dobradiça na altura de prateleira/base fixa não fixa — sobe/desce ~100 mm
+      const vs = hingeVsDesviados(door, lb, entersPositive, boxes, vs0, fromFront);
+      door.part._hingeVs = vs;   // o copo na porta (collectHingeHoles/Modulo) usa as mesmas alturas
       for (let i = 0; i < count; i++) {
-        const cupY = door.y0 + (count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : door.doorH / 2);
+        const cupY = door.y0 + vs[i];
         [-spacing / 2, spacing / 2].forEach(function (dm) {
           emitLocalHole(store, lb, {
             u: (cupY + dm) - lb.y0,        // uAxis da lateral = Y (altura)
@@ -1409,6 +1417,43 @@
         });
       }
     });
+  }
+
+  // DOBRADIÇA DESVIADA DE PEÇA INTERNA (08/12, Matt: "a dobradiça não consegue ser fixada por conta de
+  // alguma peça interna, prateleira, base fixa... deslocar o furo uns 100 mm pra cima ou pra baixo, de
+  // forma automática"). A base da dobradiça ocupa ~60 mm de altura na face de dentro da lateral, perto da
+  // frente. Se uma peça DEITADA (prateleira, base, travessa) encosta nessa face naquela altura e chega até a
+  // zona da base, a dobradiça anda: primeiro 100 mm pro meio da porta, depois 100 pro outro lado, depois
+  // 150 / 50. Nunca sai da porta (50 mm das pontas) nem chega a menos de 80 mm de outra dobradiça.
+  // Sem saída livre: fica onde estava. Copo (porta) e base (lateral) andam juntos (part._hingeVs).
+  const DOBR_DESVIO = { meiaAltura: 30, zonaFrente: 65, ponta: 50, entre: 80, passos: [100, -100, 150, -150, 50, -50] };
+  function hingeVsDesviados(door, lb, entersPositive, boxes, vs0, fromFront) {
+    const face = entersPositive ? lb.x0 + lb.sx : lb.x0;          // face de dentro da lateral (lado da porta)
+    const frente = lb.z0 + lb.sz;
+    const obst = boxes.filter(function (b) {
+      if (b === lb || b._abre || b.tAxis !== 'y') return false;
+      const encosta = entersPositive ? (b.x0 <= face + 1 && b.x0 + b.sx >= face - 1) : (b.x0 + b.sx >= face - 1 && b.x0 <= face + 1);
+      if (!encosta) return false;
+      return b.z0 + b.sz >= frente - Math.max(DOBR_DESVIO.zonaFrente, fromFront + 25) && b.z0 <= frente;
+    });
+    if (!obst.length) return vs0.slice();
+    const bate = function (v) {
+      const y = door.y0 + v;
+      return obst.some(function (b) { return b.y0 < y + DOBR_DESVIO.meiaAltura && b.y0 + b.sy > y - DOBR_DESVIO.meiaAltura; });
+    };
+    const vs = vs0.slice(), meio = door.doorH / 2;
+    for (let i = 0; i < vs.length; i++) {
+      if (!bate(vs[i])) continue;
+      const dir = vs0[i] <= meio ? 1 : -1;                     // primeiro pro meio da porta
+      for (const passo of DOBR_DESVIO.passos) {
+        const v = vs0[i] + dir * passo;
+        if (v < DOBR_DESVIO.ponta || v > door.doorH - DOBR_DESVIO.ponta) continue;
+        if (vs.some(function (o, j) { return j !== i && Math.abs(o - v) < DOBR_DESVIO.entre; })) continue;
+        if (bate(v)) continue;
+        vs[i] = v; break;
+      }
+    }
+    return vs;
   }
 
   // 3b'. BASE DA DOBRADIÇA DA PORTA A 45° (2026-09-29, aéreo de canto 45°).
@@ -3519,7 +3564,7 @@
     holesNoModulo: holesNoModulo,
     ledVolumesNoModulo: ledVolumesNoModulo,
     conflitosLed: conflitosLed,
-    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly }
+    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly, hingeVsDesviados }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 // migration 043 — propagação por componente + espelhamento esq/dir
