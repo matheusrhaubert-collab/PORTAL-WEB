@@ -66,6 +66,10 @@ LOTES.colors = function () {
   });
 };
 
+/* Pedra decorativa ("Stone · …", migration 362): só existe pra desenhar a
+   bancada no portal. Não é material da fábrica, então não entra em estoque. */
+LOTES.ehPedraDecor = function (c) { return !!c && c.render_kind === 'pedra'; };
+
 LOTES.sheetSizes = function () {
   return DATA._once('erp_sheet_sizes', async function () {
     const { data, error } = await DATA.sb()

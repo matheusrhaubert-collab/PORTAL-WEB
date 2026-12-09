@@ -26,7 +26,7 @@
         lote"). Chapa = o bloco colado, refilo 10 mm, 1 peça = a final, com
         código PC- e etiqueta normal do pedido.
      4) Plano do refilo marcado como cortado → duplado 'refilado'.
-   Estoque de refugo: tela PCP › Duplados (#/duplados).
+   Estoque de refugo: Materiais › aba Duplados (#/materiais?tab=duplados).
 */
 const DUPLADOS = {};
 DUPLADOS.SOBRA_MM = 20;     // a mais em cada sentido (10 por lado)
@@ -230,7 +230,7 @@ DUPLADOS.painelHtml = function (b) {
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
       '<button class="erp-btn-sm" onclick="DUPLADOS.uiPreparar(\'' + b.id + '\', this)">Preparar duplados</button>' +
       '<button class="erp-btn-secondary erp-btn-sm" onclick="DUPLADOS.uiRefilos(\'' + b.id + '\', this)">Gerar planos do refilo</button>' +
-      '<a class="erp-btn erp-btn-secondary erp-btn-sm" href="#/duplados">Estoque de duplados</a>' +
+      '<a class="erp-btn erp-btn-secondary erp-btn-sm" href="#/materiais?tab=duplados">Estoque de duplados</a>' +
     '</div>' +
     '<div id="dup-lista-' + b.id + '"><span class="erp-muted erp-small">Carregando…</span></div>');
 };
@@ -326,7 +326,7 @@ DUPLADOS.uiRefugar = async function (dupId, batchId) {
   }
 })();
 
-/* ---- tela PCP › Duplados (estoque de refugo) ------------------------ */
+/* ---- Materiais › aba Duplados (estoque de refugo) ------------------------ */
 DUPLADOS.load = async function () {
   const erp = DUPLADOS.erp();
   const [lista, cores] = await Promise.all([
@@ -338,7 +338,7 @@ DUPLADOS.load = async function () {
 };
 
 DUPLADOS.render = function (params, d) {
-  if (d.erro) return UI.head('Duplados', '') + UI.errorBox('Sem a migration 385', d.erro.message || '');
+  if (d.erro) return UI.errorBox('Sem a migration 385', d.erro.message || '');
   const est = d.lista.filter(function (x) { return x.status === 'estoque'; });
   const prod = d.lista.filter(function (x) { return x.status === 'producao'; });
   const outros = d.lista.filter(function (x) { return x.status !== 'estoque' && x.status !== 'producao'; }).slice(0, 80);
@@ -355,8 +355,8 @@ DUPLADOS.render = function (params, d) {
     return '<table class="erp-table"><thead><tr><th>Nº</th><th>Cor</th><th class="erp-num">Medida (c × l × esp.)</th><th>Veio</th><th>Lote</th><th>Local</th><th>Obs.</th><th>Situação</th><th></th></tr></thead><tbody>' +
       (rows.length ? rows.map(fn).join('') : '<tr><td colspan="9"><div class="erp-empty">Nada aqui.</div></td></tr>') + '</tbody></table>';
   };
-  const cores = d.cores.filter(function (c) { return c.active !== false && !/plywood|especial/i.test(c.name || ''); });
-  return UI.head('Duplados — painel 1 1/2"', 'Estoque de blocos duplados (refugo) e os que estão em produção. O "Preparar duplados" do lote usa primeiro o estoque: serve o bloco com pelo menos 20 mm a mais que a peça final nos dois sentidos (com veio, só no mesmo sentido).') +
+  const cores = d.cores.filter(function (c) { return c.active !== false && !c.purchased_item_id && !LOTES.ehPedraDecor(c) && !/plywood|especial/i.test(c.name || ''); });
+  return '<div class="erp-muted erp-small" style="margin:0 0 12px">' + ('Estoque de blocos duplados (refugo) e os que estão em produção. O "Preparar duplados" do lote usa primeiro o estoque: serve o bloco com pelo menos 20 mm a mais que a peça final nos dois sentidos (com veio, só no mesmo sentido).') + '</div>' +
     UI.panel('+ Bloco no estoque (refugo)',
       '<div class="erp-grid erp-grid-4">' +
         '<label class="erp-field"><span>Cor</span><select id="dup-cor">' + cores.map(function (c) { return '<option value="' + c.id + '">' + UI.esc(c.name) + '</option>'; }).join('') + '</select></label>' +

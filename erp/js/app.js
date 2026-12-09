@@ -117,7 +117,6 @@ APP.menu = [
        #/eng/gerar-ban — serve pra conferir um pedido isolado — só não ocupa
        espaço no menu. */
     { hash: '#/materiais',  label: 'Materiais (estoque)' },
-    { hash: '#/duplados',   label: 'Duplados 1 1/2"' },
     { hash: '#/compras',    label: 'Compras' },
     { hash: '#/etiquetas-impressao', label: 'Etiquetas' }
   ] }
@@ -320,8 +319,6 @@ APP.routes = [
   { re: /^#\/apontar-pecas$/,          load: APONTAR.load, render: APONTAR.render, nav: '#/apontar-pecas', after: APONTAR.after },
   { re: /^#\/apontar-pecas\/([^/]+)$/, load: APONTAR.load, render: APONTAR.render, nav: '#/apontar-pecas', after: APONTAR.after },
   /* Lista PROMOB (27/11, migration 353) — CSV do lote do PROMOB vira a lista de corte de cada pedido PROMOB. erp/js/screens-promob-lista.js */
-  /* Duplados 1 1/2" (04/12, migration 385) — estoque de refugo e blocos em produção. erp/js/duplados.js */
-  { re: /^#\/duplados$/, load: DUPLADOS.load, render: DUPLADOS.render, nav: '#/duplados' },
   { re: /^#\/promob-lista$/, load: PROMOBL.load, render: PROMOBL.render, nav: '#/promob-lista', after: PROMOBL.after },
   { re: /^#\/apontamento$/,                                                render: ScreensProducao.apontamento,   nav: '#/apontamento' },
   /* Catálogo de produtos em modo leitura (visão da fábrica). Fica fora do
@@ -391,6 +388,7 @@ APP._seq = 0;
    redirecionamento existe porque o link antigo pode estar num favorito ou
    num texto meu de outra tela. */
 APP.ALIASES = {
+  '#/duplados': '#/materiais?tab=duplados',   // virou aba do estoque (09/12)
   '#/retalhos': '#/materiais?tab=retalhos'
 };
 

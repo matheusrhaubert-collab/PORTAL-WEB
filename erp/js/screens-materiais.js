@@ -27,22 +27,24 @@ MAT.TABS = [
   { id: 'chapas', label: 'Chapas' },
   { id: 'fita', label: 'Fita de borda' },
   { id: 'retalhos', label: 'Retalhos' },
+  { id: 'duplados', label: 'Duplados 1 1/2"' },
   { id: 'extrato', label: 'Extrato' }
 ];
 
 MAT.load = async function (params) {
-  const [colors, sizes, stock, tapes, offcuts, moves] = await Promise.all([
+  const [colors, sizes, stock, tapes, offcuts, moves, dup] = await Promise.all([
     LOTES.colors(),
     LOTES.sheetSizes(),
     LOTES.sheetStock(),
     LOTES.edgeTapes(),
     LOTES.offcuts(),
-    LOTES.stockMoves(80)
+    LOTES.stockMoves(80),
+    params.tab === 'duplados' ? DUPLADOS.load() : null   // erp/js/duplados.js
   ]);
   // Perfil de alumínio / vidro (migration 187) não são chapa — ficam em
   // Itens comprados, não no estoque de chapas.
-  const chapas = (colors || []).filter(function (c) { return !c.purchased_item_id; });
-  return { colors: chapas, sizes: sizes, stock: stock, tapes: tapes, offcuts: offcuts, moves: moves };
+  const chapas = (colors || []).filter(function (c) { return !c.purchased_item_id && !LOTES.ehPedraDecor(c); });
+  return { colors: chapas, sizes: sizes, stock: stock, tapes: tapes, offcuts: offcuts, moves: moves, duplados: dup };
 };
 
 MAT.render = function (params, d) {
@@ -56,6 +58,7 @@ MAT.render = function (params, d) {
 
   const body = tab === 'fita' ? MAT.tabFita(d)
     : tab === 'retalhos' ? MAT.tabRetalhos(d)
+    : tab === 'duplados' ? DUPLADOS.render(params, d.duplados)
     : tab === 'extrato' ? MAT.tabExtrato(d)
     : MAT.tabChapas(d);
 

@@ -586,7 +586,7 @@ CEL.retFixa = function () { try { return localStorage.getItem(CEL.RET_FIXA) === 
 CEL.retUlt = function () { try { return JSON.parse(localStorage.getItem(CEL.RET_ULT) || '{}') || {}; } catch (e) { return {}; } };
 CEL.retNovo = async function (okHtml) {
   CEL.tela = 'retalho-novo'; CEL._religa = null;
-  const cores = (await LOTES.colors().catch(function () { return []; })).filter(function (c) { return c.active !== false; });
+  const cores = (await LOTES.colors().catch(function () { return []; })).filter(function (c) { return c.active !== false && !LOTES.ehPedraDecor(c); });
   CEL._cores = cores;
   const fixa = CEL.retFixa(); const ult = fixa ? CEL.retUlt() : {};
   CEL.render(CEL.topo('Novo retalho') + (typeof okHtml === 'string' ? okHtml : '') + '<div class="cel-form">' +
