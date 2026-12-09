@@ -3209,6 +3209,28 @@
   // de 90°) fica de fora — melhor faltar um parafuso no desenho do que
   // desenhar no lugar errado.
   const BORDA_LOCAL_FLIP = { borda_sup: 'u0', borda_inf: 'u1', borda_dir: 'v0', borda_esq: 'v1' };
+  // Só marca as alturas desviadas das dobradiças (part._hingeVs) em toda a árvore do módulo, sem
+  // gerar furo nenhum — pro desenho 3D da dobradiça (viewer3d placeDoorHinges) bater com o .ban (08/12).
+  function marcaDesvioDobradicas(parts, W, H, D, settings) {
+    const s = Object.assign({ hinge_enabled: true }, settings || {});
+    const marca = function (lista, w, h, d, ctx) {
+      if (!lista || !lista.length) return;
+      const built = buildBoxes(lista, w, h, d);
+      const todasLocal = built.boxes.concat(boxesAninhadas(lista, w, h, d));
+      const raiz = ctx || { origem: { x: 0, y: 0, z: 0 }, todas: todasLocal };
+      const legH = legHeightMm(lista);
+      collectHingePlates(new Map(), lista, raiz.todas, s, { x: raiz.origem.x, y: raiz.origem.y + legH, z: raiz.origem.z });
+      const caixas = caixasDasPecasModulo(lista, w, h, d);
+      lista.forEach(function (part) {
+        if (!part || !part.is_module || !part.child_pieces || !part.child_pieces.length) return;
+        const box = caixas.get(part);
+        marca(part.child_pieces, part.width_mm, part.height_mm, part.depth_mm,
+          box ? { origem: { x: raiz.origem.x + box.x0, y: raiz.origem.y + box.y0, z: raiz.origem.z + box.z0 }, todas: raiz.todas } : null);
+      });
+    };
+    try { marcaFrentePorta(parts); marca(parts, W, H, D, null); } catch (e) { /* desenho segue com a posição padrão */ }
+  }
+
   function holesNoModulo(parts, W, H, D, config) {
     const store = new Map();
     try { collectAssembly(store, parts, W, H, D, config || {}); } catch (e) { return []; }
@@ -3564,7 +3586,7 @@
     holesNoModulo: holesNoModulo,
     ledVolumesNoModulo: ledVolumesNoModulo,
     conflitosLed: conflitosLed,
-    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly, hingeVsDesviados }
+    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly, hingeVsDesviados }, marcaDesvioDobradicas
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 // migration 043 — propagação por componente + espelhamento esq/dir

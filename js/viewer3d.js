@@ -4317,7 +4317,7 @@ const Viewer3D = (function () {
       if (hingeSide === 'top' || hingeSide === 'bottom') {
         placeFlapHardware(freeGroup, w, h, d, hingeSide);
       } else if (hingeSide) {
-        placeDoorHinges(freeGroup, w, h, d, part.height_mm, hingeSide);
+        placeDoorHinges(freeGroup, w, h, d, part.height_mm, hingeSide, part._hingeVs);
       }
     }
     // role === 'other' -> não desenha (ferragem/reforço sem relevância visual).
@@ -4490,7 +4490,7 @@ const Viewer3D = (function () {
       if (hingeSide === 'top' || hingeSide === 'bottom') {
         placeFlapHardware(doorGroup, doorW, faceB, thickness, hingeSide);
       } else if (hingeSide) {
-        placeDoorHinges(doorGroup, doorW, faceB, thickness, part.height_mm, hingeSide);
+        placeDoorHinges(doorGroup, doorW, faceB, thickness, part.height_mm, hingeSide, part._hingeVs);
       }
 
       cursorX = x + doorW / 2 + gap; // próxima porta encosta 2mm depois desta
@@ -4552,7 +4552,7 @@ const Viewer3D = (function () {
   //    onde o corpo da dobradiça se encaixa) — dá o efeito de recesso.
   //  - 2 PARAFUSOS: pontos escuros na aba, um de cada lado — detalhe que
   //    quebra a superfície lisa e ajuda a "vender" a ferragem de verdade.
-  function placeDoorHinges(doorGroup, doorWidthM, doorHeightM, doorThicknessM, height_mm, hingeSide) {
+  function placeDoorHinges(doorGroup, doorWidthM, doorHeightM, doorThicknessM, height_mm, hingeSide, vsMm) {
     if (!doorGroup || typeof Pricing === 'undefined' || !Pricing.hingeCountForDoorHeight) return;
     const count = Pricing.hingeCountForDoorHeight(height_mm || 0);
     // 10 cm das pontas; porta baixa e comprida = 5 cm (Pricing.hingeEdgeMarginMm, 19/11)
@@ -4582,7 +4582,9 @@ const Viewer3D = (function () {
     const doorBackZ = -doorThicknessM / 2;
 
     for (let i = 0; i < count; i++) {
-      const y = count > 1 ? bottomY + (topY - bottomY) * (i / (count - 1)) : 0;
+      // altura desviada de prateleira/base fixa (Drilling.marcaDesvioDobradicas, mesma do .ban — 08/12)
+      const y = (Array.isArray(vsMm) && vsMm.length === count) ? -doorHeightM / 2 + vsMm[i] / 1000
+        : (count > 1 ? bottomY + (topY - bottomY) * (i / (count - 1)) : 0);
 
       // Aba — fica encostada na parte de trás da porta, um pouco pra fora
       // (sentido do interior do módulo), como a chapinha de uma dobradiça real.
@@ -5047,6 +5049,7 @@ const Viewer3D = (function () {
   }
 
   function update({ width_mm, height_mm, depth_mm, parts, refit, tightFrame, floor_height_mm }) {
+    if (typeof Drilling !== 'undefined' && Drilling.marcaDesvioDobradicas) Drilling.marcaDesvioDobradicas(parts, width_mm || 400, height_mm || 700, depth_mm || 500);
     if (!scene || !available()) return;
     // Guardado só pra setProjectionMode conseguir reenquadrar de novo (mesma
     // peças/medidas) depois de trocar Perspectiva<->Ortográfica.
@@ -5509,6 +5512,7 @@ const Viewer3D = (function () {
   }
 
   function buildStandaloneAssembly(parts, width_mm, height_mm, depth_mm, openState) {
+    if (typeof Drilling !== 'undefined' && Drilling.marcaDesvioDobradicas) Drilling.marcaDesvioDobradicas(parts, width_mm || 400, height_mm || 700, depth_mm || 500);
     if (!available()) return null;
 
     // Mínimo de 1 mm, NÃO 50 (2026-10-12, Matt: painel 3/4 "no Plano" de
