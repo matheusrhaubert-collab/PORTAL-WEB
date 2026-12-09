@@ -551,12 +551,15 @@ function recalculatePreviewFromQuoteSlot(st) {
   let feito = false;
   window.LEGNO_IS_ADMIN = false;
   const confere = async (session) => {
-    if (!session) { window.LEGNO_IS_ADMIN = false; return; }
+    if (!session) { window.LEGNO_IS_ADMIN = false; window.LEGNO_SAHRA = false; return; }
     try {
       const { data: ehAdmin, error } = await supabaseClient.rpc('is_admin');
       // Flag global de administrador — também trava a aba $ Fábrica
       // (portal-06b moneyFabricaBloqueada).
       window.LEGNO_IS_ADMIN = !error && ehAdmin === true;
+      // SAHRA por loja (09/12, migration 400): admin, ou empresa com accounts.sahra_enabled.
+      if (window.LEGNO_IS_ADMIN) window.LEGNO_SAHRA = true;
+      else supabaseClient.rpc('can_use_sahra').then(({ data: pode, error: e2 }) => { window.LEGNO_SAHRA = !e2 && pode === true; }).catch(() => { window.LEGNO_SAHRA = false; });
       const modal = document.getElementById('po-money-modal');
       if (modal && modal.classList.contains('open') && typeof renderMoneyModal === 'function') renderMoneyModal();
       if (error || ehAdmin !== true || feito) return;

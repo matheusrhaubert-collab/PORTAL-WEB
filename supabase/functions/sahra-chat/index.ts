@@ -1,6 +1,7 @@
 // sahra-chat — Edge Function (Supabase / Deno), 2026-11-05
 // Conversa com a SAHRA (designer da Legno) dentro do Projetos — js/portal-37-sahra.js.
 // SÓ ADMIN: confere is_admin() com o token de quem chamou (403 pros outros).
+// 09/12 (migration 400): + quem é de loja com accounts.sahra_enabled (rpc can_use_sahra). Codex/aprender continua só admin.
 // Função NOVA e separada de propósito: não toca na generate-project-from-photo.
 // Os blocos de modelo/Gemini, EDIT_SCHEMA e sanitizeEdit são CÓPIA da
 // generate-project-from-photo (mesmo formato de operações do IA · Editar,
@@ -699,9 +700,14 @@ async function sintetizaVoz(apiKey: string, texto: string, lang: string, voz: st
 
 // Regras aprendidas (migration 268, sahra_lessons — RLS só admin): lidas com
 // o token de quem chamou, ativas, mais antigas primeiro.
+// Loja liberada (migration 400): lê com a chave de serviço, só leitura.
+function credLeitura(req: Request): [string, string] {
+  const anon = Deno.env.get("SUPABASE_ANON_KEY") || "", svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if ((req as any)._sahraLoja && svc) return [svc, `Bearer ${svc}`];
+  return [anon, req.headers.get("Authorization") || ""];
+}
 async function carregaAprendizado(req: Request): Promise<any[]> {
-  const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY");
-  const auth = req.headers.get("Authorization") || "";
+  const url = Deno.env.get("SUPABASE_URL"); const [anon, auth] = credLeitura(req);
   if (!url || !anon || !auth) return [];
   const pega = async (sel: string) => {
     const r = await fetch(`${url}/rest/v1/sahra_lessons?active=eq.true&select=${sel}&order=created_at.asc&limit=1000`, {
@@ -719,8 +725,7 @@ async function carregaAprendizado(req: Request): Promise<any[]> {
   } catch { return []; }
 }
 async function carregaCentrais(req: Request): Promise<any[]> {
-  const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY");
-  const auth = req.headers.get("Authorization") || "";
+  const url = Deno.env.get("SUPABASE_URL"); const [anon, auth] = credLeitura(req);
   if (!url || !anon || !auth) return HUBS_PADRAO;
   try {
     const r = await fetch(`${url}/rest/v1/sahra_hubs?select=slug,name_pt,related&order=sort_order.asc`, { headers: { apikey: anon, Authorization: auth } });
@@ -730,12 +735,12 @@ async function carregaCentrais(req: Request): Promise<any[]> {
   } catch { return HUBS_PADRAO; }
 }
 
-async function confereAdmin(req: Request): Promise<boolean> {
+async function confereAdmin(req: Request, rpc = "is_admin"): Promise<boolean> {
   const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY");
   const auth = req.headers.get("Authorization") || "";
   if (!url || !anon || !auth) return false;
   try {
-    const r = await fetch(`${url}/rest/v1/rpc/is_admin`, {
+    const r = await fetch(`${url}/rest/v1/rpc/${rpc}`, {
       method: "POST",
       headers: { apikey: anon, Authorization: auth, "Content-Type": "application/json" },
       body: "{}",
@@ -750,8 +755,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(405, { error: "Use POST." });
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) return json(500, { error: "GEMINI_API_KEY não configurada.", code: "no_key" });
-  // SÓ ADMIN (05/11, Matt: "só pra administrador")
-  if (!(await confereAdmin(req))) return json(403, { error: "Só administrador.", code: "forbidden" });
+  // SÓ ADMIN (05/11, Matt: "só pra administrador") + lojas liberadas (09/12, migration 400,
+  // Matt: "coloca a sarah pra rocco"). O Codex (ensinar/aprender) continua só do admin.
+  const ehAdmin = await confereAdmin(req);
+  if (!ehAdmin && !(await confereAdmin(req, "can_use_sahra"))) return json(403, { error: "SAHRA não liberada pra esta conta.", code: "forbidden" });
+  (req as any)._sahraLoja = !ehAdmin;
 
   let b: any;
   try { b = await req.json(); } catch { return json(400, { error: "Corpo inválido (JSON esperado).", code: "bad_body" }); }
@@ -777,6 +785,7 @@ Deno.serve(async (req) => {
   }
   // conferir regras ensinadas à mão (aba Codex) antes de gravar
   if (Array.isArray(b?.check_learn)) {
+    if (!ehAdmin) return json(403, { error: "Só administrador ensina a SAHRA.", code: "forbidden" });
     const novas = b.check_learn.map((l: any) => ({ rule: String(l?.rule || "").trim().slice(0, 600), hub: l?.hub || null, weight: l?.weight || null }))
       .filter((l: any) => l.rule).slice(0, 5);
     if (!novas.length) return json(400, { error: "Regra vazia.", code: "no_text" });
@@ -814,8 +823,8 @@ Deno.serve(async (req) => {
     const novas = (Array.isArray(data?.learn) ? data.learn : [])
       .map((l: any) => ({ hub: HUB_SLUGS.includes(l?.hub) ? l.hub : null, weight: ["ouro", "normal", "preferencia"].includes(l?.weight) ? l.weight : "normal", rule: String(l?.rule || "").trim().slice(0, 600) }))
       .filter((l: any) => l.rule).slice(0, 3);
-    let learn: any[] = novas.map((n: any) => ({ ...n, status: "nova", note: "", existing: [] }));
-    if (novas.length && b._lessons.length) {
+    let learn: any[] = ehAdmin ? novas.map((n: any) => ({ ...n, status: "nova", note: "", existing: [] })) : [];
+    if (ehAdmin && novas.length && b._lessons.length) {
       try { learn = await checaRegras(apiKey, novas, b._lessons, b._hubs, b.lang); }
       catch (e) { console.error("[sahra] checaRegras", e); /* sem checagem: grava como nova */ }
     }

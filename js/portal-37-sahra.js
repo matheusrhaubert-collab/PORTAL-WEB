@@ -177,6 +177,8 @@
   let chatSeq = 0, chatAbort = null;   // STOP (05/11, Matt: "dei um comando errado e não consigo parar")
 
   function isAdmin() { return window.LEGNO_IS_ADMIN === true; }
+  // 09/12 (migration 400): loja com a SAHRA liberada também vê; o Codex (ensinar) segue só admin.
+  function podeSahra() { return isAdmin() || window.LEGNO_SAHRA === true; }
   // NOME DO LOGIN (06/11, Matt: "a sahra deve saudar conforme o nome do
   // login" + "se não tem ela deve perguntar"). Vem do user_profiles.full_name
   // (o mesmo campo "Nome" da Minha conta). Sem nome, ela pergunta e grava lá.
@@ -950,7 +952,7 @@
       // APRENDER (05/11, Matt: "um canal que ela aprenda nos codex dela e não
       // esqueça em nenhuma sessão futura; só administrador"): regras que ela
       // devolveu em `learn` vão pra tabela sahra_lessons (RLS só admin).
-      if (Array.isArray(data.learn) && data.learn.length) {
+      if (isAdmin() && Array.isArray(data.learn) && data.learn.length) {
         msg.learned = data.learn.map((L) => Object.assign({ status: 'nova', existing: [] }, L));
         msg.origem = texto;
         processaAprendizado(msg.learned, texto).then(renderConversa);
@@ -1617,8 +1619,9 @@
   // Laço leve: aparece/some conforme admin + editor visível; selinho em tempo ocioso.
   let ultimoAudit = 0;
   function tick() {
-    if (!isAdmin()) { if (root) { root.style.display = 'none'; fecha(); } return; }
+    if (!podeSahra()) { if (root) { root.style.display = 'none'; fecha(); } return; }
     cria();
+    { const cx = root.querySelector('.sa-tab[data-aba="codex"]'); if (cx) cx.style.display = isAdmin() ? '' : 'none'; if (!isAdmin() && aba === 'codex') mostraAba('chat'); }
     const vis = editorVisivel();
     root.style.display = vis ? '' : 'none';
     if (!vis) { if (aberto) fecha(); pararFala(); return; }
