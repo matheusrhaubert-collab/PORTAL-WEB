@@ -7872,18 +7872,139 @@
   // Caixa = Carcass, Porta/Frente = Fronts. Nome que não está aqui passa igual.
   const ROLE_NAMES = {
     en: { 'Caixa': 'Carcass', 'Porta/Frente': 'Fronts', 'Painel': 'Panels', 'LED': 'LED',
-          'Decor — Detalhe': 'Decor — Detail', 'Rod': 'Rod', 'Perfil alumínio': 'Aluminum profile', 'Vidro': 'Glass' },
+          'Decor — Detalhe': 'Decor — Detail', 'Rod': 'Rod', 'Perfil alumínio': 'Aluminum profile', 'Vidro': 'Glass', 'Painel Shaker': 'Shaker panel' },
     es: { 'Caixa': 'Casco', 'Porta/Frente': 'Frentes', 'Painel': 'Paneles', 'LED': 'LED',
-          'Decor — Detalhe': 'Decor — Detalle', 'Rod': 'Barra', 'Perfil alumínio': 'Perfil de aluminio', 'Vidro': 'Vidrio' }
+          'Decor — Detalhe': 'Decor — Detalle', 'Rod': 'Barra', 'Perfil alumínio': 'Perfil de aluminio', 'Vidro': 'Vidrio', 'Painel Shaker': 'Panel Shaker' }
   };
   function role(name) {
     if (name == null) return '';
     const s = String(name);
     const d = ROLE_NAMES[getLanguage()];
-    return (d && d[s.trim()]) || s;
+    return (d && d[s.trim()]) || nome(s);
   }
 
-  const I18n = { t, getLanguage, setLanguage, applyStaticTranslations, onLanguageChange, role, forceLanguage };
+  // NOMES DO CADASTRO (10/12, Matt: "gerei um plano técnico em inglês e veio
+  // metade português, isso não pode acontecer"). Módulos, peças, cores, papéis
+  // e itens comprados estão em português no banco e são o que a fábrica usa;
+  // a tradução é SÓ na hora de mostrar (plano técnico, proposta, folha por
+  // módulo). Regras em ordem (frase mais longa antes da palavra solta); cada
+  // regra troca a palavra inteira, sem ligar pra maiúscula. pt = passa igual.
+  // Nome novo em português no cadastro = 1 linha aqui.
+  const NOME_TR = [
+    ['Pino suporte prateleira regulável', 'Adjustable shelf pin', 'Pin de estante regulable'],
+    ['Suporte prateleira de vidro cromado', 'Chrome glass shelf support', 'Soporte cromado para estante de vidrio'],
+    ['Suporte em L p/ cabide oval', 'L bracket for oval closet rod', 'Soporte en L para barra oval'],
+    ['Suporte de prateleira', 'Shelf support pin', 'Soporte de estante'],
+    ['Kit suporte cabide', 'Closet rod support kit', 'Kit de soportes de barra'],
+    ['Cabide (metro)', 'Closet rod (per meter)', 'Barra de colgar (por metro)'],
+    ['Pistão a gás', 'Gas piston', 'Pistón de gas'],
+    ['porta Lift', 'lift door', 'puerta Lift'],
+    ['Barra de LED', 'LED bar', 'Barra de LED'],
+    ['Wine Rack de bancada 3 andares', 'Countertop wine rack, 3 tiers', 'Botellero de encimera de 3 niveles'],
+    ['Pino minifix', 'Minifix bolt', 'Perno minifix'],
+    ['Tambor minifix', 'Minifix cam', 'Excéntrica minifix'],
+    ['Dobradiça 135° canto 45° soft close', '135° soft-close hinge (45° corner)', 'Bisagra 135° cierre suave (esquina 45°)'],
+    ['Dobradiça 165° soft close', '165° soft-close hinge', 'Bisagra 165° cierre suave'],
+    ['Dobradiça Dir.', 'Right Hinge', 'Bisagra Der.'],
+    ['Dobradiça Esq.', 'Left Hinge', 'Bisagra Izq.'],
+    ['Porta Dir.', 'Right Door', 'Puerta Der.'],
+    ['Porta Esq.', 'Left Door', 'Puerta Izq.'],
+    ['Porta Flat', 'Flat Door', 'Puerta Flat'],
+    ['Aéreo portas', 'Upper doors', 'Puertas altas'],
+    ['Base gaveta', 'Drawer base', 'Base con cajón'],
+    ['Gaveta rasa', 'Shallow drawer', 'Cajón bajo'],
+    ['Nicho forno', 'Oven niche', 'Nicho de horno'],
+    ['Divisória Vertical', 'Vertical Divider', 'Divisor vertical'],
+    ['Divisória Horizontal', 'Horizontal Divider', 'Divisor horizontal'],
+    ['Prateleira inclinada', 'Slanted shelf', 'Estante inclinada'],
+    ['Prateleira regulável', 'Adjustable shelf', 'Estante regulable'],
+    ['Perfil alumínio Champagne', 'Champagne aluminum profile', 'Perfil de aluminio champagne'],
+    ['Perfil alumínio Preto', 'Black aluminum profile', 'Perfil de aluminio negro'],
+    ['Vidro Incolor', 'Clear glass', 'Vidrio incoloro'],
+    ['Vidro Bronze', 'Bronze glass', 'Vidrio bronce'],
+    ['Vidro Fumê', 'Smoked glass', 'Vidrio ahumado'],
+    ['Alumínio Preto', 'Black aluminum', 'Aluminio negro'],
+    ['Alumínio Champagne', 'Champagne aluminum', 'Aluminio champagne'],
+    ['Perfil alumínio', 'Aluminum profile', 'Perfil de aluminio'],
+    ['Tecido Bege', 'Beige fabric', 'Tela beige'],
+    ['Tecido Cinza', 'Gray fabric', 'Tela gris'],
+    ['Preto Fosco', 'Matte black', 'Negro mate'],
+    ['Painel Shaker', 'Shaker panel', 'Panel Shaker'],
+    ['Plastic feets', 'Plastic legs', 'Patas plásticas'],
+    ['no Plano', 'In-Plane', 'en plano'],
+    ['(antigo)', '(old)', '(antiguo)'],
+    ['(cópia)', '(copy)', '(copia)'],
+    ['de bancada', 'countertop', 'de encimera'],
+    ['Dobradiça', 'Hinge', 'Bisagra'],
+    ['Divisória', 'Divider', 'Divisor'],
+    ['Prateleira', 'Shelf', 'Estante'],
+    ['Prateleiras', 'Shelves', 'Estantes'],
+    ['Gaveteiro', 'Drawer unit', 'Cajonera'],
+    ['Gaveta', 'Drawer', 'Cajón'],
+    ['Gavetas', 'Drawers', 'Cajones'],
+    ['Porta', 'Door', 'Puerta'],
+    ['Portas', 'Doors', 'Puertas'],
+    ['Aéreo', 'Wall', 'Alacena'],
+    ['Canto', 'Corner', 'Esquina'],
+    ['Painel', 'Panel', 'Panel'],
+    ['Rodapé', 'Toe kick', 'Zócalo'],
+    ['Ripa', 'Slat', 'Listón'],
+    ['Ripado', 'Slatted', 'Listonado'],
+    ['Fundo', 'Back', 'Fondo'],
+    ['Lateral', 'Side panel', 'Lateral'],
+    ['Travessa', 'Stretcher', 'Travesaño'],
+    ['Tampo', 'Top', 'Tapa'],
+    ['Nicho', 'Niche', 'Nicho'],
+    ['Forno', 'Oven', 'Horno'],
+    ['Torre', 'Tower', 'Torre'],
+    ['Pia', 'Sink', 'Fregadero'],
+    ['Lixeira', 'Trash', 'Basurero'],
+    ['Temperos', 'Spices', 'Especias'],
+    ['Basculante', 'Lift-up', 'Abatible'],
+    ['Cabide', 'Closet rod', 'Barra de colgar'],
+    ['Cavilha', 'Dowel', 'Tarugo'],
+    ['Suporte', 'Support', 'Soporte'],
+    ['Puxador', 'Handle', 'Tirador'],
+    ['Vidro', 'Glass', 'Vidrio'],
+    ['Alumínio', 'Aluminum', 'Aluminio'],
+    ['alça', 'bar pull', 'asa'],
+    ['difusor', 'diffuser', 'difusor'],
+    ['regulável', 'adjustable', 'regulable'],
+    ['barra', 'bar', 'barra'],
+    ['preto', 'black', 'negro'],
+    ['branco', 'white', 'blanco'],
+    ['dourado', 'gold', 'dorado'],
+    ['Dir.', 'Right', 'Der.'],
+    ['Esq.', 'Left', 'Izq.'],
+    ['Superior', 'Upper', 'Superior'],
+    ['Inferior', 'Lower', 'Inferior'],
+    ['com', 'with', 'con'],
+    ['sem', 'without', 'sin']
+  ];
+  const NOME_RX = NOME_TR.map((r) => {
+    const esc = r[0].replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+    return [new RegExp('(^|[^\\p{L}\\d])(' + esc + ')(?=$|[^\\p{L}\\d])', 'giu'), r[1], r[2]];
+  });
+  function nome(name, lang) {
+    if (name == null) return '';
+    let s = String(name);
+    const lg = lang || getLanguage();
+    if (lg !== 'en' && lg !== 'es') return s;
+    const col = lg === 'en' ? 1 : 2;
+    for (const r of NOME_RX) {
+      s = s.replace(r[0], (m, pre, hit) => {
+        let out = r[col];
+        if (/^\p{Lu}/u.test(hit)) out = out.charAt(0).toUpperCase() + out.slice(1);
+        else if (/^\p{Ll}/u.test(hit)) out = out.charAt(0).toLowerCase() + out.slice(1);
+        return pre + out;
+      });
+    }
+    // "2,6 m" (vírgula decimal do cadastro) → "2.6 m" em inglês
+    if (lg === 'en') s = s.replace(/(\d),(\d)/g, '$1.$2');
+    return s;
+  }
+
+  const I18n = { t, getLanguage, setLanguage, applyStaticTranslations, onLanguageChange, role, nome, forceLanguage };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = I18n;
   } else {

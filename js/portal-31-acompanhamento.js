@@ -817,7 +817,7 @@ function trkModuleSeals(item, colorsById) {
     const col = c.color_id ? colorsById.get(c.color_id) : null;
     const t = trkSealsFor(col);
     if (!t) return;
-    const label = `${(typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name || '') : (c.role_name || ''))}${c.color_name ? ' — ' + c.color_name : ''}`;
+    const label = `${(typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name || '') : (c.role_name || ''))}${c.color_name ? ' — ' + (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.color_name) : c.color_name) : ''}`;
     if (!byText.has(t)) byText.set(t, []);
     byText.get(t).push(label);
   });
@@ -869,13 +869,13 @@ async function trkModuleSwatches(item, colorsById) {
     if (!c) continue;
     const col = c.color_id ? colorsById.get(c.color_id) : null;
     const sw = col ? await trkSwatchFor(col) : null;
-    out.push({ label, name: c.color_name || (col && col.name) || '—', hex: sw ? sw.hex : null, dataUrl: sw ? sw.dataUrl : null });
+    out.push({ label, name: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome((c.color_name || (col && col.name) || '—')) : (c.color_name || (col && col.name) || '—')), hex: sw ? sw.hex : null, dataUrl: sw ? sw.dataUrl : null });
   }
   // módulo de 1 papel só (painel, peça solta): mostra o que tiver
   if (!out.length && roles[0]) {
     const c = roles[0], col = c.color_id ? colorsById.get(c.color_id) : null;
     const sw = col ? await trkSwatchFor(col) : null;
-    out.push({ label: c.role_name || trkT('draw_color'), name: c.color_name || '—', hex: sw ? sw.hex : null, dataUrl: sw ? sw.dataUrl : null });
+    out.push({ label: c.role_name ? (typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name) : c.role_name) : trkT('draw_color'), name: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome((c.color_name || '—')) : (c.color_name || '—')), hex: sw ? sw.hex : null, dataUrl: sw ? sw.dataUrl : null });
   }
   return out;
 }
@@ -957,12 +957,12 @@ function trkModuleSpecRows(item, colorsById) {
     const col = c.color_id ? colorsById.get(c.color_id) : null;
     const extra = [col && col.substrato ? String(col.substrato).toUpperCase() : null,
       col && Number(col.thickness_mm) > 0 ? trkDim(col.thickness_mm) : null].filter(Boolean).join(' ');
-    return (c.color_name || '—') + (extra ? ` (${extra})` : '');
+    return (c.color_name ? (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.color_name) : c.color_name) : '—') + (extra ? ` (${extra})` : '');
   };
   const mats = (item.selected_colors || []).map((c) => {
     const role = String(c.role_name || '');
     const label = /caixa|casco|carca|box|body|estrutura/i.test(role) ? trkT('spec_mat_box')
-      : (/porta|frente|door|front/i.test(role) ? trkT('spec_mat_door') : trkT('spec_mat_other', { role: role || '?' }));
+      : (/porta|frente|door|front/i.test(role) ? trkT('spec_mat_door') : trkT('spec_mat_other', { role: (role && typeof I18n !== 'undefined' && I18n.role) ? I18n.role(role) : (role || '?') }));
     return [label, matTxt(c)];
   });
   if (!mats.some((r) => r[0] === trkT('spec_mat_box'))) mats.unshift([trkT('spec_mat_box'), '—']);
@@ -973,8 +973,8 @@ function trkModuleSpecRows(item, colorsById) {
     ...mats,
     [trkT('spec_doors'), nDoors ? `${nDoors} — ${trkSizesList(doorSizes)}` : trkT('spec_none')],
     [trkT('spec_front_model'), sp.doorModels.size ? [...sp.doorModels].join(', ') : (nDoors || nDrawers ? trkT('spec_flat_default') : '—')],
-    [trkT('spec_hinge'), sp.hinge ? `${sp.hinge} (${sp.hingeCount} ${trkT('spec_un')})` : (nDoors ? '—' : trkT('spec_none'))],
-    ...(sp.lift ? [[trkT('spec_lift'), sp.lift]] : []),
+    [trkT('spec_hinge'), sp.hinge ? `${(typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(sp.hinge) : sp.hinge)} (${sp.hingeCount} ${trkT('spec_un')})` : (nDoors ? '—' : trkT('spec_none'))],
+    ...(sp.lift ? [[trkT('spec_lift'), (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(sp.lift) : sp.lift)]] : []),
     [trkT('spec_drawers'), nDrawers ? `${nDrawers}` + (layoutDrawerFronts.length ? ` — ${trkT('spec_fronts')} ${trkSizesList(layoutDrawerFronts.map((p) => [p.w, p.h]))}` : '') : trkT('spec_none')],
     [trkT('spec_drawer_model'), sp.drawerModels.size ? [...sp.drawerModels].join(', ') : (nDrawers ? trkT('spec_drawer_default') : '—')],
     [trkT('spec_slide'), sp.slide ? sp.slide + (sp.rail && !/\d{3}/.test(sp.slide) ? ` — ${trkDim(sp.rail)}` : '') : (nDrawers ? '—' : trkT('spec_none'))],
@@ -982,10 +982,10 @@ function trkModuleSpecRows(item, colorsById) {
       ? `${sp.shelves} — ${sp.shelvesAdj >= sp.shelves ? trkT('spec_shelf_adj') : (sp.shelvesAdj ? trkT('spec_shelf_mixed', { n: sp.shelvesAdj }) : trkT('spec_shelf_fixed'))}`
       : trkT('spec_none')],
     ...(shelfHeights.length ? [[trkT('spec_shelf_heights'), trkT('spec_from_bottom') + ' ' + shelfHeights.map((y) => trkDim(y)).join(' / ')]] : []),
-    [trkT('spec_handle'), sp.handles.size ? [...sp.handles].join(', ') : '—'],
+    [trkT('spec_handle'), sp.handles.size ? [...sp.handles].map((h) => (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(h) : h)).join(', ') : '—'],
     [trkT('spec_fixing'), trkT('spec_minifix')],
     ...(item.led_configs && Object.keys(item.led_configs).length ? [[trkT('spec_led'), trkT('spec_yes')]] : []),
-    ...(item.module_description ? [[trkT('spec_desc'), item.module_description]] : [])
+    ...(item.module_description ? [[trkT('spec_desc'), (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(item.module_description) : item.module_description)]] : [])
   ];
   return rows;
 }

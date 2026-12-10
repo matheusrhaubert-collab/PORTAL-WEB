@@ -832,8 +832,9 @@ function ptInteriorViews(scene, walls) {
 // igual ao de fábrica (ou módulo sem interior) = nome do catálogo, como sempre.
 const ptNomes = new Map();   // slot.id -> nome pra mostrar (preenchido em ptPreparaNomes)
 function ptNomeDoSlot(slot) {
-  if (slot && ptNomes.has(slot.id)) return ptNomes.get(slot.id);
-  return String((slot && slot.module && slot.module.name) || '');
+  // nome do cadastro na língua da tela (10/12: plano em inglês vinha com nome em português)
+  const n = (slot && ptNomes.has(slot.id)) ? ptNomes.get(slot.id) : String((slot && slot.module && slot.module.name) || '');
+  return (typeof I18n !== 'undefined' && I18n.nome) ? I18n.nome(n) : n;
 }
 function ptAssinaturaInterior(layout, cat) {
   const a = { rods: 0, drawers: 0, shelves: 0, fronts: 0 };
@@ -859,6 +860,14 @@ async function ptPreparaNomes() {
   try { if (typeof ensureAccessoryCatalog === 'function') await ensureAccessoryCatalog(); } catch (e) { /* segue */ }
   const cat = (typeof accessoryCatalogCache !== 'undefined' && accessoryCatalogCache) || (typeof projectBuilderCat !== 'undefined' && projectBuilderCat) || {};
   const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  // palavras do interior na língua da tela (10/12: antes saía sempre em inglês)
+  const lgN = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
+  const PAL = {
+    pt: { rod: ['cabideiro', 'cabideiros'], drawer: ['gaveta', 'gavetas'], shelf: ['prateleira', 'prateleiras'], door: ['porta', 'portas'] },
+    es: { rod: ['barra de colgar', 'barras de colgar'], drawer: ['cajón', 'cajones'], shelf: ['estante', 'estantes'], door: ['puerta', 'puertas'] },
+    en: { rod: ['hanging rod', 'hanging rods'], drawer: ['drawer', 'drawers'], shelf: ['shelf', 'shelves'], door: ['door', 'doors'] }
+  }[lgN] || null;
+  const W_ = PAL || { rod: ['hanging rod', 'hanging rods'], drawer: ['drawer', 'drawers'], shelf: ['shelf', 'shelves'], door: ['door', 'doors'] };
   for (const slot of (projectSlots || [])) {
     if (!slot || !slot.module || !slot.layout) continue;
     let fab = null;
@@ -870,10 +879,10 @@ async function ptPreparaNomes() {
     if (igual || vazio) continue;
     if (!base && !/custom closet/i.test(String(slot.module.name || ''))) continue;   // caixa montada do zero fora do closet: nome do catálogo
     const partes = [];
-    if (atual.rods) partes.push(plural(atual.rods, 'hanging rod', 'hanging rods'));
-    if (atual.drawers) partes.push(plural(atual.drawers, 'drawer', 'drawers'));
-    if (atual.shelves && (!atual.rods || atual.shelves > atual.rods + 1)) partes.push(plural(atual.shelves, 'shelf', 'shelves'));
-    if (atual.fronts) partes.push(plural(atual.fronts, 'door', 'doors'));
+    if (atual.rods) partes.push(plural(atual.rods, W_.rod[0], W_.rod[1]));
+    if (atual.drawers) partes.push(plural(atual.drawers, W_.drawer[0], W_.drawer[1]));
+    if (atual.shelves && (!atual.rods || atual.shelves > atual.rods + 1)) partes.push(plural(atual.shelves, W_.shelf[0], W_.shelf[1]));
+    if (atual.fronts) partes.push(plural(atual.fronts, W_.door[0], W_.door[1]));
     if (!partes.length) continue;
     const nome = String(slot.module.name || '');
     const raiz = nome.replace(/\s*(Double Hanging|Hanging \+ Drawers|Long Hanging|Shelves|Open)\s*$/i, '').trim() || nome;
@@ -2697,7 +2706,7 @@ async function generateProjectTechPlan(opts) {
         : (slot.selectedColors || []);
       const colors = usadas
         .filter((c) => c && c.color_name)
-        .map((c) => (typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name || ptRoleName(c.role_id) || '') : (c.role_name || ptRoleName(c.role_id) || '')) + ': ' + c.color_name)
+        .map((c) => (typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name || ptRoleName(c.role_id) || '') : (c.role_name || ptRoleName(c.role_id) || '')) + ': ' + (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.color_name) : c.color_name))
         .join(' · ');
       rows.push({
         num: numero,

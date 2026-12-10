@@ -1009,7 +1009,7 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
-      doc.text(`${it._num}. ${it.module_name}`, textX, ty, { maxWidth: textW });
+      doc.text(`${it._num}. ${(typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(it.module_name) : it.module_name)}`, textX, ty, { maxWidth: textW });
       ty += 5;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
@@ -1600,7 +1600,7 @@ function proposalSpecDoProjeto() {
       if (coresVistas[k]) return; coresVistas[k] = 1;
       spec.cores.push(ehRod
         ? { papel, nome: nomeCor, hex: '#1f1f1f', tex: null, vidro: false, metal: false }
-        : { papel, nome: c.name, hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
+        : { papel, nome: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.name) : c.name), hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
     });
   });
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
@@ -1655,7 +1655,8 @@ function proposalTrNome(nome) {
   for (const [re, t] of PROPOSAL_NOMES_TR) {
     if (re.test(s)) return t[lg] || (lg === 'pt' ? s : s);
   }
-  return s;
+  // o resto passa pelo tradutor geral dos nomes do cadastro (i18n.js)
+  return (typeof I18n !== 'undefined' && I18n.nome) ? I18n.nome(s, lg) : s;
 }
 // Foto → dataURL (jsPDF só desenha imagem carregada). Falhou = sem foto.
 async function proposalFotoDataUrl(url) {

@@ -93,7 +93,7 @@ function orderItemVisibleColors(it) {
 function formatColorsLine(it) {
   const colors = orderItemVisibleColors(it);
   if (colors.length === 0) return '';
-  return colors.map((c) => `${(typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name) : (c.role_name))}: ${c.color_name}`).join(' | ');
+  return colors.map((c) => `${(typeof I18n !== 'undefined' && I18n.role ? I18n.role(c.role_name) : (c.role_name))}: ${(typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.color_name) : c.color_name)}`).join(' | ');
 }
 
 function cartTotal() {
