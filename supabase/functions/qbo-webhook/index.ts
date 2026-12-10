@@ -18,7 +18,7 @@
 // pago = paid_at preenchido; LIBERAR A PRODUÇÃO continua sendo da fábrica.
 // Responde 200 na hora e trabalha depois (a Intuit espera poucos segundos).
 
-import { dbGet, dbRpc, getConnection, hmacSha256, qbo, sameString, toB64 } from "../_shared/qbo.ts";
+import { dbGet, dbRpc, getConnection, hmacSha256, qbo, sameString, syncInvoices, toB64 } from "../_shared/qbo.ts";
 
 const VERIFIER = Deno.env.get("QBO_WEBHOOK_VERIFIER") || "";
 
@@ -79,8 +79,48 @@ async function processa(eventos: Evento[]) {
   }
 }
 
+// CONFERÊNCIA AUTOMÁTICA (10/12, migration 401): o banco (pg_cron) chama aqui a
+// cada 10 minutos com o header x-legno-cron = chave de public.qbo_cron_key.
+// Relê no QuickBooks o saldo de TODA invoice do portal ainda não paga e dá baixa
+// (qbo_apply_payment) — o gatilho da 379 marca 50% pago e libera a produção.
+// Não depende do aviso da Intuit nem de alguém estar com a Central aberta.
+async function conferencia(): Promise<{ invoices: number; updated: number }> {
+  const conn = await getConnection();
+  if (!conn || !conn.realm_id || !conn.refresh_token) throw new Error("QuickBooks não conectado");
+  const abertos = await dbGet("orders?qbo_paid_at=is.null&paid_at=is.null&or=(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null)&select=qbo_invoice_id,qbo_balance_invoice_id,qbo_balance,pay_deposit_at&limit=500");
+  const ids = new Set<string>();
+  abertos.forEach((o: any) => {
+    // entrada do 50/50 já paga: só falta a invoice do saldo
+    if (o.qbo_invoice_id && !(o.qbo_balance_invoice_id && o.pay_deposit_at)) ids.add(String(o.qbo_invoice_id));
+    if (o.qbo_balance_invoice_id) ids.add(String(o.qbo_balance_invoice_id));
+  });
+  const lista = Array.from(ids).filter((x) => /^[0-9]+$/.test(x));
+  const antes = new Map<string, number>();
+  abertos.forEach((o: any) => { if (o.qbo_invoice_id) antes.set(String(o.qbo_invoice_id), Number(o.qbo_balance)); });
+  const feitos = await syncInvoices(conn, lista);
+  const mudou = feitos.filter((f: any) => !antes.has(f.invoice_id) || antes.get(f.invoice_id) !== Number(f.balance)).length;
+  return { invoices: lista.length, updated: mudou };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("ok", { status: 200 });
+  const chaveCron = req.headers.get("x-legno-cron");
+  if (chaveCron) {
+    try {
+      const k = await dbGet("qbo_cron_key?id=eq.1&select=key");
+      if (!k.length || !sameString(chaveCron, String(k[0].key))) return new Response("bad key", { status: 401 });
+    } catch (e) { return new Response("key check failed", { status: 500 }); }
+    try {
+      const r = await conferencia();
+      await dbRpc("qbo_cron_log", { p_invoices: r.invoices, p_updated: r.updated, p_error: null }).catch(() => null);
+      return new Response(JSON.stringify(r), { status: 200, headers: { "content-type": "application/json" } });
+    } catch (e) {
+      const msg = (e as Error).message || String(e);
+      console.error("[qbo-webhook] conferência", msg);
+      await dbRpc("qbo_cron_log", { p_invoices: null, p_updated: null, p_error: msg.slice(0, 500) }).catch(() => null);
+      return new Response("erro: " + msg, { status: 500 });
+    }
+  }
   const corpo = await req.text();
   if (!VERIFIER) { console.error("[qbo-webhook] QBO_WEBHOOK_VERIFIER não configurado"); return new Response("no verifier", { status: 500 }); }
   const assinatura = req.headers.get("intuit-signature") || "";
