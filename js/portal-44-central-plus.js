@@ -2274,6 +2274,9 @@ function cxPayTotHtml(rows) {
   const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
   return '<div class="cx-fpw"><span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span><span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span></div>';
 }
+// 11/12: Matt prefere esperar — registrar no QuickBooks junto com o pagamento manual fica DESLIGADO.
+// Ligar: true (a função qbo-invoice já tem a ação pay_to).
+const CX_QB_PAY_TO = false;
 function cxFolderPayReg(k) {
   const s = cxState.scope; if (!s || !cxAdmin()) return;
   const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean);
@@ -2291,7 +2294,7 @@ function cxFolderPayReg(k) {
     + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(fpT('sofar')) + '</label>'
     + '<input id="cx-fp-v" type="text" inputmode="decimal" autocomplete="off" value="' + pago.toFixed(2) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;text-align:right">'
     + '<div style="display:flex;justify-content:space-between;margin:10px 0 4px"><span>' + cEsc(fpT('due')) + '</span><b id="cx-fp-s"></b></div>'
-    + (ped.some((o) => o.qbo_invoice_id) ? '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0 0"><input id="cx-fp-qb" type="checkbox" checked style="width:auto;margin:0"> ' + cEsc({ pt: 'Registrar também no QuickBooks', es: 'Registrar también en QuickBooks' }[cxLang()] || 'Also record it in QuickBooks') + '</label>' : '')
+    + (CX_QB_PAY_TO && ped.some((o) => o.qbo_invoice_id) ? '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0 0"><input id="cx-fp-qb" type="checkbox" checked style="width:auto;margin:0"> ' + cEsc({ pt: 'Registrar também no QuickBooks', es: 'Registrar también en QuickBooks' }[cxLang()] || 'Also record it in QuickBooks') + '</label>' : '')
     + '<div id="cx-fp-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
     + '<button type="button" id="cx-fp-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(fpT('cancel')) + '</button>'
