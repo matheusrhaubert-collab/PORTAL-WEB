@@ -2102,11 +2102,32 @@ function cxPagSelo(o) {
   return '<span class="cx-pg cx-pg-wait"' + (o.receipt_path ? ' title="' + cEsc(pgT('rcpt')) + '"' : '') + '>' + cEsc(pgT('wait')) + (o.receipt_path ? ' · ✓' : '') + '</span>';
 }
 // PAGAMENTO NA LINHA DA PASTA (03/12): pago e saldo da invoice + botão de pagar / registrar.
+// 10/12 (pasta ADRIANA, invoice 859 com 3 pedidos: "coloquei 50% e agora mostra zerada").
+// REGRA (Matt, 10/12): "quando eu lanço manual não olhe o QuickBooks; só olhar as invoices
+// pagas pelo QuickBooks". Pedido com pagamento lançado à mão (amount_paid > 0) = vale só o
+// lançado. Sem lançamento à mão = vale o QuickBooks. qbo_balance é o saldo da INVOICE INTEIRA
+// (igual em cada pedido dela): o pago é soma dos pedidos da invoice − saldo (uma vez),
+// repartido pelo valor de cada pedido (antes tirava o saldo de cada pedido e dava $0).
+function cxGrupoInvoice(o) {
+  const s = cxState.scope || {};
+  const todos = [].concat(s.live || s.orders || [], s.old || [], s.lostRows || []);
+  const vistos = new Set(), grupo = [];
+  todos.forEach((x) => { if (x && !x._proj && x.qbo_invoice_id === o.qbo_invoice_id && !x.qbo_balance_invoice_id && !vistos.has(x.id)) { vistos.add(x.id); grupo.push(x); } });
+  if (!grupo.some((x) => x.id === o.id)) grupo.push(o);
+  return grupo;
+}
 function cxPagoDe(o) {
   const it = Number(o._it) || 0;
   if (o.paid_at || o.qbo_paid_at) return it;
-  if (o.qbo_invoice_id && o.qbo_balance != null) return Math.max(0, it - Number(o.qbo_balance));
-  return Math.min(it, Number(o.amount_paid) || 0);
+  if (Number(o.amount_paid) > 0) return Math.min(it, Number(o.amount_paid));   // lançado à mão: não olha o QuickBooks
+  if (o.qbo_invoice_id && o.qbo_balance != null) {
+    if (o.qbo_balance_invoice_id) return Math.max(0, it - Number(o.qbo_balance));
+    const g = cxGrupoInvoice(o);
+    const tg = g.reduce((t, x) => t + (Number(x._it) || 0), 0);
+    const pagoQb = Math.max(0, tg - Number(o.qbo_balance));
+    return tg > 0 ? Math.min(it, pagoQb * it / tg) : 0;
+  }
+  return 0;
 }
 const FP_TXT = { pt: { paid: 'Pago', due: 'Saldo', all: 'Pago ✓', pay: 'Pagar', reg: 'Registrar pagamento', t: 'Registrar pagamento da invoice', tot: 'Total da invoice', sofar: 'Total já pago (some tudo que entrou)', save: 'Salvar', cancel: 'Cancelar', need: 'Rode a migration 375.' },
   en: { paid: 'Paid', due: 'Due', all: 'Paid ✓', pay: 'Pay', reg: 'Record payment', t: 'Record invoice payment', tot: 'Invoice total', sofar: 'Total paid so far (everything received)', save: 'Save', cancel: 'Cancel', need: 'Run migration 375.' },

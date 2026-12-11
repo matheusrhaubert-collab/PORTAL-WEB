@@ -81,13 +81,14 @@ async function processa(eventos: Evento[]) {
 
 // CONFERÊNCIA AUTOMÁTICA (10/12, migration 401): o banco (pg_cron) chama aqui a
 // cada 10 minutos com o header x-legno-cron = chave de public.qbo_cron_key.
-// Relê no QuickBooks o saldo de TODA invoice do portal ainda não paga e dá baixa
+// Relê no QuickBooks o saldo de toda invoice do portal ainda não paga — MENOS pedido com
+// pagamento lançado à mão (Matt, 10/12: "quando eu lanço manual não olhe o QuickBooks") — e dá baixa
 // (qbo_apply_payment) — o gatilho da 379 marca 50% pago e libera a produção.
 // Não depende do aviso da Intuit nem de alguém estar com a Central aberta.
 async function conferencia(): Promise<{ invoices: number; updated: number }> {
   const conn = await getConnection();
   if (!conn || !conn.realm_id || !conn.refresh_token) throw new Error("QuickBooks não conectado");
-  const abertos = await dbGet("orders?qbo_paid_at=is.null&paid_at=is.null&or=(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null)&select=qbo_invoice_id,qbo_balance_invoice_id,qbo_balance,pay_deposit_at&limit=500");
+  const abertos = await dbGet("orders?qbo_paid_at=is.null&paid_at=is.null&and=(or(amount_paid.is.null,amount_paid.lte.0),or(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null))&select=qbo_invoice_id,qbo_balance_invoice_id,qbo_balance,pay_deposit_at&limit=500");
   const ids = new Set<string>();
   abertos.forEach((o: any) => {
     // entrada do 50/50 já paga: só falta a invoice do saldo
