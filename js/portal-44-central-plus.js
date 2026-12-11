@@ -2161,8 +2161,8 @@ const PG_TXT = { pt: { wait: 'Aguardando pagamento', paid: 'Pago', half: 'Entrad
 function pgT(k) { return (PG_TXT[cxLang()] || PG_TXT.en)[k] || PG_TXT.en[k] || k; }
 function cxPagSelo(o) {
   if (o.paid_at || o.qbo_paid_at) return '<span class="cx-pg cx-pg-ok">' + cEsc(pgT('paid')) + '</span>';
-  if (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005)
-    return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('part').replace('{v}', cMoney(o.qbo_balance))) + '</span>';
+  if (cxQbFalta(o) != null)
+    return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('part').replace('{v}', cMoney(cxQbFalta(o)))) + '</span>';
   if (o.pay_deposit_at) return '<span class="cx-pg cx-pg-half">' + cEsc(pgT('half')) + '</span>';
   return '<span class="cx-pg cx-pg-wait"' + (o.receipt_path ? ' title="' + cEsc(pgT('rcpt')) + '"' : '') + '>' + cEsc(pgT('wait')) + (o.receipt_path ? ' · ✓' : '') + '</span>';
 }
@@ -2180,6 +2180,14 @@ function cxGrupoInvoice(o) {
   todos.forEach((x) => { if (x && !x._proj && x.qbo_invoice_id === o.qbo_invoice_id && !x.qbo_balance_invoice_id && !vistos.has(x.id)) { vistos.add(x.id); grupo.push(x); } });
   if (!grupo.some((x) => x.id === o.id)) grupo.push(o);
   return grupo;
+}
+// 11/12: "parcial · falta $X" sai da MESMA conta do Pago (cxPagoDe). Antes cada selo comparava
+// qbo_balance com o total — no 50/50 qbo_balance é só a entrada e o pedido sem nada pago aparecia parcial.
+function cxQbFalta(o) {
+  if (!o || !o.qbo_invoice_id || o.paid_at || o.qbo_paid_at || o._it == null) return null;
+  const it = Number(o._it) || 0, pago = cxPagoDe(o);
+  if (!(pago > 0.005) || pago >= it - 0.005) return null;
+  return Math.round((it - pago) * 100) / 100;
 }
 function cxPagoDe(o) {
   const it = Number(o._it) || 0;
@@ -2283,6 +2291,7 @@ function cxFolderPayReg(k) {
     + '<label style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(fpT('sofar')) + '</label>'
     + '<input id="cx-fp-v" type="text" inputmode="decimal" autocomplete="off" value="' + pago.toFixed(2) + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;text-align:right">'
     + '<div style="display:flex;justify-content:space-between;margin:10px 0 4px"><span>' + cEsc(fpT('due')) + '</span><b id="cx-fp-s"></b></div>'
+    + (ped.some((o) => o.qbo_invoice_id) ? '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0 0"><input id="cx-fp-qb" type="checkbox" checked style="width:auto;margin:0"> ' + cEsc({ pt: 'Registrar também no QuickBooks', es: 'Registrar también en QuickBooks' }[cxLang()] || 'Also record it in QuickBooks') + '</label>' : '')
     + '<div id="cx-fp-err" style="color:#b3261e;font-size:12px;min-height:16px"></div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
     + '<button type="button" id="cx-fp-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(fpT('cancel')) + '</button>'
@@ -2319,6 +2328,33 @@ function cxFolderPayReg(k) {
         Object.assign(o, patch);
       }
       btn.textContent = '✓ ' + ({ pt: 'Salvo', es: 'Guardado' }[cxLang()] || 'Saved');
+      // 11/12 (Matt: "atualizar o QuickBooks quando eu lanço manual"): lança no QuickBooks só a
+      // diferença até ficar igual ao portal (a função confere o que já está pago lá).
+      if ($('cx-fp-qb') && $('cx-fp-qb').checked) {
+        const L = cxLang();
+        $('cx-fp-err').style.color = '#555';
+        $('cx-fp-err').textContent = { pt: 'Registrando no QuickBooks…', es: 'Registrando en QuickBooks…' }[L] || 'Recording in QuickBooks…';
+        let msg = '', ok = true;
+        try {
+          const { data: r, error: er } = await supabaseClient.functions.invoke('qbo-invoice', { body: { action: 'pay_to', order_ids: idsPed } });
+          const em = er ? ((r && r.error) || er.message) : (r && r.error);
+          if (em) { ok = false; msg = String(em); }
+          else if (r && r.warning) { ok = false; msg = r.warning; }
+          else if (r && r.nothing) msg = { pt: 'QuickBooks já estava igual.', es: 'QuickBooks ya estaba igual.' }[L] || 'QuickBooks was already up to date.';
+          else msg = ({ pt: 'QuickBooks: lançado ', es: 'QuickBooks: registrado ' }[L] || 'QuickBooks: recorded ') + cMoney(Number(r && r.amount) || 0) + '.';
+        } catch (eq) { ok = false; msg = (eq && eq.message) || String(eq); }
+        if (!ok) {
+          $('cx-fp-err').style.color = '#b3261e';
+          $('cx-fp-err').textContent = ({ pt: 'Salvo no portal, mas NÃO no QuickBooks: ', es: 'Guardado en el portal, pero NO en QuickBooks: ' }[L] || 'Saved in the portal, but NOT in QuickBooks: ') + msg;
+          btn.disabled = false; btn.textContent = fpT('save');
+          $('cx-fp-c').textContent = { pt: 'Fechar', es: 'Cerrar' }[L] || 'Close';
+          $('cx-fp-c').onclick = () => { ov.remove(); mpRender(); };
+          return;
+        }
+        $('cx-fp-err').style.color = '#2f6f4f'; $('cx-fp-err').textContent = '✓ ' + msg;
+        setTimeout(() => { ov.remove(); mpRender(); }, 1600);
+        return;
+      }
       setTimeout(() => { ov.remove(); mpRender(); }, 700);
     } catch (e) { $('cx-fp-err').textContent = (e && e.message) || String(e); btn.disabled = false; }
   };
@@ -2336,7 +2372,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const libera = !cxAdmin() ? '' : (o._s === 'pay' ? ' ' + mini('relprod', cT('rel_prod'), ' cx-mini-go') : o._s === 'prod' ? ' ' + mini('relpick', cT('rel_pick'), cxProdInfo(o).embalado ? ' cx-mini-go' : '') : o._s === 'ready' ? ' ' + mini('reldone', cT('rel_done'), ' cx-mini-go') : '');   // 21/11: marrom só quando já está tudo embalado; antes disso fica discreto
   const inv = !temInv ? '—' : (o.invoice_number ? '<span class="cx-invtx">' + cEsc(o.invoice_number) + '</span>' : '<span class="cx-invtx cx-invtx0">—</span>') + (o.qbo_invoice_id ? '<small class="cx-est" title="QuickBooks">QB</small>' : '');
   const pago = !!(o.paid_at || o.qbo_paid_at);
-  const parcial = !pago && o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005;
+  const parcial = !pago && cxQbFalta(o) != null;
   // 02/12 (Matt: "coloca esse botão de novo ali"): botão Pay de volta na linha, ao lado do selo
   const payBtn = (!temInv || pago) ? '' : cxPodePagar(o) ? ' ' + mini('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? ' ' + mini('paylink', ivT('pay'), ' cx-mini-pay') : '';
   // 03/12 (Matt: "o pagamento deve ficar na pasta, na linha da invoice"): pedido em pasta não mostra pagamento
@@ -3068,8 +3104,8 @@ function cxInvBtns(o) {
     // QuickBooks: admin cria a invoice lá e o link volta pro botão Pagar; pago = selo
     // 03/12: invoice do QuickBooks só pela PASTA (botão QB (n) na linha da pasta)
     + (o.qbo_paid_at ? '<span class="cx-paid" title="QuickBooks">' + cEsc(qbT('paid')) + '</span>'
-      : (o.qbo_invoice_id && o.qbo_balance != null && o._it != null && Number(o.qbo_balance) > 0 && Number(o.qbo_balance) < Number(o._it) - 0.005
-        ? '<span class="cx-paid cx-paid-p" title="QuickBooks">' + cEsc(qbT('partial', { v: cMoney(o.qbo_balance) })) + '</span>' : ''))
+      : (cxQbFalta(o) != null
+        ? '<span class="cx-paid cx-paid-p" title="QuickBooks">' + cEsc(qbT('partial', { v: cMoney(cxQbFalta(o)) })) + '</span>' : ''))
     + '</span> ';
 }
 // ---------- QUICKBOOKS ONLINE (21/11, migration 318 + funções qbo-*) ----------

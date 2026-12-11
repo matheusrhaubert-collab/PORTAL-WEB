@@ -61,12 +61,20 @@ async function leAvisoComIA(texto: string, assunto: string): Promise<Aviso | nul
 // ---------- invoices em aberto ----------
 type Unidade = { invoiceId: string; account: string; open: number; orders: string[]; papel: "full" | "deposit" | "balance" };
 async function unidadesAbertas(): Promise<Unidade[]> {
-  const rows = await dbGet("orders?or=(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null)&paid_at=is.null&qbo_paid_at=is.null&select=id,account_id,qbo_invoice_id,qbo_balance,qbo_balance_invoice_id,qbo_balance_due,pay_deposit_at&limit=2000");
+  const rows = await dbGet("orders?or=(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null)&paid_at=is.null&qbo_paid_at=is.null&select=id,account_id,qbo_invoice_id,qbo_balance,qbo_balance_invoice_id,qbo_balance_due,pay_deposit_at,pay_plan,invoice_total&limit=2000");
+  // 11/12: 50/50 numa invoice só — enquanto a entrada não foi paga, o valor esperado é o que falta pra 50%
+  const tot50 = new Map<string, number>();
+  for (const o of rows) if (o.qbo_invoice_id && !o.qbo_balance_invoice_id && o.pay_plan === "split" && !o.pay_deposit_at)
+    tot50.set(String(o.qbo_invoice_id), r2q((tot50.get(String(o.qbo_invoice_id)) || 0) + (Number(o.invoice_total) || 0)));
   const mapa = new Map<string, Unidade>();
   for (const o of rows) {
     if (o.qbo_invoice_id && !(o.qbo_balance_invoice_id && o.pay_deposit_at) && Number(o.qbo_balance) > 0) {
       const k = String(o.qbo_invoice_id);
-      const u = mapa.get(k) || { invoiceId: k, account: o.account_id, open: r2q(Number(o.qbo_balance)), orders: [], papel: o.qbo_balance_invoice_id ? "deposit" : "full" };
+      const t50 = !o.qbo_balance_invoice_id ? tot50.get(k) : undefined;
+      const dep50 = t50 ? r2q(Number(o.qbo_balance) - (t50 - r2q(t50 / 2))) : 0;
+      const u = mapa.get(k) || (dep50 > 0
+        ? { invoiceId: k, account: o.account_id, open: dep50, orders: [], papel: "deposit" as const }
+        : { invoiceId: k, account: o.account_id, open: r2q(Number(o.qbo_balance)), orders: [], papel: o.qbo_balance_invoice_id ? "deposit" as const : "full" as const });
       u.orders.push(o.id); mapa.set(k, u);
     }
     if (o.qbo_balance_invoice_id && Number(o.qbo_balance_due) > 0) {

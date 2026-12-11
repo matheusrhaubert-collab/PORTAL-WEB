@@ -30,7 +30,7 @@ const r2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const numPedido = (o: any) => (Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, "0") : String(o.id).slice(0, 8));
 const hoje = (mais = 0) => { const d = new Date(Date.now() + mais * 86400000); return d.toISOString().slice(0, 10); };
 const PRAZO_SALDO_DIAS = 15;
-const COLS = "id,factory_number,po_name,client_name,account_id,client_user_id,status,source_project_id,price_list_total,price_net_total,tax_pct,tax_amount,invoice_total,invoice_number,qbo_invoice_id,qbo_balance_invoice_id,payment_link,pay_plan,pay_method,pay_discount_amount,pay_deposit_at,paid_at,qbo_paid_at,finance_released_at";
+const COLS = "id,factory_number,po_name,client_name,account_id,client_user_id,status,source_project_id,price_list_total,price_net_total,tax_pct,tax_amount,invoice_total,invoice_number,qbo_invoice_id,qbo_balance_invoice_id,payment_link,pay_plan,pay_method,pay_discount_amount,pay_deposit_at,paid_at,qbo_paid_at,finance_released_at,amount_paid";
 
 async function emailDoDono(userId: string | null): Promise<string | null> {
   if (!userId) return null;
@@ -125,6 +125,18 @@ async function criaInvoice(conn: any, customerId: string, email: string | null, 
   }
   return r.Invoice;
 }
+// mensagem pro cliente na invoice do 50/50 (entrada agora, saldo antes da coleta) — sai na invoice e no link
+async function poeMemo50(conn: any, inv: any, split: boolean): Promise<any> {
+  const tot = r2(Number(inv && inv.TotalAmt) || 0);
+  const dep = r2(tot / 2);
+  const memo = split && tot > 0
+    ? `Payment plan 50/50: deposit of $${dep.toFixed(2)} due now to start production; remaining $${r2(tot - dep).toFixed(2)} due before pickup.`
+    : "";
+  const atual = String((inv && inv.CustomerMemo && inv.CustomerMemo.value) || "");
+  if (atual === memo || (!memo && !/^Payment plan 50\/50/.test(atual))) return inv;
+  const r = await qbo(conn, "POST", "invoice", { Id: String(inv.Id), SyncToken: String(inv.SyncToken), sparse: true, CustomerMemo: { value: memo } });
+  return r && r.Invoice ? r.Invoice : inv;
+}
 async function trocaLinhas(conn: any, inv: any, linhas: any[], due?: string): Promise<any> {
   const body: any = { Id: String(inv.Id), SyncToken: String(inv.SyncToken), sparse: true, Line: linhas };
   if (due) body.DueDate = due;
@@ -145,26 +157,22 @@ async function refazGrupo(conn: any, orders: any[], principalId: string | null) 
   const ids = orders.map((o) => o.id);
   const split = ehSplit(orders);
 
-  // principal: total (com desconto) ou entrada do 50/50
+  // 11/12 (Matt: "50/50 não deve criar 2 invoices. É a mesma invoice com pagamento em 2 etapas,
+  // isso é fundamental"): SEMPRE uma invoice só, com o valor inteiro já com o desconto. No 50/50 a
+  // invoice leva a mensagem com a entrada e o saldo; a entrada é um pagamento PARCIAL dela.
+  const linhasPri = montaLinhas(orders, itemId, "full");
   let pri = principalId ? await qboInvoice(conn, principalId) : null;
-  const linhasPri = montaLinhas(orders, itemId, split ? "dep" : "full");
   pri = pri ? await trocaLinhas(conn, pri, linhasPri, split ? hoje() : undefined)
-    : await criaInvoice(conn, customerId, email, linhasPri, orders, hoje(), split ? "50% deposit" : "");
+    : await criaInvoice(conn, customerId, email, linhasPri, orders, hoje(), split ? "50/50" : "");
+  pri = await poeMemo50(conn, pri, split);
   const priLink = (await qboInvoice(conn, String(pri.Id)))?.InvoiceLink || null;
   await dbRpc("qbo_apply_invoice", { p_orders: ids, p_invoice_id: String(pri.Id), p_doc: pri.DocNumber || null, p_link: priLink, p_balance: Number(pri.Balance) || 0 });
 
   // saldo do 50/50
   const balId = Array.from(new Set(orders.map((o) => o.qbo_balance_invoice_id).filter(Boolean)))[0] || null;
-  let bal: any = null; let balLink: string | null = null;
-  if (split) {
-    const linhasBal = montaLinhas(orders, itemId, "bal");
-    const atualBal = balId ? await qboInvoice(conn, String(balId)) : null;
-    bal = atualBal ? await trocaLinhas(conn, atualBal, linhasBal, hoje(PRAZO_SALDO_DIAS))
-      : await criaInvoice(conn, customerId, email, linhasBal, orders, hoje(PRAZO_SALDO_DIAS), "50% balance");
-    balLink = (await qboInvoice(conn, String(bal.Id)))?.InvoiceLink || null;
-    await dbRpc("qbo_set_balance_invoice", { p_orders: ids, p_invoice_id: String(bal.Id), p_doc: bal.DocNumber || null, p_link: balLink, p_balance: Number(bal.Balance) || 0 });
-  } else if (balId) {
-    // voltou pro plano total: anula a invoice do saldo
+  const bal: any = null; const balLink: string | null = null;
+  if (balId) {
+    // invoice do saldo antiga (o 50/50 fazia 2 invoices até 11/12): anula e desliga
     try { await qboVoidInvoice(conn, String(balId)); } catch (_e) { /* já anulada */ }
     await dbRpc("qbo_set_balance_invoice", { p_orders: ids, p_invoice_id: null, p_doc: null, p_link: null, p_balance: null });
   }
@@ -179,7 +187,7 @@ async function refazGrupo(conn: any, orders: any[], principalId: string | null) 
   };
 }
 
-const temPagamento = (o: any) => !!(o.paid_at || o.qbo_paid_at || o.pay_deposit_at);
+const temPagamento = (o: any) => !!(o.paid_at || o.qbo_paid_at || o.pay_deposit_at || Number(o.amount_paid) > 0);
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -277,12 +285,54 @@ Deno.serve(async (req: Request) => {
         const inv = await qboInvoice(conn, id);
         if (!inv || !(Number(inv.Balance) > 0)) continue;
         cliente = cliente || String(inv.CustomerRef && inv.CustomerRef.value);
-        itens.push({ invoiceId: String(inv.Id), amount: Number(inv.Balance) });
+        // 11/12: 50/50 numa invoice só — "deposit" (ou "auto" sem entrada) paga só o que falta pra 50%
+        let v = Number(inv.Balance);
+        const dela = orders.filter((o) => o.qbo_invoice_id === String(inv.Id) && !o.qbo_balance_invoice_id);
+        if (dela.some((o) => o.pay_plan === "split") && (part === "deposit" || (part === "auto" && !dela.some((o) => o.pay_deposit_at)))) {
+          const tot = r2(Number(inv.TotalAmt) || 0);
+          v = r2(v - (tot - r2(tot / 2)));
+          if (!(v > 0)) continue;   // entrada já paga
+        }
+        itens.push({ invoiceId: String(inv.Id), amount: v });
       }
       if (!itens.length) { const f = await syncInvoices(conn, unicos); return json(200, { ok: true, nothing: true, invoices: f }); }
       const payId = await qboReceivePayment(conn, cliente, itens, { date: body.date || undefined, ref: body.ref || undefined, note: "Legno portal" });
       const feitos = await syncInvoices(conn, unicos);
       return json(200, { ok: true, payment_id: payId, amount: r2(itens.reduce((t, i) => t + i.amount, 0)), invoices: feitos });
+    }
+
+    // ---------- deixa o QuickBooks igual ao pagamento lançado à mão no portal ----------
+    // 11/12 (Matt: "você pode atualizar o QuickBooks quando eu lanço manual?"). O alvo é o total
+    // lançado no portal (soma de amount_paid de TODOS os pedidos da invoice, lido do banco). Lança no
+    // QuickBooks só a DIFERENÇA entre esse alvo e o que o QuickBooks já tem pago — rodar 2 vezes não
+    // lança 2 vezes. Nunca tira pagamento do QuickBooks: se lá tem mais pago que no portal, só avisa.
+    if (acao === "pay_to") {
+      if (!quem.ok) return json(403, { error: "Só o administrador." });
+      const invIds = Array.from(new Set(orders.flatMap((o) => [o.qbo_invoice_id, o.qbo_balance_invoice_id]).filter(Boolean))) as string[];
+      if (!invIds.length) return json(200, { ok: true, nothing: true, reason: "sem invoice no QuickBooks" });
+      const principais = Array.from(new Set(orders.map((o) => o.qbo_invoice_id).filter(Boolean))) as string[];
+      const todos = await dbGet(`orders?qbo_invoice_id=in.(${principais.map(encodeURIComponent).join(",")})&select=id,amount_paid`);
+      const alvoPago = r2(todos.reduce((t: number, o: any) => t + (Number(o.amount_paid) || 0), 0));
+      const invs: any[] = [];
+      for (const id of [...principais, ...invIds.filter((x) => !principais.includes(x))]) { const inv = await qboInvoice(conn, id); if (inv) invs.push(inv); }
+      const jaPago = r2(invs.reduce((t, i) => t + (Number(i.TotalAmt) || 0) - (Number(i.Balance) || 0), 0));
+      let falta = r2(alvoPago - jaPago);
+      if (falta < -0.005) return json(200, { ok: true, nothing: true, warning: `O QuickBooks já tem $${jaPago.toFixed(2)} pago, mais que o lançado no portal ($${alvoPago.toFixed(2)}). Nada foi mudado lá.` });
+      if (falta <= 0.005) return json(200, { ok: true, nothing: true, reason: "o QuickBooks já estava igual", paid_qbo: jaPago });
+      const itens: { invoiceId: string; amount: number }[] = [];
+      let cliente = "";
+      for (const inv of invs) {
+        const b = r2(Number(inv.Balance) || 0);
+        if (!(b > 0) || !(falta > 0.005)) continue;
+        const v = r2(Math.min(b, falta));
+        cliente = cliente || String(inv.CustomerRef && inv.CustomerRef.value);
+        itens.push({ invoiceId: String(inv.Id), amount: v });
+        falta = r2(falta - v);
+      }
+      if (!itens.length) return json(200, { ok: true, nothing: true, reason: "invoice já quitada no QuickBooks" });
+      const payId = await qboReceivePayment(conn, cliente, itens, { date: body.date || undefined, ref: body.ref || undefined, note: "Legno portal — manual payment" });
+      const feitos = await syncInvoices(conn, invIds);
+      return json(200, { ok: true, payment_id: payId, amount: r2(itens.reduce((t, i) => t + i.amount, 0)), left_over: falta > 0.005 ? falta : 0, invoices: feitos });
     }
 
     // ---------- anula (30 dias sem pagamento) ----------
