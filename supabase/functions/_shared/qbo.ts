@@ -206,6 +206,28 @@ export async function qboReceivePayment(conn: any, customerId: string, itens: { 
   const r = await qbo(conn, "POST", "payment", body);
   return String(r && r.Payment && r.Payment.Id);
 }
+// TAX DO QUICKBOOKS NO PEDIDO (10/12): invoice 868 com tax $0 no QuickBooks aparecia no portal com o
+// tax ESTIMADO (7%) e a diferença virava "Pago $463,27". Toda conferência grava em cada pedido da
+// invoice (invoice única, não 50/50) o tax do QuickBooks repartido pelo valor e o total = valor + tax.
+// Pedido com pagamento lançado à mão não é tocado (Matt: "quando eu lanço manual não olhe o QuickBooks").
+const r2s = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+async function acertaTaxDaInvoice(inv: any): Promise<void> {
+  try {
+    const peds = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(String(inv.Id))}&qbo_balance_invoice_id=is.null&select=id,price_net_total,pay_plan,pay_discount_amount,amount_paid,tax_amount,invoice_total&order=id`);
+    if (!peds.length || peds.some((o: any) => Number(o.amount_paid) > 0)) return;
+    const tax = r2s(Number(inv.TxnTaxDetail && inv.TxnTaxDetail.TotalTax) || 0);
+    const bases = peds.map((o: any) => r2s((Number(o.price_net_total) || 0) - (o.pay_plan === "split" ? 0 : Number(o.pay_discount_amount) || 0)));
+    const soma = bases.reduce((t: number, b: number) => t + b, 0);
+    let resto = tax;
+    for (let i = 0; i < peds.length; i++) {
+      const t = i === peds.length - 1 ? r2s(resto) : (soma > 0 ? r2s(tax * bases[i] / soma) : 0);
+      resto = r2s(resto - t);
+      const tot = r2s(bases[i] + t);
+      if (peds[i].tax_amount != null && Number(peds[i].tax_amount) === t && Number(peds[i].invoice_total) === tot) continue;
+      await dbRpc("qbo_set_order_tax", { p_order: peds[i].id, p_tax: t, p_total: tot });
+    }
+  } catch (e) { console.error("[qbo] tax da invoice", inv && inv.Id, (e as Error).message); }
+}
 // Relê as invoices e dá baixa no portal (mesma RPC do webhook).
 export async function syncInvoices(conn: any, ids: string[]): Promise<any[]> {
   const out: any[] = [];
@@ -213,6 +235,7 @@ export async function syncInvoices(conn: any, ids: string[]): Promise<any[]> {
     const inv = await qboInvoice(conn, id);
     if (!inv) continue;
     await dbRpc("qbo_apply_payment", { p_invoice_id: String(inv.Id), p_balance: Number(inv.Balance) || 0 });
+    await acertaTaxDaInvoice(inv);
     out.push({ invoice_id: String(inv.Id), doc_number: inv.DocNumber || null, balance: Number(inv.Balance) || 0, total: Number(inv.TotalAmt) || 0 });
   }
   return out;

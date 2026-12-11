@@ -310,6 +310,11 @@ Deno.serve(async (req: Request) => {
     }
 
     // ---------- cria / acrescenta (a invoice da pasta) ----------
+    // 10/12 (migration 403, Matt: "não fui eu que criei essa invoice, não sei quem"): grava quem gerou
+    const marca = async (lista: string[]) => {
+      if (!quem.userId || !lista.length) return;
+      try { await dbRpc("qbo_set_invoice_creator", { p_orders: lista, p_user: quem.userId }); } catch (_e) { /* sem a 403 */ }
+    };
     if (orders.some((o) => !["approved", "paid", "delivered"].includes(o.status))) return json(400, { error: "A invoice só sai de pedido já aprovado." });
     const lojas = Array.from(new Set(orders.map((o) => o.account_id || "")));
     if (lojas.length !== 1 || !lojas[0]) return json(400, { error: "Os pedidos precisam estar na mesma loja (e nenhum sem loja)." });
@@ -341,14 +346,17 @@ Deno.serve(async (req: Request) => {
       if (grupo.some(temPagamento)) {
         // a da pasta já tem pagamento: os novos saem numa invoice nova só deles
         const r = await refazGrupo(conn, novos, null);
+        await marca(novos.map((o: any) => o.id));
         return json(200, { ok: true, new_invoice_for_new_orders: true, ...r });
       }
       const todos = [...grupo, ...novos];
       // os novos herdam a forma de pagamento escolhida pro grupo (o desconto vem de order_choose_payment)
       const r = await refazGrupo(conn, todos, jaTem[0]);
+      await marca(novos.map((o: any) => o.id));
       return json(200, { ok: true, added: novos.length, ...r });
     }
     const r = await refazGrupo(conn, orders, null);
+    await marca(orders.map((o: any) => o.id));
     return json(200, { ok: true, ...r });
   } catch (e) {
     const msg = (e as Error).message || String(e);

@@ -1201,6 +1201,15 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     const gerTxt = { pt: 'Gerar invoice', es: 'Generar factura' }[cxLang()] || 'Create invoice';
     const manTit = { pt: 'Colocar invoice manual / trocar invoice (administrador)', es: 'Poner factura manual / cambiar factura (administrador)' }[cxLang()] || 'Add manual invoice / replace invoice (admin)';
     let h = '';
+    // 10/12 (migration 403): pasta com invoice + pedido que entrou depois sem invoice. Nunca "Gerar invoice"
+    // de novo aqui; o admin liga o pedido à invoice existente (quando já acrescentou o valor no QuickBooks).
+    const comInv = ped.filter((o) => o.invoice_number || o.qbo_invoice_id);
+    if (!todas && comInv.length) {
+      const n0 = comInv[0].invoice_number || comInv[0].qbo_doc_number || comInv[0].qbo_invoice_id;
+      h += fb('finv', ivT('inv') + ' ' + n0, false);
+      if (adm) h += ' <button type="button" class="cx-mini cx-mini-go" data-cx="flinkinv" data-k="' + cEsc(k) + '">' + cEsc(({ pt: 'Ligar à invoice ', es: 'Vincular a la factura ' }[cxLang()] || 'Link to invoice ') + n0) + '</button>';
+      return h;
+    }
     if (todas) h += fb('finv', ivT('inv') + ' ' + (ns.join(', ') || '') + ' ✓', true);
     else if (adm) h += fb(s0.qbo && s0.qbo.connected && !ped.some((o) => o.invoice_number && !o.qbo_invoice_id) ? 'fqb' : 'finvman', gerTxt, false);
     // 04/12 (Matt: "é o próprio cliente que gera a invoice"): dealer (dono/gerente/financeiro, nunca o vendedor)
@@ -1776,6 +1785,21 @@ window.legnoPedePasta = async function legnoPedePasta(opts) {
   });
 };
 // Pasta de pedido SEM projeto no portal (PROMOB) — 30/11. Grava orders.client_folder (367).
+// PASTA COM INVOICE NÃO RECEBE PEDIDO NOVO (10/12, migration 403 — Matt: "não deve deixar incluir
+// se a invoice já estiver gerada"). Devolve o número da invoice da pasta (do mesmo dono) ou ''.
+function cxInvoiceDaPasta(dono, nome, exceto) {
+  const s = cxState.scope || {};
+  const n = String(nome || '').trim();
+  if (!n) return '';
+  const todos = [].concat(s.live || s.orders || [], s.old || []);
+  const o = todos.find((x) => x && !x._proj && x.id !== exceto && x.client_user_id === dono && String(x._folder || '').trim() === n && (x.invoice_number || x.qbo_invoice_id));
+  return o ? String(o.invoice_number || o.qbo_doc_number || o.qbo_invoice_id) : '';
+}
+function cxMsgPastaComInvoice(nome, inv) {
+  return ({ pt: 'A pasta "' + nome + '" já tem a invoice ' + inv + '. Não dá pra colocar pedido novo nela — use uma pasta nova (ex.: "' + nome + ' 2").',
+    es: 'La carpeta "' + nome + '" ya tiene la factura ' + inv + '. No se puede agregar un pedido nuevo — use una carpeta nueva (ej.: "' + nome + ' 2").' }[cxLang()])
+    || ('Folder "' + nome + '" already has invoice ' + inv + '. New orders cannot be added to it — use a new folder (e.g. "' + nome + ' 2").');
+}
 async function cxOrderFolder(id) {
   const T = (k, v) => (typeof I18n !== 'undefined' ? I18n.t(k, v) : k);
   const s = cxState.scope; const o = s && s.orders.find((x) => x.id === id);
@@ -1789,9 +1813,10 @@ async function cxOrderFolder(id) {
   if (resp === null) return;
   const novo = resp.trim().slice(0, 80);
   if (novo === atual) return;
+  { const inv = !o.invoice_number && novo ? cxInvoiceDaPasta(o.client_user_id, novo, o.id) : ''; if (inv) return alert(cxMsgPastaComInvoice(novo, inv)); }
   try {
     const { data, error } = await supabaseClient.from('orders').update({ client_folder: novo || null }).eq('id', id).select('id');
-    if (error) { if (/client_folder/.test(error.message || '')) return alert(L[1]); throw error; }
+    if (error) { if (/pasta_com_invoice/.test(error.message || '')) return alert(String(error.message).replace(/^.*pasta_com_invoice:\s*/, '')); if (/client_folder/.test(error.message || '')) return alert(L[1]); throw error; }
     if (!data || !data.length) throw new Error(T('project.update_blocked'));
     o.client_folder = novo || null; o._folder = novo;
     cxState.scope = null;
@@ -2122,10 +2147,13 @@ function cxPagoDe(o) {
   if (Number(o.amount_paid) > 0) return Math.min(it, Number(o.amount_paid));   // lançado à mão: não olha o QuickBooks
   if (o.qbo_invoice_id && o.qbo_balance != null) {
     if (o.qbo_balance_invoice_id) return Math.max(0, it - Number(o.qbo_balance));
+    // total da invoice = o gravado do QuickBooks (invoice_total); sem ele, o valor SEM o tax estimado pelo
+    // portal (10/12, invoice 868: tax estimado de 7% virava "Pago $463,27" com nada pago)
     const g = cxGrupoInvoice(o);
-    const tg = g.reduce((t, x) => t + (Number(x._it) || 0), 0);
+    const val = (x) => Number(x.invoice_total) || Number(x.price_net_total) || 0;
+    const tg = g.reduce((t, x) => t + val(x), 0);
     const pagoQb = Math.max(0, tg - Number(o.qbo_balance));
-    return tg > 0 ? Math.min(it, pagoQb * it / tg) : 0;
+    return tg > 0 ? Math.min(it, pagoQb * val(o) / tg) : 0;
   }
   return 0;
 }
@@ -2889,6 +2917,7 @@ async function cxSendFactoryRun(o, w, f) {
   const setMsg = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
   const chk = w.querySelector('#cx-sf-chk');
   if (!f.po || !f.addr || !f.folder || (chk && !chk.checked)) return setMsg(sfT('need'), true);
+  { const inv = cxInvoiceDaPasta(o.client_user_id, f.folder, null); if (inv) return setMsg(cxMsgPastaComInvoice(f.folder, inv), true); }
   // 03/12 (Matt: "todo pedido precisa entrar em uma pasta" — a invoice é da pasta): grava a pasta no projeto antes de enviar
   if (f.folder !== (o._folder || '')) {
     const up = await supabaseClient.from('user_projects').update({ client_folder: f.folder }).eq('id', o._pid).select('id');
@@ -3821,6 +3850,27 @@ document.addEventListener('click', (e) => {
     return ped.length ? cxInvoiceManual(ped, true) : undefined;
   }
   if (a === 'paycfg') { e.stopPropagation(); e.preventDefault(); return cxPayCfgOpen(); }
+  if (a === 'flinkinv') {
+    e.stopPropagation(); e.preventDefault();
+    const sc = cxState.scope; if (!sc || !cxAdmin()) return;
+    const ped = cxFolderOrders(b.getAttribute('data-k')).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
+    const base = ped.find((o) => o.invoice_number || o.qbo_invoice_id); const sem = ped.filter((o) => !o.invoice_number && !o.qbo_invoice_id);
+    if (!base || !sem.length) return;
+    const n0 = base.invoice_number || base.qbo_doc_number || base.qbo_invoice_id;
+    const lista = sem.map((o) => String(o.factory_number == null ? '' : o.factory_number).padStart(5, '0')).join(', ');
+    const q = ({ pt: 'Ligar o(s) pedido(s) ' + lista + ' à invoice ' + n0 + '?\n\nUse só se você JÁ acrescentou o valor deles nessa invoice no QuickBooks.',
+      es: '¿Vincular el/los pedido(s) ' + lista + ' a la factura ' + n0 + '?\n\nÚselo solo si YA agregó su valor a esa factura en QuickBooks.' }[cxLang()])
+      || ('Link order(s) ' + lista + ' to invoice ' + n0 + '?\n\nUse only if you ALREADY added their amount to that invoice in QuickBooks.');
+    if (!confirm(q)) return;
+    (async () => {
+      try {
+        for (const o of sem) { const r = await supabaseClient.rpc('admin_link_order_invoice', { p_order: o.id, p_from: base.id }); if (r.error) throw r.error; }
+        if (base.qbo_invoice_id) { try { await supabaseClient.functions.invoke('qbo-invoice', { body: { action: 'sync', order_ids: ped.map((o) => o.id) } }); } catch (er) { /* relê na próxima */ } }
+      } catch (err) { alert(/admin_link_order_invoice/.test(String(err && err.message)) ? 'Rode a migration 403 no Supabase.' : ((err && err.message) || String(err))); }
+      cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
+    })();
+    return;
+  }
   if (a === 'fgerinv') {
     e.stopPropagation(); e.preventDefault();
     return cxGerarInvoicePasta(b.getAttribute('data-k'));
