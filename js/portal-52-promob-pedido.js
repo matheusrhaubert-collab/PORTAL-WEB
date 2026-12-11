@@ -44,7 +44,7 @@ const PB_TXT = {
     mismatch: 'A soma dos itens ({s}) não bate com o total do XML ({t}). Gere o XML de novo no PROMOB.',
     dup: 'Este projeto do PROMOB já foi importado antes (pedido {n}). Importar de novo cria um pedido DUPLICADO. Continuar mesmo assim?',
     store_off: 'Esta loja ainda não tem o PROMOB liberado (People › botão PROMOB). Libere antes de importar.',
-    s_order: 'Criando o pedido…', s_items: 'Gravando os itens…', s_rel: 'Enviando pra fábrica…', done: 'Pedido {n} criado e enviado pra fábrica.',
+    s_order: 'Criando o pedido…', s_items: 'Gravando os itens…', s_rel: 'Enviando pra fábrica…', s_xml: 'Guardando o XML…', xml_fail: 'Atenção: o XML não foi guardado.', done: 'Pedido {n} criado e enviado pra fábrica.',
     need352: 'O banco ainda não aceita pedido PROMOB — rode a migration 352 no Supabase.', denied: 'O PROMOB não está liberado para a sua loja. Fale com a fábrica.', cancel: 'Cancelar', go: 'CONTINUAR →', go0: 'CRIAR PEDIDO' },
   en: { btn: '⇪ Import PROMOB', title: 'Import PROMOB order', file: 'PROMOB XML file *', items: '{n} items', total: 'XML total', table: 'Price table',
     po: 'Project name / PO (goes on the label) *', client: 'Client', room: 'Room', addr: 'Job site address *', store: 'Store (dealer) *', store_pick: '— pick the store —',
@@ -55,7 +55,7 @@ const PB_TXT = {
     mismatch: 'The items add up to {s}, but the XML total is {t}. Export the XML again from PROMOB.',
     dup: 'This PROMOB project was already imported (order {n}). Importing again creates a DUPLICATE order. Continue anyway?',
     store_off: 'This store does not have PROMOB enabled yet (People › PROMOB button). Enable it before importing.',
-    s_order: 'Creating the order…', s_items: 'Saving the items…', s_rel: 'Sending to the factory…', done: 'Order {n} created and sent to the factory.',
+    s_order: 'Creating the order…', s_items: 'Saving the items…', s_rel: 'Sending to the factory…', s_xml: 'Saving the XML…', xml_fail: 'Warning: the XML was not saved.', done: 'Order {n} created and sent to the factory.',
     need352: 'The database does not accept PROMOB orders yet — run migration 352 in Supabase.', denied: 'PROMOB is not enabled for your store. Please contact the factory.', cancel: 'Cancel', go: 'CONTINUE →', go0: 'CREATE ORDER' },
   es: { btn: '⇪ Importar PROMOB', title: 'Importar pedido de PROMOB', file: 'Archivo XML de PROMOB *', items: '{n} ítems', total: 'Total del XML', table: 'Tabla',
     po: 'Nombre del proyecto / PO (va en la etiqueta) *', client: 'Cliente', room: 'Ambiente', addr: 'Dirección de la obra *', store: 'Tienda (dealer) *', store_pick: '— elija la tienda —',
@@ -66,7 +66,7 @@ const PB_TXT = {
     mismatch: 'La suma de los ítems ({s}) no coincide con el total del XML ({t}). Genere el XML de nuevo en PROMOB.',
     dup: 'Este proyecto de PROMOB ya fue importado (pedido {n}). Importar de nuevo crea un pedido DUPLICADO. ¿Continuar?',
     store_off: 'Esta tienda aún no tiene PROMOB habilitado (People › botón PROMOB). Habilítelo antes de importar.',
-    s_order: 'Creando el pedido…', s_items: 'Guardando los ítems…', s_rel: 'Enviando a fábrica…', done: 'Pedido {n} creado y enviado a fábrica.',
+    s_order: 'Creando el pedido…', s_items: 'Guardando los ítems…', s_rel: 'Enviando a fábrica…', s_xml: 'Guardando el XML…', xml_fail: 'Atención: el XML no se guardó.', done: 'Pedido {n} creado y enviado a fábrica.',
     need352: 'La base aún no acepta pedidos PROMOB — ejecute la migration 352 en Supabase.', denied: 'PROMOB no está habilitado para su tienda. Contacte a la fábrica.', cancel: 'Cancelar', go: 'CONTINUAR →', go0: 'CREAR PEDIDO' }
 };
 function pbT(k, v) {
@@ -217,7 +217,9 @@ async function pbOpen() {
     st.dados = null; $('#pb-prev').innerHTML = ''; setMsg(''); pronto();
     const f = $('#pb-file').files && $('#pb-file').files[0]; if (!f) return;
     try {
-      const d = pbParse(await f.text(), f.name);
+      const txtXml = await f.text();
+      const d = pbParse(txtXml, f.name);
+      d.raw = txtXml;   // 10/12: o XML original vai pro bucket promob-xml junto do pedido
       if (!d.itens.length || d.soma <= 0) throw new Error(pbT('empty'));
       if (d.totalXml > 0 && Math.abs(d.soma - d.totalXml) > 0.05) throw new Error(pbT('mismatch', { s: pbMoney(d.soma), t: pbMoney(d.totalXml) }));
       st.dados = d;
@@ -308,17 +310,23 @@ async function pbRun(w, d, f, setMsg) {
   w.dataset.busy = '1';
   w.querySelectorAll('button, input, select').forEach((el) => { el.disabled = true; });
   let orderId = null;
+  let xmlFalhou = null;
   try {
     setMsg(pbT('s_order')); pbVeu(5, pbT('s_order'));
     const agora = new Date().toISOString();
+    // XML guardado (10/12, migration 404): id do pedido escolhido aqui pra o caminho já ir no promob_meta
+    const novoId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null;
+    const nomeXml = String(d.file || 'promob.xml').replace(/[^A-Za-z0-9._ -]+/g, '_').slice(-120) || 'promob.xml';
+    const xmlPath = novoId && d.raw ? novoId + '/' + (/\.xml$/i.test(nomeXml) ? nomeXml : nomeXml + '.xml') : null;
     const a = (typeof cxState !== 'undefined' && cxState.acc) || {};
     const pedido = {
       client_user_id: currentUser.id, client_email: currentUser.email,
       order_type: 'promob', status: 'submitted', submitted_at: agora,
       po_name: f.po.slice(0, 120), client_name: (f.cliente || a.trade_name || a.legal_name || f.po).slice(0, 120),
       room_name: f.room || null, delivery_address: f.addr,
-      promob_meta: { guid: d.guid || null, file: d.file || null, xml_total: d.totalXml, price_table: d.tabela || null, xml_date: d.data || null, items: d.itens.length, imported_at: agora }
+      promob_meta: { guid: d.guid || null, file: d.file || null, xml_total: d.totalXml, price_table: d.tabela || null, xml_date: d.data || null, items: d.itens.length, imported_at: agora, xml_path: xmlPath, xml_bytes: d.raw ? d.raw.length : null }
     };
+    if (novoId) pedido.id = novoId;
     if (a.phone) pedido.client_phone = a.phone;
     if (adm && f.store) pedido.account_id = f.store;   // admin: o pedido vai pra loja escolhida (como o ⇄ da Central)
     const r1 = await sb.from('orders').insert(pedido).select('id').single();
@@ -329,6 +337,15 @@ async function pbRun(w, d, f, setMsg) {
       throw r1.error;
     }
     orderId = r1.data.id;
+    if (xmlPath) {
+      setMsg(pbT('s_xml')); pbVeu(10, pbT('s_xml'));
+      const ru = await sb.storage.from('promob-xml').upload(xmlPath, new Blob([d.raw], { type: 'application/xml' }), { contentType: 'application/xml', upsert: false });
+      if (ru.error) {   // sem a 404 ou falha de rede: o pedido segue, mas avisa e tira o caminho
+        console.warn('[promob] XML não guardado:', ru.error);
+        xmlFalhou = (ru.error && ru.error.message) || String(ru.error);
+        try { const m2 = Object.assign({}, pedido.promob_meta, { xml_path: null, xml_error: xmlFalhou.slice(0, 200) }); await sb.from('orders').update({ promob_meta: m2 }).eq('id', orderId); } catch (e3) { /* ok */ }
+      }
+    }
     setMsg(pbT('s_items')); pbVeu(15, pbT('s_items'));
     const linhas = d.itens.map((i, n) => ({
       order_id: orderId,
@@ -358,7 +375,7 @@ async function pbRun(w, d, f, setMsg) {
     const fn = r3.data && r3.data[0] && Number(r3.data[0].factory_number) > 0 ? String(Number(r3.data[0].factory_number)).padStart(5, '0') : f.po;
     pbVeu(100, pbT('s_rel')); pbVeu(null);
     delete w.dataset.busy; w.remove();
-    alert(pbT('done', { n: fn }));
+    alert(pbT('done', { n: fn }) + (xmlFalhou ? '\n\n' + pbT('xml_fail') + ' ' + xmlFalhou : ''));
   } catch (e) {
     pbVeu(null);
     // pedido criado mas sem itens = apaga (ainda está submitted, sem aceite)

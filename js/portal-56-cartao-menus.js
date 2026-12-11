@@ -18,15 +18,15 @@
 //   · Arquivos: gerados e anexados (portal-41, project_documents) + anexar
 (function () {
   const TX = {
-    pt: { invoice: 'Invoice', comprov: 'Comprovante de pagamento', pedido: 'Pedido de fábrica', pv: 'Proposta', aceita: 'Aceita', recusada: 'Recusada', apagar_p: 'Apagar esta proposta', apagar_pq: 'Apagar a proposta v{v}? O link do cliente para de funcionar.', apagar_pqa: 'Esta proposta foi ACEITA pelo cliente (registro da assinatura). Apagar mesmo a v{v}?', trava: 'Aceita pelo cliente: fica guardada como registro da assinatura', docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
+    pt: { xml: 'XML do PROMOB', xml_sem: 'importado antes de 10/12 — sem XML guardado', xml_err: 'Não deu pra abrir o XML:', invoice: 'Invoice', comprov: 'Comprovante de pagamento', pedido: 'Pedido de fábrica', pv: 'Proposta', aceita: 'Aceita', recusada: 'Recusada', apagar_p: 'Apagar esta proposta', apagar_pq: 'Apagar a proposta v{v}? O link do cliente para de funcionar.', apagar_pqa: 'Esta proposta foi ACEITA pelo cliente (registro da assinatura). Apagar mesmo a v{v}?', trava: 'Aceita pelo cliente: fica guardada como registro da assinatura', docs: 'Documentos', acts: 'Ações', prop: 'Proposta ao cliente', pdf: 'Proposta (PDF)', aceite: 'Aceite do cliente', alt: 'Alteração pedida', rec: 'Proposta recusada',
       env: 'Link enviado', vista: 'Vista pelo cliente', venc: 'Link vencido', copiar: 'Copiar link de aprovação', copiado: 'Link copiado',
       termos: 'Termos', t_ped: 'Termos do pedido', t_ia: 'Termo da imagem de IA', imgs: 'Imagens', gal: 'Galeria do projeto', refs: 'Referências',
       arqs: 'Arquivos', anexar: 'Anexar arquivo', nada: 'Nenhum documento ainda.', carregando: 'Carregando…', ia_tit: 'Termo da imagem de IA', apagar: 'Apagar imagem', apagar_q: 'Apagar esta imagem do projeto? Não dá pra desfazer.', apagar_err: 'Não deu pra apagar:' },
-    en: { invoice: 'Invoice', comprov: 'Payment receipt', pedido: 'Factory order', pv: 'Proposal', aceita: 'Accepted', recusada: 'Declined', apagar_p: 'Delete this proposal', apagar_pq: 'Delete proposal v{v}? The client link will stop working.', apagar_pqa: 'This proposal was ACCEPTED by the client (signature record). Delete v{v} anyway?', trava: 'Accepted by the client: kept as the signature record', docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
+    en: { xml: 'PROMOB XML', xml_sem: 'imported before 12/10 — no XML saved', xml_err: 'Could not open the XML:', invoice: 'Invoice', comprov: 'Payment receipt', pedido: 'Factory order', pv: 'Proposal', aceita: 'Accepted', recusada: 'Declined', apagar_p: 'Delete this proposal', apagar_pq: 'Delete proposal v{v}? The client link will stop working.', apagar_pqa: 'This proposal was ACCEPTED by the client (signature record). Delete v{v} anyway?', trava: 'Accepted by the client: kept as the signature record', docs: 'Documents', acts: 'Actions', prop: 'Client proposal', pdf: 'Proposal (PDF)', aceite: 'Client acceptance', alt: 'Changes requested', rec: 'Proposal declined',
       env: 'Link sent', vista: 'Viewed by client', venc: 'Link expired', copiar: 'Copy approval link', copiado: 'Link copied',
       termos: 'Terms', t_ped: 'Order terms', t_ia: 'AI image acknowledgment', imgs: 'Images', gal: 'Project gallery', refs: 'References',
       arqs: 'Files', anexar: 'Attach file', nada: 'No documents yet.', carregando: 'Loading…', ia_tit: 'AI image acknowledgment', apagar: 'Delete image', apagar_q: 'Delete this image from the project? This cannot be undone.', apagar_err: 'Could not delete:' },
-    es: { invoice: 'Factura', comprov: 'Comprobante de pago', pedido: 'Pedido de fábrica', pv: 'Propuesta', aceita: 'Aceptada', recusada: 'Rechazada', apagar_p: 'Borrar esta propuesta', apagar_pq: '¿Borrar la propuesta v{v}? El enlace del cliente dejará de funcionar.', apagar_pqa: 'Esta propuesta fue ACEPTADA por el cliente (registro de la firma). ¿Borrar la v{v} igual?', trava: 'Aceptada por el cliente: queda guardada como registro de la firma', docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
+    es: { xml: 'XML de PROMOB', xml_sem: 'importado antes del 10/12 — sin XML guardado', xml_err: 'No se pudo abrir el XML:', invoice: 'Factura', comprov: 'Comprobante de pago', pedido: 'Pedido de fábrica', pv: 'Propuesta', aceita: 'Aceptada', recusada: 'Rechazada', apagar_p: 'Borrar esta propuesta', apagar_pq: '¿Borrar la propuesta v{v}? El enlace del cliente dejará de funcionar.', apagar_pqa: 'Esta propuesta fue ACEPTADA por el cliente (registro de la firma). ¿Borrar la v{v} igual?', trava: 'Aceptada por el cliente: queda guardada como registro de la firma', docs: 'Documentos', acts: 'Acciones', prop: 'Propuesta al cliente', pdf: 'Propuesta (PDF)', aceite: 'Aceptación del cliente', alt: 'Cambios pedidos', rec: 'Propuesta rechazada',
       env: 'Enlace enviado', vista: 'Vista por el cliente', venc: 'Enlace vencido', copiar: 'Copiar enlace de aprobación', copiado: 'Enlace copiado',
       termos: 'Términos', t_ped: 'Términos del pedido', t_ia: 'Término de la imagen IA', imgs: 'Imágenes', gal: 'Galería del proyecto', refs: 'Referencias',
       arqs: 'Archivos', anexar: 'Adjuntar archivo', nada: 'Aún no hay documentos.', carregando: 'Cargando…', ia_tit: 'Término de la imagen IA', apagar: 'Borrar imagen', apagar_q: '¿Borrar esta imagen del proyecto? No se puede deshacer.', apagar_err: 'No se pudo borrar:' }
@@ -174,6 +174,15 @@ button.cu-tut:hover{background:#f6f2ec;border-color:#b8ac9c}
     let pd = '';
     if (oid && b.dataset.inv) pd += item('doc', t('invoice') + (b.dataset.inv !== '-' ? ' ' + b.dataset.inv : ''), '', 'data-cx="inv" data-id="' + esc(oid) + '"');
     if (oid && b.dataset.rcpt) pd += item('check', t('comprov'), '', 'data-cx="rcptview" data-id="' + esc(oid) + '"', 'ok', '#2f6b3a');
+    // XML original do PROMOB (10/12, migration 404): bucket promob-xml, caminho em promob_meta.xml_path
+    if (oid && b.dataset.promob === '1') {
+      try {
+        const rx = await supabaseClient.from('orders').select('promob_meta').eq('id', oid).limit(1);
+        const mx = rx.data && rx.data[0] && rx.data[0].promob_meta;
+        if (mx && mx.xml_path) pd += item('file', t('xml'), mx.file || '', 'data-lcm-xml="' + esc(mx.xml_path) + '"');
+        else pd += item('file', t('xml'), t('xml_sem'), 'disabled', 'off');
+      } catch (e) { /* sem acesso: não mostra */ }
+    }
     h += grupo(t('pedido'), pd);
     // 3) termos
     let tm = '';
@@ -290,6 +299,17 @@ button.cu-tut:hover{background:#f6f2ec;border-color:#b8ac9c}
       cp.textContent = t('copiado'); setTimeout(fecha, 800); return;
     }
     if (e.target.closest('.lcm-pv-a') || e.target.closest('.lcm-pill[data-pcl]')) { setTimeout(fecha, 0); return; }
+    const xb = e.target.closest('[data-lcm-xml]');
+    if (xb) {
+      e.preventDefault(); e.stopPropagation();
+      const caminho = xb.dataset.lcmXml, nome = caminho.split('/').pop();
+      supabaseClient.storage.from('promob-xml').createSignedUrl(caminho, 600, { download: nome }).then((r) => {
+        if (r.error || !r.data) throw r.error || new Error('?');
+        const a = document.createElement('a'); a.href = r.data.signedUrl; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+        fecha();
+      }).catch((er) => alert(t('xml_err') + ' ' + ((er && er.message) || er)));
+      return;
+    }
     const del = e.target.closest('[data-lcm-delimg]');
     if (del) {
       e.preventDefault(); e.stopPropagation();

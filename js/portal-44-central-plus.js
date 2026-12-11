@@ -1670,7 +1670,7 @@ function cxCartaoEtapas(o) {
       MN.acoes['o:' + id] = acoesPed;
       const car2 = '<svg class="lcm-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
       const termos2 = window.LegnoOrderTerms && o.status !== 'submitted' && !cxSeller() ? '1' : '';
-      pedMenu = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="o:' + id + '" data-pid="" data-oid="' + id + '" data-folder="" data-scope="ped" data-terms="' + termos2 + '" data-inv="' + (temInv2 ? cEsc(o.invoice_number || '-') : '') + '" data-rcpt="' + (temInv2 && o.receipt_path ? '1' : '') + '">' + MN.ico('doc') + cEsc(MN.t('docs')) + car2 + '</button>'
+      pedMenu = '<button type="button" class="lc-b lc-mb" data-lcm="docs" data-id="o:' + id + '" data-pid="" data-oid="' + id + '" data-folder="" data-scope="ped" data-terms="' + termos2 + '" data-inv="' + (temInv2 ? cEsc(o.invoice_number || '-') : '') + '" data-rcpt="' + (temInv2 && o.receipt_path ? '1' : '') + '" data-promob="' + (o.order_type === 'promob' && !cxSeller() ? '1' : '') + '">' + MN.ico('doc') + cEsc(MN.t('docs')) + car2 + '</button>'
         + (acoesPed ? '<button type="button" class="lc-b lc-mb" data-lcm="acts" data-id="o:' + id + '">' + cEsc(MN.t('acts')) + car2 + '</button>' : '');
     }
     const pedBtns = MN ? relprod + pedMenu : relprod + (cxInvBtns(o) || '')
