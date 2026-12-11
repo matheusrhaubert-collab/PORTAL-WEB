@@ -85,17 +85,20 @@ function montaLinhas(orders: any[], itemId: string, modo: "full" | "dep" | "bal"
       SalesItemLineDetail: { ItemRef: { value: itemId }, Qty: 1, UnitPrice: v, TaxCodeRef: { value: "TAX" } },
     };
   });
-  if (modo === "full") {
-    const desc = r2(orders.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0));
-    if (desc > 0) linhas.push({ DetailType: "DiscountLineDetail", Amount: desc, Description: "Payment discount", DiscountLineDetail: { PercentBased: false } });
-  }
+  // 11/12 (invoice 870): o 50/50 com Zelle/wire também tem desconto (regra do Matt, 22/11) — antes só o
+  // plano total levava a linha e o QuickBooks cobrava o valor cheio. No 50/50 o desconto é dividido
+  // metade na entrada, o resto no saldo.
+  const desc = r2(orders.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0));
+  const descDep = r2(desc / 2);
+  const d = modo === "full" ? desc : modo === "dep" ? descDep : r2(desc - descDep);
+  if (d > 0) linhas.push({ DetailType: "DiscountLineDetail", Amount: d, Description: modo === "full" ? "Payment discount" : "Payment discount (50%)", DiscountLineDetail: { PercentBased: false } });
   return linhas;
 }
 const taxDe = (inv: any) => r2(Number(inv && inv.TxnTaxDetail && inv.TxnTaxDetail.TotalTax) || 0);
 
 // grava no pedido o tax que o QuickBooks calculou (somando entrada + saldo no 50/50), dividido pelo valor
 async function gravaTax(orders: any[], taxTotal: number) {
-  const bases = orders.map((o) => r2((Number(o._liq) || 0) - (o.pay_plan === "split" ? 0 : Number(o.pay_discount_amount) || 0)));
+  const bases = orders.map((o) => r2((Number(o._liq) || 0) - (Number(o.pay_discount_amount) || 0)));
   const soma = bases.reduce((t, b) => t + b, 0);
   let resto = r2(taxTotal);
   for (let i = 0; i < orders.length; i++) {
@@ -166,7 +169,7 @@ async function refazGrupo(conn: any, orders: any[], principalId: string | null) 
     await dbRpc("qbo_set_balance_invoice", { p_orders: ids, p_invoice_id: null, p_doc: null, p_link: null, p_balance: null });
   }
   await gravaTax(orders, taxDe(pri) + (bal ? taxDe(bal) : 0));
-  const esperado = r2(orders.reduce((t, o) => t + (Number(o._liq) || 0) - (split ? 0 : Number(o.pay_discount_amount) || 0), 0));
+  const esperado = r2(orders.reduce((t, o) => t + (Number(o._liq) || 0) - (Number(o.pay_discount_amount) || 0), 0));
   return {
     invoice_id: String(pri.Id), doc_number: pri.DocNumber || null, link: priLink,
     balance_invoice_id: bal ? String(bal.Id) : null, balance_doc_number: bal ? bal.DocNumber || null : null, balance_link: balLink,

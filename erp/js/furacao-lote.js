@@ -601,10 +601,26 @@ FURACAO_LOTE._arquivosPorPeca = function (itens, config, pecasPlano) {
   const livres = pecasPlano.map(function (pc) {
     return { pc: pc, d: dims(pc.w_mm, pc.h_mm, pc.espessura_mm), usada: false };
   });
+  /* LADO DA PEÇA (2026-12-11, lote L0026 do Nando — laterais direitas
+     furadas com o programa da esquerda). Esquerda e direita têm a MESMA
+     medida; quando o plano só tem uma das duas (complemento, Refazer peça),
+     o 2º casamento ("só medidas") dava o código da peça que existe pra peça
+     do lado oposto -> .ban espelhado, montador vira a lateral e a prateleira
+     fica em outra altura. Agora o casamento só por medida nunca cruza lado:
+     sem par do mesmo lado, a peça sai SEM-CODIGO com aviso. */
+  const lado = function (t) {
+    const r = norm(t);
+    if (/esquerd|\bleft\b|\besq\b/.test(r)) return 'E';
+    if (/direit|\bright\b|\bdir\b/.test(r)) return 'D';
+    return '';
+  };
   const pegar = function (orderItemId, ref, d, exigeRef) {
+    const meuLado = lado(ref);
     const achou = livres.find(function (l) {
-      return !l.usada && (l.pc.order_item_ids || []).indexOf(orderItemId) >= 0 &&
-        mesmaMedida(l.d, d) && (!exigeRef || norm(l.pc.reference) === norm(ref));
+      if (l.usada || (l.pc.order_item_ids || []).indexOf(orderItemId) < 0 || !mesmaMedida(l.d, d)) return false;
+      if (exigeRef) return norm(l.pc.reference) === norm(ref);
+      const outro = lado(l.pc.reference);
+      return !(meuLado && outro && meuLado !== outro);
     });
     if (achou) achou.usada = true;
     return achou ? achou.pc : null;
@@ -616,11 +632,20 @@ FURACAO_LOTE._arquivosPorPeca = function (itens, config, pecasPlano) {
   itens.forEach(function (item) {
     // um item por vez: collectOrderPieces agrupa por assinatura, e juntar
     // itens diferentes perderia de qual order_item veio cada peça.
+    /* Duas passadas: primeiro TODAS as peças do item casam por nome + medida;
+       só depois as que sobraram tentam só pela medida. Antes era peça por
+       peça, e uma peça sem par podia levar a vaga de outra que casaria pelo
+       nome logo adiante. */
+    const unidades = [];
     Drilling.collectOrderPieces([item], config).forEach(function (rec) {
       const d = dims(rec.comprimento_mm, rec.largura_mm, rec.espessura_mm);
-      for (let q = 0; q < rec.quantity; q++) {
-        const pc = pegar(item.orderItemId, rec.reference, d, true) ||
-                   pegar(item.orderItemId, rec.reference, d, false);
+      for (let q = 0; q < rec.quantity; q++) unidades.push({ rec: rec, d: d, pc: pegar(item.orderItemId, rec.reference, d, true) });
+    });
+    unidades.forEach(function (u) { if (!u.pc) u.pc = pegar(item.orderItemId, u.rec.reference, u.d, false); });
+    unidades.forEach(function (u) {
+      const rec = u.rec, d = u.d;
+      {
+        const pc = u.pc;
         let nome;
         if (pc) {
           nome = pc.piece_code;

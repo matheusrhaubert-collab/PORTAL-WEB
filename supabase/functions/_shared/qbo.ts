@@ -216,7 +216,7 @@ async function acertaTaxDaInvoice(inv: any): Promise<void> {
     const peds = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(String(inv.Id))}&qbo_balance_invoice_id=is.null&select=id,price_net_total,pay_plan,pay_discount_amount,amount_paid,tax_amount,invoice_total&order=id`);
     if (!peds.length || peds.some((o: any) => Number(o.amount_paid) > 0)) return;
     const tax = r2s(Number(inv.TxnTaxDetail && inv.TxnTaxDetail.TotalTax) || 0);
-    const bases = peds.map((o: any) => r2s((Number(o.price_net_total) || 0) - (o.pay_plan === "split" ? 0 : Number(o.pay_discount_amount) || 0)));
+    const bases = peds.map((o: any) => r2s((Number(o.price_net_total) || 0) - (Number(o.pay_discount_amount) || 0)));
     const soma = bases.reduce((t: number, b: number) => t + b, 0);
     let resto = tax;
     for (let i = 0; i < peds.length; i++) {
