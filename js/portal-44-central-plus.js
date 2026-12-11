@@ -1071,24 +1071,38 @@ function cxBase(o) {
 // desconto escolhido pelo cliente, pra eu consultar se o cliente já adicionou os descontos ou não").
 // Embaixo do Valor base: "orig. $6.618,22 · −6% Zelle + antecipado" quando o cliente escolheu;
 // "sem desconto" (cinza) quando a invoice existe e nenhum desconto foi escolhido.
+// 10/12 (Matt: "deve mostrar o valor tabela também e o valor total de desconto"):
+// tabela → desconto de fábrica (PROMOB ou fábrica) → desconto de pagamento → base, com o desconto TOTAL.
 function cxDescNotaHtml(list) {
   const ped = (list || []).filter((o) => o && !o._proj);
   if (!ped.length) return '';
-  const desc = ped.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0);
   const lg = cxLang();
-  if (desc > 0.004) {
-    const base = ped.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0);
+  const L = { pt: { tab: 'tabela', fab: 'fábrica', ant: 'antecipado', tot: 'desc. total', sem: 'sem desconto de pagamento' },
+              es: { tab: 'tabla', fab: 'fábrica', ant: 'anticipado', tot: 'desc. total', sem: 'sin descuento de pago' },
+              en: { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no payment discount' } }[lg] || null;
+  const T = L || { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no payment discount' };
+  const lista = ped.reduce((t, o) => t + (Number(o._l) || 0), 0);
+  const base = ped.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0);
+  const descPag = ped.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0);
+  const partes = [];
+  const dFab = [...new Set(ped.map((o) => Number(o._d) || 0).filter((v) => v > 0))];
+  if (dFab.length) {
+    const promob = ped.every((o) => o.order_type === 'promob'); 
+    partes.push((dFab.length === 1 ? '−' + dFab[0] + '%' : '−' + cMoney(ped.reduce((t, o) => t + ((Number(o._l) || 0) - (Number(o._n) || 0)), 0))) + ' ' + (promob ? 'PROMOB' : T.fab));
+  }
+  if (descPag > 0.004) {
     const pcts = [...new Set(ped.filter((o) => Number(o.pay_discount_amount) > 0).map((o) => Number(o.pay_discount_pct) || 0))];
     const mets = [...new Set(ped.filter((o) => Number(o.pay_discount_amount) > 0).map((o) => o.pay_method).filter(Boolean))];
     const met = mets.map((m) => ({ zelle: 'Zelle', wire: 'Wire', link: 'QuickBooks' }[m] || m)).join('/');
     const cedo = ped.some((o) => Number(o.pay_discount_amount) > 0 && o.pay_early);
-    const ant = { pt: 'antecipado', es: 'anticipado' }[lg] || 'prepaid';
-    const rot = (pcts.length === 1 ? '−' + pcts[0] + '%' : '−' + cMoney(desc)) + (met ? ' ' + met : '') + (cedo ? ' + ' + ant : '');
-    const tit = ({ pt: 'Valor original ', es: 'Valor original ' }[lg] || 'Original amount ') + cMoney(base + desc) + ' · ' + ({ pt: 'desconto ', es: 'descuento ' }[lg] || 'discount ') + cMoney(desc);
-    return '<div class="cx-dnote cx-dnote-ok" title="' + cEsc(tit) + '">orig. ' + cEsc(cMoney(base + desc)) + ' · ' + cEsc(rot) + '</div>';
-  }
-  if (ped.some((o) => o.invoice_number || o.qbo_invoice_id)) return '<div class="cx-dnote">' + cEsc({ pt: 'sem desconto', es: 'sin descuento' }[lg] || 'no discount') + '</div>';
-  return '';
+    partes.push((pcts.length === 1 ? '−' + pcts[0] + '%' : '−' + cMoney(descPag)) + (met ? ' ' + met : '') + (cedo ? ' + ' + T.ant : ''));
+  } else if (ped.some((o) => o.invoice_number || o.qbo_invoice_id)) partes.push(T.sem);
+  if (!(lista > 0) && !partes.length) return '';
+  const totDesc = lista > 0 && base > 0 ? lista - base : descPag;
+  const pctTot = lista > 0 && totDesc > 0 ? Math.round(totDesc / lista * 1000) / 10 : 0;
+  const l1 = lista > 0 ? T.tab + ' ' + cMoney(lista) + (partes.length ? ' · ' + partes.join(' · ') : '') : partes.join(' · ');
+  const l2 = totDesc > 0.004 ? T.tot + ' −' + cMoney(totDesc) + (pctTot ? ' (' + pctTot + '%)' : '') : '';
+  return '<div class="cx-dnote' + (descPag > 0.004 ? ' cx-dnote-ok' : '') + '" title="' + cEsc(l1 + (l2 ? ' · ' + l2 : '')) + '">' + cEsc(l1) + (l2 ? '<br>' + cEsc(l2) : '') + '</div>';
 }
 function cxBaseSum(itens) { return itens.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0); }
 function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es: 'Valor base' })[cxLang()] || 'Base amount') + '</th>'; }
@@ -3466,10 +3480,12 @@ function cxPayPrevia(grupo, metodo, plano) {
   grupo.forEach((o) => {
     const n = cxPayNet(o); const cedo = !o.finance_released_at;
     const pz = metodo === 'zelle' || metodo === 'wire' ? T.z : 0; const pe = plano === 'full' ? T.e : 0; // 22/11: vale sempre no plano total (antes: só com a produção não liberada)
-    const desc = Math.round(n * (pz + pe)) / 100;
+    // 10/12 (Matt): PROMOB = desconto de pagamento sobre o valor de TABELA (XML), não sobre o líquido com os 3%
+    const bd = o.order_type === 'promob' && Number(o._l) > 0 ? Number(o._l) : n;
+    const desc = Math.round(bd * (pz + pe)) / 100;
     const taxPct = o.tax_pct != null ? Number(o.tax_pct) : (cxIsento(o, s) ? 0 : Number(s.taxPct) || 0);
     if (taxPct > 0) todosIsentos = false;
-    lista += Number(o._l) || 0; net += n; dz += Math.round(n * pz) / 100; de += Math.round(n * pe) / 100; if (cedo) algumCedo = true;
+    lista += Number(o._l) || 0; net += n; dz += Math.round(bd * pz) / 100; de += Math.round(bd * pe) / 100; if (cedo) algumCedo = true;
     tax += Math.round((n - desc) * taxPct) / 100;
   });
   const r2 = (v) => Math.round(v * 100) / 100;
