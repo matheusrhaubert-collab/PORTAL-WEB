@@ -1067,6 +1067,29 @@ function cxBase(o) {
   if (o._it != null) return Number(o._it) - (Number(o._tx) || 0);
   return o._n != null ? Number(o._n) : null;
 }
+// DESCONTO DE PAGAMENTO À VISTA (10/12, Matt: "uma obs dizendo o valor original e o valor já com
+// desconto escolhido pelo cliente, pra eu consultar se o cliente já adicionou os descontos ou não").
+// Embaixo do Valor base: "orig. $6.618,22 · −6% Zelle + antecipado" quando o cliente escolheu;
+// "sem desconto" (cinza) quando a invoice existe e nenhum desconto foi escolhido.
+function cxDescNotaHtml(list) {
+  const ped = (list || []).filter((o) => o && !o._proj);
+  if (!ped.length) return '';
+  const desc = ped.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0);
+  const lg = cxLang();
+  if (desc > 0.004) {
+    const base = ped.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0);
+    const pcts = [...new Set(ped.filter((o) => Number(o.pay_discount_amount) > 0).map((o) => Number(o.pay_discount_pct) || 0))];
+    const mets = [...new Set(ped.filter((o) => Number(o.pay_discount_amount) > 0).map((o) => o.pay_method).filter(Boolean))];
+    const met = mets.map((m) => ({ zelle: 'Zelle', wire: 'Wire', link: 'QuickBooks' }[m] || m)).join('/');
+    const cedo = ped.some((o) => Number(o.pay_discount_amount) > 0 && o.pay_early);
+    const ant = { pt: 'antecipado', es: 'anticipado' }[lg] || 'prepaid';
+    const rot = (pcts.length === 1 ? '−' + pcts[0] + '%' : '−' + cMoney(desc)) + (met ? ' ' + met : '') + (cedo ? ' + ' + ant : '');
+    const tit = ({ pt: 'Valor original ', es: 'Valor original ' }[lg] || 'Original amount ') + cMoney(base + desc) + ' · ' + ({ pt: 'desconto ', es: 'descuento ' }[lg] || 'discount ') + cMoney(desc);
+    return '<div class="cx-dnote cx-dnote-ok" title="' + cEsc(tit) + '">orig. ' + cEsc(cMoney(base + desc)) + ' · ' + cEsc(rot) + '</div>';
+  }
+  if (ped.some((o) => o.invoice_number || o.qbo_invoice_id)) return '<div class="cx-dnote">' + cEsc({ pt: 'sem desconto', es: 'sin descuento' }[lg] || 'no discount') + '</div>';
+  return '';
+}
 function cxBaseSum(itens) { return itens.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0); }
 function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es: 'Valor base' })[cxLang()] || 'Base amount') + '</th>'; }
 function cxTaxCell(o) {
@@ -1264,7 +1287,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore" title="' + cEsc(lj) + '">' + cEsc(lj) + '</span>' : ' <span class="cx-fstore cx-fstore-0"></span>'; })()
     + (() => { const q = String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]; return ' <span class="cx-fquem" title="' + cEsc(q) + '">' + cEsc(q) + '</span>'; })()
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
+    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
       : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
@@ -2305,7 +2328,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
     + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + cxGerInvBtnDoPedido(o) + '</td>'
     + '<td>' + inv + '</td>'
-    + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o)))) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
+    + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o))) + cxDescNotaHtml([o])) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
     + '<td class="cx-r"><button type="button" class="cx-more' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button></td></tr>';
   if (!aberto) return linha;
@@ -4318,7 +4341,7 @@ function cxCss() {
     + '.cx-fstatus{margin-left:8px;font-weight:400}.cx-fquem{margin-left:8px;font-weight:400;font-size:11.5px;color:#7a6b55}',
     '.cx-table tfoot .cx-tot td{font-weight:700;border-top:2px solid var(--line,#d9d3c8);padding-top:10px;padding-bottom:10px;background:var(--panel-2,#faf8f4)}',
     '.cx-tagp{font-size:10px;text-transform:uppercase;letter-spacing:.05em;border:1px solid var(--border,#e0ddd6);border-radius:10px;padding:1px 6px;color:var(--muted,#766f64)}',
-    '#cx-tree{margin:4px 0 12px}.cx-r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cx-table th.cx-r{text-align:right!important}.cx-loja{white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}.cx-chip.cx-back{border-style:dashed}',
+    '.cx-dnote{font-size:10.5px;line-height:1.15;color:#9a958c;font-weight:400;white-space:nowrap}.cx-dnote-ok{color:#2f6f4f}#cx-tree{margin:4px 0 12px}.cx-r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.cx-table th.cx-r{text-align:right!important}.cx-loja{white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}.cx-chip.cx-back{border-style:dashed}',
     '#cx-panel{margin-top:12px}.cx-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}',
     '.cx-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border,#e0ddd6);background:#fff;color:var(--text,#2b2621);border-radius:20px;padding:5px 12px;font-size:13px;margin:0;cursor:pointer}.cx-chip i{width:11px;height:11px;border-radius:50%;display:inline-block}.cx-chip.on{border-color:var(--accent,#8a5a34);box-shadow:0 0 0 1px var(--accent,#8a5a34)}.cx-chip.off{opacity:.45}',
     '#cx-panel .cx-chips .cx-chip:not(.on):not(.off){opacity:1}',
