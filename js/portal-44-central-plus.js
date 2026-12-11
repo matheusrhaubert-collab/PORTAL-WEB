@@ -1077,10 +1077,10 @@ function cxDescNotaHtml(list) {
   const ped = (list || []).filter((o) => o && !o._proj);
   if (!ped.length) return '';
   const lg = cxLang();
-  const L = { pt: { tab: 'tabela', fab: 'fábrica', ant: 'antecipado', tot: 'desc. total', sem: 'sem desconto de pagamento' },
-              es: { tab: 'tabla', fab: 'fábrica', ant: 'anticipado', tot: 'desc. total', sem: 'sin descuento de pago' },
-              en: { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no payment discount' } }[lg] || null;
-  const T = L || { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no payment discount' };
+  const L = { pt: { tab: 'tabela', fab: 'fábrica', ant: 'antec.', tot: 'desc. total', sem: 'sem desc. pagto' },
+              es: { tab: 'tabla', fab: 'fábrica', ant: 'antic.', tot: 'desc. total', sem: 'sin desc. pago' },
+              en: { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no pay disc.' } }[lg] || null;
+  const T = L || { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no pay disc.' };
   const lista = ped.reduce((t, o) => t + (Number(o._l) || 0), 0);
   const base = ped.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0);
   const descPag = ped.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0);
@@ -1100,9 +1100,12 @@ function cxDescNotaHtml(list) {
   if (!(lista > 0) && !partes.length) return '';
   const totDesc = lista > 0 && base > 0 ? lista - base : descPag;
   const pctTot = lista > 0 && totDesc > 0 ? Math.round(totDesc / lista * 1000) / 10 : 0;
-  const l1 = lista > 0 ? T.tab + ' ' + cMoney(lista) + (partes.length ? ' · ' + partes.join(' · ') : '') : partes.join(' · ');
-  const l2 = totDesc > 0.004 ? T.tot + ' −' + cMoney(totDesc) + (pctTot ? ' (' + pctTot + '%)' : '') : '';
-  return '<div class="cx-dnote' + (descPag > 0.004 ? ' cx-dnote-ok' : '') + '" title="' + cEsc(l1 + (l2 ? ' · ' + l2 : '')) + '">' + cEsc(l1) + (l2 ? '<br>' + cEsc(l2) : '') + '</div>';
+  // 10/12 (2ª): em 3 linhas curtas (numa linha só a coluna alargava e a Central rolava pro lado)
+  const linhas = [];
+  if (lista > 0) linhas.push(T.tab + ' ' + cMoney(lista));
+  partes.forEach((x) => linhas.push(x));   // um desconto por linha (estreito)
+  if (totDesc > 0.004) linhas.push(T.tot + ' −' + cMoney(totDesc) + (pctTot ? ' (' + pctTot + '%)' : ''));
+  return '<div class="cx-dnote' + (descPag > 0.004 ? ' cx-dnote-ok' : '') + '" title="' + cEsc(linhas.join(' · ')) + '">' + linhas.map(cEsc).join('<br>') + '</div>';
 }
 function cxBaseSum(itens) { return itens.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0); }
 function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es: 'Valor base' })[cxLang()] || 'Base amount') + '</th>'; }
@@ -4392,7 +4395,7 @@ function cxCss() {
       + 'table.cx-main .cx-pg{font-size:10.5px;padding-left:6px;padding-right:6px}table.cx-main .cx-mini{padding:2px 5px}table.cx-main .cx-orig{font-size:9.5px;padding:1px 5px}'
       + '.cx-fstore.cx-fstore-0{background:none}.cx-table tr.cx-frow .cx-fquem{display:inline-block;width:180px;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}.cx-fnm{display:inline-block;width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}.cx-table tr.cx-frow .cx-fn{display:inline-block;min-width:24px;text-align:center;vertical-align:middle}.cx-fstore{width:170px;text-align:center;box-sizing:border-box;'+'display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;background:#3d3730;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.2px;vertical-align:middle;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
       + '.cx-fpflex{display:flex;align-items:center;gap:14px}.cx-fprod{display:inline-flex;align-items:baseline;gap:5px;color:#2f6f4f}.cx-fprod b{font-size:20px;font-weight:800;line-height:1}.cx-fprod small,.cx-fent small{font-size:11px;font-weight:500;color:#6b665e}.cx-fent{display:inline-flex;flex-direction:column;line-height:1.15}.cx-fent b{font-size:13px;font-weight:700;color:#3d3730}.cx-fent.is-late b{color:#b3261e}'
-      + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpw{display:grid;grid-template-columns:108px 128px max-content;align-items:center;column-gap:8px}td.cx-fpay .cx-fpv{color:#2f6f4f;text-align:right;font-variant-numeric:tabular-nums}td.cx-fpay .cx-fpd{color:#9a5b12}td.cx-fpay .cx-fpall{grid-column:1 / span 2;text-align:left}td.cx-fpay .cx-mini{margin:0;justify-self:start}/* 04/12 (Matt: tirar a barra de rolagem de baixo, caber tudo na tela): pasta mais estreita, Pago/Devido empilhados e dias/entrega numa coluna só */.cx-fnm{width:clamp(130px,11vw,200px)}.cx-fstore{width:clamp(100px,7.5vw,140px)}.cx-fquem{width:clamp(80px,7vw,130px)}.cx-frow .cx-fpack .mp-pack-bar{width:36px}.cx-fpflex{display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:1px;align-items:center;justify-content:start}.cx-fpflex>.cx-fpw{grid-column:1;grid-row:1 / span 2}.cx-fpflex>.cx-fprod{grid-column:2;grid-row:1}.cx-fpflex>.cx-fent{grid-column:2;grid-row:2;display:inline-flex;align-items:baseline;gap:4px}.cx-fprod b{font-size:15px}.cx-fpay .cx-fpw{grid-template-columns:auto auto;column-gap:8px;row-gap:1px}.cx-fpay .cx-fpv{grid-column:1;text-align:left;font-size:11.5px;line-height:1.2}.cx-fpay .cx-fpall{grid-column:1}.cx-fpay .cx-fpw>.cx-mini{grid-column:2;grid-row:1 / span 2}'
+      + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpw{display:grid;grid-template-columns:108px 128px max-content;align-items:center;column-gap:8px}td.cx-fpay .cx-fpv{color:#2f6f4f;text-align:right;font-variant-numeric:tabular-nums}td.cx-fpay .cx-fpd{color:#9a5b12}td.cx-fpay .cx-fpall{grid-column:1 / span 2;text-align:left}td.cx-fpay .cx-mini{margin:0;justify-self:start}/* 04/12 (Matt: tirar a barra de rolagem de baixo, caber tudo na tela): pasta mais estreita, Pago/Devido empilhados e dias/entrega numa coluna só */.cx-fnm{width:clamp(130px,11vw,200px)}.cx-fstore{width:clamp(100px,7.5vw,140px)}.cx-fquem{width:clamp(80px,7vw,130px)}.cx-frow .cx-fpack .mp-pack-bar{width:36px}.cx-fpflex{display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:1px;align-items:center;justify-content:start}.cx-fpflex>.cx-fpw{grid-column:1;grid-row:1 / span 2}.cx-fpflex>.cx-fprod{grid-column:2;grid-row:1}.cx-fpflex>.cx-fent{grid-column:2;grid-row:2;display:inline-flex;align-items:baseline;gap:4px}.cx-fprod b{font-size:15px}.cx-fpay .cx-fpw{grid-template-columns:auto auto;column-gap:8px;row-gap:1px}.cx-fpay .cx-fpv{grid-column:1;text-align:left;font-size:11.5px;line-height:1.2}.cx-fpay .cx-fpall{grid-column:1}.cx-fpay .cx-fpw>.cx-mini{grid-column:2;grid-row:1 / span 2}/* 10/12: botão embaixo do Pago/Saldo (sem rolar pro lado) */.cx-fpay .cx-fpw>.cx-mini{grid-column:1;grid-row:auto;margin-top:2px}.cx-fnm{width:clamp(110px,9vw,160px)!important}.cx-fstore{width:clamp(90px,6.5vw,120px)!important}.cx-fquem{width:clamp(70px,6vw,120px)!important;max-width:120px;overflow:hidden;text-overflow:ellipsis}td.cx-fpay .cx-fpw,.cx-fpay .cx-fpw{grid-template-columns:max-content!important}.cx-fpay .cx-fpall,.cx-fpay .cx-fpv{grid-column:1!important}.cx-fpay .cx-fpw>.cx-mini{grid-column:1!important;grid-row:auto!important}'
   ].join('\n');
   document.head.appendChild(st);
 }
