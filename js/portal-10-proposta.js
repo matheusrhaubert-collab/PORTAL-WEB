@@ -1601,7 +1601,7 @@ function proposalSpecDoProjeto() {
       const k = papel + '|' + nomeCor;
       if (coresVistas[k]) return; coresVistas[k] = 1;
       spec.cores.push(ehRod
-        ? { papel, nome: nomeCor, hex: (typeof projectRodHex === 'function' ? projectRodHex(rodAcab) : '#1f1f1f'), tex: (typeof projectRodFoto === 'function' ? projectRodFoto(rodAcab) : null), vidro: false, metal: rodAcab !== 'black' }
+        ? { papel, nome: nomeCor, hex: (typeof projectRodHex === 'function' ? projectRodHex(rodAcab) : '#1f1f1f'), tex: (typeof projectRodFoto === 'function' ? projectRodFoto(rodAcab) : null), vidro: false, metal: false }
         : { papel, nome: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.name) : c.name), hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
     });
   });
@@ -1612,7 +1612,7 @@ function proposalSpecDoProjeto() {
       if (!slot || !projectSlotTemCabide(slot)) return;
       const a = projectRodAcabamentoDoSlot(slot), nome = projectRodNome(a);
       if (spec.cores.some((x) => x.nome === nome && /rod|cabide|barra|closet/i.test(String(x.papel)))) return;
-      spec.cores.push({ papel: papelRod, nome, hex: projectRodHex(a), tex: projectRodFoto(a), vidro: false, metal: a !== 'black' });
+      spec.cores.push({ papel: papelRod, nome, hex: projectRodHex(a), tex: projectRodFoto(a), vidro: false, metal: false });
     });
   }
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
@@ -1628,15 +1628,17 @@ function proposalSpecDoProjeto() {
       if (!slot || !slot.module || slot.module.visual_only || slot.module.is_decoration) return;
       if (typeof isDrawerBodyRow !== 'function') return;
       const modelo = (typeof projectSlotDrawerModel === 'function') ? projectSlotDrawerModel(slot) : null;
-      let pecas = [];
-      try { pecas = projectSlotEffectivePieces(slot) || []; } catch (e) { pecas = []; }
+      // mesmas listas que decidem o seletor "Modelo de gaveta" (projectSlotHasDrawerBody):
+      // as peças do catálogo e as do Construtor (layoutPieces)
+      const pecas = [].concat(slot.pieces || [], slot.layoutPieces || []);
+      const removidas = new Set((slot.removedPieceIds || []).map(String));
       const corDaPeca = (p) => {
         const ov = slot.pieceColorOverrides && slot.pieceColorOverrides[p.id];
         return (ov && ov[p.color_role_id]) || (slot.colorsByRole && slot.colorsByRole[p.color_role_id]) || null;
       };
       (function anda(lista, mult) {
         (lista || []).forEach((p) => {
-          if (!p || !p.is_module) return;
+          if (!p || !p.is_module || removidas.has(String(p.id))) return;
           const qv = (slot.shelfQuantities && slot.shelfQuantities[p.id] != null) ? slot.shelfQuantities[p.id] : p.quantity;
           const q = mult * (Number(qv) > 0 ? Number(qv) : 1);
           if (isDrawerBodyRow(p) || p._drawerModelSwap) {
