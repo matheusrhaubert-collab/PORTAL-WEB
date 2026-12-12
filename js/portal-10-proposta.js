@@ -1616,6 +1616,47 @@ function proposalSpecDoProjeto() {
     });
   }
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
+  // CAIXOTE DAS GAVETAS (12/12, Matt: "render só do corpo da gaveta na cor certa
+  // dela, dizendo que é standard com a cor escolhida") — por módulo: modelo
+  // (Standard = fabricado; Dovetail = comprado) + cor das chapas do caixote
+  // (papel da peça, com a troca por peça) + quantidade de gavetas.
+  spec.caixotes = [];
+  try {
+    const porChave = {};
+    const padrao = ((typeof projectDrawerModelsCache !== 'undefined' && projectDrawerModelsCache) || []).find((m) => !m.child_module_id);
+    (typeof proposalSlotsInOrder === 'function' ? proposalSlotsInOrder() : (projectSlots || [])).forEach((slot) => {
+      if (!slot || !slot.module || slot.module.visual_only || slot.module.is_decoration) return;
+      if (typeof isDrawerBodyRow !== 'function') return;
+      const modelo = (typeof projectSlotDrawerModel === 'function') ? projectSlotDrawerModel(slot) : null;
+      let pecas = [];
+      try { pecas = projectSlotEffectivePieces(slot) || []; } catch (e) { pecas = []; }
+      const corDaPeca = (p) => {
+        const ov = slot.pieceColorOverrides && slot.pieceColorOverrides[p.id];
+        return (ov && ov[p.color_role_id]) || (slot.colorsByRole && slot.colorsByRole[p.color_role_id]) || null;
+      };
+      (function anda(lista, mult) {
+        (lista || []).forEach((p) => {
+          if (!p || !p.is_module) return;
+          const qv = (slot.shelfQuantities && slot.shelfQuantities[p.id] != null) ? slot.shelfQuantities[p.id] : p.quantity;
+          const q = mult * (Number(qv) > 0 ? Number(qv) : 1);
+          if (isDrawerBodyRow(p) || p._drawerModelSwap) {
+            const folha = (p.child_pieces || []).find((c) => c && !c.is_module && c.color_role_id && !(typeof isDrawerNonBodyChild === 'function' && isDrawerNonBodyChild(c)));
+            const cor = modelo ? null : (folha ? corDaPeca(folha) : null);
+            const nomeModelo = modelo ? modelo.name : ((padrao && padrao.name) || 'Standard');
+            const k = nomeModelo + '|' + (cor ? cor.id : '');
+            if (!porChave[k]) {
+              porChave[k] = { modelo: nomeModelo, dovetail: !!modelo, qty: 0,
+                cor: cor ? { nome: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(cor.name) : cor.name), hex: cor.swatch_hex || null, tex: cor.texture_url || null } : null };
+              spec.caixotes.push(porChave[k]);
+            }
+            porChave[k].qty += q;
+            return;
+          }
+          anda(p.child_pieces, q);
+        });
+      })(pecas, 1);
+    });
+  } catch (e) { console.warn('[especificação] caixotes', e); }
   // FOTO DOS PUXADORES (28/11, Matt: "carrega a foto dos puxadores na proposta
   // também"): casa o item comprado com o modelo de puxador pelo nome (lista do
   // seletor, projectHandleModels) → assets/handles/<código>.jpg

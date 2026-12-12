@@ -2072,12 +2072,74 @@ function ptFrontPerspective(scene, views) {
   return out;
 }
 
+// ÍCONE DO CAIXOTE DA GAVETA (12/12, Matt: "quero colocar no plano técnico o
+// render só do corpo da gaveta na cor certa dela, dizendo que é standard com a
+// cor escolhida; gerar um ícone"). Caixa aberta (sem frente) em perspectiva
+// isométrica, faces com a textura da cor (padrão repetido em escala) +
+// sombreado por face. Devolve dataURL PNG (ou null).
+function ptIconeCaixote(hex, texDataUrl) {
+  return new Promise((resolve) => {
+    const desenha = (img) => {
+      try {
+        const S = 2, Wc = 240 * S, Hc = 180 * S;
+        const cv = document.createElement('canvas'); cv.width = Wc; cv.height = Hc;
+        const x = cv.getContext('2d');
+        x.fillStyle = '#ffffff'; x.fillRect(0, 0, Wc, Hc);
+        // medidas da caixa (unidades) e projeção isométrica
+        const L = 1.25, P = 1.0, A = 0.42, E = 0.05;
+        const k = 92 * S, c30 = Math.cos(Math.PI / 6), s30 = 0.5;
+        const ox = Wc * 0.46, oy = Hc * 0.36;
+        const pr = (px, py, pz) => [ox + (px - pz) * c30 * k, oy + (px + pz) * s30 * k - py * k];
+        const base = hex || '#d9cfbf';
+        let pat = null;
+        if (img) { try { pat = x.createPattern(img, 'repeat'); if (pat.setTransform && window.DOMMatrix) pat.setTransform(new DOMMatrix().scale(0.35 * S)); } catch (e) { pat = null; } }
+        const face = (pts, sombra) => {
+          x.beginPath(); pts.forEach((p, i) => { const q = pr(p[0], p[1], p[2]); if (i) x.lineTo(q[0], q[1]); else x.moveTo(q[0], q[1]); }); x.closePath();
+          x.fillStyle = pat || base; x.fill();
+          if (sombra) { x.fillStyle = sombra; x.fill(); }
+          x.strokeStyle = 'rgba(40,32,24,.55)'; x.lineWidth = 1.1 * S; x.stroke();
+        };
+        // x = comprimento (pra direita/baixo), z = profundidade (pra esquerda/baixo), y = altura
+        // fundo interno, paredes internas de trás e da esquerda
+        face([[E, E, E], [L - E, E, E], [L - E, E, P - E], [E, E, P - E]], 'rgba(255,255,255,.10)');
+        face([[E, E, E], [L - E, E, E], [L - E, A, E], [E, A, E]], 'rgba(0,0,0,.22)');           // trás (por dentro)
+        face([[E, E, E], [E, E, P - E], [E, A, P - E], [E, A, E]], 'rgba(0,0,0,.12)');           // esquerda (por dentro)
+        // paredes de fora: frente (contra-frente) e direita
+        face([[0, 0, P], [L, 0, P], [L, A, P], [0, A, P]], 'rgba(0,0,0,.04)');                   // frente
+        face([[L, 0, 0], [L, 0, P], [L, A, P], [L, A, 0]], 'rgba(0,0,0,.28)');                   // direita
+        // bordas de cima (espessura das chapas, fita)
+        const topo = 'rgba(255,255,255,.28)';
+        face([[0, A, P - E], [L, A, P - E], [L, A, P], [0, A, P]], topo);
+        face([[L - E, A, 0], [L, A, 0], [L, A, P], [L - E, A, P]], topo);
+        face([[0, A, 0], [L, A, 0], [L, A, E], [0, A, E]], topo);
+        face([[0, A, 0], [E, A, 0], [E, A, P], [0, A, P]], topo);
+        resolve(cv.toDataURL('image/png'));
+      } catch (e) { resolve(null); }
+    };
+    if (!texDataUrl) { desenha(null); return; }
+    const im = new Image();
+    im.onload = () => desenha(im); im.onerror = () => desenha(null);
+    im.src = texDataUrl;
+  });
+}
+
 async function ptPrepareSpecSheet() {
   if (typeof proposalSpecDoProjeto !== 'function') return null;
   try {
     const sp = proposalSpecDoProjeto();
     for (const c of sp.cores) {
       if (c.tex && typeof proposalTexturaDataUrl === 'function') { try { c.texData = await proposalTexturaDataUrl(c.tex); } catch (e) { /* fica a cor */ } }
+    }
+    // ícone do caixote de cada gaveta (Standard na cor; Dovetail = foto do modelo)
+    for (const g of (sp.caixotes || [])) {
+      try {
+        if (g.dovetail) g.icone = (typeof DRAWER_MODEL_FOTOS !== 'undefined' && DRAWER_MODEL_FOTOS.dovetail) || null;
+        else {
+          let tex = null;
+          if (g.cor && g.cor.tex && typeof proposalTexturaDataUrl === 'function') { try { tex = await proposalTexturaDataUrl(g.cor.tex); } catch (e) { tex = null; } }
+          g.icone = await ptIconeCaixote(g.cor && g.cor.hex, tex);
+        }
+      } catch (e) { g.icone = null; }
     }
     sp.fotosData = {};
     for (const k of Object.keys(sp.fotos || {})) {
@@ -2179,7 +2241,23 @@ function ptPdfSpecPage(doc, st, spec, capa) {
   linha(S.corr, corL.length ? corL.join('\n') + '\n' + S.corr_v : '—');
   const dob = Object.keys(spec.dobradicas || {});
   linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
-  if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
+  const caix = spec.caixotes || [];
+  if (caix.length) {
+    // CAIXOTE (12/12): ícone + "Standard — <cor>" + quantidade
+    caix.forEach((g, i) => {
+      if (y + 13 > BOT) return;
+      doc.setFontSize(8.2); doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, MUT);
+      if (i === 0) doc.text(String(S.gav || ''), xR, y);
+      if (g.icone) { try { doc.addImage(g.icone, /^data:image\/png/i.test(g.icone) ? 'PNG' : 'JPEG', xR + 38, y - 3.5, 15.5, 11.6); } catch (e) { /* sem ícone */ } }
+      doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, TXT);
+      const txt = g.modelo + (g.cor ? ' — ' + g.cor.nome : '');
+      doc.text(doc.splitTextToSize(txt, wR - 58 - 14).slice(0, 2), xR + 56, y + 0.5);
+      doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, MUT);
+      doc.text(Math.round(g.qty) + ' ' + S.un, W - M, y + 0.5, { align: 'right' });
+      doc.setTextColor(0);
+      y += 13;
+    });
+  } else if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
   const comp = Object.keys(spec.comprados || {}).sort();
   const ehPux = (k) => !!(spec.fotos && Object.prototype.hasOwnProperty.call(spec.fotos, k));
   const qtd = (e) => e.unit === 'm' ? (Math.round(e.qty * 100) / 100) + ' ' + S.m : Math.round(e.qty) + ' ' + S.un;
