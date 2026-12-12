@@ -459,6 +459,23 @@
   // furação errada, em silêncio.
   let holeCounts = null;
   function setHoleCounts(map) { holeCounts = map || null; }
+  // COR ESPECIAL (12/12/2026, migration 408 — Matt: "o projeto não sabe o
+  // tamanho da chapa, quanto custa nem qual é a cor; cobra chapa inteira e rolo
+  // inteiro, quebra de 20%"). A conta de quantas chapas/rolos é do PROJETO
+  // inteiro (portal-77-cor-especial.js), não da peça: ela publica aqui, por
+  // cor, o custo por m² e por metro de fita que faz a soma das peças fechar
+  // exatamente em N chapas inteiras + M rolos inteiros. Sem publicação (ERP,
+  // tela de teste) vale o nominal: preço da chapa ÷ área, preço do rolo ÷ metros.
+  let especialRates = {};
+  function setEspecialRates(map) { especialRates = map || {}; }
+  function getEspecialRates() { return especialRates; }
+  function especialNominal(color) {
+    const area = num(color.special_sheet_w_mm) * num(color.special_sheet_h_mm) / 1000000;
+    const m2 = area > 0 ? num(color.special_sheet_price) / area : num(color.sheet_price_per_m2);
+    const rolo = num(color.special_roll_m);
+    const edge = rolo > 0 ? num(color.special_roll_price) / rolo : num(color.edge_price_per_linear_m);
+    return { m2: m2, edge_m: edge };
+  }
 
   // ======================================================================
   // ITENS COMPRADOS (migration 119) — bucket próprio, margem própria
@@ -1357,6 +1374,13 @@
       sheet_cost = metros * precoMetro * (1 + quebra / 100) * qty;
       barraInfo = { metros: metros, preco_metro: precoMetro, quebra_pct: quebra, sem_preco: !(precoBarra > 0) };
     }
+    let especialInfo = null;
+    if (!materialCor && !soMaoDeObra && !comprado && !ehDuplado && !barraInfo && color && color.is_special) {
+      const r = especialRates[color.id] || especialNominal(color);
+      sheet_cost = pieceDims.area_m2 * r.m2 * qty;
+      edge_cost = pieceDims.edge_band_m * r.edge_m * qty;
+      especialInfo = { color_id: color.id };
+    }
     // Mão de obra: por processo (migration 090) ou pela labor do componente,
     // NUNCA as duas. Os 62 componentes antigos apontam pra uma labor que já
     // embute cortar+fitar+furar; somar processos em cima cobraria duas vezes.
@@ -1575,6 +1599,9 @@
       countertop_preco_metro: barraInfo ? barraInfo.preco_metro : undefined,
       countertop_quebra_pct: barraInfo ? barraInfo.quebra_pct : undefined,
       countertop_sem_preco: barraInfo && barraInfo.sem_preco ? true : undefined,
+      // Cor especial (migration 408): o projeto soma área/fita destas peças pra
+      // fechar chapas e rolos inteiros (portal-77).
+      especial_color_id: especialInfo ? especialInfo.color_id : undefined,
       duplagem_cost: ehDuplado ? duplagem_cost : undefined,
       positioning: piece.positioning || null,
       area_m2: pieceDims.area_m2,
@@ -2687,6 +2714,7 @@
     DUPLADO_SOBRA_MM,
     setHoleCounts,
     processLaborFor,
+    setEspecialRates, getEspecialRates, especialNominal,
     ledComprimentoMm, ledMetros, ledEixos, ledBarrasDoModulo, ledBarrasInteiras, LED_BARRA_CODIGO, ledLayout, ledLayoutDaPeca, ledNormaliza, ledLista,
     // Migration 119 — itens comprados. Os três são publicadores (o chamador
     // avisa ANTES de pedir o preço), mesma mecânica de setProcessLabor/
