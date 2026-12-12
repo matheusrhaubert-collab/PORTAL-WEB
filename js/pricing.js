@@ -469,6 +469,26 @@
   let especialRates = {};
   function setEspecialRates(map) { especialRates = map || {}; }
   function getEspecialRates() { return especialRates; }
+  // 2ª regra (12/12, Matt: "não quero cobrar margem sobre a sobra do
+  // material, só no m² utilizado; se sobrar meia chapa, minha margem só
+  // sobre o valor usado e só o custo do que sobra"): a peça paga o m²/metro
+  // NOMINAL (preço da chapa ÷ área, rolo ÷ metros) e isso leva a margem do
+  // módulo como qualquer chapa. A sobra das chapas/rolos inteiros + o seguro
+  // de 20% entram FORA da margem, como taxa por m²/metro de peça
+  // (rates.pass_m2 / pass_edge_m, já compensada pelo desconto de fábrica no
+  // portal-77) — calculateModulePrice soma em especial_fee.
+  function especialFeeDoBreakdown(rows, mult) {
+    let s = 0;
+    (rows || []).forEach(function (r) {
+      if (!r) return;
+      if (r.is_module) { s += especialFeeDoBreakdown(r.child_breakdown, mult * (Number(r.quantity) || 1)); return; }
+      const rt = r.especial_color_id ? especialRates[r.especial_color_id] : null;
+      if (!rt) return;
+      const q = Number(r.quantity) || 0;
+      s += (num(r.area_m2) * num(rt.pass_m2) + num(r.edge_band_m) * num(rt.pass_edge_m)) * q * mult;
+    });
+    return s;
+  }
   function especialNominal(color) {
     const area = num(color.special_sheet_w_mm) * num(color.special_sheet_h_mm) / 1000000;
     const m2 = area > 0 ? num(color.special_sheet_price) / area : num(color.sheet_price_per_m2);
@@ -2589,6 +2609,8 @@
     // chave (painel antigo, pedido antigo, ERP) não cobra. Qualquer cor.
     const oversizeFee = (dimOverrides && dimOverrides.__oversize && isOversizePanel(module, width_mm, height_mm, depth_mm))
       ? Math.round(totalSemFee * OVERSIZE.pct) / 100 : 0;
+    // Cor especial (408): sobra + seguro pelo custo, fora da margem
+    const especialFee = especialFeeDoBreakdown(result.breakdown, 1);
 
     return {
       module_id: module.id,
@@ -2611,7 +2633,8 @@
       purchased_cost: compradosPecas.total + custoFerragem,  // custo puro dos comprados
       cost_total: custoTotal,            // custo puro (sem margem) — uso interno/admin
       oversize_fee: oversizeFee,         // fee de painel oversize (já somada no total)
-      total: totalSemFee + oversizeFee   // único valor que o cliente deve ver
+      especial_fee: especialFee || undefined, // cor especial: sobra + seguro 20% (custo, já somado no total)
+      total: totalSemFee + oversizeFee + especialFee   // único valor que o cliente deve ver
     };
   }
 
