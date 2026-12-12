@@ -31,6 +31,9 @@ function normalizeProjectClientInfo(raw) {
     const v = raw[k] == null ? '' : String(raw[k]).trim().slice(0, k === 'notes' ? 1000 : 300);
     if (v) out[k] = v;
   });
+  // campos da janela da proposta (portal-55: _seller, _valid_days, _lang) e
+  // outros internos com "_" passam como estão — salvar no editor não apaga (12/12)
+  Object.keys(raw).forEach((k) => { if (k.charAt(0) === '_' && raw[k] != null && raw[k] !== '') out[k] = raw[k]; });
   return Object.keys(out).length ? out : null;
 }
 // Chamado ao abrir/limpar projeto (NÃO marca como alterado).

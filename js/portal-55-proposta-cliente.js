@@ -31,7 +31,7 @@
   const TXT = {
     pt: { titulo: 'Proposta do cliente', pasta: 'Pasta', proj: 'Projeto', sug: 'Valor sugerido', man: 'Valor manual', vale: 'Vale', total: 'Total',
       dica: 'Deixe em branco pra usar o sugerido. O valor manual vale pra proposta e pro pedido (é repartido nos módulos na proposta).',
-      cliente: 'Nome do cliente', vend: 'Vendedor', novo_cli: '+ Novo cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma da proposta e do link', salvar: 'Salvar valores', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
+      cliente: 'Nome do cliente', vend: 'Vendedor', novo_cli: '+ Novo cliente', c_email: 'E-mail do cliente', c_tel: 'Telefone', c_end: 'Endereço da obra', c_dica: 'O cliente confere e completa estes dados no link, na hora de aprovar.', validade: 'Validade (dias)', ate: 'válida até {d}', termos_de: 'Termos do link: {m}', m_padrao: 'padrão do portal', m_proprio: 'texto da loja', m_aprovacao: 'só aprovação do projeto', doc_alt: 'Alteração pedida', doc_rec: 'Recusada', motivo: 'Mensagem do cliente', idioma: 'Idioma da proposta e do link', salvar: 'Salvar', gerar: 'Gerar proposta (PDF)', enviar: 'Enviar pro cliente',
       fechar: 'Fechar', salvo: 'Valores salvos.', gerando: 'Gerando a proposta… (a tela de trás pisca enquanto os projetos são lidos)', pdf_ok: 'Proposta gerada e baixada (veja a pasta Downloads). Ela também fica nos documentos do card.', subindo: 'Subindo o PDF…', criando: 'Criando o link…',
       link_ok: 'Link de aprovação pronto. Mande pro cliente:', copiar: 'Copiar link', copiado: 'Copiado!', whats: 'WhatsApp', email: 'E-mail', abrir: 'Abrir',
       need356: 'Falta rodar a migration 356 no Supabase (proposta do cliente).', erro: 'Não deu: ',
@@ -40,7 +40,7 @@
       rec: 'Aceite da proposta pelo cliente', quem: 'Assinado por', quando: 'Data e hora (servidor)', ip: 'IP', nav: 'Navegador', hash: 'Impressão digital do texto (SHA-256)', valores: 'Valores aceitos', imprimir: 'Imprimir' },
     en: { titulo: 'Client proposal', pasta: 'Folder', proj: 'Project', sug: 'Suggested price', man: 'Manual price', vale: 'Final', total: 'Total',
       dica: 'Leave blank to use the suggested price. The manual price is used in the proposal and the order (spread across the modules in the proposal).',
-      cliente: 'Client name', vend: 'Salesperson', novo_cli: '+ New client', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Proposal and link language', salvar: 'Save prices', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
+      cliente: 'Client name', vend: 'Salesperson', novo_cli: '+ New client', c_email: 'Client email', c_tel: 'Phone', c_end: 'Job site address', c_dica: 'The client checks and completes these details on the link when approving.', validade: 'Valid for (days)', ate: 'valid until {d}', termos_de: 'Link terms: {m}', m_padrao: 'portal standard', m_proprio: 'store text', m_aprovacao: 'project approval only', doc_alt: 'Changes requested', doc_rec: 'Declined', motivo: 'Client message', idioma: 'Proposal and link language', salvar: 'Save', gerar: 'Generate proposal (PDF)', enviar: 'Send to client',
       fechar: 'Close', salvo: 'Prices saved.', gerando: 'Generating the proposal… (the screen behind flickers while projects are read)', pdf_ok: 'Proposal generated and downloaded (check your Downloads folder). It is also saved in the card documents.', subindo: 'Uploading the PDF…', criando: 'Creating the link…',
       link_ok: 'Approval link ready. Send it to the client:', copiar: 'Copy link', copiado: 'Copied!', whats: 'WhatsApp', email: 'Email', abrir: 'Open',
       need356: 'Migration 356 must be run in Supabase (client proposal).', erro: 'Could not: ',
@@ -49,7 +49,7 @@
       rec: 'Client acceptance of the proposal', quem: 'Signed by', quando: 'Date and time (server)', ip: 'IP', nav: 'Browser', hash: 'Text fingerprint (SHA-256)', valores: 'Accepted prices', imprimir: 'Print' },
     es: { titulo: 'Propuesta del cliente', pasta: 'Carpeta', proj: 'Proyecto', sug: 'Precio sugerido', man: 'Precio manual', vale: 'Final', total: 'Total',
       dica: 'Déjalo en blanco para usar el sugerido. El precio manual vale para la propuesta y el pedido (se reparte entre los módulos).',
-      cliente: 'Nombre del cliente', vend: 'Vendedor', novo_cli: '+ Nuevo cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma de la propuesta y del enlace', salvar: 'Guardar precios', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
+      cliente: 'Nombre del cliente', vend: 'Vendedor', novo_cli: '+ Nuevo cliente', c_email: 'Correo del cliente', c_tel: 'Teléfono', c_end: 'Dirección de la obra', c_dica: 'El cliente revisa y completa estos datos en el enlace al aprobar.', validade: 'Validez (días)', ate: 'válida hasta {d}', termos_de: 'Términos del enlace: {m}', m_padrao: 'estándar del portal', m_proprio: 'texto de la tienda', m_aprovacao: 'solo aprobación del proyecto', doc_alt: 'Cambios pedidos', doc_rec: 'Rechazada', motivo: 'Mensaje del cliente', idioma: 'Idioma de la propuesta y del enlace', salvar: 'Guardar', gerar: 'Generar propuesta (PDF)', enviar: 'Enviar al cliente',
       fechar: 'Cerrar', salvo: 'Precios guardados.', gerando: 'Generando la propuesta… (la pantalla de atrás parpadea mientras se leen los proyectos)', pdf_ok: 'Propuesta generada y descargada (revisa la carpeta Descargas). También queda en los documentos de la tarjeta.', subindo: 'Subiendo el PDF…', criando: 'Creando el enlace…',
       link_ok: 'Enlace de aprobación listo. Envíalo al cliente:', copiar: 'Copiar enlace', copiado: '¡Copiado!', whats: 'WhatsApp', email: 'Correo', abrir: 'Abrir',
       need356: 'Falta ejecutar la migration 356 en Supabase (propuesta del cliente).', erro: 'No se pudo: ',
@@ -239,6 +239,16 @@
     const ci = (st.rows.find((r) => r.client_info) || {}).client_info || {};
     const pf = (id, v) => { const el = document.getElementById(id); if (el && !el.value && v) el.value = v; };
     pf('pcl-cli', ci.name); pf('pcl-mail', ci.email); pf('pcl-tel', ci.phone); pf('pcl-end', ci.address);
+    // idioma e vendedor salvos (12/12)
+    if (ci._lang) { const ls = document.getElementById('pcl-lang'); if (ls && [...ls.options].some((o) => o.value === ci._lang)) ls.value = ci._lang; }
+    if (ci._seller) {
+      st.vendedor = ci._seller;
+      const vs = document.getElementById('pcl-vend');
+      if (vs) {
+        if (![...vs.options].some((o) => o.value === ci._seller || o.text === ci._seller)) vs.insertAdjacentHTML('afterbegin', '<option>' + esc(ci._seller) + '</option>');
+        vs.value = ci._seller;
+      }
+    }
     // configuração da loja (My company › Proposta): validade padrão e termos
     st.cfg = { valid_days: VALIDADE_DIAS, terms_mode: 'padrao' };
     try {
@@ -246,7 +256,7 @@
       const c = await supabaseClient.rpc('client_proposal_settings_get', { p_account: acc });
       if (!c.error && c.data) st.cfg = c.data;
     } catch (e) { /* sem a 356: padrão */ }
-    const dEl = document.getElementById('pcl-dias'); if (dEl) dEl.value = st.cfg.valid_days || VALIDADE_DIAS;
+    const dEl = document.getElementById('pcl-dias'); if (dEl) dEl.value = Number(ci._valid_days) || st.cfg.valid_days || VALIDADE_DIAS;
     const sub0 = document.getElementById('pcl-sub');
     if (sub0) sub0.textContent += (sub0.textContent ? ' · ' : '') + t('termos_de', { m: t('m_' + (st.cfg.terms_mode || 'padrao')) });
     mostraAte();
@@ -362,7 +372,12 @@
     for (const pid of st.pids) {
       const row0 = st.rows.find((x) => x.id === pid) || {};
       const info = Object.assign({}, row0.client_info || {});
-      Object.keys(cli).forEach((k) => { if (cli[k]) info[k] = cli[k]; });
+      // 12/12 (Matt: "deixa salvo as informações colocadas"): o que está no campo
+      // vale, inclusive apagado; e guarda vendedor, validade e idioma da janela
+      Object.keys(cli).forEach((k) => { info[k] = cli[k] || ''; });
+      info._seller = st.vendedor || '';
+      info._valid_days = diasValidade();
+      info._lang = ((document.getElementById('pcl-lang') || {}).value) || 'en';
       const r = await supabaseClient.from('user_projects').update({ client_price: m[pid], client_info: Object.keys(info).length ? info : null }).eq('id', pid);
       if (!r.error) row0.client_info = info;
       if (r.error) { msg(t('erro') + r.error.message, '#8a3b2e'); return false; }
