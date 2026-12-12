@@ -200,6 +200,7 @@
       + '<div class="pcl-dica">' + esc(t('dica')) + '</div>'
       // 28/11 (Matt): vendedor num dropdown com a equipe da loja + botão Novo cliente
       + '<div class="pcl-row" style="align-items:flex-end"><label>' + esc(t('vend')) + '<select id="pcl-vend"><option>' + esc(st.vendedor || '—') + '</option></select></label>'
+      + '<button type="button" class="pcl-b" data-a="detcli" style="flex:0 0 auto;height:38px">' + esc(DC().botao) + '</button>'
       + '<button type="button" class="pcl-b" data-a="novocli" style="flex:0 0 auto;height:38px">' + esc(t('novo_cli')) + '</button></div>'
       + '<div class="pcl-row"><label>' + esc(t('cliente')) + '<input id="pcl-cli" type="text" autocomplete="off" value="' + esc(st.cliente) + '"></label>'
       + '<label>' + esc(t('c_email')) + '<input id="pcl-mail" type="email" autocomplete="off"></label></div>'
@@ -221,6 +222,7 @@
       const a = b.dataset.a;
       if (a === 'fechar') return fecha();
       if (a === 'novocli') { ['pcl-cli', 'pcl-mail', 'pcl-tel', 'pcl-end'].forEach((id) => { const i = document.getElementById(id); if (i) i.value = ''; }); const c = document.getElementById('pcl-cli'); if (c) c.focus(); return; }
+      if (a === 'detcli') return detalhesCliente();
       if (a === 'salvar') return salvar(true);
       if (a === 'gerar') return gerar(false);
       if (a === 'enviar') return gerar(true);
@@ -261,6 +263,96 @@
     document.querySelectorAll('#pcl .pcl-in').forEach((i) => i.addEventListener('input', recalcula));
     if (!temCol) msg(t('need356'), '#8a3b2e');
     recalcula();
+  }
+
+  // ---------- DETALHES DO CLIENTE (12/12, Matt: "coloca uma opção pra ver
+  // detalhes do cliente") — ficha com os dados do cliente e o histórico das
+  // propostas destes projetos (client_proposals): enviada, vista, aceita (nome
+  // assinado, IP), alteração/recusa (mensagem) e os dados que o CLIENTE
+  // confirmou no aceite (client_confirmed), com "Usar estes dados".
+  const DCT = {
+    pt: { botao: 'Ver detalhes do cliente', tit: 'Detalhes do cliente', dados: 'Dados nesta proposta', hist: 'Propostas enviadas', nenhuma: 'Nenhuma proposta enviada ainda para estes projetos.',
+      nome: 'Nome', email: 'E-mail', tel: 'Telefone', end: 'Endereço da obra', enviada: 'Enviada', validade: 'Válida até', total: 'Total', vista: 'Vista pelo cliente', nao_vista: 'Ainda não aberta',
+      sent: 'Enviada', accepted: 'Aceita', changes: 'Pediu alteração', declined: 'Recusada', canceled: 'Cancelada', expirada: 'Vencida',
+      assinou: 'Assinado por', ip: 'IP', msg: 'Mensagem do cliente', confirmados: 'Dados confirmados pelo cliente no aceite', usar: 'Usar estes dados', pdf: 'Abrir PDF', link: 'Abrir link', vendedor: 'Vendedor', fechar: 'Fechar', vazio: '—' },
+    en: { botao: 'Client details', tit: 'Client details', dados: 'Details in this proposal', hist: 'Proposals sent', nenhuma: 'No proposal sent yet for these projects.',
+      nome: 'Name', email: 'Email', tel: 'Phone', end: 'Job site address', enviada: 'Sent', validade: 'Valid until', total: 'Total', vista: 'Viewed by client', nao_vista: 'Not opened yet',
+      sent: 'Sent', accepted: 'Accepted', changes: 'Changes requested', declined: 'Declined', canceled: 'Canceled', expirada: 'Expired',
+      assinou: 'Signed by', ip: 'IP', msg: 'Client message', confirmados: 'Details confirmed by the client on acceptance', usar: 'Use these details', pdf: 'Open PDF', link: 'Open link', vendedor: 'Salesperson', fechar: 'Close', vazio: '—' },
+    es: { botao: 'Ver detalles del cliente', tit: 'Detalles del cliente', dados: 'Datos en esta propuesta', hist: 'Propuestas enviadas', nenhuma: 'Aún no se envió ninguna propuesta para estos proyectos.',
+      nome: 'Nombre', email: 'Correo', tel: 'Teléfono', end: 'Dirección de la obra', enviada: 'Enviada', validade: 'Válida hasta', total: 'Total', vista: 'Vista por el cliente', nao_vista: 'Aún no abierta',
+      sent: 'Enviada', accepted: 'Aceptada', changes: 'Pidió cambios', declined: 'Rechazada', canceled: 'Cancelada', expirada: 'Vencida',
+      assinou: 'Firmado por', ip: 'IP', msg: 'Mensaje del cliente', confirmados: 'Datos confirmados por el cliente al aceptar', usar: 'Usar estos datos', pdf: 'Abrir PDF', link: 'Abrir enlace', vendedor: 'Vendedor', fechar: 'Cerrar', vazio: '—' }
+  };
+  function DC() { let l = 'en'; try { l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en'; } catch (e) { /* en */ } return DCT[l] || DCT.en; }
+  async function detalhesCliente() {
+    const d = DC();
+    const velho = document.getElementById('pcl-det'); if (velho) velho.remove();
+    if (!document.getElementById('pcl-det-css')) {
+      const c = document.createElement('style'); c.id = 'pcl-det-css';
+      c.textContent = '#pcl-det{position:fixed;inset:0;z-index:100001;background:rgba(20,16,12,.45);display:flex;align-items:center;justify-content:center;padding:16px}'
+        + '#pcl-det .pd-box{background:#fff;border-radius:12px;width:min(620px,96vw);max-height:90vh;overflow:auto;padding:18px 20px;font:13px/1.45 system-ui,sans-serif;color:#2b2520;box-shadow:0 14px 44px rgba(0,0,0,.28)}'
+        + '#pcl-det h3{margin:0 0 10px;font-size:17px}#pcl-det h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#7a5a32;border-bottom:1px solid #ece5db;padding-bottom:3px}'
+        + '#pcl-det dl{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;margin:0}#pcl-det dt{color:#7a7065}#pcl-det dd{margin:0;font-weight:600;word-break:break-word}'
+        + '#pcl-det .pd-prop{border:1px solid #ece5db;border-radius:8px;padding:9px 11px;margin:8px 0}#pcl-det .pd-top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}'
+        + '#pcl-det .pd-st{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:#f1ece4;color:#5a4632}#pcl-det .pd-st.accepted{background:#e3f1e5;color:#2f6b3a}#pcl-det .pd-st.changes{background:#fff1dd;color:#9a5b13}#pcl-det .pd-st.declined,#pcl-det .pd-st.expirada{background:#f8e3e0;color:#9a2b1e}'
+        + '#pcl-det .pd-conf{background:#f6faf6;border-radius:6px;padding:7px 9px;margin-top:6px}#pcl-det .pd-note{background:#fff7ed;border-radius:6px;padding:7px 9px;margin-top:6px;white-space:pre-wrap}'
+        + '#pcl-det a{color:#5a4632;font-weight:600;margin-right:12px}#pcl-det button{background:#5a4632;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:600}#pcl-det button.sec{background:#ece5db;color:#2b2520}'
+        + '#pcl-det .pd-bts{display:flex;justify-content:flex-end;margin-top:12px}';
+      document.head.appendChild(c);
+    }
+    const ov = document.createElement('div'); ov.id = 'pcl-det';
+    const cli = dadosCliente();
+    const vz = (v) => esc(v || d.vazio);
+    const dados = (o) => '<dl><dt>' + esc(d.nome) + '</dt><dd>' + vz(o.name) + '</dd><dt>' + esc(d.email) + '</dt><dd>' + vz(o.email) + '</dd><dt>' + esc(d.tel) + '</dt><dd>' + vz(o.phone) + '</dd><dt>' + esc(d.end) + '</dt><dd>' + vz(o.address) + '</dd></dl>';
+    ov.innerHTML = '<div class="pd-box" role="dialog" aria-modal="true"><h3>' + esc(d.tit) + '</h3><h4>' + esc(d.dados) + '</h4>' + dados(cli)
+      + '<h4>' + esc(d.hist) + '</h4><div id="pd-hist">…</div><div class="pd-bts"><button type="button" class="sec" data-pd="fechar">' + esc(d.fechar) + '</button></div></div>';
+    document.body.appendChild(ov);
+    // clicar fora NÃO fecha (regra de 21/11)
+    ov.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-pd]'); if (!b) return;
+      if (b.dataset.pd === 'fechar') { ov.remove(); return; }
+      if (b.dataset.pd === 'usar') {
+        try {
+          const o = JSON.parse(decodeURIComponent(b.dataset.c || '{}'));
+          const set = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+          set('pcl-cli', o.name); set('pcl-mail', o.email); set('pcl-tel', o.phone); set('pcl-end', o.address);
+        } catch (er) { /* ok */ }
+        ov.remove();
+      }
+    });
+    let rows = [];
+    try {
+      const r = await supabaseClient.from('client_proposals')
+        .select('id, token, project_ids, pdf_url, status, viewed_at, accepted_at, signed_name, valid_until, created_at, responded_at, response_note, response_name, total, seller_name, client, client_confirmed, ip')
+        .overlaps('project_ids', st.pids || []).order('created_at', { ascending: false });
+      rows = (r && r.data) || [];
+    } catch (e) { rows = []; }
+    const box = ov.querySelector('#pd-hist'); if (!box) return;
+    if (!rows.length) { box.innerHTML = '<p style="color:#7a7065">' + esc(d.nenhuma) + '</p>'; return; }
+    const dt = (v) => v ? new Date(v).toLocaleString() : '';
+    const hoje = new Date().toISOString().slice(0, 10);
+    box.innerHTML = rows.map((p) => {
+      let sk = p.status || 'sent';
+      if (sk === 'sent' && p.valid_until && String(p.valid_until) < hoje) sk = 'expirada';
+      const conf = p.client_confirmed && typeof p.client_confirmed === 'object' ? p.client_confirmed : null;
+      const url = linkDe(p.token || '');
+      return '<div class="pd-prop"><div class="pd-top"><b>' + esc(d.enviada) + ' ' + esc(dt(p.created_at)) + '</b><span class="pd-st ' + esc(sk) + '">' + esc(d[sk] || sk) + '</span></div>'
+        + '<dl>'
+        + (p.client && p.client.name ? '<dt>' + esc(d.nome) + '</dt><dd>' + esc(p.client.name) + '</dd>' : '')
+        + (p.seller_name ? '<dt>' + esc(d.vendedor) + '</dt><dd>' + esc(p.seller_name) + '</dd>' : '')
+        + (p.total != null ? '<dt>' + esc(d.total) + '</dt><dd>$' + Number(p.total).toFixed(2) + '</dd>' : '')
+        + (p.valid_until ? '<dt>' + esc(d.validade) + '</dt><dd>' + esc(new Date(p.valid_until + 'T12:00:00').toLocaleDateString()) + '</dd>' : '')
+        + '<dt>' + esc(d.vista) + '</dt><dd>' + esc(p.viewed_at ? dt(p.viewed_at) : d.nao_vista) + '</dd>'
+        + (p.accepted_at ? '<dt>' + esc(d.assinou) + '</dt><dd>' + esc((p.signed_name || '') + ' · ' + dt(p.accepted_at)) + '</dd>' : '')
+        + (p.accepted_at && p.ip ? '<dt>' + esc(d.ip) + '</dt><dd>' + esc(p.ip) + '</dd>' : '')
+        + '</dl>'
+        + (p.response_note ? '<div class="pd-note"><b>' + esc(d.msg) + (p.response_name ? ' — ' + esc(p.response_name) : '') + ':</b>\n' + esc(p.response_note) + '</div>' : '')
+        + (conf ? '<div class="pd-conf"><b>' + esc(d.confirmados) + '</b>' + dados(conf)
+          + '<div style="text-align:right;margin-top:6px"><button type="button" data-pd="usar" data-c="' + encodeURIComponent(JSON.stringify(conf)) + '">' + esc(d.usar) + '</button></div></div>' : '')
+        + '<div style="margin-top:6px">' + (p.pdf_url ? '<a href="' + esc(p.pdf_url) + '" target="_blank" rel="noopener">' + esc(d.pdf) + '</a>' : '')
+        + (p.token ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(d.link) + '</a>' : '') + '</div></div>';
+    }).join('');
   }
 
   async function salvar(aviso) {

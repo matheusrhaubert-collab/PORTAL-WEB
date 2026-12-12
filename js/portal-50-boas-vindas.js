@@ -311,6 +311,8 @@
   // tutoriais com cada tutorial — boas-vindas, favoritos... a pessoa escolhe
   // qual quer assistir"). Vídeo novo = 1 linha em VIDEOS + arquivos
   // assets/tutorial/<nome>-<pt|en|es>.mp4 e o pôster <nome>-<lang>.jpg.
+  // NUMERADOS (12/12, Matt: "precisamos numerar os tutoriais"): o número é a
+  // posição nesta lista (selo na miniatura, "N. título" no cartão e no player).
   const VIDEOS = [
     { nome: 'tutorial', dur: '3:00',
       t: { pt: 'Boas-vindas: tour rápido', en: 'Welcome: quick tour', es: 'Bienvenida: recorrido rápido' },
@@ -369,6 +371,7 @@
         + '#bv-esc .bv-ecard:hover,#bv-esc .bv-ecard:focus-visible{transform:translateY(-2px);box-shadow:0 10px 24px rgba(60,40,20,.14);border-color:#8a5a34}'
         + '#bv-esc .bv-eimg{position:relative;aspect-ratio:16/9;background:#f3ede4 center/cover no-repeat}'
         + '#bv-esc .bv-eplay{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(32,28,24,.78);display:flex;align-items:center;justify-content:center}'
+        + '#bv-esc .bv-enum{position:absolute;left:8px;top:8px;min-width:26px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:13px;background:#8a5a34;color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}'
         + '#bv-esc .bv-edur{position:absolute;right:8px;bottom:8px;background:rgba(32,28,24,.82);color:#fff;font-size:12px;font-weight:600;padding:2px 7px;border-radius:6px}'
         + '#bv-esc .bv-etxt{padding:10px 12px 12px}#bv-esc .bv-et{font-weight:700;font-size:15px;color:#201c18}#bv-esc .bv-es{font-size:12.5px;color:#706860;margin-top:3px;line-height:1.35}'
         + '#bv-esc .bv-eacts{display:flex;justify-content:flex-end;margin-top:14px}#bv-esc .bv-efech{all:unset;cursor:pointer;color:#201c18;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid #d8cfc4;background:#fff}'
@@ -380,8 +383,8 @@
     const ov = document.createElement('div'); ov.id = 'bv-esc';
     ov.innerHTML = '<div class="bv-ebox" role="dialog" aria-modal="true"><h3>' + esc(vt.tit) + '</h3><div class="bv-esub">' + esc(vt.sub) + '</div><div class="bv-egrid">'
       + VIDEOS.map((v, i) => '<button type="button" class="bv-ecard" data-i="' + i + '"><div class="bv-eimg" style="background-image:url(\'assets/tutorial/' + v.nome + '-' + l + '.jpg\')">'
-        + '<span class="bv-eplay"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><span class="bv-edur">' + esc(v.dur) + '</span></div>'
-        + '<div class="bv-etxt"><div class="bv-et">' + esc(v.t[l] || v.t.en) + '</div><div class="bv-es">' + esc(v.s[l] || v.s.en) + '</div></div></button>').join('')
+        + '<span class="bv-enum">' + (i + 1) + '</span><span class="bv-eplay"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><span class="bv-edur">' + esc(v.dur) + '</span></div>'
+        + '<div class="bv-etxt"><div class="bv-et">' + (i + 1) + '. ' + esc(v.t[l] || v.t.en) + '</div><div class="bv-es">' + esc(v.s[l] || v.s.en) + '</div></div></button>').join('')
       + '</div><div class="bv-eacts"><button type="button" class="bv-efech">' + esc(vt.fechar) + '</button></div></div>';
     document.body.appendChild(ov);
     const fecha = () => ov.remove();
@@ -389,8 +392,8 @@
     ov.addEventListener('click', (e) => {
       if (e.target === ov) { fecha(); return; }
       const c = e.target.closest('.bv-ecard'); if (!c) return;
-      const v = VIDEOS[Number(c.dataset.i)]; fecha();
-      abreVideo(false, v.nome, v.t[l] || v.t.en);
+      const n = Number(c.dataset.i), v = VIDEOS[n]; fecha();
+      abreVideo(false, v.nome, (n + 1) + '. ' + (v.t[l] || v.t.en));
     });
     ov.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') fecha(); });
     const pri = ov.querySelector('.bv-ecard'); if (pri) pri.focus();

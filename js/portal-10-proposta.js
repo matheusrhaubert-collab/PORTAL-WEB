@@ -661,7 +661,22 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       const corLinhas = Object.keys(corPorTam).sort().map((tam) => 'Häfele Matrix UM A35' + (tam ? ' ' + tam + '" (' + IN_MM[tam] + ' mm)' : '') + ' — ' + corPorTam[tam] + ' ' + S.pares);
       linha(S.corr, corLinhas.length ? corLinhas.join('\n') + '\n' + S.corr_v : '—');
       linha(S.dob, dob.length ? dob.map((k) => k + ' — ' + Math.round(spec.dobradicas[k].qty) + ' ' + S.un).join('\n') : '—');
-      if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
+      // CAIXOTE DA GAVETA (12/12, Matt: "não aparece a gaveta na proposta"): ícone + "Standard — <cor>" + qtd
+      const caix = spec.caixotes || [];
+      if (caix.length) {
+        caix.forEach((g, i) => {
+          ensureSpace(15);
+          doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED);
+          if (i === 0) doc.text(String(S.gav), PROPOSAL_MARGIN_MM, y);
+          if (g.icone) { try { doc.addImage(g.icone, /^data:image\/png/i.test(g.icone) ? 'PNG' : 'JPEG', PROPOSAL_MARGIN_MM + 48, y - 4, 17, 12.75); } catch (e) { /* sem ícone */ } }
+          doc.setFont('helvetica', 'bold'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_TEXT);
+          doc.text(doc.splitTextToSize(g.modelo + (g.cor ? ' — ' + g.cor.nome : ''), contentWidth - 70 - 20).slice(0, 2), PROPOSAL_MARGIN_MM + 68, y + 1);
+          doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED);
+          doc.text(Math.round(g.qty) + ' ' + S.un, PROPOSAL_MARGIN_MM + contentWidth, y + 1, { align: 'right' });
+          doc.setTextColor(0);
+          y += 14.5;
+        });
+      } else if (gav.length) linha(S.gav, gav.map((k) => k + ' — ' + Math.round(spec.gavetas[k].qty) + ' ' + S.un).join('\n'));
       // 4) PUXADORES E ACESSÓRIOS — cada item com a descrição e a quantidade
       // 28/11 (Matt: "deve estar separado nos acessórios"): Puxadores e
       // Acessórios em seções separadas — puxador = item que bate com um
@@ -1833,6 +1848,13 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
             sp.fotosData = {};
             for (const nome of Object.keys(sp.fotos || {})) { const d = await proposalFotoDataUrl(sp.fotos[nome]); if (d) sp.fotosData[nome] = d; }
             for (const c of (sp.cores || [])) { if (c.tex) c.texData = await proposalTexturaDataUrl(c.tex); }
+            // ícone do caixote (12/12, igual ao plano técnico — ptIconeCaixote, portal-14)
+            for (const g of (sp.caixotes || [])) {
+              try {
+                if (g.dovetail) g.icone = (typeof DRAWER_MODEL_FOTOS !== 'undefined' && DRAWER_MODEL_FOTOS.dovetail) || null;
+                else if (typeof ptIconeCaixote === 'function') g.icone = await ptIconeCaixote(g.cor && g.cor.hex, (g.cor && g.cor.tex) ? await proposalTexturaDataUrl(g.cor.tex) : null);
+              } catch (e) { g.icone = null; }
+            }
             return sp;
           } catch (e) { console.warn('[proposta] especificação', e); return null; }
         })(),
