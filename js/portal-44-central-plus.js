@@ -1105,7 +1105,12 @@ function cxDescNotaHtml(list) {
   if (lista > 0) linhas.push(T.tab + ' ' + cMoney(lista));
   partes.forEach((x) => linhas.push(x));   // um desconto por linha (estreito)
   if (totDesc > 0.004) linhas.push(T.tot + ' −' + cMoney(totDesc) + (pctTot ? ' (' + pctTot + '%)' : ''));
-  return '<div class="cx-dnote' + (descPag > 0.004 ? ' cx-dnote-ok' : '') + '" title="' + cEsc(linhas.join(' · ')) + '">' + linhas.map(cEsc).join('<br>') + '</div>';
+  // 11/12 (invoice 870, Matt: "é 3 ou 6?"): desconto de pagamento escolhido que NÃO está no total da
+  // invoice (base = líquido sem ele) — avisa em vermelho em vez de deixar parecer aplicado.
+  const liqSum = ped.reduce((t, o) => t + (Number(o._n) || 0), 0);
+  const naoAplicado = descPag > 0.004 && base > 0 && liqSum > 0 && Math.abs(base - liqSum) < 0.02;
+  if (naoAplicado) linhas.push(({ pt: '⚠ desc. pagto NÃO está na invoice', es: '⚠ desc. pago NO está en la factura' }[lg]) || '⚠ pay disc. NOT in invoice');
+  return '<div class="cx-dnote' + (descPag > 0.004 && !naoAplicado ? ' cx-dnote-ok' : '') + '" title="' + cEsc(linhas.join(' · ')) + '">' + linhas.map((x) => /^⚠/.test(x) ? '<b style="color:#b3261e">' + cEsc(x) + '</b>' : cEsc(x)).join('<br>') + '</div>';
 }
 function cxBaseSum(itens) { return itens.reduce((t, o) => t + (Number(cxBase(o)) || 0), 0); }
 function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es: 'Valor base' })[cxLang()] || 'Base amount') + '</th>'; }

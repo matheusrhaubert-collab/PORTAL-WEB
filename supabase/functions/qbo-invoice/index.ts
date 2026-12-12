@@ -257,7 +257,13 @@ Deno.serve(async (req: Request) => {
       if (invIds.length !== 1 || !invIds[0]) return json(400, { error: "Esses pedidos não têm (a mesma) invoice no QuickBooks." });
       // o grupo é a invoice inteira (todos os pedidos dela)
       orders = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(invIds[0])}&select=${COLS}`);
-      if (orders.some(temPagamento)) return json(400, { error: "Já tem pagamento nessa invoice: não muda mais." });
+      // 11/12 (870): pagamento lançado SÓ no portal (amount_paid) não trava refazer a invoice — o que
+      // trava é pagamento que já está no QuickBooks (a invoice lá com qualquer valor recebido).
+      if (orders.some((o) => o.paid_at || o.qbo_paid_at || o.pay_deposit_at)) return json(400, { error: "Já tem pagamento nessa invoice: não muda mais." });
+      for (const id of Array.from(new Set(orders.flatMap((o) => [o.qbo_invoice_id, o.qbo_balance_invoice_id]).filter(Boolean))) as string[]) {
+        const iq = await qboInvoice(conn, id);
+        if (iq && r2(Number(iq.TotalAmt) || 0) - r2(Number(iq.Balance) || 0) > 0.005) return json(400, { error: `A invoice ${iq.DocNumber || id} já tem pagamento no QuickBooks: não muda mais.` });
+      }
       const r = await refazGrupo(conn, orders, invIds[0]);
       return json(200, { ok: true, updated: true, ...r });
     }
