@@ -225,7 +225,7 @@
           if (C > 0 && C < LIM.PECA_MIN_MM) {
             out.push({ id: 'small', nivel: 'aviso', slotId: slot.id, titulo: tAud('c_small_t'), detalhe: tAud('c_small_d', { peca: nomePeca(p), w: fmt(L), h: fmt(C), min: fmt(LIM.PECA_MIN_MM) }) });
           }
-          const ply = !!p.color && (/plywood/i.test(String(p.color.name || '')) || Number(p.color.thickness_mm) === 18);
+          const ply = !!p.color && !p.color.is_special && (/plywood/i.test(String(p.color.name || '')) || Number(p.color.thickness_mm) === 18); // cor especial (408): limite = chapa cadastrada
           const chL = ply ? LIM.PLY_L_MM : LIM.CHAPA_L_MM, chW = ply ? LIM.PLY_W_MM : LIM.CHAPA_W_MM;
           if (L > chL + 0.5 || C > chW + 0.5) {
             out.push({ id: 'big', nivel: 'erro', slotId: slot.id, titulo: tAud('c_big_t'), detalhe: tAud(ply ? 'c_big_ply_d' : 'c_big_d', { peca: nomePeca(p), w: fmt(L), h: fmt(C), sheet: fmt(chW) + ' × ' + fmt(chL) }) });

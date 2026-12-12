@@ -105,6 +105,9 @@ function applyProjectSlotSku(slot, sku) {
 // espessura 18 (é a única chapa de 18 mm).
 const PLYWOOD_MAX_MM = 2438; // 02/11 Matt: liberar 96" (2438) em plywood, padrão do mercado (era 2400 -> 2420)
 function projectColorIsPlywood(c) {
+  // cor especial (408) de 18 mm não é a chapa de plywood 1220×2440: o tamanho
+  // dela é o cadastrado, e o plano de corte do portal-77 avisa peça maior que a chapa
+  if (c && c.is_special) return false;
   return !!c && (/plywood/i.test(String(c.name || '')) || Number(c.thickness_mm) === 18);
 }
 function projectSlotMaxDimMm(slot) {

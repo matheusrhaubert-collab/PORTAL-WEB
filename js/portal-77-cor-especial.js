@@ -11,8 +11,9 @@
    20% pra fita e 20% pras chapas."
 
    O que este arquivo faz (sem mexer na lógica dos outros):
-   1. Põe as cores especiais nas opções de cor dos papéis de CHAPA de cada
-      módulo (slot.colorOptionsByRole). Admin vê todas as especiais; os outros
+   1. Põe as cores especiais nas opções de cor de TODO papel de CHAPA de cada
+      módulo — caixa, porta/frente, painel (12/12, Matt: "libera pra painel,
+      caixa ou portas, não faz diferença") — em slot.colorOptionsByRole. Admin vê todas as especiais; os outros
       só as que já estão no projeto aberto (o admin aplicou pra eles).
    2. No painel do módulo (só admin) acrescenta o cartão "+ Nova cor" em cada
       papel de chapa → janela de cadastro com o termo (nome + "concordo").
@@ -377,7 +378,13 @@
     css();
     const ids = new Set(Array.from(corPorId().keys()));
     panel.querySelectorAll('.po-proj-color-swatch[data-color-id]').forEach((el) => {
-      if (ids.has(el.dataset.colorId)) { el.classList.add('po-esp-sw'); el.title = el.title + ' · ' + t('badge'); }
+      // estrela num elemento próprio: o Seletor B (portal-70) usa ::after +
+      // title pra escrever o nome embaixo do cartão — não mexer em nenhum dos dois
+      if (ids.has(el.dataset.colorId) && !el.querySelector('.po-esp-star')) {
+        el.classList.add('po-esp-sw');
+        const st = document.createElement('b'); st.className = 'po-esp-star'; st.textContent = '★'; st.title = t('badge');
+        el.appendChild(st);
+      }
     });
     if (!souAdmin()) return;
     panel.querySelectorAll('.po-proj-color-role-group').forEach((g) => {
@@ -390,7 +397,7 @@
       b.className = 'po-esp-nova';
       b.title = t('novaTip');
       b.dataset.roleId = roleId;
-      b.innerHTML = '<span>+</span><small>' + esc(t('nova')) + '</small>';
+      b.innerHTML = '<div class="po-esp-tile">+</div><small>' + esc(t('nova')) + '</small>';
       box.appendChild(b);
     });
   }
@@ -472,7 +479,7 @@
       + '<fieldset><legend>' + esc(t('chapa')) + '</legend><div class="pe-row">'
       + '<label>' + esc(t('comprimento')) + ' (' + esc(uTxt) + ')<input id="pe-h" type="text" inputmode="decimal"></label>'
       + '<label>' + esc(t('largura')) + ' (' + esc(uTxt) + ')<input id="pe-w" type="text" inputmode="decimal"></label>'
-      + '<label>' + esc(t('espessura')) + '<input id="pe-e" type="text" inputmode="decimal" value="19.5"></label></div>'
+      + '<label>' + esc(t('espessura')) + '<select id="pe-e"><option value="19.5">19,5 mm (3/4″ EGGER)</option><option value="18">18 mm (plywood)</option></select></label></div>'
       + '<div class="pe-row"><label>' + esc(t('precoChapa')) + '<input id="pe-p" type="text" inputmode="decimal"></label>'
       + '<label>' + esc(t('veio')) + '<select id="pe-veio"><option value="0">' + esc(t('nao')) + '</option><option value="1">' + esc(t('sim')) + '</option></select></label></div></fieldset>'
       + '<fieldset><legend>' + esc(t('fita')) + '</legend><div class="pe-row">'
@@ -503,7 +510,8 @@
       const nome = $('pe-nome').value.trim();
       const file = $('pe-file').files && $('pe-file').files[0];
       const h = mmDe($('pe-h').value), w = mmDe($('pe-w').value);
-      const e = num(String($('pe-e').value).replace(',', '.')) || 19.5;
+      // espessura entra no motor (E das fórmulas: laterais, vãos, furação) e no lote do ERP
+      const e = $('pe-e').value === '18' ? 18 : 19.5;
       const preco = num(String($('pe-p').value).replace(/[$\s]/g, '').replace(',', '.'));
       const rp = num(String($('pe-rp').value).replace(/[$\s]/g, '').replace(',', '.'));
       let rm = num(String($('pe-rm').value).replace(',', '.'));
@@ -554,10 +562,17 @@
     if (document.getElementById('po-esp-css')) return;
     const s = document.createElement('style'); s.id = 'po-esp-css';
     s.textContent = ''
-      + '.po-esp-nova{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:44px;height:44px;border:1.5px dashed #8a7a66;border-radius:6px;cursor:pointer;color:#5a4632;background:#faf7f2;vertical-align:top;line-height:1}'
-      + '.po-esp-nova span{font-size:18px;font-weight:600}.po-esp-nova small{font-size:8.5px;margin-top:2px;text-align:center}'
-      + '.po-esp-nova:hover{background:#f1e9dd}'
-      + '.po-esp-sw{position:relative}.po-esp-sw::after{content:"★";position:absolute;top:-4px;right:-4px;background:#b45309;color:#fff;font-size:9px;line-height:14px;width:14px;height:14px;border-radius:50%;text-align:center}'
+      // painel antigo: quadradinho de 44 px como as cores
+      + '.po-esp-nova{display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;cursor:pointer;color:#5a4632;line-height:1}'
+      + '.po-esp-nova .po-esp-tile{width:44px;height:44px;box-sizing:border-box;border:1.5px dashed #8a7a66;border-radius:6px;background:#faf7f2;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600}'
+      + '.po-esp-nova small{font-size:9px;margin-top:3px;text-align:center}'
+      + '.po-esp-nova:hover .po-esp-tile{background:#f1e9dd}'
+      // Seletor B (portal-70): mesmo tamanho dos cartões da grade, nome embaixo
+      + '.psb-bd .po-esp-nova{display:flex;width:auto;gap:6px}'
+      + '.psb-bd .po-esp-nova .po-esp-tile{width:100%;height:auto;aspect-ratio:1.3;border-radius:12px;font-size:30px;font-weight:400;color:#8a7a66}'
+      + '.psb-bd .po-esp-nova small{font-size:12.5px;font-weight:600;margin:0;color:#1d1b18}'
+      + '.po-esp-sw{position:relative}'
+      + '.po-esp-star{position:absolute;top:-5px;right:-5px;z-index:2;background:#b45309;color:#fff;font-size:10px;font-weight:400;line-height:16px;width:16px;height:16px;border-radius:50%;text-align:center;pointer-events:none;box-shadow:0 0 0 2px #fff}'
       + '#po-esp-resumo{margin:6px 0 0;padding:7px 9px;border-radius:6px;background:#fff7ed;border:1px solid #f3d3a8;font-size:12px;color:#5a3d1a}'
       + '#po-esp-resumo .po-esp-aviso{margin-top:3px;color:#9a5b13;font-size:11px}#po-esp-resumo .po-esp-err2{color:#b3261e;font-size:11px}'
       + '#po-esp-ov{position:fixed;inset:0;background:rgba(20,16,12,.45);z-index:100000;display:flex;align-items:center;justify-content:center}'
