@@ -17,10 +17,14 @@
    2. No painel do módulo (só admin) acrescenta o cartão "+ Nova cor" em cada
       papel de chapa → janela de cadastro com o termo (nome + "concordo").
       Clicar fora NÃO fecha (regra do Matt pra tela com formulário).
-   3. Conta do PROJETO: soma área e fita das peças em cada cor especial
-      (breakdown.especial_color_id, pricing.js), calcula
-        chapas = teto(área × 1,20 ÷ área da chapa)
-        rolos  = teto(fita × 1,20 ÷ metros do rolo)
+   3. Conta do PROJETO (12/12, 2ª rodada — Matt: "não é somar a metragem,
+      deve se fazer um plano de corte; dependendo do tamanho meia chapa
+      significa uma chapa. A quebra de 20% é sobre o valor do que for usado"):
+        chapas = chapas do PLANO DE CORTE (NESTING do ERP, guilhotina, com
+                 refile/serra/veio do perfil padrão, sem retalho) das peças
+                 da cor (breakdown.especial_color_id, pricing.js)
+        rolos  = teto(metros de fita ÷ metros do rolo)
+        valor  = (chapas × valor da chapa + rolos × valor do rolo) × 1,20
       e publica em Pricing.setEspecialRates o custo por m²/metro que faz a soma
       das peças fechar EXATAMENTE em chapas + rolos inteiros. Recalcula os
       módulos que usam a cor. Roda depois de qualquer recálculo (adiado 1 tick
@@ -42,7 +46,7 @@
       chapa: 'Tamanho da chapa', largura: 'Largura', comprimento: 'Comprimento (sentido do veio)', espessura: 'Espessura (mm)',
       precoChapa: 'Valor da chapa (US$)', veio: 'Tem veio?', sim: 'Sim', nao: 'Não',
       fita: 'Fita de borda (comprada em rolo inteiro)', precoRolo: 'Valor do rolo (US$)', metrosRolo: 'Metragem do rolo',
-      calc: 'Cálculo: chapas e rolos sempre inteiros, com 20% de quebra. 1 peça = 1 chapa inteira; 1,5 chapa = 2 chapas.',
+      calc: 'Cálculo: o portal faz o plano de corte das peças nesta chapa e cobra as chapas inteiras usadas + os rolos de fita inteiros, com 20% de quebra sobre esse valor.',
       termoTit: 'Termo de material especial',
       termo: 'Declaro que este material é uma CHAPA ESPECIAL, fora do portfólio padrão da fábrica. As condições de preço e de entrega dependem da disponibilidade do fornecedor e podem impactar o preço e o prazo do pedido. A fábrica não se responsabiliza por problemas decorrentes do material especial, inclusive o descumprimento de prazos de entrega.',
       assinatura: 'Nome completo (assinatura)', concordo: 'Li e concordo com o termo acima.',
@@ -50,7 +54,7 @@
       errNome: 'Preencha o nome da cor.', errTex: 'Escolha a imagem da textura.', errChapa: 'Tamanho da chapa inválido.',
       errPreco: 'Valor da chapa inválido.', errRolo: 'Preencha o valor e a metragem do rolo.', errTermo: 'Assine o termo (nome completo) e marque "Li e concordo".',
       errBanco: 'Não salvou: ', semMigration: 'Falta rodar a migration 408 no SQL Editor.',
-      resumo: 'Material especial', chapas: 'chapa(s)', rolos: 'rolo(s) de fita',
+      resumo: 'Material especial', chapas: 'chapa(s) no plano de corte', rolos: 'rolo(s) de fita', aprov: 'aproveitamento', naoCabe: 'peça(s) maior(es) que a chapa — confira', semMotor: 'plano de corte indisponível — conta por área',
       aviso: 'Preço e prazo dependem da disponibilidade do fornecedor.', badge: 'Especial'
     },
     en: {
@@ -60,7 +64,7 @@
       chapa: 'Board size', largura: 'Width', comprimento: 'Length (grain direction)', espessura: 'Thickness (mm)',
       precoChapa: 'Board price (US$)', veio: 'Has grain?', sim: 'Yes', nao: 'No',
       fita: 'Edge banding (bought by the full roll)', precoRolo: 'Roll price (US$)', metrosRolo: 'Roll length',
-      calc: 'Calculation: always whole boards and whole rolls, with 20% waste. 1 piece = 1 full board; 1.5 boards = 2 boards.',
+      calc: 'Calculation: the portal runs the cutting plan of the pieces on this board and charges the whole boards used + whole edge rolls, plus 20% waste on that value.',
       termoTit: 'Special material terms',
       termo: 'I declare that this material is a SPECIAL BOARD, outside the factory\'s standard portfolio. Price and delivery conditions depend on supplier availability and may affect the order price and lead time. The factory is not responsible for any problems arising from the special material, including missed delivery deadlines.',
       assinatura: 'Full name (signature)', concordo: 'I have read and agree to the terms above.',
@@ -68,7 +72,7 @@
       errNome: 'Fill in the color name.', errTex: 'Choose the texture image.', errChapa: 'Invalid board size.',
       errPreco: 'Invalid board price.', errRolo: 'Fill in the roll price and length.', errTermo: 'Sign the terms (full name) and check "I agree".',
       errBanco: 'Not saved: ', semMigration: 'Migration 408 has not been run yet.',
-      resumo: 'Special material', chapas: 'board(s)', rolos: 'edge roll(s)',
+      resumo: 'Special material', chapas: 'board(s) in the cutting plan', rolos: 'edge roll(s)', aprov: 'yield', naoCabe: 'piece(s) larger than the board — check', semMotor: 'cutting plan unavailable — counted by area',
       aviso: 'Price and lead time depend on supplier availability.', badge: 'Special'
     },
     es: {
@@ -78,7 +82,7 @@
       chapa: 'Tamaño del tablero', largura: 'Ancho', comprimento: 'Largo (sentido de la veta)', espessura: 'Espesor (mm)',
       precoChapa: 'Precio del tablero (US$)', veio: '¿Tiene veta?', sim: 'Sí', nao: 'No',
       fita: 'Canto (se compra por rollo entero)', precoRolo: 'Precio del rollo (US$)', metrosRolo: 'Largo del rollo',
-      calc: 'Cálculo: siempre tableros y rollos enteros, con 20% de merma. 1 pieza = 1 tablero entero; 1,5 tableros = 2 tableros.',
+      calc: 'Cálculo: el portal hace el plan de corte de las piezas en este tablero y cobra los tableros enteros usados + los rollos de canto enteros, con 20% de merma sobre ese valor.',
       termoTit: 'Términos de material especial',
       termo: 'Declaro que este material es un TABLERO ESPECIAL, fuera del portafolio estándar de la fábrica. Las condiciones de precio y entrega dependen de la disponibilidad del proveedor y pueden afectar el precio y el plazo del pedido. La fábrica no se responsabiliza por problemas derivados del material especial, incluido el incumplimiento de los plazos de entrega.',
       assinatura: 'Nombre completo (firma)', concordo: 'Leí y acepto los términos anteriores.',
@@ -86,7 +90,7 @@
       errNome: 'Completa el nombre del color.', errTex: 'Elige la imagen de la textura.', errChapa: 'Tamaño de tablero inválido.',
       errPreco: 'Precio del tablero inválido.', errRolo: 'Completa el precio y el largo del rollo.', errTermo: 'Firma los términos (nombre completo) y marca "Acepto".',
       errBanco: 'No se guardó: ', semMigration: 'Falta ejecutar la migration 408.',
-      resumo: 'Material especial', chapas: 'tablero(s)', rolos: 'rollo(s) de canto',
+      resumo: 'Material especial', chapas: 'tablero(s) en el plan de corte', rolos: 'rollo(s) de canto', aprov: 'aprovechamiento', naoCabe: 'pieza(s) más grande(s) que el tablero — revisa', semMotor: 'plan de corte no disponible — calculado por área',
       aviso: 'Precio y plazo dependen de la disponibilidad del proveedor.', badge: 'Especial'
     }
   };
@@ -169,9 +173,11 @@
         if (r.is_module) { anda(r.child_breakdown, mult * (Number(r.quantity) || 1)); return; }
         if (!r.especial_color_id) return;
         const q = Number(r.quantity) || 0;
-        const a = m[r.especial_color_id] || (m[r.especial_color_id] = { area: 0, fita: 0 });
+        const a = m[r.especial_color_id] || (m[r.especial_color_id] = { area: 0, fita: 0, pecas: [] });
         a.area += num(r.area_m2) * q * mult;
         a.fita += num(r.edge_band_m) * q * mult;
+        const n = Math.round(q * mult);
+        if (n > 0) a.pecas.push({ leaf: r, n: n });
       });
     };
     slots().forEach((s) => { if (s.result && s.result.breakdown) anda(s.result.breakdown, 1); });
@@ -184,7 +190,54 @@
     return m;
   }
 
-  // chapas/rolos inteiros + custo por m²/metro que fecha a conta
+  // Medida de corte no sentido do veio — mesma regra do ERP
+  // (LOTES.cutDimsPeloVeio, erp/js/data-lotes.js): comprimento = medida no
+  // eixo do veio (grain_axis), largura = a outra que não é a espessura; sem
+  // grain_axis, comprimento = a maior.
+  const mmCorte = (v) => (window.Pricing && Pricing.arredondaMm) ? Pricing.arredondaMm(v) : Math.round(num(v));
+  function dimsCorte(leaf) {
+    const d = { w: num(leaf.width_mm), h: num(leaf.height_mm), d: num(leaf.depth_mm) };
+    const ord = Object.keys(d).sort((a, b) => d[a] - d[b]);
+    const fino = ord[0];
+    let eixo = leaf.grain_axis;
+    if (eixo !== 'w' && eixo !== 'h' && eixo !== 'd' || eixo === fino) eixo = ord[2];
+    const outro = ['w', 'h', 'd'].find((k) => k !== fino && k !== eixo);
+    return { c: mmCorte(d[eixo]), l: mmCorte(d[outro]) };
+  }
+  // Parâmetros = perfil padrão do ERP (LOTES.PARAM_DEFAULTS), sem retalho
+  // (material especial é comprado novo) e sem empilhar (não muda a contagem).
+  const PARAMS = { kerf_mm: 4, trim_left_mm: 10, trim_right_mm: 10, trim_top_mm: 10, trim_bottom_mm: 10,
+    strategy: 'guilhotina', first_cut: 'auto', allow_rotation: true, respect_grain: true, use_offcuts: false,
+    min_offcut_width_mm: 200, min_offcut_height_mm: 200, stack_mode: 'nenhum' };
+  const cachePlano = new Map();
+  function planoDeCorte(c, s) {
+    const W = num(c.special_sheet_h_mm), H = num(c.special_sheet_w_mm); // NESTING: w = comprimento
+    if (typeof NESTING === 'undefined' || !NESTING.run || !(W > 0) || !(H > 0)) return null;
+    const grain = !!c.has_grain;
+    const pecas = [];
+    s.pecas.forEach((p, i) => {
+      const dm = dimsCorte(p.leaf);
+      if (!(dm.c > 0) || !(dm.l > 0)) return;
+      for (let k = 0; k < p.n; k++) pecas.push({ key: i + '.' + k, w: dm.c, h: dm.l, grain: grain, label: p.leaf.reference || '' });
+    });
+    if (!pecas.length) return { chapas: 0, naoCabe: 0, aprov: 0 };
+    const chave = c.id + '|' + W + 'x' + H + '|' + grain + '|' + pecas.map((p) => p.w + 'x' + p.h).sort().join(',');
+    if (cachePlano.has(chave)) return cachePlano.get(chave);
+    let r;
+    try {
+      const res = NESTING.run({ pieces: pecas, offcutBins: [], newSheet: { sheet_size_id: null, name: c.name, w: W, h: H }, params: Object.assign({}, PARAMS) });
+      const naoCabe = (res.unplaced || []).length;
+      const chapas = (res.summary && res.summary.sheets_new) || 0;
+      const usado = (res.sheets || []).reduce((a, sh) => a + num(sh.usedArea), 0);
+      r = { chapas: chapas + naoCabe, naoCabe: naoCabe, aprov: chapas ? usado / (chapas * W * H) : 0 };
+    } catch (e) { console.warn('[cor especial] plano de corte:', e); r = null; }
+    if (cachePlano.size > 200) cachePlano.clear();
+    cachePlano.set(chave, r);
+    return r;
+  }
+
+  // chapas (plano de corte) e rolos inteiros, +20% no valor; publica o custo
+  // por m²/metro que faz a soma das peças fechar exatamente nesse valor
   function taxas(soma) {
     const cores = corPorId();
     const rates = {};
@@ -196,15 +249,20 @@
       const quebra = 1 + (c.special_waste_pct != null ? num(c.special_waste_pct) : 20) / 100;
       const areaChapa = num(c.special_sheet_w_mm) * num(c.special_sheet_h_mm) / 1000000;
       const rolo = num(c.special_roll_m);
-      const chapas = (s.area > 0 && areaChapa > 0) ? Math.max(1, Math.ceil(s.area * quebra / areaChapa - 1e-9)) : 0;
-      const rolos = (s.fita > 0 && rolo > 0) ? Math.max(1, Math.ceil(s.fita * quebra / rolo - 1e-9)) : 0;
+      const plano = planoDeCorte(c, s);
+      // sem o motor (não devia acontecer): por área, arredondando pra cima
+      const chapas = plano ? plano.chapas
+        : ((s.area > 0 && areaChapa > 0) ? Math.max(1, Math.ceil(s.area / areaChapa - 1e-9)) : 0);
+      const rolos = (s.fita > 0 && rolo > 0) ? Math.max(1, Math.ceil(s.fita / rolo - 1e-9)) : 0;
+      const valorChapas = chapas * num(c.special_sheet_price) * quebra;
+      const valorFita = rolos * num(c.special_roll_price) * quebra;
       const nominal = (window.Pricing && Pricing.especialNominal) ? Pricing.especialNominal(c) : { m2: 0, edge_m: 0 };
       rates[id] = {
-        m2: s.area > 0 && areaChapa > 0 ? chapas * num(c.special_sheet_price) / s.area : nominal.m2,
-        edge_m: s.fita > 0 && rolo > 0 ? rolos * num(c.special_roll_price) / s.fita : nominal.edge_m
+        m2: s.area > 0 && chapas > 0 ? valorChapas / s.area : nominal.m2,
+        edge_m: s.fita > 0 && rolos > 0 ? valorFita / s.fita : nominal.edge_m
       };
-      resumo[id] = { nome: c.name, chapas, rolos, area: s.area, fita: s.fita,
-        custo: chapas * num(c.special_sheet_price) + rolos * num(c.special_roll_price) };
+      resumo[id] = { nome: c.name, chapas, rolos, area: s.area, fita: s.fita, custo: valorChapas + valorFita,
+        aprov: plano ? plano.aprov : null, naoCabe: plano ? plano.naoCabe : 0, semMotor: !plano };
     });
     return { rates, resumo };
   }
@@ -363,7 +421,11 @@
       else return;
     }
     el.innerHTML = '<b>★ ' + esc(t('resumo')) + '</b>'
-      + itens.map((r) => '<div>' + esc(r.nome) + ': ' + r.chapas + ' ' + esc(t('chapas')) + ' · ' + r.rolos + ' ' + esc(t('rolos')) + '</div>').join('')
+      + itens.map((r) => '<div>' + esc(r.nome) + ': ' + r.chapas + ' ' + esc(t('chapas'))
+        + (r.aprov ? ' (' + esc(t('aprov')) + ' ' + Math.round(r.aprov * 100) + '%)' : '')
+        + ' · ' + r.rolos + ' ' + esc(t('rolos')) + '</div>'
+        + (r.naoCabe ? '<div class="po-esp-err2">⚠ ' + r.naoCabe + ' ' + esc(t('naoCabe')) + '</div>' : '')
+        + (r.semMotor ? '<div class="po-esp-err2">⚠ ' + esc(t('semMotor')) + '</div>' : '')).join('')
       + '<div class="po-esp-aviso">' + esc(t('aviso')) + '</div>';
   }
 
@@ -497,7 +559,7 @@
       + '.po-esp-nova:hover{background:#f1e9dd}'
       + '.po-esp-sw{position:relative}.po-esp-sw::after{content:"★";position:absolute;top:-4px;right:-4px;background:#b45309;color:#fff;font-size:9px;line-height:14px;width:14px;height:14px;border-radius:50%;text-align:center}'
       + '#po-esp-resumo{margin:6px 0 0;padding:7px 9px;border-radius:6px;background:#fff7ed;border:1px solid #f3d3a8;font-size:12px;color:#5a3d1a}'
-      + '#po-esp-resumo .po-esp-aviso{margin-top:3px;color:#9a5b13;font-size:11px}'
+      + '#po-esp-resumo .po-esp-aviso{margin-top:3px;color:#9a5b13;font-size:11px}#po-esp-resumo .po-esp-err2{color:#b3261e;font-size:11px}'
       + '#po-esp-ov{position:fixed;inset:0;background:rgba(20,16,12,.45);z-index:100000;display:flex;align-items:center;justify-content:center}'
       + '#po-esp-box{background:#fff;border-radius:10px;padding:18px 20px;width:min(560px,94vw);max-height:92vh;overflow:auto;font:13px/1.4 system-ui,sans-serif;color:#2b2520;box-shadow:0 10px 40px rgba(0,0,0,.25)}'
       + '#po-esp-box h3{margin:0 0 2px;font-size:17px}#po-esp-box .po-esp-sub{margin:0 0 10px;color:#7a7065;font-size:12px}'
