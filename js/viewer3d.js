@@ -1953,10 +1953,10 @@ const Viewer3D = (function () {
   // ferragem/acessório não usa a cor de caixa/porta escolhida pelo cliente —
   // cor FIXA no código, ignorando o papel de cor de propósito.
   const ROD_COLOR = { swatch_hex: '#000000' };
-  function buildOvalRodContent(w, h, d, color) {
+  function buildOvalRodContent(w, h, d, color, acabamento) {
     const group = new THREE.Group();
-    // metal preto fosco (05/12) — ver rodMetalMaterial em module-pieces.js
-    const material = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(THREE, true) : makeMaterial(color, false);
+    // metal preto fosco (05/12); cromado/dourado (12/12) — ver rodMetalMaterial em module-pieces.js
+    const material = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(THREE, true, acabamento) : makeMaterial(color, false);
     const segments = 24;
 
     const tubeGeometry = buildEllipticalTubeGeometry(w, h, d, segments);
@@ -3738,9 +3738,12 @@ const Viewer3D = (function () {
   // prateleira, haste descendo e 2 encaixes ovais a 90° (um pra cada
   // cabide: +X e +Z). Sempre preto, igual ao cabide. Mesmo padrão dos
   // DECOR_BUILDERS: base em y=0, centrado em X/Z.
-  function buildSuporteCabideCanto(W, H, D, mats) {
+  function buildSuporteCabideCanto(W, H, D, mats, part) {
     const g = new THREE.Group();
-    const preto = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.35, roughness: 0.45 });
+    // cromado/dourado acompanha o cabide do módulo (12/12, migration 410)
+    const fin = part && part.rod_finish;
+    const preto = (fin && typeof rodMetalMaterial === 'function') ? rodMetalMaterial(THREE, true, fin)
+      : new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.35, roughness: 0.45 });
     // flange REDONDA de 3 parafusos (foto do Matt, 16/11) — os parafusos ficam
     // a 15 mm do centro (drilling.js collectSuporteCantoMarks), então Ø45
     const chapa = new THREE.Mesh(new THREE.CylinderGeometry(0.0225, 0.0225, 0.004, 28), preto);
@@ -4143,7 +4146,7 @@ const Viewer3D = (function () {
       const x = -W / 2 + fw / 2 + offX;
       const y = h / 2 + offY + legH;
       const z = -D / 2 + fd / 2 + offZ;
-      const rodContent = buildOvalRodContent(w, h, d, ROD_COLOR);
+      const rodContent = buildOvalRodContent(w, h, d, ROD_COLOR, part.rod_finish);
       if (rotYDeg) rodContent.rotation.y = rotYDeg * Math.PI / 180;
       emit(rodContent, null, x, y, z, false, null);
     } else if (role === 'free' && DECOR_BUILDERS[part.shape_type]) {

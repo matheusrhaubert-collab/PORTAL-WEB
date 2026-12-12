@@ -1595,14 +1595,26 @@ function proposalSpecDoProjeto() {
       const papel = (typeof I18n !== 'undefined' && I18n.role) ? I18n.role(papelCru) : papelCru;
       // ROD = cabide: sai SEMPRE preto fosco no 3D, qualquer cor gravada no papel (30/11, Matt: "o rod é padrão preto matte")
       const ehRod = /^rod$|cabide|varão|varao|hanging/i.test(papelCru);
-      const nomeCor = ehRod ? proposalTrNome('Matte black') : c.name;
+      // acabamento do cabide escolhido no módulo (12/12, portal-78): preto / cromado / dourado
+      const rodAcab = (ehRod && typeof projectRodAcabamentoDoSlot === 'function') ? projectRodAcabamentoDoSlot(slot) : 'black';
+      const nomeCor = ehRod ? (typeof projectRodNome === 'function' ? projectRodNome(rodAcab) : proposalTrNome('Matte black')) : c.name;
       const k = papel + '|' + nomeCor;
       if (coresVistas[k]) return; coresVistas[k] = 1;
       spec.cores.push(ehRod
-        ? { papel, nome: nomeCor, hex: '#1f1f1f', tex: null, vidro: false, metal: false }
+        ? { papel, nome: nomeCor, hex: (typeof projectRodHex === 'function' ? projectRodHex(rodAcab) : '#1f1f1f'), tex: (typeof projectRodFoto === 'function' ? projectRodFoto(rodAcab) : null), vidro: false, metal: rodAcab !== 'black' }
         : { papel, nome: (typeof I18n !== 'undefined' && I18n.nome ? I18n.nome(c.name) : c.name), hex: c.swatch_hex || null, tex: c.texture_url || null, vidro: c.render_kind === 'vidro', metal: c.render_kind === 'metal' });
     });
   });
+  // cabide sem papel Rod no módulo (Construtor): entra pelo acabamento do módulo
+  if (typeof projectSlotTemCabide === 'function' && typeof projectRodNome === 'function') {
+    const papelRod = (typeof I18n !== 'undefined' && I18n.role) ? I18n.role('Rod') : 'Rod';
+    (typeof proposalSlotsInOrder === 'function' ? proposalSlotsInOrder() : (projectSlots || [])).forEach((slot) => {
+      if (!slot || !projectSlotTemCabide(slot)) return;
+      const a = projectRodAcabamentoDoSlot(slot), nome = projectRodNome(a);
+      if (spec.cores.some((x) => x.nome === nome && /rod|cabide|barra|closet/i.test(String(x.papel)))) return;
+      spec.cores.push({ papel: papelRod, nome, hex: projectRodHex(a), tex: projectRodFoto(a), vidro: false, metal: a !== 'black' });
+    });
+  }
   spec.cores.sort((a, b) => String(a.papel).localeCompare(String(b.papel)));
   // FOTO DOS PUXADORES (28/11, Matt: "carrega a foto dos puxadores na proposta
   // também"): casa o item comprado com o modelo de puxador pelo nome (lista do
@@ -1634,6 +1646,7 @@ function proposalSpecDoProjeto() {
 const PROPOSAL_NOMES_TR = [
   [/^Matte black$/i, { pt: 'Preto fosco', en: 'Matte black', es: 'Negro mate' }],
   [/^Cabide \(metro\)$/i, { en: 'Closet rod (per meter)', es: 'Barra de colgar (por metro)' }],
+  [/^Suporte central p\/ cabide oval/i, { en: 'Center support for oval closet rod', es: 'Soporte central para barra oval' }],
   [/^Kit suporte cabide/i, { en: 'Closet rod support kit', es: 'Kit de soportes de barra' }],
   [/^Suporte de prateleira VB/i, { en: 'Shelf support pin (VB)', es: 'Soporte de estante (VB)' }],
   [/^Suporte em L p\/ cabide oval/i, { en: 'L bracket for oval closet rod (90° corner)', es: 'Soporte en L para barra oval (esquina 90°)' }],
@@ -1650,6 +1663,13 @@ const PROPOSAL_NOMES_TR = [
 function proposalTrNome(nome) {
   const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
   let s = String(nome || '');
+  // cabide/suporte cromado ou dourado (12/12, migration 410): traduz o nome base
+  // e devolve o acabamento no fim ("Closet rod (per meter) — gold")
+  const acab = s.match(/^(.*\S)\s+(cromado|dourado)$/i);
+  if (acab && /cabide|suporte/i.test(acab[1])) {
+    const fin = { cromado: { pt: 'cromado', en: 'chrome', es: 'cromado' }, dourado: { pt: 'dourado', en: 'gold', es: 'dorado' } }[acab[2].toLowerCase()];
+    return proposalTrNome(acab[1]) + (lg === 'pt' ? ' ' : ' — ') + (fin[lg] || fin.en);
+  }
   // "Rovero — alça 160 mm black": só a palavra em português do meio
   if (lg !== 'pt') s = s.replace(/\balça\b/gi, lg === 'es' ? 'asa' : 'bar pull').replace(/\bpreto\b/gi, lg === 'es' ? 'negro' : 'black').replace(/\bdourado\b/gi, lg === 'es' ? 'dorado' : 'gold');
   for (const [re, t] of PROPOSAL_NOMES_TR) {

@@ -2255,6 +2255,51 @@
     const d = c && (c.dir || c);
     return (d === 'horizontal' || d === 'vertical') ? d : null;
   }
+  // ACABAMENTO DO CABIDE (12/12, migration 410 — Matt: "opção cabide cromado
+  // e gold; metro do gold 48, cromo mesmo valor do black; deixa um só").
+  // Escolha do MÓDULO em dimOverrides.__cabide ('chrome' | 'gold'; sem chave =
+  // preto). Toda peça oval_rod (ou ligada ao CAB-M) troca o item comprado pelo
+  // do acabamento (código CAB-M-CR / CAB-M-GD) e ganha rod_finish pro 3D.
+  // Sem o item no catálogo (410 não rodou), a peça fica no preto.
+  // Todo item do cabide tem versão -CR / -GD (migration 410): tubo (CAB-M),
+  // kit das pontas (CAB-SUP), suporte em L do canto 90° (CAB-SUP-L) e suporte
+  // central (CAB-SUP-C). Troca o item da peça E o kit de suporte dela.
+  const CABIDE_BASES = { 'CAB-M': 1, 'CAB-SUP': 1, 'CAB-SUP-L': 1, 'CAB-SUP-C': 1 };
+  const CABIDE_SUFIXO = { chrome: '-CR', gold: '-GD' };
+  function cabideDe(dimOverrides) {
+    const v = dimOverrides && dimOverrides.__cabide;
+    return (v === 'chrome' || v === 'gold') ? v : null;
+  }
+  function itemPorCodigo(code) {
+    for (const id in purchasedItemsById) { const it = purchasedItemsById[id]; if (it && it.code === code) return it; }
+    return null;
+  }
+  // item do cabide (preto) → o do acabamento; null = não é do cabide ou não cadastrado
+  function variante(item, fin) {
+    if (!item || !CABIDE_BASES[item.code]) return null;
+    return itemPorCodigo(item.code + CABIDE_SUFIXO[fin]);
+  }
+  function applyCabide(pieces, dimOverrides) {
+    const fin = cabideDe(dimOverrides);
+    if (!fin) return pieces;
+    const visita = function (lista) {
+      return (lista || []).map(function (p) {
+        if (!p) return p;
+        if (p.is_module && Array.isArray(p.child_pieces)) return Object.assign({}, p, { child_pieces: visita(p.child_pieces) });
+        const it = p.purchased_item || (p.purchased_item_id ? purchasedItemsById[p.purchased_item_id] : null);
+        const sup = p.support_purchased_item_id ? purchasedItemsById[p.support_purchased_item_id] : null;
+        const desenho = p.shape_type === 'oval_rod' || p.shape_type === 'suporte_cabide_canto';
+        const vIt = variante(it, fin), vSup = variante(sup, fin);
+        if (!desenho && !vIt && !vSup) return p;
+        const novo = Object.assign({}, p, { rod_finish: fin });
+        if (vIt) { novo.purchased_item_id = vIt.id; if (p.purchased_item) novo.purchased_item = vIt; }
+        if (vSup) novo.support_purchased_item_id = vSup.id;
+        return novo;
+      });
+    };
+    return visita(pieces);
+  }
+
   function applyVeioFrentes(pieces, dimOverrides) {
     const dir = veioFrentesDe(dimOverrides);
     if (!dir) return pieces;
@@ -2291,6 +2336,7 @@
   function calculateAssembly(pieces, dims, colorsByRole, hingeModel, slideModel, shelfQuantities, dimOverrides, pieceColorOverrides) {
     hingeModel = hingeModel || defaultHingeModel;
     pieces = applyVeioFrentes(pieces, dimOverrides);
+    pieces = applyCabide(pieces, dimOverrides);
     pieces = applyCanto45Corte(pieces, dimOverrides);
     pieces = applyCanto90Asas(pieces, dimOverrides);
     const { bodyDims } = resolveBodyDims(pieces, dims);
@@ -2709,7 +2755,7 @@
     arredondaMm,
     evalFormula,
     setFormulaGlobals,
-    applyVeioFrentes, veioFrentesDe,
+    applyVeioFrentes, veioFrentesDe, applyCabide, cabideDe,
     applyCanto90Asas, canto90AsasDe, canto90TemAsas, canto90FaixaAsa, CANTO90_ASA_PADRAO_MM,
     CANTO90_CLOSET_VAO_MIN_MM, canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90TemNiveis, canto90NiveisDe, CANTO90_NIVEL_MIN_VAO_MM, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
     applyCanto45Corte, canto45CorteDe, canto45TemChanfro, canto45FaixaCorte, canto45PortaDoCorte, canto45CorteDaPorta,

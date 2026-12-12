@@ -1041,6 +1041,8 @@ function renderProjectConfigPanel() {
     const opts = projectSlotColorOptions(slot, roleId);
     if (!opts.length) return '';
     const roleName = (colorRolesCache.find((r) => r.id === roleId) || {}).name || '';
+    // cabide: a escolha é o bloco "Cabide" (portal-78), não a cor (12/12, "deixa um só")
+    if (typeof projectRodPapel === 'function' && projectRodPapel(roleName) && typeof projectRodBlock === 'function') return '';
     const selected = slot.colorsByRole ? slot.colorsByRole[roleId] : null;
     const swatches = opts.map((c) => `
       <div class="po-proj-color-swatch${selected && selected.id === c.id ? ' selected' : ''}" data-role-id="${roleId}" data-color-id="${c.id}" title="${c.name}">
@@ -1507,6 +1509,7 @@ function renderProjectConfigPanel() {
     ${drawerModelBlock}
     ${doorModelBlock ? '' : frontGrainBlock(slot)}
     ${handleBlock}
+    ${typeof projectRodBlock === 'function' ? projectRodBlock(slot) : ''}
     ${colorSections ? `<div class="po-proj-config-colors"><span class="po-proj-config-section-label">${I18n.t('project.config_color_label')}</span>${colorSections}</div>` : ''}
     <!-- 05/12 (Matt: "deixa toda essa parte oculta pra ser expandida num botão
          de movimento"): Movimentação, Rotação e Posição no ambiente ficam
@@ -5735,7 +5738,8 @@ async function renderProjectSideModelPanel() {
   // decidir os puxadores pra habilitarem em todos os módulos").
   const modelosPux = (typeof projectHandleModels === 'function') ? projectHandleModels() : [];
   const comPux = modelosPux.length ? (projectSlots || []).filter((s) => typeof projectSlotHasHandleFront === 'function' && projectSlotHasHandleFront(s)) : [];
-  if (!comPorta.length && !comGaveta.length && !comPux.length) { box.innerHTML = ''; return; }
+  const comCabide = (typeof projectSlotTemCabide === 'function') ? (projectSlots || []).filter(projectSlotTemCabide) : [];
+  if (!comPorta.length && !comGaveta.length && !comPux.length && !comCabide.length) { box.innerHTML = ''; return; }
   try { await Promise.all([ensureProjectDoorModels(), ensureProjectDrawerModels()]); } catch (e) { /* sem modelos */ }
   if (!document.body.contains(box)) return;
   const todosNo = (lista, idDe, id) => lista.length && lista.every((s) => (idDe(s) || null) === (id || null));
@@ -5778,6 +5782,8 @@ async function renderProjectSideModelPanel() {
     };
     html += `<div class="po-proj-config-door-models po-proj-config-handles"><span class="po-proj-config-section-label">${I18n.t('project.handle_label')} · ${comPux.length}</span><div class="po-proj-handle-grupos">${projectHandleGroupsHtml(cardP, cardP(null))}</div></div>`;
   }
+  // CABIDE em todos (12/12, portal-78): preto / cromado / dourado
+  if (comCabide.length && typeof projectRodAllBlock === 'function') html += projectRodAllBlock();
   if (!html) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="po-proj-side-model"><label>${I18n.t('project.side_model_label')}</label>
     <p class="hint">${I18n.t('project.side_model_hint')}</p>${html}<p class="hint po-proj-side-model-aviso" style="display:none;"></p></div>`;

@@ -23,9 +23,9 @@
   window.__legnoSeletorB = true;
 
   const TXT = {
-    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: '', all: 'Todas', pulls: 'Alças', edge: 'Borda', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos' },
-    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: '', all: 'All', pulls: 'Pulls', edge: 'Edge', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets' },
-    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: '', all: 'Todos', pulls: 'Tiradores', edge: 'Borde', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos' }
+    pt: { change: 'Trocar ›', finish: 'Acabamento', done: 'Pronto', close: 'Fechar', search: 'Buscar', door: 'Modelo da porta', drawer: 'Modelo da gaveta', handle: 'Puxador', none: '—', tag: '', all: 'Todas', pulls: 'Alças', edge: 'Borda', solid: 'Lisas', wood: 'Madeiradas', mixed: 'Vários', black: 'Preto', fixed: 'só preto', allMods: 'Em todos os módulos', rod: 'Cabide' },
+    en: { change: 'Change ›', finish: 'Finish', done: 'Done', close: 'Close', search: 'Search', door: 'Door model', drawer: 'Drawer model', handle: 'Handle', none: '—', tag: '', all: 'All', pulls: 'Pulls', edge: 'Edge', solid: 'Solids', wood: 'Woodgrains', mixed: 'Mixed', black: 'Black', fixed: 'black only', allMods: 'On all cabinets', rod: 'Closet rod' },
+    es: { change: 'Cambiar ›', finish: 'Acabado', done: 'Listo', close: 'Cerrar', search: 'Buscar', door: 'Modelo de puerta', drawer: 'Modelo de cajón', handle: 'Tirador', none: '—', tag: '', all: 'Todos', pulls: 'Tiradores', edge: 'Borde', solid: 'Lisos', wood: 'Maderados', mixed: 'Varios', black: 'Negro', fixed: 'solo negro', allMods: 'En todos los módulos', rod: 'Barra de colgar' }
   };
   const t = (k) => { const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || (document.documentElement.lang || 'en').slice(0, 2); return (TXT[l] || TXT.en)[k] || TXT.en[k]; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -201,6 +201,10 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
       } else if (el.classList.contains('po-proj-config-drawer-models')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         out.push({ key: 'drawer', el, label: t('drawer'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel) });
+      } else if (el.classList.contains('po-proj-config-rod-models')) {
+        // cabide preto/cromado/dourado (12/12, portal-78)
+        const sel = el.querySelector('.po-rod-card.selected');
+        out.push({ key: 'rod', el, label: t('rod'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: thumbDe(sel) });
       } else if (el.querySelector('[data-door-model-id]')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         out.push({ key: 'door', el, label: t('door'), value: sel ? (sel.getAttribute('title') || '') : t('none'), thumb: (sel && fotoPorta(sel.getAttribute('title'))) ? `<img class="psb-foto" src="${esc(fotoPorta(sel.getAttribute('title')))}" alt="">` : thumbDe(sel) });
@@ -480,6 +484,9 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
       } else if (el.classList.contains('po-proj-config-drawer-models')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         itens.push({ key: 'drawer', el, label: t('drawer'), value: sel ? sel.getAttribute('title') : t('mixed'), thumb: thumbDe(sel) });
+      } else if (el.classList.contains('po-proj-config-rod-models')) {
+        const sel = el.querySelector('.po-rod-card.selected');
+        itens.push({ key: 'rod', el, label: t('rod'), value: sel ? sel.getAttribute('title') : t('mixed'), thumb: thumbDe(sel) });
       } else if (el.querySelector('.po-proj-all-door-model')) {
         const sel = el.querySelector('.po-proj-door-model-card.selected');
         const fp = sel ? fotoPorta(sel.getAttribute('title')) : null;

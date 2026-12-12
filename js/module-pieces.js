@@ -578,6 +578,7 @@ function aplicarRecorteCascoNasLaterais(parts) {
 function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQuantities, dimOverrides, pieceColorOverrides) {
   // canto 45°: corte do canto por módulo (ver Pricing.applyCanto45Corte)
   if (Pricing.applyVeioFrentes) piecesList = Pricing.applyVeioFrentes(piecesList, dimOverrides); // veio das frentes (15/11)
+  if (Pricing.applyCabide) piecesList = Pricing.applyCabide(piecesList, dimOverrides); // acabamento do cabide (12/12)
   if (Pricing.applyCanto45Corte) piecesList = Pricing.applyCanto45Corte(piecesList, dimOverrides);
   // canto 90°: profundidade de cada asa por módulo (ver Pricing.applyCanto90Asas)
   if (Pricing.applyCanto90Asas) piecesList = Pricing.applyCanto90Asas(piecesList, dimOverrides);
@@ -807,6 +808,7 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
         reference: piece.reference || piece.module_name || null,
         position_role: piece.position_role,
         shape_type: piece.shape_type, // migration 062 — desenho 3D (caixa/cabide tubular oval)
+        rod_finish: piece.rod_finish || null, // cabide: 'chrome' | 'gold' | null = preto (12/12, Pricing.applyCabide)
         model_path: piece.model_path || null, // decor_glb (28/11): arquivo .glb do modelo pronto
         chanfro_corte_mm: piece.chanfro_corte_mm || null, // canto 45°: perna do corte (null = 304)
         tilt_angle_deg: piece.tilt_angle_deg || 0, // migration 065 — inclinação (só 'shelf')
@@ -1786,7 +1788,17 @@ function handleKnurlMaterial(T, corHex, metal, perimetroM, comprimentoM) {
 // faixas de "janela", pra o metal ter brilho e reflexo mesmo sem ambiente.
 // A foto realista usa o ambiente dela (passa proprioEnv = false).
 const rodMetalCache = new WeakMap();
-function rodMetalMaterial(T, proprioEnv) {
+function rodMetalMaterial(T, proprioEnv, acabamento) {
+  // cromado / dourado (12/12, migration 410): metal liso e brilhante
+  if (acabamento === 'chrome' || acabamento === 'gold') {
+    const m = rodMetalMaterial(T, proprioEnv);
+    m.color = new T.Color(acabamento === 'gold' ? 0xc9a44f : 0xd4d7da);
+    m.metalness = 1; m.roughness = acabamento === 'gold' ? 0.22 : 0.14;
+    m.bumpMap = null; m.roughnessMap = null;
+    if (proprioEnv && m.envMap) m.envMapIntensity = 1.15;
+    m.needsUpdate = true;
+    return m;
+  }
   const mat = new T.MeshStandardMaterial({ color: 0x2e2f32, metalness: 0.6, roughness: 0.45 });
   if (typeof document === 'undefined' || typeof T.CanvasTexture !== 'function') return mat;
   try {

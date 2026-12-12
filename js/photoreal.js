@@ -2016,9 +2016,12 @@ const Photoreal = (() => {
   // prateleira, haste descendo e 2 encaixes ovais a 90° (um pra cada
   // cabide: +X e +Z). Sempre preto, igual ao cabide. Mesmo padrão dos
   // DECOR_BUILDERS: base em y=0, centrado em X/Z.
-  function buildSuporteCabideCanto(W, H, D, mats) {
+  function buildSuporteCabideCanto(W, H, D, mats, part) {
     const g = new T.Group();
-    const preto = new T.MeshStandardMaterial({ color: 0x111111, metalness: 0.35, roughness: 0.45 });
+    // cromado/dourado acompanha o cabide do módulo (12/12, migration 410)
+    const fin = part && part.rod_finish;
+    const preto = (fin && typeof rodMetalMaterial === 'function') ? rodMetalMaterial(T, false, fin)
+      : new T.MeshStandardMaterial({ color: 0x111111, metalness: 0.35, roughness: 0.45 });
     // flange REDONDA de 3 parafusos (foto do Matt, 16/11) — os parafusos ficam
     // a 15 mm do centro (drilling.js collectSuporteCantoMarks), então Ø45
     const chapa = new T.Mesh(new T.CylinderGeometry(0.0225, 0.0225, 0.004, 28), preto);
@@ -2197,7 +2200,7 @@ const Photoreal = (() => {
       // pontas; giro de canto troca w<->d só na posição.
       const rotYr = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
       const swapR = rotYr === 90 || rotYr === 270;
-      const matR = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(T, false) : makeMaterial({ swatch_hex: '#000000' }, false); // metal preto fosco (05/12)
+      const matR = (typeof rodMetalMaterial === 'function') ? rodMetalMaterial(T, false, part.rod_finish) : makeMaterial({ swatch_hex: '#000000' }, false); // metal preto fosco (05/12); cromado/dourado (12/12)
       const rod = new T.Group();
       const tubo = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 1, 24), matR);
       tubo.rotation.z = Math.PI / 2;
