@@ -598,6 +598,25 @@ async function runProjectPdfCreate() {
   if (!chosen.length) return;
   const clientInput = document.getElementById('po-proj-pdf-client-input');
   if (clientInput) sp.client_name = clientInput.value.trim();
+  // PASTA OBRIGATÓRIA (12/12, Matt: "quando importo pela IA pede pra colocar
+  // numa nova pasta, a ser digitada antes de gerar"): sem pasta os projetos
+  // caíam em "Sem pasta" misturados. Pergunta antes de gastar IA.
+  if (!sp.client_name) {
+    let pasta = null;
+    if (typeof window.legnoPedePasta === 'function') {
+      pasta = await window.legnoPedePasta({ titulo: tPdf('folder_required') });
+    } else {
+      pasta = prompt(tPdf('folder_required'), '');
+    }
+    pasta = String(pasta || '').trim();
+    if (!pasta) {
+      setProjectPdfError(tPdf('folder_required'));
+      if (clientInput) clientInput.focus();
+      return;
+    }
+    sp.client_name = pasta;
+    if (clientInput) clientInput.value = pasta;
+  }
   if (projectSlots.length > 0 && typeof projectDirty !== 'undefined' && projectDirty && !confirm(tPdf('confirm_unsaved'))) return;
 
   const unit = projectPhotoUnit();
