@@ -241,9 +241,59 @@
     m.dividida = m0.dividida;
     return m;
   }
+  // FACAS GRANDES — UNIÃO EM C (13/12, Matt: "está abrindo embaixo e o encaixe não vai funcionar bem.
+  // vou fechar com uma parede mais baixa, já serve de apoio pro cabo da faca... e pro resto do cabo uma
+  // caixa com uma parede menor pras duas se unirem, podemos fazer um C de união"). Substitui a luva:
+  // TRÁS (lâminas) é caixa FECHADA com a parede da frente BAIXA (apoio do cabo); FRENTE (cabos) é caixa
+  // fechada com a parede de trás baixa, da mesma altura. As duas paredes baixas encostam uma na outra e
+  // 1 ou 2 grampos em C (U de cabeça pra baixo) abraçam as duas por cima. O C imprime de costas na mesa.
+  const UNIAO = { folga: 0.2, esp: 1.6, perna: 10, comp: 25, margem: 3 };
+  function grampoC(x0, x1, ys, t, hx) {
+    const U = UNIAO, gi = t + U.folga, e = U.esp, zt = hx + 0.1, zp = hx - U.perna;
+    let c = caixaSolida(x0, x1, ys - gi - e, ys + gi + e, zt, zt + e);            // costas (em cima das paredes)
+    c = juntar(c, caixaSolida(x0, x1, ys - gi - e, ys - gi, zp, zt + 0.01));       // perna do lado dos cabos
+    c = juntar(c, caixaSolida(x0, x1, ys + gi, ys + gi + e, zp, zt + 0.01));       // perna do lado das lâminas
+    return c;
+  }
+  function deCostas(mesh) { // vira de cabeça pra baixo (costas do C na mesa) e encosta na origem
+    const V = mesh.V.map(([x, y, z]) => [x, -y, -z]);                             // giro de 180° em x (não espelha)
+    const mn = [0, 1, 2].map(k => Math.min(...V.map(v => v[k])));
+    return { V: V.map(v => [v[0] - mn[0], v[1] - mn[1], v[2] - mn[2]]), T: mesh.T };
+  }
+  function meshFacasUniao(p, L) {
+    const w = p.w, d = p.d, t = p.wall, F = p.floor, H = p.h, U = UNIAO;
+    const dA = Math.min(PECA_MAX, d - 40), ys = d - dA;                           // ys = emenda (medida da frente)
+    const hx = Math.min(H, Math.max(F + U.perna + 2, L.hf));                       // altura das paredes baixas
+    // TRÁS (lâminas): fundo, laterais, parede do fundo, parede da frente baixa
+    let A = caixaSolida(0, w, ys, d, 0, F);
+    A = juntar(A, caixaSolida(0, t, ys, d, 0, H));
+    A = juntar(A, caixaSolida(w - t, w, ys, d, 0, H));
+    A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, d - t, d, 0, H));
+    A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, ys, ys + t, 0, hx));
+    const comp = Math.max(20, Math.min(L.comp, dA - 2 * t - U.folga - U.esp - 2));
+    const y1 = d - t, y0 = y1 - comp, pts = [[0, L.hf - F], [comp, L.hb - F]];
+    if (L.ripa >= 1) for (let i = 0; i <= L.n; i++) {
+      const xa = t + i * (L.ripa + L.slot), xb = xa + L.ripa;
+      A = juntar(A, prisma(pts, xa, xb, F, (u, v, z) => [v, y0 + u, z]));
+    }
+    // FRENTE (cabos): fundo, laterais, parede da frente, parede de trás baixa
+    let B = caixaSolida(0, w, 0, ys, 0, F);
+    B = juntar(B, caixaSolida(0, t, 0, ys, 0, H));
+    B = juntar(B, caixaSolida(w - t, w, 0, ys, 0, H));
+    B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, 0, t, 0, H));
+    B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, ys - t, ys, 0, hx));
+    // grampos em C: 2 perto das laterais, ou 1 no meio se a caixa for estreita
+    const li = w - 2 * t - 2 * U.margem, xs = li >= 2 * U.comp + 20 ? [t + U.margem, w - t - U.margem - U.comp] : [(w - U.comp) / 2];
+    const grampos = xs.map(x => grampoC(x, x + U.comp, ys, t, hx));
+    let m = juntar(A, B); grampos.forEach(g => { m = juntar(m, g); });
+    let gm = null; grampos.forEach((g, k) => { const q = deCostas(g); const qq = { V: q.V.map(([x, y, z]) => [x, y + k * 14, z]), T: q.T }; gm = gm ? juntar(gm, qq) : qq; });
+    m.partes = [{ nome: 'Trás (lâminas)', mesh: A }, { nome: 'Frente (cabos)', mesh: B }, { nome: (grampos.length > 1 ? grampos.length + ' grampos C' : 'Grampo C'), mesh: gm, semOrelhas: true }];
+    m.dividida = { ys, dA, dB: ys, comp, hx, grampos: grampos.length };
+    return m;
+  }
   function meshFacas(p) {
     const L = layoutFacas(p);
-    if (p.d > PECA_MAX) return meshFacasDividida(p, L);
+    if (p.d > PECA_MAX) return meshFacasUniao(p, L);
     let m = meshAberto(p);
     if (L.ripa < 1) return m;
     const y1 = p.d - p.wall, y0 = y1 - L.comp;            // ripas encostadas na parede do fundo
@@ -422,7 +472,13 @@
   // garrafa DEITADA e NIVELADA (rolha molhada). Embaixo de cada trave uma LINGUETA que entra num RASGO
   // usinado no fundo da gaveta e é colada. Trave mais larga que PECA_MAX sai em pedaços (mesmo rasgo).
   const GARRAFAS = { bordeaux: { nome: 'Bordeaux', d: 80, l: 300, gargalo: 30 }, pinot: { nome: 'Pinot Noir', d: 85, l: 300, gargalo: 30 }, champagne: { nome: 'Champagne', d: 90, l: 305, gargalo: 31 } };
-  const TVI = { esp: 8, folga: 0.5, vao: 4, margem: 3, entre: 6, lingL: 6, lingH: 4, rasgoL: 6.4, rasgoH: 4.5, recuo: 5, posCorpo: 0.22, posGarg: 0.86, abraco: 0.3, abracoG: 0.2 };
+  // 13/12 (Matt: "está todo torto porque a impressora trabalha. melhor fazer de pé e não deitado. faz
+  // cavilhas de 8 mm que prendam em buracos na base. 2 ou 3"): a trave agora IMPRIME EM PÉ, do jeito que
+  // fica na gaveta. Saiu a lingueta/rasgo: embaixo de cada pedaço há 2 ou 3 FUROS Ø8 pra CAVILHA de 8 mm,
+  // que entra também num furo no fundo da gaveta. Pé de 14 mm embaixo (largura pro furo e pra ficar em
+  // pé firme); em cima a trave continua com 8 mm. As cavilhas (Ø7,8 × 22) vão impressas no 3MF.
+  const TVI = { esp: 8, folga: 0.5, vao: 4, margem: 3, entre: 6, recuo: 5, posCorpo: 0.22, posGarg: 0.86, abraco: 0.3, abracoG: 0.2,
+    pe: 14, peH: 16, furoD: 8.3, furoH: 11, cavD: 7.8, cavL: 22, baseD: 8, baseH: 11, sobra: 3 };
   function layoutVinho(p) {
     const g = GARRAFAS[p.garrafa] || GARRAFAS.bordeaux, T = TVI;
     const D = p.garrafaD || g.d, Lg = p.garrafaL || g.l, rg = (p.gargaloD || g.gargalo) / 2;
@@ -438,8 +494,75 @@
     const cortes = [0]; const meios = centros.slice(1).map((c, k) => (c + centros[k]) / 2);
     let ini = 0; while (p.w - ini > PECA_MAX) { const cand = meios.filter(m => m > ini + 10 && m - ini <= PECA_MAX); const c = cand.length ? cand[cand.length - 1] : ini + PECA_MAX; cortes.push(c); ini = c; }
     cortes.push(p.w);
-    return { g, D, Lg, R, rn, az, n, centros, yBase, yCorpo, yGarg, topoC, topoG, cortes, cabe: n > 0 && yBase - Lg >= -1,
-      rasgos: [{ nome: 'corpo', doFundo: T.recuo + Lg * T.posCorpo }, { nome: 'gargalo', doFundo: T.recuo + Lg * T.posGarg }] };
+    const L = { g, D, Lg, R, rn, az, n, centros, yBase, yCorpo, yGarg, topoC, topoG, cortes, cabe: n > 0 && yBase - Lg >= -1 };
+    // furos das cavilhas, por trave e por pedaço (x medido da lateral esquerda do bloco)
+    L.traves = [['corpo', yCorpo, R, topoC], ['gargalo', yGarg, rn, topoG]].map(([nome, yc, r, topo]) => {
+      const pedacos = [];
+      for (let k = 0; k < cortes.length - 1; k++) {
+        const xa = cortes[k] + (k ? 0.2 : 0), xb = cortes[k + 1] - (k < cortes.length - 2 ? 0.2 : 0);
+        const pf = perfilTrave(L, r, topo, xa, xb);
+        pedacos.push({ xa, xb, U: pf.U, H: pf.H, furos: n ? furosTrave(pf, xa, xb) : [] });
+      }
+      return { nome, yc, r, topo, doFundo: p.d - yc, pedacos };
+    });
+    L.nFuros = L.traves.reduce((a, tr) => a + tr.pedacos.reduce((b, pc) => b + pc.furos.length, 0), 0);
+    return L;
+  }
+  function alturaEm(pf, x) { // altura do topo da trave em x (interpolada)
+    const U = pf.U, H = pf.H; if (x <= U[0]) return H[0]; if (x >= U[U.length - 1]) return H[H.length - 1];
+    for (let i = 0; i < U.length - 1; i++) if (x <= U[i + 1]) { const f = (x - U[i]) / Math.max(1e-9, U[i + 1] - U[i]); return H[i] + f * (H[i + 1] - H[i]); }
+    return H[H.length - 1];
+  }
+  function minAltura(pf, a, b) { let m = Infinity; for (let x = a; x <= b + 1e-6; x += 0.5) m = Math.min(m, alturaEm(pf, x)); pf.U.forEach((u, i) => { if (u >= a && u <= b) m = Math.min(m, pf.H[i]); }); return m; }
+  function furosTrave(pf, xa, xb) { // 2 furos (3 se o pedaço passa de 160 mm), onde a trave é alta o bastante
+    const T = TVI, h = T.pe / 2, ok = [];
+    for (let x = xa + h + 0.5; x <= xb - h - 0.5 + 1e-6; x += 0.5) if (minAltura(pf, x - h, x + h) >= T.furoH + T.sobra) ok.push(x);
+    if (!ok.length) return [];
+    const quer = xb - xa > 160 ? 3 : 2, f = [ok[0]];
+    if (ok[ok.length - 1] - ok[0] >= 30) f.push(ok[ok.length - 1]);
+    if (quer === 3 && f.length === 2) { const meio = (xa + xb) / 2; const c = ok.reduce((a, x) => Math.abs(x - meio) < Math.abs(a - meio) ? x : a, ok[0]); if (c - f[0] >= 30 && f[1] - c >= 30) f.splice(1, 0, c); }
+    return f.map(x => Math.round(x * 10) / 10);
+  }
+  function cortaPerfil(pf, a, b) { // pedaço do perfil entre a e b
+    const U = [a], H = [alturaEm(pf, a)];
+    pf.U.forEach((u, i) => { if (u > a + 1e-6 && u < b - 1e-6) { U.push(u); H.push(pf.H[i]); } });
+    U.push(b); H.push(alturaEm(pf, b));
+    return { U, H };
+  }
+  function blocoFuro(cx, cy, s, r, z0, z1, seg) { // bloco quadrado (lado 2s) com furo redondo vertical de z0 a z1
+    seg = seg || 32; const V = [], T = [], O = [], I = [];
+    for (let i = 0; i < seg; i++) {
+      const a = 2 * Math.PI * i / seg, c = Math.cos(a), sn = Math.sin(a), k = s / Math.max(Math.abs(c), Math.abs(sn));
+      O.push([cx + k * c, cy + k * sn]); I.push([cx + r * c, cy + r * sn]);
+    }
+    const o0 = O.map(([x, y]) => (V.push([x, y, z0]), V.length - 1)), o1 = O.map(([x, y]) => (V.push([x, y, z1]), V.length - 1));
+    const i0 = I.map(([x, y]) => (V.push([x, y, z0]), V.length - 1)), i1 = I.map(([x, y]) => (V.push([x, y, z1]), V.length - 1));
+    for (let i = 0; i < seg; i++) {
+      const j = (i + 1) % seg;
+      T.push([o0[i], o0[j], o1[j]], [o0[i], o1[j], o1[i]]);     // lado de fora
+      T.push([i0[i], i1[j], i0[j]], [i0[i], i1[i], i1[j]]);     // furo
+      T.push([o0[i], i0[j], o0[j]], [o0[i], i0[i], i0[j]]);     // anel de baixo
+      T.push([o1[i], o1[j], i1[j]], [o1[i], i1[j], i1[i]]);     // anel de cima (fica coberto pelo resto da trave)
+    }
+    const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]); return m;
+  }
+  function travePe(pc, yc) { // um pedaço de trave em pé, com pé de 14 mm e furos de cavilha embaixo
+    const T = TVI, h = T.pe / 2, zf = T.furoH;
+    const cortes = [pc.xa]; pc.furos.forEach(x => cortes.push(x - h, x + h)); cortes.push(pc.xb);
+    let m = null; const add = q => { m = m ? juntar(m, q) : q; };
+    for (let k = 0; k < cortes.length - 1; k++) {
+      const a = cortes[k], b = cortes[k + 1]; if (b - a < 0.05) continue;
+      const pf = cortaPerfil(pc, a, b), furo = k % 2 === 1;
+      const zb = furo ? zf - 0.01 : 0;
+      add(solidoTopo(pf.U, pf.H.map(v => v - zb), [yc - T.esp / 2, yc + T.esp / 2], [0, 0], zb));                 // corpo da trave (8 mm)
+      add(solidoTopo(pf.U, pf.H.map(v => Math.max(0.3, Math.min(v, T.peH) - zb)), [yc - h, yc + h], [0, 0], zb)); // pé (14 mm)
+      if (furo) add(blocoFuro((a + b) / 2, yc, h, T.furoD / 2, 0, zf));
+    }
+    return m;
+  }
+  function cavilhas(n) { // cavilhas Ø7,8 × 22 em pé, em fila
+    let m = null; for (let i = 0; i < n; i++) { const q = discoZ(i * 12, 0, TVI.cavD / 2, 0, TVI.cavL, 32); m = m ? juntar(m, q) : q; }
+    return m;
   }
   function perfilTrave(L, r, topo, xa, xb) { // alturas do topo da trave ao longo de x (meia-lua em cada garrafa)
     const us = [xa], hs = [topo];
@@ -455,17 +578,15 @@
     const L = layoutVinho(p), T = TVI;
     if (!L.cabe) return caixaSolida(0, p.w, 0, p.d, 0, 0.6);
     let m = null; const partes = [];
-    [['Trave do corpo', L.yCorpo, L.R, L.topoC], ['Trave do gargalo', L.yGarg, L.rn, L.topoG]].forEach(([nome, yc, r, topo]) => {
-      for (let k = 0; k < L.cortes.length - 1; k++) {
-        const xa = L.cortes[k] + (k ? 0.2 : 0), xb = L.cortes[k + 1] - (k < L.cortes.length - 2 ? 0.2 : 0);
-        const { U, H } = perfilTrave(L, r, topo, xa, xb);
-        let tr = solidoTopo(U, H, [yc - T.esp / 2, yc + T.esp / 2], [0, 0], 0);
-        tr = juntar(tr, caixaSolida(xa + 2, xb - 2, yc - T.lingL / 2, yc + T.lingL / 2, -T.lingH, 0.01));   // lingueta (vai no rasgo)
-        m = m ? juntar(m, tr) : tr;
-        const dei = girarDeitado(juntar(solidoTopo(U.map(u => u - xa), H, [0, T.esp], [0, 0], T.lingH), caixaSolida(2, xb - xa - 2, (T.esp - T.lingL) / 2, (T.esp + T.lingL) / 2, 0, T.lingH + 0.01)));
-        partes.push({ nome: nome + (L.cortes.length > 2 ? ' ' + (k + 1) : ''), mesh: dei });
-      }
+    L.traves.forEach(tr => {
+      tr.pedacos.forEach((pc, k) => {
+        const pe = travePe(pc, tr.yc);
+        m = m ? juntar(m, pe) : pe;
+        const mn = [0, 1, 2].map(i => Math.min(...pe.V.map(v => v[i])));
+        partes.push({ nome: 'Trave do ' + tr.nome + (tr.pedacos.length > 1 ? ' ' + (k + 1) : '') + ' (em pé)', mesh: { V: pe.V.map(v => [v[0] - mn[0], v[1] - mn[1], v[2] - mn[2]]), T: pe.T } });
+      });
     });
+    if (L.nFuros) partes.push({ nome: L.nFuros + ' cavilhas 8 mm', mesh: cavilhas(L.nFuros), semOrelhas: true });
     m.partes = partes;
     return m;
   }
@@ -968,6 +1089,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, GARRAFAS, TVI, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

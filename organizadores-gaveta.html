@@ -142,7 +142,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612122103"></script>
+<script src="js/organizadores-core.js?v=202612131234"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -214,7 +214,7 @@ function moverBorda(i, lado, v) {
   const im = ima(v, alv); guias = hz ? { x: im ? im.g : null, y: null } : { x: null, y: im ? im.g : null };
   const MIN = (!hz && b.tipo === 'temperos') ? Math.min(MAX, minProfTemp(b)) : MIN_G;   // temperos: não deixa ficar raso demais
   const snap = im ? (q => im.v) : snapG;
-  // facas: a profundidade pode passar de 250 (sai em 2 peças com encaixe de luva — 08/12)
+  // facas: a profundidade pode passar de 250 (sai em 2 peças fechadas + grampo C de união — 13/12)
   // caixa aberta: um dos lados pode passar de 250 (aberta dupla, 2 peças com luva — 08/12)
   const MX = b.tipo === 'vinho' ? (hz ? 1000 : MAX_FACAS) : (!hz && b.tipo === 'facas') ? MAX_FACAS
     : ((b.tipo || 'aberto') === 'aberto' && (hz ? b.d - cfg.folga <= MAX : b.w - cfg.folga <= MAX)) ? MAX_FACAS : MAX;
@@ -386,8 +386,8 @@ function painelVinho(b) {
   return `<h2 style="margin-top:14px">Porta-vinho</h2>
     <div class="presets">${Object.keys(C.GARRAFAS).map(k => `<button data-garrafa="${k}" class="${k === gk && !b.garrafaD && !b.garrafaL ? 'pri' : ''}">${C.GARRAFAS[k].nome} Ø${C.GARRAFAS[k].d} × ${C.GARRAFAS[k].l}</button>`).join('')}</div>
     <div class="row" style="margin-top:6px">${f('garrafaD', 'Diâmetro da garrafa (mm)', L.D)}${f('garrafaL', 'Comprimento (mm)', L.Lg)}</div>
-    <p class="hint">${L.n} garrafa(s) deitadas e niveladas, espaço igual entre elas. 2 traves de ${T.esp} mm: a do <b>corpo</b> (${fmt(L.topoC)} mm de altura, meia-lua Ø${fmt(2 * L.R)}) e a do <b>gargalo</b> (${fmt(L.topoG)} mm, meia-lua Ø${fmt(2 * L.rn)}).${L.cortes.length > 2 ? ` Cada trave sai em ${L.cortes.length - 1} pedaços (cortados entre garrafas) que entram no mesmo rasgo.` : ''}</p>
-    <p class="hint"><b>Usinagem do fundo da gaveta:</b> 2 rasgos de ${fmt(T.rasgoL)} × ${fmt(T.rasgoH)} mm de profundidade, na largura toda do bloco (${fmt(p.w - 4)} mm), a <b>${fmt(L.rasgos[0].doFundo)} mm</b> (corpo) e <b>${fmt(L.rasgos[1].doFundo)} mm</b> (gargalo) da borda de trás do bloco. A lingueta de ${T.lingL} × ${T.lingH} mm das traves entra e cola no rasgo.</p>`;
+    <p class="hint">${L.n} garrafa(s) deitadas e niveladas, espaço igual entre elas. 2 traves de ${T.esp} mm: a do <b>corpo</b> (${fmt(L.topoC)} mm de altura, meia-lua Ø${fmt(2 * L.R)}) e a do <b>gargalo</b> (${fmt(L.topoG)} mm, meia-lua Ø${fmt(2 * L.rn)}).${L.cortes.length > 2 ? ` Cada trave sai em ${L.cortes.length - 1} pedaços (cortados entre garrafas).` : ''} As traves imprimem <b>em pé</b>, do jeito que ficam na gaveta, com um pé de ${T.pe} mm embaixo.</p>
+    <p class="hint"><b>Furação do fundo da gaveta:</b> ${L.nFuros} furos Ø${fmt(T.baseD)} × ${fmt(T.baseH)} mm de fundo. Trave do corpo a <b>${fmt(L.traves[0].doFundo)} mm</b> e do gargalo a <b>${fmt(L.traves[1].doFundo)} mm</b> da borda de trás do bloco; da lateral esquerda: ${L.traves[0].pedacos.map(pc => pc.furos.map(x => fmt(x)).join(', ')).join(' · ')} mm (corpo) e ${L.traves[1].pedacos.map(pc => pc.furos.map(x => fmt(x)).join(', ')).join(' · ')} mm (gargalo). Cada trave tem os furos de Ø${fmt(T.furoD)} × ${fmt(T.furoH)} mm embaixo; a cavilha de 8 × ${fmt(T.cavL)} mm (vai no 3MF) prende a trave no fundo.</p>`;
 }
 function painelDiv(b) {
   if (b.tipo !== 'divisoria') return '';
@@ -420,7 +420,7 @@ function painelFacas(b) {
   return `<h2 style="margin-top:14px">Facas</h2>
     <div class="row">${f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da ranhura (mm)', L.slot)}</div>
     <div class="row" style="margin-top:8px">${f('compRanhura', 'Comprimento da rampa (mm)', L.comp)}${f('hFrente', 'Altura na frente (mm)', L.hf)}${f('hFundo', 'Altura no fundo (mm)', L.hb)}</div>
-    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, com 2 abas de 20 mm que entram por dentro das paredes da de trás (encaixe de luva). O 3MF já vem com as duas.</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
+    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede baixa de ${fmt(Math.min(p.h, Math.max(p.floor + C.UNIAO.perna + 2, L.hf)))} mm (é o apoio do cabo da faca). As duas paredes baixas encostam e 1 ou 2 grampos em C abraçam as duas por cima. O 3MF já vem com as caixas e os grampos (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
     <p class="hint">${L.n} ranhuras de ${fmt(L.slot)} mm e ${L.n + 1} ripas de ${fmt(L.ripa)} mm. A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
 }
 function painelInternos(b) {
@@ -535,7 +535,7 @@ function drawPlan() {
     if (b.tipo !== 'vinho') return;
     const p = C.blocoParams(b, cfg), L = C.layoutVinho(p), o = cfg.folga / 2, Y = y => b.y + o + (p.d - y);
     L.centros.forEach(cx => { s += `<rect x="${b.x + o + cx - L.D / 2}" y="${Y(L.yBase)}" width="${L.D}" height="${L.Lg}" rx="${L.D / 2}" fill="#2a3b2c" stroke="#8a9099" opacity=".85" pointer-events="none"/>`; });
-    [L.yCorpo, L.yGarg].forEach(y => { s += `<rect x="${b.x + o}" y="${Y(y) - C.TVI.esp / 2}" width="${p.w}" height="${C.TVI.esp}" fill="#c9ced6" stroke="#8a9099" pointer-events="none"/>`; });
+    [L.yCorpo, L.yGarg].forEach(y => { s += `<rect x="${b.x + o}" y="${Y(y) - C.TVI.pe / 2}" width="${p.w}" height="${C.TVI.pe}" fill="#c9ced6" stroke="#8a9099" pointer-events="none"/>`; });
   });
   blocos.forEach(b => {
     if (b.tipo !== 'facas') return;
@@ -692,11 +692,11 @@ function baixar(items, nome) {
   let x = 3, y = 3, linha = 0;
   const pecas = [];
   items.forEach(it => {
-    if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh }));
+    if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh, semOrelhas: pt.semOrelhas }));
     else pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`, mesh: it.mesh });
   });
   // orelhas anti-empenamento em toda peça (08/12)
-  if (C.comOrelhas) pecas.forEach(pc => { pc.mesh = C.comOrelhas(pc.mesh); });
+  if (C.comOrelhas) pecas.forEach(pc => { if (!pc.semOrelhas) pc.mesh = C.comOrelhas(pc.mesh); });   // peça pequena (grampo, cavilha) fica sem
   const objs = pecas.map(pc => {
     const xs = pc.mesh.V.map(v => v[0]), ys = pc.mesh.V.map(v => v[1]);
     const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
