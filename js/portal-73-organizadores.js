@@ -21,7 +21,7 @@
   if (window.__legnoOrganizadores) return;
   window.__legnoOrganizadores = true;
 
-  const VERSAO = '202612131100';
+  const VERSAO = '202612131330';
   const TXT = {
     pt: { btn: 'Organizadores de gaveta', titulo: 'Organizadores de gaveta', gavetas: 'Gavetas do projeto', nenhuma: 'Nenhuma gaveta neste projeto. Coloque um módulo com gaveta (ou abra um projeto) e clique em Atualizar.', atualizar: 'Atualizar', fechar: 'Fechar', gaveta: 'Gaveta', escolha: 'Escolha uma gaveta à esquerda para começar.', interno: 'interno', semvista: 'Abra a vista 3D do projeto para eu encontrar as gavetas.' },
     en: { btn: 'Drawer organizers', titulo: 'Drawer organizers', gavetas: 'Project drawers', nenhuma: 'No drawers in this project. Add a cabinet with drawers (or open a project) and click Refresh.', atualizar: 'Refresh', fechar: 'Close', gaveta: 'Drawer', escolha: 'Pick a drawer on the left to start.', interno: 'inside', semvista: 'Open the project 3D view so I can find the drawers.' },
@@ -181,6 +181,7 @@
         dentro.add(mesh);
         const ar = C.arestas(TH, mesh.geometry); ar.position.copy(mesh.position); dentro.add(ar);   // linhas cinzas
         if (b.tipo === 'vinho' && C.garrafasVinho) { const gv = C.garrafasVinho(TH, p); gv.position.copy(mesh.position); dentro.add(gv); }
+        if (C.decoracao) { const dc = C.decoracao(TH, p); if (dc) { dc.position.copy(mesh.position); dentro.add(dc); } }   // closet (13/12)
         if (b.tipo === 'temperos' && C.potesTemperos) {                                             // os próprios potes
           const pt = C.potesTemperos(TH, p, false); pt.position.copy(mesh.position); dentro.add(pt);
         }

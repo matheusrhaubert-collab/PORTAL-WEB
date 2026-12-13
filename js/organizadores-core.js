@@ -116,6 +116,7 @@
     if (p.tipo === 'divisoria') return meshDivisoria(p);
     if (p.tipo === 'temperos') return meshTemperos(p);
     if (p.tipo === 'vinho') return meshVinho(p);
+    if (MODELOS[p.tipo]) return meshCloset(p);
     if ((!p.tipo || p.tipo === 'aberto') && (p.d > PECA_MAX || p.w > PECA_MAX)) return meshAbertaDupla(p);
     if (p.textura === 'sem') return meshQuadro(p);
     if (p.textura === 'chapa') return meshQuadroL(p);
@@ -260,15 +261,51 @@
     const mn = [0, 1, 2].map(k => Math.min(...V.map(v => v[k])));
     return { V: V.map(v => [v[0] - mn[0], v[1] - mn[1], v[2] - mn[2]]), T: mesh.T };
   }
+  // CANTOS ARREDONDADOS (13/12, Matt: "raio pequeno nos cantos das caixas pra dar mais firmeza"): as 2
+  // caixas do faqueiro têm os 2 cantos de fora com raio (p.radius); os cantos da emenda ficam retos pra
+  // as caixas encostarem sem fresta. Parede em U = faixa (caminho de fora + de dentro) extrudada.
+  function caminhoU(w, y0, y1, t, r, seg) { // aberto em y0, fechado em y1; devolve {O, I}
+    r = Math.max(r, t + 0.5); const ri = r - t, O = [], I = [];
+    O.push([0, y0]); I.push([t, y0]);
+    for (let i = 0; i <= seg; i++) { const a = Math.PI - (Math.PI / 2) * i / seg; O.push([r + r * Math.cos(a), y1 - r + r * Math.sin(a)]); I.push([r + ri * Math.cos(a), y1 - r + ri * Math.sin(a)]); }
+    for (let i = 0; i <= seg; i++) { const a = Math.PI / 2 - (Math.PI / 2) * i / seg; O.push([w - r + r * Math.cos(a), y1 - r + r * Math.sin(a)]); I.push([w - r + ri * Math.cos(a), y1 - r + ri * Math.sin(a)]); }
+    O.push([w, y0]); I.push([w - t, y0]);
+    return { O, I };
+  }
+  function faixaZ(O, I, z0, z1) { // parede de espessura variável ao longo de um caminho aberto, malha fechada
+    const V = [], T = [], n = O.length, ad = (x, y, z) => (V.push([x, y, z]), V.length - 1);
+    const o0 = O.map(([x, y]) => ad(x, y, z0)), o1 = O.map(([x, y]) => ad(x, y, z1)), i0 = I.map(([x, y]) => ad(x, y, z0)), i1 = I.map(([x, y]) => ad(x, y, z1));
+    for (let i = 0; i < n - 1; i++) {
+      const j = i + 1;
+      T.push([o1[i], o1[j], i1[j]], [o1[i], i1[j], i1[i]]);           // topo
+      T.push([o0[i], i0[j], o0[j]], [o0[i], i0[i], i0[j]]);           // base
+      T.push([o0[i], o0[j], o1[j]], [o0[i], o1[j], o1[i]]);           // lado de fora
+      T.push([i0[j], i0[i], i1[i]], [i0[j], i1[i], i1[j]]);           // lado de dentro
+    }
+    T.push([i0[0], o0[0], o1[0]], [i0[0], o1[0], i1[0]]);
+    const e = n - 1; T.push([o0[e], i0[e], i1[e]], [o0[e], i1[e], o1[e]]);
+    const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]); return m;
+  }
+  function placaZ(pts, z0, z1) { // polígono convexo extrudado em z
+    const V = [], T = [], k = pts.length;
+    pts.forEach(([x, y]) => V.push([x, y, z0])); pts.forEach(([x, y]) => V.push([x, y, z1]));
+    for (let i = 1; i < k - 1; i++) T.push([0, i + 1, i], [k, k + i, k + i + 1]);
+    for (let i = 0; i < k; i++) { const j = (i + 1) % k; T.push([i, j, k + j], [i, k + j, k + i]); }
+    const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]); return m;
+  }
+  function caixaU(w, ya, yb, t, r, F, H, fechadoEm) { // caixa com fundo + parede em U, cantos de fora com raio
+    const comp = yb - ya, c = caminhoU(w, 0, comp, t, r, 8);
+    const map = fechadoEm === 'tras' ? ([x, y]) => [x, ya + y] : ([x, y]) => [x, yb - y];
+    const O = c.O.map(map), I = c.I.map(map);
+    return juntar(placaZ(O, 0, F), faixaZ(O, I, 0, H));
+  }
   function meshFacasUniao(p, L) {
     const w = p.w, d = p.d, t = p.wall, F = p.floor, H = p.h, U = UNIAO;
     const dA = Math.min(PECA_MAX, d - 40), ys = d - dA;                           // ys = emenda (medida da frente)
     const hx = Math.min(H, Math.max(F + U.perna + 2, L.hf));                       // altura das paredes baixas
     // TRÁS (lâminas): fundo, laterais, parede do fundo, parede da frente baixa
-    let A = caixaSolida(0, w, ys, d, 0, F);
-    A = juntar(A, caixaSolida(0, t, ys, d, 0, H));
-    A = juntar(A, caixaSolida(w - t, w, ys, d, 0, H));
-    A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, d - t, d, 0, H));
+    const r = Math.max(p.radius || 4, t + 1);
+    let A = caixaU(w, ys, d, t, r, F, H, 'tras');
     A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, ys, ys + t, 0, hx));
     const comp = Math.max(20, Math.min(L.comp, dA - 2 * t - U.folga - U.esp - 2));
     const y1 = d - t, y0 = y1 - comp, pts = [[0, L.hf - F], [comp, L.hb - F]];
@@ -277,14 +314,15 @@
       A = juntar(A, prisma(pts, xa, xb, F, (u, v, z) => [v, y0 + u, z]));
     }
     // FRENTE (cabos): fundo, laterais, parede da frente, parede de trás baixa
-    let B = caixaSolida(0, w, 0, ys, 0, F);
-    B = juntar(B, caixaSolida(0, t, 0, ys, 0, H));
-    B = juntar(B, caixaSolida(w - t, w, 0, ys, 0, H));
-    B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, 0, t, 0, H));
+    let B = caixaU(w, 0, ys, t, r, F, H, 'frente');
     B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, ys - t, ys, 0, hx));
-    // grampos em C: 2 perto das laterais, ou 1 no meio se a caixa for estreita
-    const li = w - 2 * t - 2 * U.margem, xs = li >= 2 * U.comp + 20 ? [t + U.margem, w - t - U.margem - U.comp] : [(w - U.comp) / 2];
-    const grampos = xs.map(x => grampoC(x, x + U.comp, ys, t, hx));
+    // grampo em C: padrão INTEIRO na largura, de lateral a lateral (13/12, Matt: "um conector inteiro na
+    // largura pra dar melhor acabamento"); p.grampo === 'pontas' volta aos 2 grampos curtos perto das laterais
+    let grampos;
+    if (p.grampo === 'pontas') {
+      const li = w - 2 * t - 2 * U.margem, xs = li >= 2 * U.comp + 20 ? [t + U.margem, w - t - U.margem - U.comp] : [(w - U.comp) / 2];
+      grampos = xs.map(x => grampoC(x, x + U.comp, ys, t, hx));
+    } else grampos = [grampoC(t + U.folga, w - t - U.folga, ys, t, hx)];
     let m = juntar(A, B); grampos.forEach(g => { m = juntar(m, g); });
     let gm = null; grampos.forEach((g, k) => { const q = deCostas(g); const qq = { V: q.V.map(([x, y, z]) => [x, y + k * 14, z]), T: q.T }; gm = gm ? juntar(gm, qq) : qq; });
     m.partes = [{ nome: 'Trás (lâminas)', mesh: A }, { nome: 'Frente (cabos)', mesh: B }, { nome: (grampos.length > 1 ? grampos.length + ' grampos C' : 'Grampo C'), mesh: gm, semOrelhas: true }];
@@ -629,7 +667,7 @@
   // inclinadas: começa baixo e na outra ponta fica alto pra deixar o pote inclinado... já deixa aquela
   // margem configurada pra não empenar"). Caixa com parede/fundo próprios (não os da tela), cantos
   // arredondados, 2 guias por pote com o topo em rampa, e orelhas nos 4 cantos (anti-empenamento).
-  const TGU = { wall: 1.6, floor: 2, raio: 5, guiaE: 2.4, folgaGuia: 2, h0: 6, sag: 5, folgaPote: 2, orelhaR: 9, orelhaH: 0.3 };
+  const TGU = { wall: 1.6, floor: 2, raio: 5, guiaE: 2.4, folgaGuia: 2, h0: 6, sag: 5, folgaPote: 2, orelhaR: 15, orelhaH: 0.4, orelhaFora: 2, orelhaPasso: 80, mesa: 252 };
   function pGuias(p) { return Object.assign({}, p, { wall: TGU.wall, floor: TGU.floor, radius: Math.max(p.radius || 0, TGU.raio) }); }
   function layoutGuiasT(p0, base) {
     const p = pGuias(p0), T = TGU;
@@ -669,9 +707,18 @@
   function comOrelhas(mesh) {
     const xs = mesh.V.map(v => v[0]), ys = mesh.V.map(v => v[1]), zs = mesh.V.map(v => v[2]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), z0 = Math.min(...zs);
+    // 13/12 (Matt: "aumenta a base redonda, todas as peças ficam tortas"): Ø30 × 0,4 (2 camadas), centro
+    // 13 mm pra dentro (passa só 2 mm da peça: 250 + orelhas cabe na mesa de 256) e, em lado comprido,
+    // orelhas também no meio do lado, a cada ~80 mm — segura a peça inteira, não só os cantos.
     let m = mesh;
-    const k = 7;   // centro 7 mm pra dentro: a orelha passa só ~2 mm da peça (peça de 250 + orelhas cabe na mesa de 256)
-    [[x0 + k, y0 + k], [x1 - k, y0 + k], [x1 - k, y1 - k], [x0 + k, y1 - k]].forEach(([x, y]) => { m = juntar(m, discoZ(x, y, TGU.orelhaR, z0, z0 + TGU.orelhaH)); });
+    // 13/12 (Matt: "deixa o círculo passando pra fora dos cantos"): o centro da orelha vai PRO CANTO (metade
+    // do disco pra fora). Peça grande não deixa: aí a orelha só sai até onde a mesa de 256 aguenta (mín. 2 mm).
+    const R = TGU.orelhaR, pts = [];
+    const sai = w => Math.max(TGU.orelhaFora, Math.min(R, (TGU.mesa - w) / 2));
+    const kx = R - sai(x1 - x0), ky = R - sai(y1 - y0);
+    // só nos 4 cantos (13/12, Matt: "aqui nos meios não precisa")
+    pts.push([x0 + kx, y0 + ky], [x1 - kx, y0 + ky], [x1 - kx, y1 - ky], [x0 + kx, y1 - ky]);
+    pts.forEach(([x, y]) => { m = juntar(m, discoZ(x, y, R, z0, z0 + TGU.orelhaH)); });
     return m;
   }
   function meshTemperosGuias(p0, L) {
@@ -874,23 +921,196 @@
     return v;
   }
 
+  // ================= CLOSET (13/12, Matt: "divisores pra joias, óculos, relógios, colares... opções pra
+  // cada um, mais baixinhos 30 mm... com edição das quantidades e as decorações pra ver como fica.
+  // relógio com uma peça central pra sair e colocar como se fosse pulso"). 4 tipos, cada um com `modelo`.
+  const CLO = { fenda: 3, rolo: 14, nicho: 45, oculosW: 150, oculosD: 60, slotO: 45, almY: 60, almZ: 34, relW: 62, relD: 80, slotR: 34, raia: 28, pinoD: 5, altura: 30 };
+  const MODELOS = {
+    joias: [['nichos', 'Nichos (brincos)'], ['aneis', 'Fendas p/ anéis'], ['misto', 'Anéis + nichos']],
+    oculos: [['baias', 'Baias (deitado)'], ['empe', 'Em pé (nariz)'], ['berco', 'Berço de lado']],
+    relogios: [['almofadas', 'Nichos + almofada'], ['rolos', 'Rolos compridos'], ['empe', 'Em pé']],
+    colares: [['pinos', 'Raias + pino'], ['raias', 'Raias'], ['barra', 'Barra de pinos']],
+  };
+  const pos = m => (meshVolume(m) < 0 ? { V: m.V, T: m.T.map(t => [t[0], t[2], t[1]]) } : m);
+  function grade(x0, x1, y0, y1, nc, nr, t, z0, z1) {
+    let m = null; const add = q => { m = m ? juntar(m, q) : q; };
+    for (let i = 1; i < nc; i++) { const x = x0 + (x1 - x0) * i / nc; add(caixaSolida(x - t / 2, x + t / 2, y0 - 0.01, y1 + 0.01, z0, z1)); }
+    for (let j = 1; j < nr; j++) { const y = y0 + (y1 - y0) * j / nr; add(caixaSolida(x0 - 0.01, x1 + 0.01, y - t / 2, y + t / 2, z0, z1)); }
+    return m;
+  }
+  function perfilArco(w, h, conc, N) { // [u, altura]: topo redondo (conc=false) ou berço côncavo (conc=true)
+    N = N || 16; const r = w / 2, pts = [];
+    for (let i = 0; i <= N; i++) { const u = w * i / N, k = Math.sqrt(Math.max(0, 1 - ((u - r) / r) ** 2)); pts.push([u, conc ? Math.max(0.4, h * (1 - k)) : Math.max(0.4, h - r + r * k)]); }
+    return pts;
+  }
+  function almofada(x0, x1, cy, ry, rz, zb) { // rolo elíptico (eixo x) com base plana de 3 mm
+    const poly = [], N = 40, zc = zb + rz - 3;
+    for (let i = 0; i < N; i++) { const a = 2 * Math.PI * i / N; poly.push([cy + ry * Math.cos(a), Math.max(zb, zc + rz * Math.sin(a))]); }
+    return { mesh: prismaXq(x0, x1, poly), zc, ry, rz, topo: zc + rz };
+  }
+  function layoutCloset(p) {
+    const t = p.wall, F = p.floor, H = p.h, x0 = t, x1 = p.w - t, y0 = t, y1 = p.d - t, Wi = x1 - x0, Di = y1 - y0, C2 = CLO;
+    const L = { tipo: p.tipo, modelo: p.modelo || MODELOS[p.tipo][0][0], t, F, H, x0, x1, y0, y1, Wi, Di };
+    const int = (v, d) => Math.max(1, Math.round(v || d));
+    const aneis = (xa, xb) => { let n = int(p.nAneis, Math.floor((Di - C2.fenda) / (C2.rolo + C2.fenda))); while (n > 1 && (Di - (n + 1) * C2.fenda) / n < 6) n--; const rw = (Di - (n + 1) * C2.fenda) / n; return { xa, xb, n, rw, ztop: H - 2, ys: Array.from({ length: n }, (_, i) => y0 + C2.fenda + i * (rw + C2.fenda)) }; };
+    const nichos = (xa, xb) => ({ xa, xb, nc: int(p.jCols, (xb - xa) / C2.nicho), nr: int(p.jRows, Di / C2.nicho) });
+    if (p.tipo === 'joias') {
+      if (L.modelo === 'nichos') L.nichos = nichos(x0, x1);
+      else if (L.modelo === 'aneis') L.aneis = aneis(x0, x1);
+      else { const xs = x0 + Wi * Math.min(0.8, Math.max(0.2, (p.parteAneis || 50) / 100)); L.xs = xs; L.aneis = aneis(x0, xs - t / 2); L.nichos = nichos(xs + t / 2, x1); }
+      L.qtd = (L.aneis ? `${L.aneis.n} rolos (${L.aneis.n + 1} fendas)` : '') + (L.aneis && L.nichos ? ' + ' : '') + (L.nichos ? `${L.nichos.nc * L.nichos.nr} nichos` : '');
+    } else if (p.tipo === 'oculos') {
+      if (L.modelo === 'baias') { L.nc = int(p.oCols, Math.floor(Wi / C2.oculosW)); L.nr = int(p.nOculos, Di / C2.oculosD); }
+      else if (L.modelo === 'empe') { L.nc = int(p.oCols, Math.floor(Wi / C2.oculosW)); L.nr = int(p.nOculos, (Di + t) / (C2.slotO + t)); }
+      else { L.nc = int(p.nOculos, (Wi + t) / (C2.slotO + t)); L.nr = 1; }
+      L.cw = Wi / L.nc; L.cd = Di / L.nr; L.qtd = `${L.nc * L.nr} óculos (${Math.round(L.cw)} × ${Math.round(L.cd)} mm cada)`;
+      L.cabe = L.modelo === 'berco' ? L.cd >= 140 : L.cw >= 130;
+    } else if (p.tipo === 'relogios') {
+      if (L.modelo === 'almofadas') { L.nc = int(p.rCols, Wi / C2.relW); L.nr = int(p.rRows, Di / C2.relD); }
+      else if (L.modelo === 'rolos') { L.nc = 1; L.nr = int(p.rRows, (Di + t) / (C2.almY + 12 + t)); }
+      else { L.nc = 1; L.nr = int(p.rRows, (Di + t) / (C2.slotR + t)); }
+      L.cw = Wi / L.nc; L.cd = Di / L.nr;
+      L.ry = Math.min(C2.almY, L.cd - 8) / 2; L.rz = Math.min(C2.almZ, 2 * L.ry) / 2;
+      L.porLinha = L.modelo === 'almofadas' ? 1 : Math.max(1, Math.floor(Wi / 58));
+      L.qtd = `${L.nc * L.nr * L.porLinha} relógios` + (L.modelo !== 'empe' ? ` · almofada ${Math.round(2 * L.ry)} × ${Math.round(2 * L.rz)} mm (sai pra colocar o relógio)` : '');
+    } else {
+      if (L.modelo === 'barra') { L.n = int(p.nColares, Wi / 30); L.lanes = false; }
+      else { L.n = int(p.nColares, (Wi + t) / (C2.raia + t)); L.lanes = true; }
+      L.lw = Wi / L.n; L.pinos = L.modelo !== 'raias'; L.yPino = y1 - 8; L.qtd = `${L.n} colares` + (L.lanes ? ` (raias de ${Math.round(L.lw)} mm)` : '');
+    }
+    return L;
+  }
+  function meshCloset(p) {
+    const L = layoutCloset(p), t = L.t, F = L.F, H = L.H, z0 = F - 0.01;
+    let m = meshAberto(p); const add = q => { if (q) m = juntar(m, pos(q)); };
+    const rolosAneis = A => A.ys.forEach(ya => add(prisma(perfilArco(A.rw, A.ztop - F, false), A.xa, A.xb, z0, (u, v, z) => [v, ya + u, z])));
+    let pecas = null, caixaSo = null, nAlm = 0;
+    if (p.tipo === 'joias') {
+      if (L.aneis) rolosAneis(L.aneis);
+      if (L.nichos) add(grade(L.nichos.xa, L.nichos.xb, L.y0, L.y1, L.nichos.nc, L.nichos.nr, t, z0, H));
+      if (L.xs) add(caixaSolida(L.xs - t / 2, L.xs + t / 2, L.y0 - 0.01, L.y1 + 0.01, z0, H));
+    } else if (p.tipo === 'oculos') {
+      add(grade(L.x0, L.x1, L.y0, L.y1, L.modelo === 'empe' ? 1 : L.nc, L.nr, t, z0, H));
+      if (L.modelo === 'empe') for (let j = 0; j < L.nr; j++) for (let i = 0; i < L.nc; i++) {   // nariz: entra no vão entre as lentes
+        const cx = L.x0 + L.cw * (i + 0.5), ya = L.y0 + L.cd * j + t / 2, yb = L.y0 + L.cd * (j + 1) - t / 2;
+        add(prisma(perfilArco(12, 12, false), ya, yb, z0, (u, v, z) => [cx - 6 + u, v, z]));
+      }
+      if (L.modelo === 'berco') for (let i = 0; i < L.nc; i++) {   // fundo côncavo: a lente deita na curva
+        const xa = L.x0 + L.cw * i + t / 2, w = L.cw - t;
+        add(prisma(perfilArco(w, Math.min(10, H - F - 6), true), L.y0, L.y1, z0, (u, v, z) => [xa + u, v, z]));
+      }
+    } else if (p.tipo === 'relogios') {
+      add(grade(L.x0, L.x1, L.y0, L.y1, L.nc, L.nr, t, z0, H));
+      if (L.modelo !== 'empe') {
+        const alm = [];
+        for (let j = 0; j < L.nr; j++) for (let i = 0; i < L.nc; i++) {
+          const xa = L.x0 + L.cw * i + t / 2 + 1.5, xb = L.x0 + L.cw * (i + 1) - t / 2 - 1.5, cy = L.y0 + L.cd * (j + 0.5);
+          const ns = Math.ceil((xb - xa) / 118), sw = (xb - xa - (ns - 1) * 1) / ns;   // rolo comprido sai em pedaços de até 118 mm (imprimem em pé)
+          for (let k = 0; k < ns; k++) alm.push(almofada(xa + k * (sw + 1), xa + k * (sw + 1) + sw, cy, L.ry, L.rz, F).mesh);
+        }
+        // pra imprimir: almofada EM PÉ (eixo pra cima, sem suporte); rolo comprido (> 120 mm) vai deitado na base plana
+        let x = 0, y = 0, lin = 0; pecas = null;
+        alm.forEach(a => {
+          let V = a.V.map(([X, Y, Z]) => [Y, Z, X]);                                    // em pé: eixo do rolo vira Z
+          const mn = [0, 1, 2].map(k => Math.min(...V.map(v => v[k]))), wx = Math.max(...V.map(v => v[0])) - mn[0], wy = Math.max(...V.map(v => v[1])) - mn[1];
+          if (x + wx > 236) { x = 0; y += lin + 6; lin = 0; }
+          V = V.map(v => [v[0] - mn[0] + x, v[1] - mn[1] + y, v[2] - mn[2]]); x += wx + 6; lin = Math.max(lin, wy);
+          const q = { V, T: a.T }; pecas = pecas ? juntar(pecas, q) : q;
+        });
+        caixaSo = m; alm.forEach(a => { m = juntar(m, a); }); nAlm = alm.length;
+      }
+    } else {
+      if (L.lanes) add(grade(L.x0, L.x1, L.y0, L.y1, L.n, 1, t, z0, H));
+      if (L.pinos) for (let i = 0; i < L.n; i++) add(discoZ(L.x0 + L.lw * (i + 0.5), L.yPino, CLO.pinoD / 2, z0, H - 2, 20));
+    }
+    if (pecas) m.partes = [{ nome: 'Caixa', mesh: caixaSo }, { nome: nAlm + (nAlm > 1 ? ' almofadas' : ' almofada'), mesh: pecas, semOrelhas: true }];
+    return m;
+  }
+  // ---------- decoração no 3D (só visual): óculos, relógios, anéis, brincos, colares ----------
+  function decoracao(TH, p) {
+    TH = TH || root.THREE; if (!TH || !MODELOS[p.tipo]) return null;
+    const L = layoutCloset(p), g = new TH.Group(), F = L.F;
+    const M = (c, o) => new TH.MeshLambertMaterial(Object.assign({ color: c }, o || {}));
+    const ouro = M(0xd4af37), prata = M(0xc9ccd1), preto = M(0x222222), vidro = M(0x9fc4dd, { transparent: true, opacity: 0.45 }), couro = M(0x6b4226, { side: TH.DoubleSide }), perola = M(0xf4efe6), pedra = M(0x2f6fd0);
+    const malha = (geo, mat, x, y, z) => { const o = new TH.Mesh(geo, mat); o.position.set(x, y, z); g.add(o); return o; };
+    const oculos = () => { // lentes no plano XY, centradas na origem
+      const o = new TH.Group();
+      [-31, 31].forEach(x => {
+        const l = new TH.Mesh(new TH.CylinderGeometry(19, 19, 1.6, 32), vidro); l.rotation.x = Math.PI / 2; l.scale.x = 1.3; l.position.x = x; o.add(l);
+        const a = new TH.Mesh(new TH.TorusGeometry(19, 1.6, 8, 36), preto); a.scale.x = 1.3; a.position.x = x; o.add(a);
+      });
+      const pt = new TH.Mesh(new TH.BoxGeometry(14, 3, 3), preto); pt.position.set(0, 9, 0); o.add(pt);
+      [-1, 1].forEach(s => { const h = new TH.Mesh(new TH.BoxGeometry(118, 3, 2), preto); h.position.set(0, 12 + s * 0, -3.5 - (s + 1) * 1.6); o.add(h); });
+      return o;
+    };
+    const relogio = (cx, cy, zc, ry, rz, deLado) => {
+      const pul = new TH.Mesh(new TH.CylinderGeometry(1, 1, 20, 48, 1, true), couro);
+      if (deLado) { pul.scale.set(22, 1, 22); pul.position.set(cx, cy, zc); g.add(pul); }
+      else { pul.rotation.z = Math.PI / 2; pul.scale.set(ry + 1.2, 1, rz + 1.2); pul.position.set(cx, cy, zc); g.add(pul); }
+      if (deLado) {   // em pé: mostrador virado pra frente, em cima da pulseira
+        malha(new TH.CylinderGeometry(19, 19, 10, 40), prata, cx, cy, zc + 18);
+        malha(new TH.CylinderGeometry(16, 16, 0.6, 40), M(0xf7f7f2), cx, cy - 5.3, zc + 18);
+        malha(new TH.BoxGeometry(1.2, 0.6, 12), preto, cx, cy - 5.8, zc + 23);
+        return;
+      }
+      const topo = zc + rz + 1.2;
+      const cx2 = new TH.Mesh(new TH.CylinderGeometry(19, 19, 10, 40), prata); cx2.rotation.x = Math.PI / 2; cx2.position.set(cx, cy, topo + 5); g.add(cx2);
+      const mostr = new TH.Mesh(new TH.CylinderGeometry(16, 16, 0.6, 40), M(0xf7f7f2)); mostr.rotation.x = Math.PI / 2; mostr.position.set(cx, cy, topo + 10.3); g.add(mostr);
+      const pont = new TH.Mesh(new TH.BoxGeometry(1.2, 12, 0.6), preto); pont.position.set(cx, cy + 5, topo + 10.8); g.add(pont);
+    };
+    const corrente = (pts, mat) => {
+      const c = new TH.CatmullRomCurve3(pts.map(([x, y, z]) => new TH.Vector3(x, y, z)));
+      g.add(new TH.Mesh(new TH.TubeGeometry(c, 96, 0.7, 6, false), mat));
+    };
+    if (p.tipo === 'joias') {
+      if (L.aneis) { const A = L.aneis; for (let k = 0; k <= A.n; k++) { const y = A.ys[0] - CLO.fenda / 2 + k * (A.rw + CLO.fenda); const nx = Math.max(1, Math.floor((A.xb - A.xa) / 30)); for (let i = 0; i < Math.min(nx, 6); i++) { if ((i + k) % 2) continue; const x = A.xa + (A.xb - A.xa) * (i + 0.5) / nx, z = A.ztop - 2; const an = malha(new TH.TorusGeometry(8, 1.3, 10, 28), (i + k) % 4 ? prata : ouro, x, y, z); an.rotation.x = Math.PI / 2; malha(new TH.SphereGeometry(2.6, 14, 10), pedra, x, y, z + 9.6); } } }
+      if (L.nichos) { const N = L.nichos, cw = (N.xb - N.xa) / N.nc, cd = (L.y1 - L.y0) / N.nr; for (let j = 0; j < N.nr; j++) for (let i = 0; i < N.nc; i++) { const cx = N.xa + cw * (i + 0.5), cy = L.y0 + cd * (j + 0.5); if ((i + j) % 3 === 2) continue; if ((i + j) % 2) { [-5, 5].forEach(d => malha(new TH.SphereGeometry(2.4, 14, 10), perola, cx + d, cy, F + 2.4)); } else { [-6, 6].forEach(d => malha(new TH.TorusGeometry(5, 0.7, 8, 24), ouro, cx + d, cy, F + 0.8)); } } }
+    } else if (p.tipo === 'oculos') {
+      for (let j = 0; j < L.nr; j++) for (let i = 0; i < L.nc; i++) {
+        const cx = L.x0 + L.cw * (i + 0.5), cy = L.y0 + L.cd * (j + 0.5), o = oculos();
+        if (L.modelo === 'baias') o.position.set(cx, cy - 4, F + 8.5);
+        else if (L.modelo === 'empe') { o.rotation.x = Math.PI / 2; o.position.set(cx, cy, F + 19.5); }
+        else { o.rotation.x = Math.PI / 2; const o2 = new TH.Group(); o2.add(o); o2.rotation.z = Math.PI / 2; o2.position.set(cx, cy, F + 19.5); g.add(o2); continue; }
+        g.add(o);
+      }
+    } else if (p.tipo === 'relogios') {
+      for (let j = 0; j < L.nr; j++) for (let i = 0; i < L.nc; i++) for (let k = 0; k < L.porLinha; k++) {
+        const cx = L.modelo === 'almofadas' ? L.x0 + L.cw * (i + 0.5) : L.x0 + L.Wi * (k + 0.5) / L.porLinha, cy = L.y0 + L.cd * (j + 0.5);
+        if (L.modelo === 'empe') relogio(cx, cy, F + 22, 0, 0, true); else relogio(cx, cy, F + L.rz - 1.8, L.ry, L.rz, false);
+      }
+    } else {
+      for (let i = 0; i < L.n; i++) {
+        const cx = L.x0 + L.lw * (i + 0.5), a = Math.max(2, Math.min(L.lanes ? 7 : 12, L.lw / 2 - 3)), yb = L.yPino, yf = L.y0 + 10, z = F + 1.5, mat = i % 2 ? prata : ouro;
+        const zt = L.pinos ? L.H - 3 : z;
+        corrente([[cx, yb, zt], [cx - a * 0.6, yb - 6, z], [cx - a, (yb + yf) / 2, z], [cx - a * 0.5, yf + 6, z], [cx, yf, z], [cx + a * 0.5, yf + 6, z], [cx + a, (yb + yf) / 2, z], [cx + a * 0.6, yb - 6, z], [cx + 0.1, yb + 0.1, zt]], mat);
+        malha(new TH.SphereGeometry(3, 14, 10), i % 3 ? pedra : perola, cx, yf - 3, F + 3);
+      }
+    }
+    g.traverse(o => { o.raycast = () => {}; });
+    return g;
+  }
+
   const TIPOS = {
-    aberto: { nome: 'Aberto', mesh: meshAberto, ativo: true },
-    divisoria: { nome: 'Com divisória', ativo: true },
-    cilindros: { nome: 'Cilindros', ativo: true },
-    facas: { nome: 'Facas', ativo: true },
-    inclinado: { nome: 'Fundo inclinado', ativo: true },
-    cha: { nome: 'Sachês de chá', ativo: true },
-    temperos: { nome: 'Temperos inclinados', ativo: true },
-    vinho: { nome: 'Porta-vinho', ativo: true },
-    joias: { nome: 'Porta-joias', ativo: false },
-    utensilios: { nome: 'Utensílios', ativo: false },
+    // grupo: aba onde aparece ('ambos' = Cozinha e Closet) — 13/12, Matt: "uma aba cozinhas e closet"
+    aberto: { nome: 'Aberto', mesh: meshAberto, ativo: true, grupo: 'ambos' },
+    divisoria: { nome: 'Com divisória', ativo: true, grupo: 'ambos' },
+    cilindros: { nome: 'Cilindros', ativo: true, grupo: 'cozinha' },
+    facas: { nome: 'Facas', ativo: true, grupo: 'cozinha' },
+    inclinado: { nome: 'Fundo inclinado', ativo: true, grupo: 'cozinha' },
+    cha: { nome: 'Sachês de chá', ativo: true, grupo: 'cozinha' },
+    temperos: { nome: 'Temperos inclinados', ativo: true, grupo: 'cozinha' },
+    vinho: { nome: 'Porta-vinho', ativo: true, grupo: 'cozinha' },
+    utensilios: { nome: 'Utensílios', ativo: false, grupo: 'cozinha' },
+    joias: { nome: 'Joias', ativo: true, grupo: 'closet', altura: 30 },
+    oculos: { nome: 'Óculos', ativo: true, grupo: 'closet', altura: 30 },
+    relogios: { nome: 'Relógios', ativo: true, grupo: 'closet', altura: 30 },
+    colares: { nome: 'Colares', ativo: true, grupo: 'closet', altura: 30 },
   };
 
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
@@ -939,7 +1159,12 @@
   }
 
   // objetos: [{nome, mesh, x, y}] (x,y = posição na mesa em mm)
-  function gerar3MF(objetos) {
+  // 13/12 (Matt: "manda com essa configuração"): o 3MF já sai com PREENCHIMENTO GYROID 10% em cada peça
+  // (ondas espaçadas: menos material, menos tempo e menos empenamento). Vai no formato do Bambu Studio
+  // (Metadata/model_settings.config) e no do PrusaSlicer/Orca (Slic3r_PE_model.config).
+  const PREENCH = { densidade: '10%', padrao: 'gyroid' };
+  function gerar3MF(objetos, opts) {
+    const pr = Object.assign({}, PREENCH, opts || {});
     const f = v => (Math.round(v * 1000) / 1000).toString();
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
     let res = '', build = '';
@@ -955,11 +1180,24 @@
       '<metadata name="Application">Legno Organizadores</metadata><resources>' + res + '</resources><build>' + build + '</build></model>';
     const ct = '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>';
     const rels = '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+    let bbs = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n', pe = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n';
+    objetos.forEach((o, k) => {
+      const id = k + 1, nm = esc(o.nome);
+      bbs += `  <object id="${id}">\n    <metadata key="name" value="${nm}"/>\n    <metadata key="extruder" value="1"/>\n` +
+        `    <metadata key="sparse_infill_density" value="${pr.densidade}"/>\n    <metadata key="sparse_infill_pattern" value="${pr.padrao}"/>\n` +
+        `    <part id="1" subtype="normal_part">\n      <metadata key="name" value="${nm}"/>\n      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n    </part>\n  </object>\n`;
+      pe += ` <object id="${id}" instances_count="1">\n  <metadata type="object" key="name" value="${nm}"/>\n` +
+        `  <metadata type="object" key="fill_density" value="${pr.densidade}"/>\n  <metadata type="object" key="fill_pattern" value="${pr.padrao}"/>\n` +
+        `  <volume firstid="0" lastid="${o.mesh.T.length - 1}">\n   <metadata type="volume" key="name" value="${nm}"/>\n  </volume>\n </object>\n`;
+    });
+    bbs += '</config>\n'; pe += '</config>\n';
     const enc = new TextEncoder();
     return zipStore([
       { name: '[Content_Types].xml', data: enc.encode(ct) },
       { name: '_rels/.rels', data: enc.encode(rels) },
       { name: '3D/3dmodel.model', data: enc.encode(model) },
+      { name: 'Metadata/model_settings.config', data: enc.encode(bbs) },
+      { name: 'Metadata/Slic3r_PE_model.config', data: enc.encode(pe) },
     ]);
   }
 
@@ -1089,6 +1327,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, PREENCH, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, CLO, MODELOS, layoutCloset, decoracao, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
