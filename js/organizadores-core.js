@@ -198,12 +198,42 @@
   // Rampa: baixa na frente, alta no fundo. Na frente fica espaço livre para os cabos.
   function layoutFacas(p) {
     const Wi = p.w - 2 * p.wall, Di = p.d - 2 * p.wall;
-    const n = Math.max(1, Math.round(p.nFacas || 6)), slot = Math.max(1.5, p.ranhura || 4);
+    const n = Math.max(1, Math.round(p.nFacas || 6)), slot = Math.max(1.5, p.ranhura || 3)   // 13/12: padrão 3 mm entre as paredes (Matt);
     const ripa = (Wi - n * slot) / (n + 1);
     const comp = Math.min(Math.max(20, p.compRanhura || Math.min(Di, 160)), Di);
     const hb = Math.min(p.h, Math.max(p.floor + 3, p.hFundo || p.h - 5));
     const hf = Math.min(hb, Math.max(p.floor + 2, p.hFrente || 15));
-    return { n, slot, ripa, comp, hb, hf, Wi, Di, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
+    // 13/12 (Matt: "reduzir o tempo subindo paredes no lugar do bloco todo pra dividir as facas"): cada ripa
+    // maciça virou 2 PAREDES finas (espessura da parede da caixa) nas bordas da ranhura; a do canto encosta na
+    // parede da caixa e fica só com 1. Ripa estreita demais (< 2 paredes + 1 mm) continua maciça.
+    const e = p.wall, paredes = [];
+    for (let i = 0; i <= n; i++) {
+      const xa = p.wall + i * (ripa + slot), xb = xa + ripa;
+      if (ripa < 2 * e + 1) { paredes.push([xa, xb]); continue; }
+      if (i > 0) paredes.push([xa, xa + e]);
+      if (i < n) paredes.push([xb - e, xb]);
+      if (i === 0 && n === 0) paredes.push([xa, xb]);
+    }
+    // PENTE (13/12, Matt: "no lugar das paredes de trás pra frente, uma parede de um lado pro outro, com várias
+    // fendas uma do lado da outra; a pessoa escolhe em qual vão põe a faca e cabe mais. 1 ou 2 paredes"):
+    // paredes ATRAVESSADAS (na largura), dentes de 4 mm e fendas de `slot` mm, base cheia de 3 mm embaixo.
+    const pente = p.modeloFacas === 'pente' ? (() => {
+      const dente = 4, ep = 5, k = Math.max(1, Math.min(3, Math.round(p.nPentes || 2)));
+      const nf = Math.max(1, Math.floor((Wi - dente) / (slot + dente))), sobra = (Wi - (nf * (slot + dente) + dente)) / 2;
+      const fr = k === 1 ? [0.4] : k === 2 ? [0.12, 0.88] : [0.12, 0.5, 0.88];
+      return { k, dente, ep, nf, x0: p.wall + sobra, fr, recuoTras: 20 };   // 13/12: pente de trás 2 cm mais pra frente (Matt)
+    })() : null;
+    return { n: pente ? pente.nf : n, slot, ripa, comp, hb, hf, Wi, Di, paredes, pente, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
+  }
+  function meshPente(L, y0, F) { // paredes atravessadas com fendas; y0 = início da rampa (frente)
+    const P = L.pente; let m = null; const add = q => { m = m ? juntar(m, q) : q; };
+    P.fr.forEach((f, j) => {
+      const ya = Math.min(y0 + L.comp - P.ep, Math.max(y0, y0 + L.comp * f - P.ep / 2 - (j > 0 && j === P.fr.length - 1 ? P.recuoTras : 0))), yb = ya + P.ep;
+      const h = L.hf + (L.hb - L.hf) * ((ya + yb) / 2 - y0) / L.comp;      // altura segue a rampa
+      add(caixaSolida(P.x0, P.x0 + P.nf * (L.slot + P.dente) + P.dente, ya, yb, F - 0.01, Math.min(h, F + 3)));   // base cheia (3 mm)
+      for (let i = 0; i <= P.nf; i++) { const xa = P.x0 + i * (L.slot + P.dente); add(caixaSolida(xa, xa + P.dente, ya, yb, F - 0.01, h)); }
+    });
+    return m;
   }
   // FACAS GRANDES EM 2 PARTES (08/12, Matt: "a faca tem 300 a 350 mm e a impressora faz no máximo 250...
   // uma caixa aberta em um lado e outra encaixando nessa"). Bloco de facas mais fundo que PECA_MAX sai em
@@ -318,10 +348,8 @@
     A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, ys, ys + t, 0, hx));
     const comp = Math.max(20, Math.min(L.comp, dA - 2 * t - U.folga - U.esp - 2));
     const y1 = d - t, y0 = y1 - comp, pts = [[0, L.hf - F], [comp, L.hb - F]];
-    if (L.ripa >= 1) for (let i = 0; i <= L.n; i++) {
-      const xa = t + i * (L.ripa + L.slot), xb = xa + L.ripa;
-      A = juntar(A, prisma(pts, xa, xb, F, (u, v, z) => [v, y0 + u, z]));
-    }
+    if (L.pente) A = juntar(A, meshPente({ ...L, comp }, y0, F));
+    else if (L.ripa >= 1) L.paredes.forEach(([xa, xb]) => { A = juntar(A, prisma(pts, xa, xb, F - 0.01, (u, v, z) => [v, y0 + u, z])); });
     // FRENTE (cabos): fundo, laterais, parede da frente, parede de trás baixa
     let B = caixaU(w, 0, ys, t, r, F, H, 'frente');
     B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, ys - t, ys, 0, hx));
@@ -334,7 +362,7 @@
     } else grampos = [grampoC(t + U.folga, w - t - U.folga, ys, t, hx)];
     let m = juntar(A, B); grampos.forEach(g => { m = juntar(m, g); });
     let gm = null; grampos.forEach((g, k) => { const q = deCostas(g); const qq = { V: q.V.map(([x, y, z]) => [x, y + k * 14, z]), T: q.T }; gm = gm ? juntar(gm, qq) : qq; });
-    m.partes = [{ nome: 'Trás (lâminas)', mesh: A }, { nome: 'Frente (cabos)', mesh: B }, { nome: (grampos.length > 1 ? grampos.length + ' grampos C' : 'Grampo C'), mesh: gm, semOrelhas: true }];
+    m.partes = [{ nome: 'Trás (lâminas)', mesh: A }, { nome: 'Frente (cabos)', mesh: B }, { nome: (grampos.length > 1 ? grampos.length + ' grampos C' : 'Grampo C'), mesh: gm }];   // 13/12: grampo empenou sem base -> leva orelhas
     m.dividida = { ys, dA, dB: ys, comp, hx, grampos: grampos.length };
     return m;
   }
@@ -342,22 +370,11 @@
     const L = layoutFacas(p);
     if (p.d > PECA_MAX) return meshFacasUniao(p, L);
     let m = meshAberto(p);
-    if (L.ripa < 1) return m;
+    if (!L.pente && L.ripa < 1) return m;
     const y1 = p.d - p.wall, y0 = y1 - L.comp;            // ripas encostadas na parede do fundo
     const pts = [[0, L.hf - p.floor], [L.comp, L.hb - p.floor]];
-    let ef = 0;
-    for (let i = 0; i <= L.n; i++) {
-      const xa = p.wall + i * (L.ripa + L.slot), xb = xa + L.ripa;
-      const f = prisma(pts, xa, xb, p.floor, (u, v, z) => [v, y0 + u, z]);
-      m = juntar(m, f);
-      // ripa grossa: o fatiador faz parede + preenchimento, não macico
-      const hm = ((L.hf + L.hb) / 2 - p.floor), macico = L.ripa * L.comp * hm;
-      if (L.ripa > 2.5) {
-        const casca = 2 * 0.84 * L.comp * hm + 2 * 0.84 * L.ripa * hm + 2 * 0.8 * L.ripa * L.comp;
-        ef += macico - Math.min(macico, casca + 0.15 * Math.max(0, macico - casca));
-      }
-    }
-    m.ajusteVol = -ef;
+    if (L.pente) { m = juntar(m, meshPente(L, y0, p.floor)); return m; }
+    L.paredes.forEach(([xa, xb]) => { m = juntar(m, prisma(pts, xa, xb, p.floor - 0.01, (u, v, z) => [v, y0 + u, z])); });   // paredes finas (13/12)
     return m;
   }
 
@@ -1037,7 +1054,9 @@
   }
   // ---------- decoração no 3D (só visual): óculos, relógios, anéis, brincos, colares ----------
   function decoracao(TH, p) {
-    TH = TH || root.THREE; if (!TH || !MODELOS[p.tipo]) return null;
+    TH = TH || root.THREE; if (!TH) return null;
+    if (p.deco && (p.tipo === 'divisoria' || p.tipo === 'aberto')) return decoPronto(TH, p);   // modelos prontos (13/12)
+    if (!MODELOS[p.tipo]) return null;
     const L = layoutCloset(p), g = new TH.Group(), F = L.F;
     const M = (c, o) => new TH.MeshLambertMaterial(Object.assign({ color: c }, o || {}));
     const ouro = M(0xd4af37), prata = M(0xc9ccd1), preto = M(0x222222), vidro = M(0x9fc4dd, { transparent: true, opacity: 0.45 }), couro = M(0x6b4226, { side: TH.DoubleSide }), perola = M(0xf4efe6), pedra = M(0x2f6fd0);
@@ -1103,7 +1122,8 @@
   // cases, com textura tipo listas, que encaixe perfeito, como uma borda, bem delicado") ----------
   // Um tapete por nicho: base 0,8 + listras em relevo (1 mm a cada 2,4) de ponta a ponta (sem borda desde 13/12),
   // tudo com 1,6 mm de altura. 0,2 mm de folga em cada lado (TPU estica e encaixa justo). Imprime deitado.
-  const TAP = { h: 1.6, base: 0.8, borda: 1.2, folga: 0.2, rib: 1.0, passo: 2.4,
+  const TAP = { h: 4, base: 2.4,   // 13/12 (Matt: "tapete de 4 mm total, se precisar lavar não ter problema")
+    borda: 1.2, folga: 0.2, rib: 1.0, passo: 2.4,
     // 4 cores de TPU (13/12, Matt: "preto, rosa cinzento, azul escuro, bege escuro")
     cores: { preto: { nome: 'Preto', hex: 0x1f1f22 }, rosa: { nome: 'Rosa cinzento', hex: 0xb89597 }, azul: { nome: 'Azul escuro', hex: 0x1f2d4d }, bege: { nome: 'Bege escuro', hex: 0x9c8466 } } };
   function celulasTapete(p) {
@@ -1146,6 +1166,78 @@
     return { montado, print, n: cel.length };
   }
 
+  // ================= MODELOS PRONTOS (13/12, Matt: "dá pra colocar tudo isso dentro do que já temos, mas é bom
+  // ter o decorativo e tamanho padrão pra evitar dúvidas; a maioria em caixa com divisores retos internos e
+  // tapete por baixo" / "deixa sempre o tapete incluído"). Cada pronto = bloco 'divisoria' com divisórias na
+  // altura toda, tapete TPU ligado e `deco` (objetos no 3D). Medidas = tamanho padrão (impresso ~0,6 menor).
+  const PRONTOS = [
+    { id: 'talheres', aba: 'cozinha', nome: 'Talheres', w: 240, d: 240, h: 50, c: 4, r: 1 },
+    { id: 'talheres3', aba: 'cozinha', nome: 'Talheres compacto', w: 160, d: 240, h: 50, c: 3, r: 1, deco: 'talheres' },
+    { id: 'tampas', aba: 'cozinha', nome: 'Tampas de panela', w: 200, d: 240, h: 70, c: 6, r: 1 },
+    { id: 'potes', aba: 'cozinha', nome: 'Potes com tampa', w: 240, d: 240, h: 80, c: 3, r: 1 },
+    { id: 'sacos', aba: 'cozinha', nome: 'Sacos e filmes', w: 240, d: 200, h: 60, c: 3, r: 1 },
+    { id: 'utensilios', aba: 'cozinha', nome: 'Utensílios', w: 160, d: 240, h: 50, c: 2, r: 1 },
+    { id: 'meias', aba: 'closet', nome: 'Meias', w: 240, d: 240, h: 50, c: 4, r: 4 },
+    { id: 'cuecas', aba: 'closet', nome: 'Cuecas e calcinhas', w: 240, d: 240, h: 60, c: 3, r: 3 },
+    { id: 'gravatas', aba: 'closet', nome: 'Gravatas e cintos', w: 240, d: 240, h: 60, c: 3, r: 3 },
+    { id: 'lencos', aba: 'closet', nome: 'Lenços e echarpes', w: 240, d: 240, h: 60, c: 3, r: 1 },
+    { id: 'maquiagem', aba: 'closet', nome: 'Maquiagem', w: 200, d: 160, h: 40, c: 4, r: 2 },
+    { id: 'canetas', aba: 'office', nome: 'Canetas e lápis', w: 200, d: 160, h: 30, c: 1, r: 5 },
+    { id: 'clipes', aba: 'office', nome: 'Clipes e grampos', w: 160, d: 100, h: 30, c: 4, r: 2 },
+    { id: 'cartoes', aba: 'office', nome: 'Cartões de visita', w: 200, d: 100, h: 40, c: 2, r: 1 },
+    { id: 'cabos', aba: 'office', nome: 'Cabos e carregadores', w: 240, d: 160, h: 50, c: 3, r: 2 },
+    { id: 'pendrives', aba: 'office', nome: 'Pen drives e SD', w: 160, d: 100, h: 30, c: 5, r: 3 },
+  ];
+  function blocoPronto(id) { // campos do bloco pra um pronto (sem posição)
+    const P = PRONTOS.find(q => q.id === id); if (!P) return null;
+    return { tipo: 'divisoria', divCols: P.c, divRows: P.r, divAltura: 100, tapete: true, deco: P.deco || P.id, w: P.w, d: P.d, h: P.h };
+  }
+  function decoPronto(TH, p) {
+    const { cel } = celulasTapete(p); if (!cel.length) return null;
+    const g = new TH.Group(), z0 = p.floor + (p.tapete ? TAP.h : 0), H = p.h;
+    const M = (c, o) => new TH.MeshLambertMaterial(Object.assign({ color: c }, o || {}));
+    const inox = M(0xc4c8cc), aco = M(0x9aa0a6), preto = M(0x2a2a2a), branco = M(0xf2f0ea), vidro = M(0xcfe3ee, { transparent: true, opacity: 0.45 }), papelao = M(0xc9a46a);
+    const cores = [0x2f4a7a, 0x8a2f3b, 0x4f6b3a, 0x6d6d70, 0xb8892d, 0x5a3e6e, 0x1f6f78, 0xa45a2a];
+    const caixa = (w, d, h, x, y, z, mat) => { const o = new TH.Mesh(new TH.BoxGeometry(w, d, h), mat); o.position.set(x, y, z + h / 2); g.add(o); return o; };
+    const cil = (r, l, eixo, x, y, z, mat, seg) => { const o = new TH.Mesh(new TH.CylinderGeometry(r, r, l, seg || 24), mat); if (eixo === 'x') o.rotation.z = Math.PI / 2; if (eixo === 'z') o.rotation.x = Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; };
+    const bola = (rx, ry, rz, x, y, z, mat) => { const o = new TH.Mesh(new TH.SphereGeometry(1, 20, 12), mat); o.scale.set(rx, ry, rz); o.position.set(x, y, z); g.add(o); return o; };
+    const talher = (tipo, cx, cy, len, z) => {
+      const cabo = len * 0.6, y0 = cy - len / 2;
+      caixa(tipo === 'faca' ? 8 : 6, cabo, 2.5, cx, y0 + cabo / 2, z, tipo === 'faca' ? preto : inox);
+      const yh = y0 + cabo, hl = len - cabo;
+      if (tipo === 'garfo') { caixa(20, hl * 0.35, 2, cx, yh + hl * 0.175, z, inox); for (let k = 0; k < 4; k++) caixa(3, hl * 0.65, 2, cx - 7.5 + k * 5, yh + hl * 0.35 + hl * 0.325, z, inox); }
+      else if (tipo === 'faca') caixa(15, hl, 1.5, cx, yh + hl / 2, z, inox);
+      else bola(tipo === 'colherzinha' ? 9 : 12, hl / 2, 4, cx, yh + hl / 2, z + 3, inox);
+    };
+    const tipos4 = ['garfo', 'faca', 'colher', 'colherzinha'];
+    cel.forEach(([a, b, c, d], i) => {
+      const cw = b - a, cd = d - c, cx = (a + b) / 2, cy = (c + d) / 2, m = Math.min(cw, cd), cor = M(cores[i % cores.length]);
+      switch (p.deco) {
+        case 'talheres': { const t = tipos4[i % 4], len = Math.min(cd - 12, t === 'colherzinha' ? 140 : 200); [-1, 1].forEach(s => talher(t, cx + s * Math.min(9, cw / 4), cy, len, z0 + (s > 0 ? 3 : 0))); break; }
+        case 'tampas': { const r = Math.min((cd - 8) / 2, 110, H * 1.4); cil(r, 3, 'x', cx, cy, z0 + r, i % 2 ? vidro : aco, 48); bola(5, 5, 5, cx + 4, cy, z0 + r, preto); break; }
+        case 'potes': {
+          if (i === cel.length - 1) { for (let k = 0; k < 3; k++) caixa(Math.min(cw - 8, 8), cd - 16, Math.min(H - 6, 70), cx - 10 + k * 10, cy, z0, M([0x2f6fd0, 0x2a9d6f, 0xd0532f][k])); }
+          else for (let k = 0; k < 2; k++) caixa(cw - 10, cd - 12, 30, cx, cy, z0 + k * 31, vidro);
+          break;
+        }
+        case 'sacos': caixa(cw - 8, cd - 10, Math.min(H + 10, 55), cx, cy, z0, i % 2 ? papelao : M(0x3a7d44)); break;
+        case 'utensilios': { const len = Math.min(cd - 12, 220); caixa(8, len * 0.65, 3, cx, cy - len * 0.175, z0, preto); if (i % 2) bola(cw * 0.25, len * 0.16, 8, cx, cy + len * 0.33, z0 + 6, aco); else caixa(cw * 0.45, len * 0.3, 2, cx, cy + len * 0.33, z0, aco); break; }
+        case 'meias': { const r = m * 0.28; [-1, 1].forEach(s => cil(r, cw * 0.7, 'x', cx, cy + s * cd * 0.2, z0 + r, M(cores[(i + (s > 0 ? 3 : 0)) % cores.length]))); break; }
+        case 'cuecas': caixa(cw - 12, cd - 12, 20, cx, cy, z0, cor); caixa(cw - 16, cd - 16, 3, cx, cy, z0 + 20, M(cores[(i + 2) % cores.length])); break;
+        case 'gravatas': { const r = m / 2 - 6; cil(r, Math.min(H - 8, 45), 'z', cx, cy, z0 + Math.min(H - 8, 45) / 2, cor, 32); const t = new TH.Mesh(new TH.TorusGeometry(r * 0.55, 1.2, 8, 32), M(0x111111)); t.position.set(cx, cy, z0 + Math.min(H - 8, 45) + 0.2); g.add(t); break; }
+        case 'lencos': [-1, 1].forEach(s => cil(Math.min(14, cw / 4 - 2), cd - 12, 'y', cx + s * cw / 4, cy, z0 + Math.min(14, cw / 4 - 2), M(cores[(i * 2 + (s > 0 ? 1 : 0)) % cores.length]))); break;
+        case 'maquiagem': if (i % 2) { [-1, 1].forEach(s => { cil(6, 40, 'z', cx + s * 10, cy, z0 + 20, preto); cil(5, 10, 'z', cx + s * 10, cy, z0 + 45, M(s > 0 ? 0xb3263a : 0xd06a7a)); }); } else { cil(m / 2 - 5, 8, 'z', cx, cy, z0 + 4, preto); cil(m / 2 - 9, 1, 'z', cx, cy, z0 + 8.5, M(0xd9a88a)); } break;
+        case 'canetas': [-1, 1].forEach((s, k) => { const L = Math.min(cw - 14, 145); cil(4.5, L, 'x', cx, cy + s * Math.min(7, cd / 4), z0 + 4.5, M(cores[(i * 2 + k) % cores.length])); cil(4.8, 30, 'x', cx + L / 2 - 15, cy + s * Math.min(7, cd / 4), z0 + 4.5, preto); }); break;
+        case 'clipes': for (let k = 0; k < 3; k++) { const t = new TH.Mesh(new TH.TorusGeometry(5, 0.7, 6, 18), inox); t.scale.y = 1.8; t.position.set(cx - 8 + k * 8, cy + (k - 1) * 4, z0 + 0.8); t.rotation.z = k * 0.6; g.add(t); } break;
+        case 'cartoes': caixa(Math.min(cw - 8, 90), cd - 20, Math.min(52, H + 15), cx, cy, z0, branco); caixa(Math.min(cw - 8, 90) + 0.2, 1, Math.min(52, H + 15), cx, cy - (cd - 20) / 2, z0, M(0x2f4a7a)); break;
+        case 'cabos': { const t = new TH.Mesh(new TH.TorusGeometry(m / 2 - 10, 2.5, 8, 40), preto); t.position.set(cx, cy, z0 + 2.5); g.add(t); caixa(22, 22, 25, cx, cy, z0, branco); break; }
+        case 'pendrives': caixa(Math.min(12, cw - 8), Math.min(30, cd - 8), 6, cx, cy, z0, cor); break;
+      }
+    });
+    g.traverse(o => { o.raycast = () => {}; });
+    return g;
+  }
+
   const TIPOS = {
     // grupo: aba onde aparece ('ambos' = Cozinha e Closet) — 13/12, Matt: "uma aba cozinhas e closet"
     aberto: { nome: 'Aberto', mesh: meshAberto, ativo: true, grupo: 'ambos' },
@@ -1166,7 +1258,7 @@
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, tapete: !!b.tapete, corTapete: b.corTapete, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, modeloFacas: b.modeloFacas, nPentes: b.nPentes, tapete: !!b.tapete, corTapete: b.corTapete, deco: b.deco, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
@@ -1383,6 +1475,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, PREENCH, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, CLO, MODELOS, layoutCloset, decoracao, TAP, celulasTapete, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, PREENCH, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, CLO, MODELOS, layoutCloset, decoracao, TAP, celulasTapete, PRONTOS, blocoPronto, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

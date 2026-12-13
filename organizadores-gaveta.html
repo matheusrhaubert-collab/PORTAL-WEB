@@ -111,6 +111,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
     <div class="card">
       <h2>Organizadores</h2>
       <div class="tipos" id="tipos"></div>
+      <div id="prontos"></div>
       <p class="hint"><b>Arraste</b> um tipo para dentro da gaveta (na vista 3D ou na planta): ele ocupa o espaço livre onde você soltar, até 250 × 250 mm. Soltar em cima de um bloco troca o tipo dele. Depois ajuste com as setas.</p>
     </div>
 
@@ -143,7 +144,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612131553"></script>
+<script src="js/organizadores-core.js?v=202612131831"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -288,10 +289,10 @@ function espacoLivre(px, py) {
 }
 function soltarTipo(k, px, py) {
   const i = blocos.findIndex(o => px > o.x && px < o.x + o.w && py > o.y && py < o.y + o.d);
-  if (i >= 0) { blocos[i].tipo = k; sel = i; say(`Bloco ${i + 1} virou ${C.TIPOS[k].nome}.`); corrigeTemp(i); render(); return; }
+  if (i >= 0) { blocos[i].tipo = k; delete blocos[i].deco; delete blocos[i].pronto; sel = i; say(`Bloco ${i + 1} virou ${C.TIPOS[k].nome}.`); corrigeTemp(i); render(); return; }
   const e = espacoLivre(px, py);
   if (!e) { say('Não há espaço livre (mín. 30 mm) nesse ponto da gaveta.'); return; }
-  blocos.push({ tipo: k, diam: 30, h: C.TIPOS[k].altura ? Math.min(C.TIPOS[k].altura, G().H) : hPadrao(), ...e }); sel = blocos.length - 1;
+  blocos.push({ tipo: k, diam: 30, tapete: true, h: C.TIPOS[k].altura ? Math.min(C.TIPOS[k].altura, G().H) : hPadrao(), ...e }); sel = blocos.length - 1;   // tapete já vem ligado (13/12, Matt: "já adicionado, mas podendo retirar")
   say(`${C.TIPOS[k].nome} de ${fmt(e.w)} × ${fmt(e.d)} mm colocado. Ajuste com as setas.`); corrigeTemp(sel); render();
 }
 const borda = (b, lado) => ({ r: b.x + b.w, l: b.x, b: b.y + b.d, t: b.y, h: b.h })[lado];
@@ -312,9 +313,12 @@ let abaTipos = 'cozinha'; try { abaTipos = localStorage.getItem('legno_org_aba')
   ab.onclick = e => { const bt = e.target.closest('[data-aba]'); if (!bt) return; abaTipos = bt.dataset.aba; try { localStorage.setItem('legno_org_aba', abaTipos); } catch (er) {} drawTipos(); };
 })();
 function drawTipos() {
-  $('abasTipos').innerHTML = [['cozinha', 'Cozinha'], ['closet', 'Closet']].map(([k, n]) => `<button data-aba="${k}" class="${k === abaTipos ? 'on' : ''}">${n}</button>`).join('');
+  $('abasTipos').innerHTML = [['cozinha', 'Cozinha'], ['closet', 'Closet'], ['office', 'Office']].map(([k, n]) => `<button data-aba="${k}" class="${k === abaTipos ? 'on' : ''}">${n}</button>`).join('');
   $('tipos').innerHTML = Object.entries(C.TIPOS).filter(([k, t]) => !t.grupo || t.grupo === 'ambos' || t.grupo === abaTipos).map(([k, t]) =>
     `<button class="tipo ${k === tipo ? 'on' : ''}" data-k="${k}" ${t.ativo ? '' : 'disabled'}>${ICON_T[k] || ICON}${t.nome}${t.ativo ? '' : '<small>em breve</small>'}</button>`).join('');
+  // MODELOS PRONTOS da aba (13/12): tamanho padrão + divisórias + tapete + decoração
+  const pr = (C.PRONTOS || []).filter(q => q.aba === abaTipos);
+  $('prontos').innerHTML = pr.length ? `<h2 style="margin:14px 0 6px">Prontos <small style="font-weight:400;color:var(--mut)">tamanho padrão, com tapete</small></h2><div class="presets">${pr.map(q => `<button data-pronto="${q.id}" title="${q.w} × ${q.d} × ${q.h} mm · ${q.c * q.r} ${q.c * q.r > 1 ? 'vãos' : 'vão'}">${q.nome}</button>`).join('')}</div>` : '';
 }
 // arrastar um tipo do catálogo para a gaveta (mouse e toque)
 let arr = null;
@@ -354,8 +358,25 @@ $('tipos').onclick = e => {
   if (ignorarClique) return;
   const bt = e.target.closest('button[data-k]'); if (!bt || bt.disabled) return;
   tipo = bt.dataset.k; drawTipos();
-  const b = blocos[sel]; if (b) { b.tipo = tipo; say(`Bloco ${sel + 1} virou ${C.TIPOS[tipo].nome}.`); corrigeTemp(sel); }
+  const b = blocos[sel]; if (b) { b.tipo = tipo; delete b.deco; delete b.pronto; say(`Bloco ${sel + 1} virou ${C.TIPOS[tipo].nome}.`); corrigeTemp(sel); }
   render();
+};
+// clique num pronto: com bloco selecionado, ele vira o pronto (e estica até o tamanho padrão, parando nos vizinhos);
+// sem seleção, entra no primeiro espaço livre da gaveta
+$('prontos').onclick = e => {
+  const bt = e.target.closest('[data-pronto]'); if (!bt) return;
+  const P = C.PRONTOS.find(q => q.id === bt.dataset.pronto), nb = C.blocoPronto(P.id);
+  const campos = ['divCols', 'divRows', 'divAltura', 'tapete', 'deco'];
+  if (sel >= 0 && blocos[sel]) {
+    const b = blocos[sel]; b.tipo = 'divisoria'; b.pronto = P.id; campos.forEach(k => b[k] = nb[k]);
+    esticar(sel, 'r', b.x + nb.w); esticar(sel, 'b', b.y + nb.d); esticar(sel, 'h', nb.h);
+    say(`Bloco ${sel + 1} virou ${P.nome} (${fmt(blocos[sel].w)} × ${fmt(blocos[sel].d)} mm).`); render(); return;
+  }
+  const { W, D } = G(); let achou = null;
+  for (let y = 5; y < D && !achou; y += 10) for (let x = 5; x < W && !achou; x += 10) { const es = espacoLivre(x, y); if (es && es.w >= 60 && es.d >= 60) achou = es; }
+  if (!achou) { say('Não há espaço livre na gaveta pra esse pronto. Apague ou diminua um bloco.'); return; }
+  blocos.push({ ...nb, pronto: P.id, x: achou.x, y: achou.y, w: Math.min(nb.w, achou.w), d: Math.min(nb.d, achou.d), h: Math.min(nb.h, G().H) });
+  sel = blocos.length - 1; say(`${P.nome} colocado (${fmt(blocos[sel].w)} × ${fmt(blocos[sel].d)} mm), com tapete.`); render();
 };
 drawTipos();
 $('cfgBox').innerHTML = Object.keys(CFG_LBL).map(k => k === 'parede' ? `<label>${CFG_LBL[k]}<input type="number" value="${PAREDE_FIXA}" disabled title="Padrão fixo: 1,6 mm (4 linhas)"></label>` : `<label>${CFG_LBL[k]}<input data-c="${k}" type="number" step="any" value="${cfg[k]}"></label>`).join('');
@@ -366,7 +387,7 @@ function drawSel() {
   const b = blocos[sel];
   if (!b) { $('selbox').innerHTML = '<h2>Bloco selecionado</h2><p class="vazio">Nenhum. Toque num bloco na planta ou no 3D.</p>'; return; }
   const f = (k, l, v) => `<label>${l}<input data-s="${k}" type="number" step="1" value="${fmt(v)}"></label>`;
-  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}${C.celulasTapete && C.celulasTapete(C.blocoParams(b, cfg)).cel.length ? `<button id="bTap" class="${b.tapete ? 'pri' : ''}" title="Tapetinho de TPU (filamento emborrachado) no fundo de cada nicho">Tapete TPU</button>` : ''}</div></div>
+  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${b.pronto && b.tipo === 'divisoria' && C.PRONTOS.find(q => q.id === b.pronto) ? C.PRONTOS.find(q => q.id === b.pronto).nome : C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}${C.celulasTapete && C.celulasTapete(C.blocoParams(b, cfg)).cel.length ? `<button id="bTap" class="${b.tapete ? 'pri' : ''}" title="Tapetinho de TPU (filamento emborrachado) no fundo de cada nicho">Tapete TPU</button>` : ''}</div></div>
     <div class="row">${f('w', 'Largura', b.w)}${f('d', 'Profundidade', b.d)}${f('h', 'Altura', b.h)}</div>
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
     <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}${painelVinho(b)}${painelCloset(b)}${b.tapete && C.TAP ? `<h2 style="margin-top:14px">Cor do tapete (TPU)</h2><div class="presets">${Object.entries(C.TAP.cores).map(([k, c]) => `<button data-cortap="${k}" class="${k === (b.corTapete || 'preto') ? 'pri' : ''}"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;background:#${c.hex.toString(16).padStart(6, '0')}"></span>${c.nome}</button>`).join('')}</div>` : ''}`;
@@ -469,7 +490,7 @@ function painelFacas(b) {
     <div class="row">${f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da ranhura (mm)', L.slot)}</div>
     <div class="row" style="margin-top:8px">${f('compRanhura', 'Comprimento da rampa (mm)', L.comp)}${f('hFrente', 'Altura na frente (mm)', L.hf)}${f('hFundo', 'Altura no fundo (mm)', L.hb)}</div>
     ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede baixa de ${fmt(Math.min(p.h, Math.max(p.floor + C.UNIAO.perna + 2, L.hf)))} mm (é o apoio do cabo da faca). As duas paredes baixas encostam e um grampo em C, inteiro na largura, abraça as duas por cima. O 3MF já vem com as caixas e o grampo (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
-    <p class="hint">${L.n} ranhuras de ${fmt(L.slot)} mm e ${L.n + 1} ripas de ${fmt(L.ripa)} mm. A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
+    <p class="hint">${L.n} ranhuras de ${fmt(L.slot)} mm, cada uma entre 2 paredes finas de ${fmt(p.wall)} mm (no lugar das ripas maciças: imprime bem mais rápido). A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
 }
 function painelInternos(b) {
   if (b.tipo !== 'aberto' || !b.internos) return '';
@@ -505,7 +526,7 @@ $('selbox').addEventListener('click', e => {
   if (e.target.id === 'bInt') { b.internos = !b.internos; if (b.internos && (b.divCols || 1) * (b.divRows || 1) === 1) { b.divCols = 2; b.divRows = 1; } render(); }
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
   const bct = e.target.closest('[data-cortap]'); if (bct) { b.corTapete = bct.dataset.cortap; render(); return; }
-  if (e.target.id === 'bTap') { b.tapete = !b.tapete; say(b.tapete ? 'Tapete de TPU ligado: sai num 3MF separado. Todo listrado, 1,6 mm de altura, 0,2 mm de folga em cada lado. Escolha a cor embaixo.' : 'Tapete de TPU desligado.'); render(); }
+  if (e.target.id === 'bTap') { b.tapete = !b.tapete; say(b.tapete ? 'Tapete de TPU ligado: sai num 3MF separado. Todo listrado, 4 mm de altura (aguenta lavar), 0,2 mm de folga em cada lado. Escolha a cor embaixo.' : 'Tapete de TPU desligado.'); render(); }
   const bm = e.target.closest('[data-modelo]');
   if (bm) { b.modelo = bm.dataset.modelo; ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares'].forEach(k => delete b[k]); render(); return; }
   const bg = e.target.closest('[data-garrafa]');
@@ -593,10 +614,7 @@ function drawPlan() {
     if (b.tipo !== 'facas') return;
     const p = C.blocoParams(b, cfg), L = C.layoutFacas(p), o = cfg.folga / 2;
     if (L.ripa < 1) return;
-    for (let i = 0; i <= L.n; i++) {
-      const x = b.x + o + p.wall + i * (L.ripa + L.slot);
-      s += `<rect x="${x}" y="${b.y + o + p.wall}" width="${L.ripa}" height="${L.comp}" fill="#6b717a" pointer-events="none"/>`;
-    }
+    L.paredes.forEach(([xa, xb]) => { s += `<rect x="${b.x + o + xa}" y="${b.y + o + p.wall}" width="${xb - xa}" height="${L.comp}" fill="#6b717a" pointer-events="none"/>`; });
   });
   const b = blocos[sel];
   if (b) {
