@@ -108,7 +108,16 @@
     m2.T = m2.T.map(t => [t[0], t[2], t[1]]); // mapa sem espelho: inverte a ordem para a normal sair pra fora
     return m2;
   }
-  function meshOrganizador(p) {
+  function meshOrganizador(p) {   // + tapete de TPU como peça separada (13/12)
+    const m = meshOrganizador0(p);
+    if (!p.tapete) return m;
+    const tp = meshTapete(p); if (!tp) return m;
+    m.partes = (m.partes || [{ nome: 'Caixa', mesh: { V: m.V, T: m.T } }]).concat([{ nome: (tp.n > 1 ? tp.n + ' tapetes TPU ' : 'Tapete TPU ') + (TAP.cores[p.corTapete] || TAP.cores.preto).nome.toLowerCase(), mesh: tp.print, semOrelhas: true, tpu: true, cor: p.corTapete || 'preto' }]);
+    m.corTapete = (TAP.cores[p.corTapete] || TAP.cores.preto).hex;
+    m.tapete = tp.montado;
+    return m;
+  }
+  function meshOrganizador0(p) {
     if (p.tipo === 'cilindros') return meshCilindros(p);
     if (p.tipo === 'facas') return meshFacas(p);
     if (p.tipo === 'inclinado') return meshInclinado(p);
@@ -1090,6 +1099,53 @@
     return g;
   }
 
+  // ---------- TAPETE DE TPU (13/12, Matt: "filamento emborrachado... um tapetinho pra colocar dentro dos
+  // cases, com textura tipo listas, que encaixe perfeito, como uma borda, bem delicado") ----------
+  // Um tapete por nicho: base 0,8 + listras em relevo (1 mm a cada 2,4) de ponta a ponta (sem borda desde 13/12),
+  // tudo com 1,6 mm de altura. 0,2 mm de folga em cada lado (TPU estica e encaixa justo). Imprime deitado.
+  const TAP = { h: 1.6, base: 0.8, borda: 1.2, folga: 0.2, rib: 1.0, passo: 2.4,
+    // 4 cores de TPU (13/12, Matt: "preto, rosa cinzento, azul escuro, bege escuro")
+    cores: { preto: { nome: 'Preto', hex: 0x1f1f22 }, rosa: { nome: 'Rosa cinzento', hex: 0xb89597 }, azul: { nome: 'Azul escuro', hex: 0x1f2d4d }, bege: { nome: 'Bege escuro', hex: 0x9c8466 } } };
+  function celulasTapete(p) {
+    const t = p.wall, ri = Math.max(0.6, Math.max(p.radius || 0, t + 0.5) - t), cel = [];
+    const g = (x0, x1, y0, y1, nc, nr, tt) => { for (let j = 0; j < nr; j++) for (let i = 0; i < nc; i++) cel.push([x0 + (x1 - x0) * i / nc + (i ? tt / 2 : 0), x0 + (x1 - x0) * (i + 1) / nc - (i < nc - 1 ? tt / 2 : 0), y0 + (y1 - y0) * j / nr + (j ? tt / 2 : 0), y0 + (y1 - y0) * (j + 1) / nr - (j < nr - 1 ? tt / 2 : 0)]); };
+    const tipo = p.tipo || 'aberto';
+    if (tipo === 'divisoria' || (tipo === 'aberto' && p.internos && ((p.divCols || 1) > 1 || (p.divRows || 1) > 1))) {
+      const L = layoutDiv(p);
+      for (let j = 0; j < L.nl; j++) for (let i = 0; i < L.nc; i++) { const x = t + i * (L.cw + L.t), y = t + j * (L.cd + L.t); cel.push([x, x + L.cw, y, y + L.cd]); }
+    } else if (tipo === 'aberto') {
+      if (p.textura !== 'chapa' && p.textura !== 'sem' && p.w <= PECA_MAX && p.d <= PECA_MAX) cel.push([t, p.w - t, t, p.d - t]);
+    } else if (MODELOS[tipo]) {
+      const L = layoutCloset(p);
+      if (tipo === 'joias' && L.nichos) g(L.nichos.xa, L.nichos.xb, L.y0, L.y1, L.nichos.nc, L.nichos.nr, t);
+      if (tipo === 'oculos' && L.modelo === 'baias') g(L.x0, L.x1, L.y0, L.y1, L.nc, L.nr, t);
+      if (tipo === 'relogios') g(L.x0, L.x1, L.y0, L.y1, L.nc, L.nr, t);
+      if (tipo === 'colares') { if (L.lanes) g(L.x0, L.x1, L.y0, L.pinos ? L.yPino - 5 : L.y1, L.n, 1, t); else g(L.x0, L.x1, L.y0, L.yPino - 5, 1, 1, t); }
+    }
+    return { cel: cel.filter(c => c[1] - c[0] >= 10 && c[3] - c[2] >= 10), ri };
+  }
+  function tapeteRet(w, d, r) { // 13/12 (Matt: "quero só listrado"): sem borda — base fina + listras de ponta a ponta
+    const T = TAP; r = Math.max(0.6, r);
+    let m = placaZ(roundedRect(w, d, r, 6, 0), 0, T.base);
+    const n = Math.max(1, Math.floor((w - 1.2 + (T.passo - T.rib)) / T.passo)), x0 = (w - (n * T.passo - (T.passo - T.rib))) / 2;
+    for (let i = 0; i < n; i++) {
+      const xa = x0 + i * T.passo, e = Math.min(xa, w - xa - T.rib), ins = e < r ? r - Math.sqrt(Math.max(0, r * r - (r - e) ** 2)) + 0.1 : 0;
+      m = juntar(m, caixaSolida(xa, xa + T.rib, ins, d - ins, T.base - 0.01, T.h));
+    }
+    return m;
+  }
+  function meshTapete(p) {
+    const { cel, ri } = celulasTapete(p); if (!cel.length) return null;
+    const f = TAP.folga; let montado = null, print = null, x = 0, y = 0, lin = 0;
+    cel.forEach(([a, b, c, d]) => {
+      const w = b - a - 2 * f, dd = d - c - 2 * f, tp = tapeteRet(w, dd, ri);
+      const mt = { V: tp.V.map(v => [v[0] + a + f, v[1] + c + f, v[2] + p.floor]), T: tp.T }; montado = montado ? juntar(montado, mt) : mt;
+      if (x + w > 236) { x = 0; y += lin + 4; lin = 0; }
+      const pr = { V: tp.V.map(v => [v[0] + x, v[1] + y, v[2]]), T: tp.T }; print = print ? juntar(print, pr) : pr; x += w + 4; lin = Math.max(lin, dd);
+    });
+    return { montado, print, n: cel.length };
+  }
+
   const TIPOS = {
     // grupo: aba onde aparece ('ambos' = Cozinha e Closet) — 13/12, Matt: "uma aba cozinhas e closet"
     aberto: { nome: 'Aberto', mesh: meshAberto, ativo: true, grupo: 'ambos' },
@@ -1110,7 +1166,7 @@
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, tapete: !!b.tapete, corTapete: b.corTapete, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
@@ -1327,6 +1383,6 @@
     return g;
   }
 
-  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, PREENCH, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, CLO, MODELOS, layoutCloset, decoracao, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
+  const api = { meshAberto, FILAMENTO, texturaMarble, materialFilamento, arestas, potesTemperos, geometriaComUV, meshOrganizador, TEXTURAS, layoutCil, CIL, layoutFacas, layoutIncl, layoutCha, medidaChapa, CHAPA, layoutDiv, layoutTemp, meshVolume, gerar3MF, PREENCH, comOrelhas, PECA_MAX, GARRAFAS, TVI, UNIAO, CLO, MODELOS, layoutCloset, decoracao, TAP, celulasTapete, layoutVinho, garrafasVinho, orcarBloco, blocoParams, autoPreencher, TIPOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.OrgCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

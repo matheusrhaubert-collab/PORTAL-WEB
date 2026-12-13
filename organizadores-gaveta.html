@@ -143,17 +143,19 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612131431"></script>
+<script src="js/organizadores-core.js?v=202612131550"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const C = window.OrgCore;
 const CFG_DEF = { folga: 0.6, parede: 1.6, fundo: 1.0, raio: 4, camada: 0.2,
-  densidade: 1.24, fluxo: 14.7, preparo_min: 6.5, troca_camada_s: 1.5, preco_kg: 20, preco_hora: 1.5, margem: 100, chapa_m2: 9 };
+  densidade: 1.24, fluxo: 14.7, preparo_min: 6.5, troca_camada_s: 1.5, preco_kg: 20, preco_hora: 1.5, margem: 100, chapa_m2: 9,
+  preco_kg_tpu: 35, densidade_tpu: 1.21, fluxo_tpu: 5 };   // tapete de TPU (13/12)
 const CFG_LBL = { folga: 'Folga por bloco (mm)', parede: 'Parede (mm)', fundo: 'Fundo (mm)', raio: 'Raio canto (mm)',
   camada: 'Camada (mm)', densidade: 'Densidade (g/cm³)', fluxo: 'Fluxo médio (mm³/s)', preparo_min: 'Preparo (min)',
-  troca_camada_s: 'Por camada (s)', preco_kg: 'Filamento ($/kg)', preco_hora: 'Máquina ($/h)', margem: 'Margem (%)', chapa_m2: 'Chapa 1/4" ($/m²)' };
+  troca_camada_s: 'Por camada (s)', preco_kg: 'Filamento ($/kg)', preco_hora: 'Máquina ($/h)', margem: 'Margem (%)', chapa_m2: 'Chapa 1/4" ($/m²)',
+  preco_kg_tpu: 'TPU tapete ($/kg)', densidade_tpu: 'TPU densidade (g/cm³)', fluxo_tpu: 'TPU fluxo (mm³/s)' };
 const MAX = 250, MAX_FACAS = 480, MIN = 30, MIN_G = 30, HMIN = 15;
 let cfg = { ...CFG_DEF };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('legno_org_cfg_v5') || '{}')); } catch (e) {}
@@ -364,10 +366,10 @@ function drawSel() {
   const b = blocos[sel];
   if (!b) { $('selbox').innerHTML = '<h2>Bloco selecionado</h2><p class="vazio">Nenhum. Toque num bloco na planta ou no 3D.</p>'; return; }
   const f = (k, l, v) => `<label>${l}<input data-s="${k}" type="number" step="1" value="${fmt(v)}"></label>`;
-  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}</div></div>
+  $('selbox').innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Bloco ${sel + 1} · ${C.TIPOS[b.tipo].nome}</h2><div class="row" style="gap:6px"><button id="bCopiar" title="Ctrl+C">Copiar</button><button id="bColar" title="Ctrl+V">Colar</button>${b.tipo === 'aberto' ? `<button id="bInt" class="${b.internos ? 'pri' : ''}">Internos</button>` : ''}${C.celulasTapete && C.celulasTapete(C.blocoParams(b, cfg)).cel.length ? `<button id="bTap" class="${b.tapete ? 'pri' : ''}" title="Tapetinho de TPU (filamento emborrachado) no fundo de cada nicho">Tapete TPU</button>` : ''}</div></div>
     <div class="row">${f('w', 'Largura', b.w)}${f('d', 'Profundidade', b.d)}${f('h', 'Altura', b.h)}</div>
     <div class="row" style="margin-top:8px">${f('x', 'Da esquerda', b.x)}${f('y', 'Do fundo', b.y)}</div>
-    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}${painelVinho(b)}${painelCloset(b)}`;
+    <p class="hint">Impresso: ${fmt(b.w - cfg.folga)} × ${fmt(b.d - cfg.folga)} × ${fmt(b.h)} mm. Para ao encostar na gaveta ou no vizinho; máx. 250 mm${(b.tipo || 'aberto') === 'aberto' ? ' (num dos lados até 480: vira caixa aberta dupla)' : ''}.</p>${(b.tipo || 'aberto') === 'aberto' && Math.max(b.w, b.d) - cfg.folga > (C.PECA_MAX || 240) ? '<p class="hint"><b>Caixa aberta dupla:</b> sai em 2 peças abertas de um lado, uma encaixando na outra com 2 abas de 20 mm por dentro das paredes (luva). Nessa caixa não entram divisórias nem textura no fundo. O 3MF já vem com as duas — coloque cada uma numa mesa.</p>' : ''}${painelInternos(b)}${painelFundo(b)}${painelCil(b)}${painelFacas(b)}${painelIncl(b)}${painelCha(b)}${painelDiv(b)}${painelTemp(b)}${painelVinho(b)}${painelCloset(b)}${b.tapete && C.TAP ? `<h2 style="margin-top:14px">Cor do tapete (TPU)</h2><div class="presets">${Object.entries(C.TAP.cores).map(([k, c]) => `<button data-cortap="${k}" class="${k === (b.corTapete || 'preto') ? 'pri' : ''}"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;background:#${c.hex.toString(16).padStart(6, '0')}"></span>${c.nome}</button>`).join('')}</div>` : ''}`;
 }
 // potes de tempero padrão (diâmetro × altura do cilindro, mm) — pedido do Matt 06/12
 const POTES = [[47, 115], [56, 170], [56, 125], [70, 160]];
@@ -502,6 +504,8 @@ $('selbox').addEventListener('click', e => {
   const b = blocos[sel]; if (!b) return;
   if (e.target.id === 'bInt') { b.internos = !b.internos; if (b.internos && (b.divCols || 1) * (b.divRows || 1) === 1) { b.divCols = 2; b.divRows = 1; } render(); }
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
+  const bct = e.target.closest('[data-cortap]'); if (bct) { b.corTapete = bct.dataset.cortap; render(); return; }
+  if (e.target.id === 'bTap') { b.tapete = !b.tapete; say(b.tapete ? 'Tapete de TPU ligado: sai num 3MF separado. Todo listrado, 1,6 mm de altura, 0,2 mm de folga em cada lado. Escolha a cor embaixo.' : 'Tapete de TPU desligado.'); render(); }
   const bm = e.target.closest('[data-modelo]');
   if (bm) { b.modelo = bm.dataset.modelo; ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares'].forEach(k => delete b[k]); render(); return; }
   const bg = e.target.closest('[data-garrafa]');
@@ -711,18 +715,29 @@ function calc() {
       const cc = chapa.w * chapa.d / 1e6 * (cfg.chapa_m2 || 0);
       o.custoChapa = cc; o.custo += cc; o.preco = o.custo * (1 + cfg.margem / 100);
     }
-    return { b, i, p, mesh, vol, o, chapa };
+    // TAPETE TPU = item OPCIONAL, com preço à parte (13/12, Matt: "deve ser um opcional" / "exatamente")
+    let tap = null;
+    if (mesh.tapete) tap = C.orcarBloco(C.meshVolume(mesh.tapete), C.TAP.h, { ...cfg, densidade: cfg.densidade_tpu, fluxo: cfg.fluxo_tpu, preco_kg: cfg.preco_kg_tpu }, 0);
+    return { b, i, p, mesh, vol, o, chapa, tap };
   });
 }
 function drawTable(items) {
   let t = '<tr><th>Bloco</th><th>Impresso</th><th>g</th><th>h</th><th>Custo</th><th>Preço</th></tr>';
-  const S = { g: 0, h: 0, c: 0, p: 0 };
+  const S = { g: 0, h: 0, c: 0, p: 0 }, O = { g: 0, h: 0, c: 0, p: 0, n: 0 };
   items.forEach(it => {
     S.g += it.o.gramas; S.h += it.o.horas; S.c += it.o.custo; S.p += it.o.preco;
     t += `<tr class="${it.i === sel ? 'sel' : ''}" data-i="${it.i}" style="cursor:pointer"><td>${C.TIPOS[it.b.tipo].nome} ${it.i + 1}</td><td>${fmt(it.p.w)}×${fmt(it.p.d)}×${fmt(it.p.h)}</td>
       <td>${it.o.gramas.toFixed(0)}</td><td>${it.o.horas.toFixed(1)}</td><td>${money(it.o.custo)}</td><td>${money(it.o.preco)}</td></tr>`;
+    if (it.tap) {
+      O.g += it.tap.gramas; O.h += it.tap.horas; O.c += it.tap.custo; O.p += it.tap.preco; O.n++;
+      const cor = (C.TAP.cores[it.b.corTapete] || C.TAP.cores.preto).nome.toLowerCase();
+      t += `<tr data-i="${it.i}" style="cursor:pointer;color:var(--mut)"><td>↳ Opcional: tapete TPU ${cor}</td><td>${fmt(it.p.w)}×${fmt(it.p.d)}×${C.TAP.h}</td>
+        <td>${it.tap.gramas.toFixed(0)}</td><td>${it.tap.horas.toFixed(1)}</td><td>${money(it.tap.custo)}</td><td>${money(it.tap.preco)}</td></tr>`;
+    }
   });
   t += `<tr class="tot"><td>Total</td><td>${items.length} bloco(s)</td><td>${S.g.toFixed(0)}</td><td>${S.h.toFixed(1)}</td><td>${money(S.c)}</td><td>${money(S.p)}</td></tr>`;
+  if (O.n) t += `<tr style="color:var(--mut)"><td>Opcional: tapetes TPU</td><td>${O.n} bloco(s)</td><td>${O.g.toFixed(0)}</td><td>${O.h.toFixed(1)}</td><td>${money(O.c)}</td><td>${money(O.p)}</td></tr>
+    <tr class="tot"><td>Total com tapetes</td><td></td><td>${(S.g + O.g).toFixed(0)}</td><td>${(S.h + O.h).toFixed(1)}</td><td>${money(S.c + O.c)}</td><td>${money(S.p + O.p)}</td></tr>`;
   $('tab').innerHTML = t;
   const ch = items.filter(it => it.chapa);
   $('corte').innerHTML = ch.length ? `<h2 style="margin-top:14px">Chapas 1/4" para cortar</h2><table>
@@ -740,21 +755,29 @@ function baixar(items, nome) {
   let x = 3, y = 3, linha = 0;
   const pecas = [];
   items.forEach(it => {
-    if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh, semOrelhas: pt.semOrelhas }));
+    if (it.mesh.partes) it.mesh.partes.forEach(pt => pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)} - ${pt.nome}`, mesh: pt.mesh, semOrelhas: pt.semOrelhas, tpu: pt.tpu }));
     else pecas.push({ nome: `${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`, mesh: it.mesh });
   });
   // orelhas anti-empenamento em toda peça (08/12)
   if (C.comOrelhas) pecas.forEach(pc => { if (!pc.semOrelhas) pc.mesh = C.comOrelhas(pc.mesh); });   // peça pequena (grampo, cavilha) fica sem
-  const objs = pecas.map(pc => {
-    const xs = pc.mesh.V.map(v => v[0]), ys = pc.mesh.V.map(v => v[1]);
-    const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
-    if (x + w > 253) { x = 3; y += linha + 6; linha = 0; }
-    const o = { nome: pc.nome, mesh: pc.mesh, x: x - Math.min(...xs), y: y - Math.min(...ys) };
-    x += w + 6; linha = Math.max(linha, d); return o;
-  });
-  const blob = new Blob([C.gerar3MF(objs)], { type: 'model/3mf' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome + '.3mf';
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  // tapetes de TPU (13/12) vão num 3MF separado: outro filamento, outra impressão
+  const arquivo = (lista, nm) => {
+    if (!lista.length) return;
+    x = 3; y = 3; linha = 0;
+    const objs = lista.map(pc => {
+      const xs = pc.mesh.V.map(v => v[0]), ys = pc.mesh.V.map(v => v[1]);
+      const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
+      if (x + w > 253) { x = 3; y += linha + 6; linha = 0; }
+      const o = { nome: pc.nome, mesh: pc.mesh, x: x - Math.min(...xs), y: y - Math.min(...ys) };
+      x += w + 6; linha = Math.max(linha, d); return o;
+    });
+    const blob = new Blob([C.gerar3MF(objs)], { type: 'model/3mf' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nm + '.3mf';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  arquivo(pecas.filter(pc => !pc.tpu), nome);
+  const tpu = pecas.filter(pc => pc.tpu);
+  if (tpu.length) setTimeout(() => { arquivo(tpu, nome + ' - tapetes TPU'); say('Baixados 2 arquivos: as peças e os tapetes de TPU (imprima os tapetes com o filamento emborrachado).'); }, 600);
 }
 $('b3mf').onclick = () => { const { W, D } = G(); baixar(calc(), `Organizadores gaveta ${W}x${D}`); };
 $('b3mfSel').onclick = () => { const it = calc()[sel]; if (it) baixar([it], `Organizador ${C.TIPOS[it.b.tipo].nome} ${nomeArq(it.b)}`); };
@@ -871,6 +894,7 @@ function build3D(items) {
     }
     if (it.b.tipo === 'vinho' && C.garrafasVinho) { const gv = C.garrafasVinho(THREE, it.p); gv.position.copy(m.position); gv.traverse(o => { o.raycast = () => {}; }); g.add(gv); }
     if (C.decoracao) { const dc = C.decoracao(THREE, it.p); if (dc) { dc.position.copy(m.position); g.add(dc); } }   // closet: óculos, relógios, joias, colares (13/12)
+    if (it.mesh.tapete) { const tp = new THREE.Mesh(C.geometriaComUV(THREE, it.mesh.tapete), new THREE.MeshLambertMaterial({ color: it.mesh.corTapete || 0x3b3b3e })); tp.position.copy(m.position); tp.raycast = () => {}; g.add(tp); }   // tapete TPU (13/12)
     if (it.chapa) {
       const c = it.chapa, pl = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.d, c.esp), new THREE.MeshLambertMaterial({ color: 0xc8a06a }));
       pl.position.set(m.position.x + it.p.w / 2, m.position.y + it.p.d / 2, c.z + c.esp / 2); g.add(pl);
