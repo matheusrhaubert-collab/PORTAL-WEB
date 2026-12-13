@@ -1268,7 +1268,7 @@ function createViewerComposition3D() {
     const addAnchor = (mid, mm) => {
       const anchor = new THREE.Object3D();
       anchor.position.copy(mid);
-      anchor.userData.dimGapMm = Math.round(mm);
+      anchor.userData.dimGapMm = Math.round(mm * 10) / 10; // 13/12: era Math.round(mm) — 914,4 mm (36") saía 35 31/32"
       dimGroup.add(anchor);
     };
 

@@ -670,9 +670,17 @@ async function ttsCandidates(apiKey: string): Promise<string[]> {
   return [forced, ...(ttsModels || []), ...TTS_FALLBACK].filter((m, i, a) => !!m && a.indexOf(m) === i) as string[];
 }
 
+// 13/12 (Matt: "cuida pra português sempre sair do Brasil"): o idioma vai
+// fixo no speechConfig (pt = pt-BR, en = en-US, es = es-US). Se o modelo
+// recusar o campo (400), tenta de novo sem ele.
+const TTS_LANG: Record<string, string> = { pt: "pt-BR", en: "en-US", es: "es-US" };
 async function sintetizaVoz(apiKey: string, texto: string, lang: string, voz: string) {
   let lastErr = "";
+  const code = TTS_LANG[String(lang || "pt").slice(0, 2).toLowerCase()] || "";
   for (const model of await ttsCandidates(apiKey)) {
+   for (const comIdioma of (code ? [true, false] : [false])) {
+    const speechConfig: any = { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } };
+    if (comIdioma) speechConfig.languageCode = code;
     const res = await fetch(`${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -683,17 +691,23 @@ async function sintetizaVoz(apiKey: string, texto: string, lang: string, voz: st
         contents: [{ role: "user", parts: [{ text: texto }] }],
         generationConfig: {
           responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } },
+          speechConfig,
         },
       }),
       signal: AbortSignal.timeout(60_000),
     }).catch((e) => { lastErr = `${model}: ${(e as Error).message}`; return null; });
-    if (!res) continue;
-    if (!res.ok) { lastErr = `${model}: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`; continue; }
+    if (!res) break;
+    if (!res.ok) {
+      lastErr = `${model}: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`;
+      if (res.status === 400 && comIdioma) continue; // sem o languageCode
+      break;
+    }
     const payload = await res.json().catch(() => null);
     const part = (payload?.candidates?.[0]?.content?.parts || []).find((p: any) => p.inlineData?.data);
-    if (part) return { audio: part.inlineData.data, mime: part.inlineData.mimeType || "audio/L16;rate=24000", model };
+    if (part) return { audio: part.inlineData.data, mime: part.inlineData.mimeType || "audio/L16;rate=24000", model, language: comIdioma ? code : null };
     lastErr = `${model}: sem áudio`;
+    break;
+   }
   }
   throw new HttpError(502, `Voz indisponível (${lastErr}).`, "tts_failed");
 }

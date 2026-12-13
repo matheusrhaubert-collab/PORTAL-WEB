@@ -144,7 +144,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612131831"></script>
+<script src="js/organizadores-core.js?v=202612131906"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -485,12 +485,13 @@ function painelFacas(b) {
   if (b.tipo !== 'facas') return '';
   const p = C.blocoParams(b, cfg), L = C.layoutFacas(p), f = (k, l, v) => `<label>${l}<input data-c2="${k}" type="number" min="1" step="0.5" value="${fmt(v)}"></label>`;
   let av = '';
-  if (L.ripa < 3) av = `<p class="msg">Ripa ficou com ${fmt(L.ripa)} mm — fina demais. Diminua a quantidade de facas ou a ranhura (máx. ${L.maxN} facas).</p>`;
+  if (!L.pente && L.ripa < 3) av = `<p class="msg">Ripa ficou com ${fmt(L.ripa)} mm — fina demais. Diminua a quantidade de facas ou a ranhura (máx. ${L.maxN} facas).</p>`;
   return `<h2 style="margin-top:14px">Facas</h2>
-    <div class="row">${f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da ranhura (mm)', L.slot)}</div>
+    <div class="presets"><button data-mfacas="pente" class="${L.pente ? 'pri' : ''}">Pente (fendas na largura)</button><button data-mfacas="paredes" class="${L.pente ? '' : 'pri'}">Uma ranhura por faca</button></div>
+    <div class="row" style="margin-top:8px">${L.pente ? f('nPentes', 'Pentes (1 a 3)', L.pente.k) : f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da fenda (mm)', L.slot)}</div>
     <div class="row" style="margin-top:8px">${f('compRanhura', 'Comprimento da rampa (mm)', L.comp)}${f('hFrente', 'Altura na frente (mm)', L.hf)}${f('hFundo', 'Altura no fundo (mm)', L.hb)}</div>
-    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede baixa de ${fmt(Math.min(p.h, Math.max(p.floor + C.UNIAO.perna + 2, L.hf)))} mm (é o apoio do cabo da faca). As duas paredes baixas encostam e um grampo em C, inteiro na largura, abraça as duas por cima. O 3MF já vem com as caixas e o grampo (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
-    <p class="hint">${L.n} ranhuras de ${fmt(L.slot)} mm, cada uma entre 2 paredes finas de ${fmt(p.wall)} mm (no lugar das ripas maciças: imprime bem mais rápido). A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
+    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede de ${fmt(Math.min(p.h - 2, Math.max(p.floor + C.UNIAO.perna + 2, L.hf) + (C.UNIAO.subir || 0)))} mm (é o apoio do cabo da faca). As duas paredes encostam e um grampo em C, inteiro na largura, abraça as duas por cima; no alto das laterais, uma aba de ${C.UNIAO.aba || 10} mm da frente entra por dentro da de trás. O 3MF já vem com as caixas e o grampo (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
+    <p class="hint">${L.pente ? `${L.pente.k} pente(s) atravessado(s) com ${L.pente.nf} fendas de ${fmt(L.slot)} mm (dentes de 4 mm): a faca vai em qualquer fenda.` : `${L.n} ranhuras de ${fmt(L.slot)} mm, cada uma entre 2 paredes finas de ${fmt(p.wall)} mm.`} A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
 }
 function painelInternos(b) {
   if (b.tipo !== 'aberto' || !b.internos) return '';
@@ -527,6 +528,7 @@ $('selbox').addEventListener('click', e => {
   if (e.target.id === 'bIntOff') { b.internos = false; render(); }
   const bct = e.target.closest('[data-cortap]'); if (bct) { b.corTapete = bct.dataset.cortap; render(); return; }
   if (e.target.id === 'bTap') { b.tapete = !b.tapete; say(b.tapete ? 'Tapete de TPU ligado: sai num 3MF separado. Todo listrado, 4 mm de altura (aguenta lavar), 0,2 mm de folga em cada lado. Escolha a cor embaixo.' : 'Tapete de TPU desligado.'); render(); }
+  const bmf = e.target.closest('[data-mfacas]'); if (bmf) { b.modeloFacas = bmf.dataset.mfacas; render(); return; }
   const bm = e.target.closest('[data-modelo]');
   if (bm) { b.modelo = bm.dataset.modelo; ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares'].forEach(k => delete b[k]); render(); return; }
   const bg = e.target.closest('[data-garrafa]');
@@ -543,7 +545,7 @@ $('selbox').addEventListener('change', e => {
   const k2 = e.target.dataset.c2;
   if (k2 && blocos[sel]) {
     const b = blocos[sel], v = Math.max(0, +e.target.value || 0);
-    if (k2 === 'diam') { b.diam = Math.max(5, v); b.cols = 0; b.rows = 0; } else if (k2 === 'largSache') { b.largSache = Math.max(20, v); b.colsCha = 0; } else if (k2 === 'cols' || k2 === 'rows' || k2 === 'nFacas' || k2 === 'fileiras' || k2 === 'colsCha' || k2 === 'divCols' || k2 === 'divRows' || k2 === 'anguloT' || ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares'].includes(k2)) b[k2] = Math.max(1, Math.round(v)); else if (k2 === 'degrau') b[k2] = Math.max(0, v); else if (k2 === 'divAltura') b[k2] = Math.min(100, Math.max(10, v)); else if (k2 === 'parteAneis') b[k2] = Math.min(80, Math.max(20, v)); else b[k2] = Math.max(1, v);
+    if (k2 === 'diam') { b.diam = Math.max(5, v); b.cols = 0; b.rows = 0; } else if (k2 === 'largSache') { b.largSache = Math.max(20, v); b.colsCha = 0; } else if (k2 === 'cols' || k2 === 'rows' || k2 === 'nFacas' || k2 === 'fileiras' || k2 === 'colsCha' || k2 === 'divCols' || k2 === 'divRows' || k2 === 'anguloT' || ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares', 'nPentes'].includes(k2)) b[k2] = Math.max(1, Math.round(v)); else if (k2 === 'degrau') b[k2] = Math.max(0, v); else if (k2 === 'divAltura') b[k2] = Math.min(100, Math.max(10, v)); else if (k2 === 'parteAneis') b[k2] = Math.min(80, Math.max(20, v)); else b[k2] = Math.max(1, v);
     if (b.tipo === 'temperos' || b.tipo === 'vinho') corrigeTemp(sel);
     render(); return;
   }
@@ -613,6 +615,11 @@ function drawPlan() {
   blocos.forEach(b => {
     if (b.tipo !== 'facas') return;
     const p = C.blocoParams(b, cfg), L = C.layoutFacas(p), o = cfg.folga / 2;
+    if (L.pente) {   // pente: faixas atravessadas (aprox., mesma conta do núcleo)
+      const P = L.pente, y0 = p.d - p.wall - L.comp;
+      P.fr.forEach((fr, j) => { const ym = y0 + L.comp * fr - P.ep / 2 - (j > 0 && j === P.fr.length - 1 ? P.recuoTras : 0); s += `<rect x="${b.x + o + p.wall}" y="${b.y + o + p.d - ym - P.ep}" width="${p.w - 2 * p.wall}" height="${P.ep}" fill="#6b717a" pointer-events="none"/>`; });
+      return;
+    }
     if (L.ripa < 1) return;
     L.paredes.forEach(([xa, xb]) => { s += `<rect x="${b.x + o + xa}" y="${b.y + o + p.wall}" width="${xb - xa}" height="${L.comp}" fill="#6b717a" pointer-events="none"/>`; });
   });

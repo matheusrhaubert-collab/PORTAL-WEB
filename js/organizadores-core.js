@@ -217,21 +217,26 @@
     // PENTE (13/12, Matt: "no lugar das paredes de trás pra frente, uma parede de um lado pro outro, com várias
     // fendas uma do lado da outra; a pessoa escolhe em qual vão põe a faca e cabe mais. 1 ou 2 paredes"):
     // paredes ATRAVESSADAS (na largura), dentes de 4 mm e fendas de `slot` mm, base cheia de 3 mm embaixo.
-    const pente = p.modeloFacas === 'pente' ? (() => {
+    const pente = p.modeloFacas !== 'paredes' ? (() => {   // 13/12: PENTE é o padrão (Matt: "combinamos que ficam os pentes"); 'paredes' = paredes por faca
       const dente = 4, ep = 5, k = Math.max(1, Math.min(3, Math.round(p.nPentes || 2)));
       const nf = Math.max(1, Math.floor((Wi - dente) / (slot + dente))), sobra = (Wi - (nf * (slot + dente) + dente)) / 2;
       const fr = k === 1 ? [0.4] : k === 2 ? [0.12, 0.88] : [0.12, 0.5, 0.88];
-      return { k, dente, ep, nf, x0: p.wall + sobra, fr, recuoTras: 20 };   // 13/12: pente de trás 2 cm mais pra frente (Matt)
+      return { k, dente, ep, nf, x0: p.wall + sobra, xi0: p.wall, xi1: p.wall + Wi, fr, recuoTras: 20, base: 5, abaBase: 3.5 };   // 13/12: pente de trás 2 cm mais pra frente (Matt)
     })() : null;
     return { n: pente ? pente.nf : n, slot, ripa, comp, hb, hf, Wi, Di, paredes, pente, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
   }
-  function meshPente(L, y0, F) { // paredes atravessadas com fendas; y0 = início da rampa (frente)
+  function meshPente(L, y0, F, hMin) { // paredes atravessadas com fendas; y0 = início da rampa (frente); hMin = altura mínima (13/12)
     const P = L.pente; let m = null; const add = q => { m = m ? juntar(m, q) : q; };
     P.fr.forEach((f, j) => {
       const ya = Math.min(y0 + L.comp - P.ep, Math.max(y0, y0 + L.comp * f - P.ep / 2 - (j > 0 && j === P.fr.length - 1 ? P.recuoTras : 0))), yb = ya + P.ep;
-      const h = L.hf + (L.hb - L.hf) * ((ya + yb) / 2 - y0) / L.comp;      // altura segue a rampa
-      add(caixaSolida(P.x0, P.x0 + P.nf * (L.slot + P.dente) + P.dente, ya, yb, F - 0.01, Math.min(h, F + 3)));   // base cheia (3 mm)
-      for (let i = 0; i <= P.nf; i++) { const xa = P.x0 + i * (L.slot + P.dente); add(caixaSolida(xa, xa + P.dente, ya, yb, F - 0.01, h)); }
+      const h = Math.max(hMin || 0, L.hf + (L.hb - L.hf) * ((ya + yb) / 2 - y0) / L.comp);   // segue a rampa, mas nunca abaixo de hMin (13/12, Matt: "sobe mais esse primeiro pente")
+      // 13/12 (Matt: "grudar nas paredes laterais e aumentar a base desse pente"): pente de parede a parede
+      // e base mais larga (5 mm de altura, 3,5 mm a mais de cada lado na profundidade)
+      add(caixaSolida(P.xi0 - 0.01, P.xi1 + 0.01, Math.max(y0 - 0.01, ya - P.abaBase), yb + P.abaBase, F - 0.01, Math.min(h, F + P.base)));
+      for (let i = 0; i <= P.nf; i++) {
+        const xa = P.x0 + i * (L.slot + P.dente);
+        add(caixaSolida(i === 0 ? P.xi0 - 0.01 : xa, i === P.nf ? P.xi1 + 0.01 : xa + P.dente, ya, yb, F - 0.01, h));   // dentes das pontas encostam nas laterais
+      }
     });
     return m;
   }
@@ -287,7 +292,7 @@
   // TRÁS (lâminas) é caixa FECHADA com a parede da frente BAIXA (apoio do cabo); FRENTE (cabos) é caixa
   // fechada com a parede de trás baixa, da mesma altura. As duas paredes baixas encostam uma na outra e
   // 1 ou 2 grampos em C (U de cabeça pra baixo) abraçam as duas por cima. O C imprime de costas na mesa.
-  const UNIAO = { folga: 0.2, esp: 1.6, perna: 10, comp: 25, margem: 3 };
+  const UNIAO = { folga: 0.2, esp: 1.6, perna: 10, comp: 25, margem: 3, subir: 18, aba: 10 };   // 13/12: emenda +18 mm e abas de 10 mm no alto das laterais
   function grampoC(x0, x1, ys, t, hx) {
     const U = UNIAO, gi = t + U.folga, e = U.esp, zt = hx + 0.1, zp = hx - U.perna;
     let c = caixaSolida(x0, x1, ys - gi - e, ys + gi + e, zt, zt + e);            // costas (em cima das paredes)
@@ -341,18 +346,28 @@
   function meshFacasUniao(p, L) {
     const w = p.w, d = p.d, t = p.wall, F = p.floor, H = p.h, U = UNIAO;
     const dA = Math.min(PECA_MAX, d - 40), ys = d - dA;                           // ys = emenda (medida da frente)
-    const hx = Math.min(H, Math.max(F + U.perna + 2, L.hf));                       // altura das paredes baixas
+    const hx = Math.min(H - 2, Math.max(F + U.perna + 2, L.hf) + U.subir);         // altura das paredes baixas (13/12, Matt: "subir uns 18 mm pra faca ter bom apoio")
     // TRÁS (lâminas): fundo, laterais, parede do fundo, parede da frente baixa
     const r = Math.max(p.radius || 4, t + 1);
     let A = caixaU(w, ys, d, t, r, F, H, 'tras');
     A = juntar(A, caixaSolida(t - 0.01, w - t + 0.01, ys, ys + t, 0, hx));
     const comp = Math.max(20, Math.min(L.comp, dA - 2 * t - U.folga - U.esp - 2));
     const y1 = d - t, y0 = y1 - comp, pts = [[0, L.hf - F], [comp, L.hb - F]];
-    if (L.pente) A = juntar(A, meshPente({ ...L, comp }, y0, F));
+    if (L.pente) A = juntar(A, meshPente({ ...L, comp }, y0, F, hx));   // 1º pente na altura da emenda
     else if (L.ripa >= 1) L.paredes.forEach(([xa, xb]) => { A = juntar(A, prisma(pts, xa, xb, F - 0.01, (u, v, z) => [v, y0 + u, z])); });
     // FRENTE (cabos): fundo, laterais, parede da frente, parede de trás baixa
     let B = caixaU(w, 0, ys, t, r, F, H, 'frente');
     B = juntar(B, caixaSolida(t - 0.01, w - t + 0.01, ys - t, ys, 0, hx));
+    // ABAS DE CONEXÃO (13/12, Matt: "uma aba de conexão pequena, 10 mm, nas laterais das duas caixas, na parte de
+    // cima"): no alto de cada lateral da FRENTE sai uma aba que entra 10 mm por DENTRO da lateral da de trás.
+    // Embaixo dela, um reforço em 45° (dentro da frente) e o balanço com a base inclinada: imprime sem suporte.
+    {
+      const a = U.aba, f = U.folga, zt = Math.max(hx + U.esp + 1.5, H - a);
+      [[t - 0.01, 2 * t + f, t + f, 2 * t + f], [w - 2 * t - f, w - t + 0.01, w - 2 * t - f, w - t - f]].forEach(([p0, p1, q0, q1]) => {
+        B = juntar(B, prismaXq(p0, p1, [[ys - (H - zt), H], [ys, H], [ys, zt]]));                       // reforço 45° preso na lateral da frente
+        B = juntar(B, prismaXq(q0, q1, [[ys - 0.01, zt], [ys + a, zt + Math.min(7, (H - zt) * 0.7)], [ys + a, H], [ys - 0.01, H]]));   // aba que entra na de trás
+      });
+    }
     // grampo em C: padrão INTEIRO na largura, de lateral a lateral (13/12, Matt: "um conector inteiro na
     // largura pra dar melhor acabamento"); p.grampo === 'pontas' volta aos 2 grampos curtos perto das laterais
     let grampos;
@@ -373,7 +388,7 @@
     if (!L.pente && L.ripa < 1) return m;
     const y1 = p.d - p.wall, y0 = y1 - L.comp;            // ripas encostadas na parede do fundo
     const pts = [[0, L.hf - p.floor], [L.comp, L.hb - p.floor]];
-    if (L.pente) { m = juntar(m, meshPente(L, y0, p.floor)); return m; }
+    if (L.pente) { m = juntar(m, meshPente(L, y0, p.floor, Math.min(p.h - 2, L.hf + UNIAO.subir))); return m; }
     L.paredes.forEach(([xa, xb]) => { m = juntar(m, prisma(pts, xa, xb, p.floor - 0.01, (u, v, z) => [v, y0 + u, z])); });   // paredes finas (13/12)
     return m;
   }
