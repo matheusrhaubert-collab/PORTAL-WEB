@@ -531,14 +531,27 @@ function projectPdfDimScore(n) {
   const t = (projectPdfPages[n - 1] || {}).text || '';
   return (t.match(PROJECT_PDF_DIM_RE) || []).length;
 }
+const PROJECT_PDF_TABELA_RE = /\b(quantity|qty|part ?number|description|quantidade|qtde?|descri[cç][aã]o|cantidad|descripci[oó]n|bill of materials|cut ?list|lista de (?:pe[cç]as|corte|materiais)|product summary|unit price|subtotal)\b/gi;
+function projectPdfEhTabela(n) {
+  const t = (projectPdfPages[n - 1] || {}).text || '';
+  if (t.length < 400) return false;
+  const achou = new Set((t.match(PROJECT_PDF_TABELA_RE) || []).map((w) => w.toLowerCase().replace(/\s+/g, '')));
+  return achou.size >= 2;
+}
 function projectPdfPickPages(pages) {
   const rooms = (projectPdfSplit && projectPdfSplit.rooms) || [];
   const usos = (n) => rooms.filter((r) => r.pages.includes(n)).length;
   const geral = pages.filter((n) => usos(n) >= 3);
   const proprias = pages.filter((n) => usos(n) < 3);
-  const comCota = proprias.filter((n) => projectPdfDimScore(n) >= 2).sort((a, b) => projectPdfDimScore(b) - projectPdfDimScore(a));
-  const semCota = proprias.filter((n) => projectPdfDimScore(n) < 2);
-  return [...geral.slice(0, 1), ...comCota, ...semCota].slice(0, PROJECT_PDF_MAX_PAGES_PER_ROOM);
+  // LISTA DE PEÇAS / TABELA (12/12, ClosetPro "Product Summary"): está cheia
+  // de medida (91.496") e passava na frente das pranchas em imagem (planta e
+  // elevações sem texto) — a IA só via tabela e montava uma parede só.
+  // Tabela vai pro FIM; desenho sempre antes.
+  const tabelas = proprias.filter(projectPdfEhTabela);
+  const resto = proprias.filter((n) => !tabelas.includes(n));
+  const comCota = resto.filter((n) => projectPdfDimScore(n) >= 2).sort((a, b) => projectPdfDimScore(b) - projectPdfDimScore(a));
+  const semCota = resto.filter((n) => projectPdfDimScore(n) < 2);
+  return [...geral.slice(0, 1), ...comCota, ...semCota, ...tabelas].slice(0, PROJECT_PDF_MAX_PAGES_PER_ROOM);
 }
 
 // ---------- 2. Criar os projetos ----------

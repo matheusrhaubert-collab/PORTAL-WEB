@@ -50,6 +50,27 @@ LOTES_UI.OFFCUT_STATUS = {
 LOTES_UI.mm = function (v) { return LOTES.mmCorte(Number(v) || 0).toLocaleString('pt-BR'); };
 /* Espessura com UMA casa (27/11): 19,5 aparecia "20" e escondia que havia
    peça de 20 e de 19,5 na mesma cor (dois grupos/chapas). Inteiro fica inteiro. */
+/* COR ESPECIAL (12/12, migration 408 — Matt: "ok" pro selo de compra):
+   material fora do portfólio, comprado por pedido. Mostra no grupo do lote e
+   no Gerar plano: chapa cadastrada, estimativa de chapas pela área (o número
+   certo sai do plano de corte), rolos de fita e o termo assinado. */
+LOTES_UI.especialHtml = function (g) {
+  const c = g && g.color;
+  if (!c || !c.is_special) return '';
+  const comp = Number(c.special_sheet_h_mm) || 0, larg = Number(c.special_sheet_w_mm) || 0;
+  const areaChapa = comp * larg / 1e6;
+  const est = areaChapa > 0 && g.area_m2 > 0 ? Math.max(1, Math.ceil(g.area_m2 / areaChapa)) : null;
+  const rolo = Number(c.special_roll_m) || 0;
+  const rolos = rolo > 0 && g.edge_m > 0 ? Math.max(1, Math.ceil(g.edge_m / rolo)) : null;
+  const quando = c.special_terms_at ? new Date(c.special_terms_at).toLocaleDateString() : '';
+  return '<div class="erp-xs" style="margin-top:4px;padding:5px 8px;border-radius:6px;background:#fff1dd;color:#7a4a12;line-height:1.45">' +
+    '<b>★ MATERIAL ESPECIAL — comprar antes de cortar.</b> Chapa ' + LOTES_UI.mm(comp) + ' × ' + LOTES_UI.mm(larg) + ' mm' +
+    (est ? ' · ≈ ' + est + ' chapa(s) pela área (o plano de corte dá o número certo)' : '') +
+    (rolos ? ' · ' + rolos + ' rolo(s) de fita de ' + rolo + ' m' : '') +
+    (c.special_terms_name ? '<br>Termo de material especial assinado por <b>' + UI.esc(c.special_terms_name) + '</b>' + (quando ? ' em ' + UI.esc(quando) : '') + ' — preço e prazo dependem do fornecedor.' : '') +
+    '</div>';
+};
+
 LOTES_UI.esp = function (v) { return (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('pt-BR'); };
 LOTES_UI.m2 = function (v) { return (Number(v) || 0).toFixed(2).replace('.', ',') + ' m²'; };
 LOTES_UI.pct = function (v) { return (Number(v) || 0).toFixed(1).replace('.', ',') + '%'; };
@@ -992,13 +1013,14 @@ LOTES_UI.detail = function (params, d) {
         '</tr>';
       }).join('');
       return '<details class="lp-grupo" data-k="' + UI.esc(k) + '"' + (gruposFechados[k] ? '' : ' open') + ' ontoggle="LOTES_UI.lpToggle(this)"' +
-        (g.duplada ? ' style="border-color:#e0c47a;background:#fffdf5"' : '') + '>' +
+        (g.duplada ? ' style="border-color:#e0c47a;background:#fffdf5"' : (g.color && g.color.is_special ? ' style="border-color:#e8b46a;background:#fffaf2"' : '')) + '>' +
         '<summary>' + swG(g.color, 46) +
-          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + (g.duplado39 ? '🧱 PAINEL 1 1/2" DUPLADO · ' : '') + (g.barra ? '📏 COUNTERTOP · ' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
+          '<div style="flex:1;min-width:180px"><div class="lp-tit">' + (g.duplada ? '🧩 DUPLADAS · ' : '') + (g.duplado39 ? '🧱 PAINEL 1 1/2" DUPLADO · ' : '') + (g.barra ? '📏 COUNTERTOP · ' : '') + (g.color && g.color.is_special ? '<span style="color:#b45309">★ ESPECIAL · </span>' : '') + UI.esc(g.color_name) + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm</div>' +
             '<div class="lp-sub">' + g.rows.length + ' linhas · fita ' + g.edge_m.toFixed(2).replace('.', ',') + ' m' +
               (g.duplada ? ' · peças coladas (2 chapas) — separadas do resto da cor, fora do plano por padrão' : '') +
               (g.duplado39 ? ' · peça final — cada uma sai no plano do refilo (D0001…), não no plano da cor' : '') +
-              (g.barra ? ' · barra comprada — plano especial só de comprimento (gerar separado das chapas)' : '') + '</div></div>' +
+              (g.barra ? ' · barra comprada — plano especial só de comprimento (gerar separado das chapas)' : '') + '</div>' +
+            LOTES_UI.especialHtml(g) + '</div>' +
           (semCor ? UI.pill('sem cor — não entra no nesting', 'erp-pill-danger') : '') +
           '<div class="lp-num"><b>' + g.qty + '</b><span>peças</span></div>' +
           '<div class="lp-num"><b>' + LOTES_UI.m2(g.area_m2).replace(' m²', '') + '</b><span>m²</span></div>' +
@@ -1334,6 +1356,7 @@ LOTES_UI.planNew = function (params, d) {
       '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada || g.barra ? '' : ' checked') + '> ' +
         (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + (g.barra ? '<b style="color:#1f5f8a">📏 COUNTERTOP ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
         (g.barra ? '<div class="erp-xs" style="color:#1f5f8a;margin-left:26px">plano especial: só corte de comprimento na barra (sem refile) — gere sozinho, num plano separado</div>' : '') +
+        (g.color && g.color.is_special ? '<div style="margin-left:26px">' + LOTES_UI.especialHtml(g) + '</div>' : '') +
         (g.duplada && !g._planoTodo ? '<div class="erp-xs" style="color:#8a6d1f;margin-left:26px">peças coladas — marque só se for cortar agora (saem em chapa própria)</div>' : '') +
         (g._planoTodo ? '<div class="erp-xs" style="color:#2f6b3d;font-weight:700;margin-left:26px">✓ já no plano ' + UI.esc(g._planos.join(', ')) + '</div>'
           : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">parte já no plano ' + UI.esc(g._planos.join(', ')) + ' — confira antes de rodar</div>' : '') + '</td>' +
