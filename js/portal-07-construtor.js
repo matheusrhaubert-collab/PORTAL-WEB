@@ -4208,7 +4208,7 @@ function projectSlotHandleCfg(slot) {
     // medidas do módulo: altura da porta pela fórmula (Roma deitado em porta < 1 m)
     dims: { W: Number(slot.width_mm) || 0, H: Number(slot.height_mm) || 0, D: Number(slot.depth_mm) || 0 } });
   if (porPeca) cfg.por_peca = porPeca;
-  // automático: além da regra do módulo, porta com o pé a 1 m do chão ou
+  // automático: além da regra do módulo, porta com o pé a 900 mm do chão ou
   // mais leva o puxador embaixo (module-pieces, HANDLE_POS.porta_alta_baixo_mm)
   if (!h.doorPos || h.doorPos === 'auto') cfg.door_pos_auto = { chao_mm: Number(slot.floor_height_mm) || 0 };
   return cfg;

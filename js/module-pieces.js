@@ -1368,9 +1368,11 @@ const HANDLE_POS = {
   roma_deitado_ate_mm: 1000,
   // PORTA ALTA (2026-12-14, Matt: "puxador acima de 1 metro, deixa posição
   // dele pra baixo assim como nos aéreos"): no automático, porta cujo PÉ fica
-  // a 1 m do chão ou mais leva o puxador embaixo — ex.: porta de torre de
+  // a 900 mm do chão ou mais leva o puxador embaixo — ex.: porta de torre de
   // closet em cima do gaveteiro. Vale porta por porta (cfg.door_pos_auto).
-  porta_alta_baixo_mm: 1000
+  // 900 (14/12, 2ª rodada): com 1000 a porta em cima de 3 gavetas (pé ~950)
+  // ficava de fora; 900 é o mesmo corte do aéreo (autoPorta, portal-07).
+  porta_alta_baixo_mm: 900
 };
 // Pé da porta (mm do chão do módulo): offset_y numérico ou fórmula com o
 // W/H/D do módulo. null = não dá pra saber (fica a posição do módulo).
