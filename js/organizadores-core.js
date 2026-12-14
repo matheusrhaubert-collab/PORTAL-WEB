@@ -198,7 +198,7 @@
   // Rampa: baixa na frente, alta no fundo. Na frente fica espaço livre para os cabos.
   function layoutFacas(p) {
     const Wi = p.w - 2 * p.wall, Di = p.d - 2 * p.wall;
-    const n = Math.max(1, Math.round(p.nFacas || 6)), slot = Math.max(1.5, p.ranhura || 3)   // 13/12: padrão 3 mm entre as paredes (Matt);
+    const n = Math.max(1, Math.round(p.nFacas || 6)), slot = Math.max(1.5, p.ranhura || 3.5)   // 13/12: padrão 3,5 mm de fenda (Matt);
     const ripa = (Wi - n * slot) / (n + 1);
     const comp = Math.min(Math.max(20, p.compRanhura || Math.min(Di, 160)), Di);
     const hb = Math.min(p.h, Math.max(p.floor + 3, p.hFundo || p.h - 5));
@@ -221,7 +221,7 @@
       const dente = 4, ep = 5, k = Math.max(1, Math.min(3, Math.round(p.nPentes || 2)));
       const nf = Math.max(1, Math.floor((Wi - dente) / (slot + dente))), sobra = (Wi - (nf * (slot + dente) + dente)) / 2;
       const fr = k === 1 ? [0.4] : k === 2 ? [0.12, 0.88] : [0.12, 0.5, 0.88];
-      return { k, dente, ep, nf, x0: p.wall + sobra, xi0: p.wall, xi1: p.wall + Wi, fr, recuoTras: 20, base: 5, abaBase: 3.5 };   // 13/12: pente de trás 2 cm mais pra frente (Matt)
+      return { k, dente, ep, nf, x0: p.wall + sobra, xi0: p.wall, xi1: p.wall + Wi, fr, recuoTras: 20, base: 5, abaBase: 0 };   // 13/12: base na largura dos dentes, só mais alta (5 mm)   // 13/12: pente de trás 2 cm mais pra frente (Matt)
     })() : null;
     return { n: pente ? pente.nf : n, slot, ripa, comp, hb, hf, Wi, Di, paredes, pente, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
   }
@@ -292,7 +292,7 @@
   // TRÁS (lâminas) é caixa FECHADA com a parede da frente BAIXA (apoio do cabo); FRENTE (cabos) é caixa
   // fechada com a parede de trás baixa, da mesma altura. As duas paredes baixas encostam uma na outra e
   // 1 ou 2 grampos em C (U de cabeça pra baixo) abraçam as duas por cima. O C imprime de costas na mesa.
-  const UNIAO = { folga: 0.2, esp: 1.6, perna: 10, comp: 25, margem: 3, subir: 18, aba: 10 };   // 13/12: emenda +18 mm e abas de 10 mm no alto das laterais
+  const UNIAO = { folga: 0.2, esp: 1.6, perna: 10, comp: 25, margem: 3, subir: 18, aba: 10, trasExtra: 0 };   // 13/12: diagonal desfeita (Matt: "não é solução sustentável") — trás fica em PECA_MAX   // 13/12: emenda +18 mm e abas de 10 mm no alto das laterais
   function grampoC(x0, x1, ys, t, hx) {
     const U = UNIAO, gi = t + U.folga, e = U.esp, zt = hx + 0.1, zp = hx - U.perna;
     let c = caixaSolida(x0, x1, ys - gi - e, ys + gi + e, zt, zt + e);            // costas (em cima das paredes)
@@ -345,7 +345,10 @@
   }
   function meshFacasUniao(p, L) {
     const w = p.w, d = p.d, t = p.wall, F = p.floor, H = p.h, U = UNIAO;
-    const dA = Math.min(PECA_MAX, d - 40), ys = d - dA;                           // ys = emenda (medida da frente)
+    // 13/12 (Matt: "aumenta a de trás em 20 mm, tenho uma faca muito grande"): caixa estreita deixa a de trás
+    // ir até PECA_MAX + 20 — imprime na DIAGONAL da mesa (w + comprimento <= 350 cabe em 256 × 256 girada 45°)
+    const maxA = PECA_MAX + (w + PECA_MAX + U.trasExtra <= 350 ? U.trasExtra : 0);
+    const dA = Math.min(maxA, d - 40), ys = d - dA;                               // ys = emenda (medida da frente)
     const hx = Math.min(H - 2, Math.max(F + U.perna + 2, L.hf) + U.subir);         // altura das paredes baixas (13/12, Matt: "subir uns 18 mm pra faca ter bom apoio")
     // TRÁS (lâminas): fundo, laterais, parede do fundo, parede da frente baixa
     const r = Math.max(p.radius || 4, t + 1);

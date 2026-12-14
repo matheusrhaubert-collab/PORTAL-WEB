@@ -350,6 +350,9 @@
     { nome: 'render-ia', dur: '3:08',
       t: { pt: 'Render com IA', en: 'AI render', es: 'Render con IA' },
       s: { pt: 'Enquadrar com as Linhas, gerar a imagem com IA, pedir mudança na decoração, assinar o termo e ver a galeria.', en: 'Frame with the Guides, generate the AI image, ask for a decoration change, sign the acknowledgment and see the gallery.', es: 'Encuadrar con las Líneas, generar la imagen con IA, pedir un cambio en la decoración, firmar el término y ver la galería.' } },
+    { nome: 'cotas', dur: '2:42',
+      t: { pt: 'Réguas e cotas', en: 'Rulers and dimensions', es: 'Reglas y cotas' },
+      s: { pt: 'Cotas entre módulos, régua, apagar medidas, Vista com Cotas, Print com ★ pra proposta, e o Plano técnico que cota sozinho.', en: 'Dimensions between cabinets, ruler, clearing measurements, Dimensioned View, Print with ★ for the proposal, and the Technical Plan that dimensions on its own.', es: 'Cotas entre módulos, regla, borrar medidas, Vista con Cotas, Print con ★ para la propuesta, y el Plano técnico que acota solo.' } },
     { nome: 'reportar', dur: '0:36',
       t: { pt: 'Reportar problema ou sugestão', en: 'Report a problem or suggestion', es: 'Reportar problema o sugerencia' },
       s: { pt: 'Mande print ou vídeo, acompanhe o número e a resposta da fábrica.', en: 'Send a screenshot or video, track the number and the factory reply.', es: 'Envíe captura o video, siga el número y la respuesta de la fábrica.' } }

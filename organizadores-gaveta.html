@@ -144,7 +144,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612131906"></script>
+<script src="js/organizadores-core.js?v=202612132057"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -490,7 +490,7 @@ function painelFacas(b) {
     <div class="presets"><button data-mfacas="pente" class="${L.pente ? 'pri' : ''}">Pente (fendas na largura)</button><button data-mfacas="paredes" class="${L.pente ? '' : 'pri'}">Uma ranhura por faca</button></div>
     <div class="row" style="margin-top:8px">${L.pente ? f('nPentes', 'Pentes (1 a 3)', L.pente.k) : f('nFacas', 'Quantidade de facas', L.n)}${f('ranhura', 'Largura da fenda (mm)', L.slot)}</div>
     <div class="row" style="margin-top:8px">${f('compRanhura', 'Comprimento da rampa (mm)', L.comp)}${f('hFrente', 'Altura na frente (mm)', L.hf)}${f('hFundo', 'Altura no fundo (mm)', L.hb)}</div>
-    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas, com as ranhuras) de ${fmt(Math.min(C.PECA_MAX || 240, p.d - 40))} mm e frente (cabos) de ${fmt(p.d - Math.min(C.PECA_MAX || 240, p.d - 40))} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede de ${fmt(Math.min(p.h - 2, Math.max(p.floor + C.UNIAO.perna + 2, L.hf) + (C.UNIAO.subir || 0)))} mm (é o apoio do cabo da faca). As duas paredes encostam e um grampo em C, inteiro na largura, abraça as duas por cima; no alto das laterais, uma aba de ${C.UNIAO.aba || 10} mm da frente entra por dentro da de trás. O 3MF já vem com as caixas e o grampo (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
+    ${p.d > (C.PECA_MAX || 240) ? `<p class="hint"><b>Faca grande: sai em 2 peças.</b> Trás (lâminas) de ${fmt(C.meshOrganizador(p).dividida.dA)} mm e frente (cabos) de ${fmt(C.meshOrganizador(p).dividida.ys)} mm, as duas fechadas. Onde elas se encontram, cada uma tem uma parede de ${fmt(Math.min(p.h - 2, Math.max(p.floor + C.UNIAO.perna + 2, L.hf) + (C.UNIAO.subir || 0)))} mm (é o apoio do cabo da faca). As duas paredes encostam e um grampo em C, inteiro na largura, abraça as duas por cima; no alto das laterais, uma aba de ${C.UNIAO.aba || 10} mm da frente entra por dentro da de trás. O 3MF já vem com as caixas e o grampo (o C imprime de costas na mesa).</p>` : '<p class="hint">Pode passar de 250 mm de profundidade: aí a caixa sai em 2 peças com encaixe.</p>'}
     <p class="hint">${L.pente ? `${L.pente.k} pente(s) atravessado(s) com ${L.pente.nf} fendas de ${fmt(L.slot)} mm (dentes de 4 mm): a faca vai em qualquer fenda.` : `${L.n} ranhuras de ${fmt(L.slot)} mm, cada uma entre 2 paredes finas de ${fmt(p.wall)} mm.`} A rampa sobe da frente (${fmt(L.hf)} mm) para o fundo (${fmt(L.hb)} mm); na frente ficam ${fmt(L.Di - L.comp)} mm livres para os cabos. Ranhura: lâmina + 1,5 a 2 mm de folga.</p>${av}`;
 }
 function painelInternos(b) {
