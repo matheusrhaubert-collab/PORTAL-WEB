@@ -119,6 +119,8 @@ ADM_TELAS['tab-colors'] = `
         <option value="">Chapa comum</option>
         <option value="vidro">Vidro (transparente)</option>
         <option value="metal">Metal (alumínio)</option>
+        <option value="espelho">Espelho (frente espelhada, verso cinza)</option>
+        <option value="pedra">Pedra</option>
       </select>
       <label><input type="checkbox" id="color-active" style="width:auto;display:inline-block;" /> Ativa</label>
       <button type="submit">Salvar cor</button>

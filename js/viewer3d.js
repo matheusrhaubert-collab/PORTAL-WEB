@@ -433,6 +433,7 @@ const Viewer3D = (function () {
   // null = chapa comum (segue o caminho de sempre).
   function materialVidroOuMetal(T3, color) {
     const kind = color && color.render_kind;
+    if (kind === 'espelho') return new T3.MeshStandardMaterial({ color: '#dfe6e8', roughness: 0.04, metalness: 1 });
     if (kind !== 'vidro' && kind !== 'metal') return null;
     const hex = color.swatch_hex || '#cccccc';
     if (kind === 'vidro') {
@@ -442,6 +443,17 @@ const Viewer3D = (function () {
       });
     }
     return new T3.MeshStandardMaterial({ color: hex, roughness: 0.32, metalness: 0.75 });
+  }
+
+  // ESPELHO na porta Glass Aluminium (2026-12-14, Matt: "cinza opaco atrás e
+  // espelho na frente"). Caixa com os 6 grupos (+X,-X,+Y,-Y,+Z,-Z): só a
+  // face +Z (frente da porta) espelha. Sem os grupos, null (vale o
+  // material único de espelho de materialVidroOuMetal).
+  function materiaisEspelho(T3, geometry, color) {
+    if (!color || color.render_kind !== 'espelho' || !geometry || !geometry.groups || geometry.groups.length !== 6) return null;
+    const cinza = new T3.MeshStandardMaterial({ color: '#7d8184', roughness: 0.7, metalness: 0.05 });
+    const esp = new T3.MeshStandardMaterial({ color: '#dfe6e8', roughness: 0.04, metalness: 1 });
+    return [cinza, cinza, cinza, cinza, esp, cinza];
   }
 
   function makeMaterial(color, rotateTexture) {
@@ -1487,9 +1499,12 @@ const Viewer3D = (function () {
     // cilindro e não tem borda de chapa pra mostrar. Sem receita cadastrada,
     // makeBoxMaterials devolve null e cai no material único de sempre.
     const ehCaixa = !!(contentOrGeometry && contentOrGeometry.type === 'BoxGeometry');
-    const materiais = ehCaixa
+    let materiais = ehCaixa
       ? makeBoxMaterials(contentOrGeometry, activePart, color, rotateTexture)
       : null;
+    // ESPELHO (2026-12-14): frente (+Z) espelhada, verso e bordas cinza opaco
+    const espelho = materiaisEspelho(THREE, contentOrGeometry, color);
+    if (espelho) materiais = espelho;
     // Sem receita de fita (todo componente antes da 088) é UM material nos 6
     // lados — aí o repeat sai da face grande (ver dimensoesDaFaceMm), agora
     // pré-escalado direto no UV dos 6 lados (scaleAllFacesUV) em vez de
@@ -2165,24 +2180,56 @@ const Viewer3D = (function () {
     if (!part || part.shape_type !== 'perfil45') return null;
     if (typeof THREE.Shape !== 'function' || typeof THREE.ExtrudeGeometry !== 'function') return null;
     const ax = w / 2, by = h / 2;
-    const s = new THREE.Shape();
-    if (h >= w) {                                   // lateral (em pé)
-      if (h - 2 * w <= 0) return null;
-      const esquerda = (offX + w / 2) < W / 2;
-      if (esquerda) { s.moveTo(-ax, -by); s.lineTo(ax, -by + w); s.lineTo(ax, by - w); s.lineTo(-ax, by); }
-      else { s.moveTo(ax, -by); s.lineTo(ax, by); s.lineTo(-ax, by - w); s.lineTo(-ax, -by + w); }
-    } else {                                        // travessa (deitada)
-      if (w - 2 * h <= 0) return null;
-      const embaixo = (offY + h / 2) < H / 2;
-      if (embaixo) { s.moveTo(-ax, -by); s.lineTo(ax, -by); s.lineTo(ax - h, by); s.lineTo(-ax + h, by); }
-      else { s.moveTo(-ax, by); s.lineTo(-ax + h, -by); s.lineTo(ax - h, -by); s.lineTo(ax, by); }
+    const lateral = h >= w;
+    if (lateral ? h - 2 * w <= 0 : w - 2 * h <= 0) return null;
+    const esquerda = (offX + w / 2) < W / 2, embaixo = (offY + h / 2) < H / 2;
+    // trapézio da meia-esquadria com largura pw a partir da borda EXTERNA
+    const trap = function (pw) {
+      const s = new THREE.Shape();
+      if (lateral) {
+        if (esquerda) { s.moveTo(-ax, -by); s.lineTo(-ax + pw, -by + pw); s.lineTo(-ax + pw, by - pw); s.lineTo(-ax, by); }
+        else { s.moveTo(ax, -by); s.lineTo(ax, by); s.lineTo(ax - pw, by - pw); s.lineTo(ax - pw, -by + pw); }
+      } else if (embaixo) { s.moveTo(-ax, -by); s.lineTo(ax, -by); s.lineTo(ax - pw, -by + pw); s.lineTo(-ax + pw, -by + pw); }
+      else { s.moveTo(-ax, by); s.lineTo(-ax + pw, by - pw); s.lineTo(ax - pw, by - pw); s.lineTo(ax, by); }
+      s.closePath();
+      return s;
+    };
+    // pedaço extrudado entre z0 e z1 (frente = +d/2)
+    const fatia = function (pw, z0, z1) {
+      const g = new THREE.ExtrudeGeometry(trap(pw), { depth: z1 - z0, bevelEnabled: false, steps: 1 });
+      g.translate(0, 0, z0);
+      return g.index ? g.toNonIndexed() : g;
+    };
+    const P = lateral ? w : h;          // largura do perfil (56 mm, atrás do vidro)
+    let g;
+    // PERFIL EM DEGRAU (2026-12-14, Matt, foto do perfil): na FRENTE só uma
+    // borda de 8 mm (3 mm de espessura); o vidro (4 mm) entra ATRÁS dela; atrás
+    // do vidro o perfil cheio de 56 mm. Parede de 2 mm fecha o lado do vidro.
+    const L = 0.008, PAR = 0.002, ABA = 0.003, VID = 0.004;
+    if (d > ABA + VID + 0.002 && P > L + 0.002) {
+      const zF = d / 2, zV = zF - ABA, zC = zV - VID;
+      g = mergeNaoIndexadaTHREE([fatia(P, -d / 2, zC), fatia(PAR, zC, zV), fatia(L, zV, zF)]);
+    } else {
+      g = fatia(P, -d / 2, d / 2);
     }
-    s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, steps: 1 });
-    g.translate(0, 0, -d / 2);
     g.userData = g.userData || {};
     g.userData.dimsMm = { w: w * 1000, h: h * 1000, d: d * 1000 };
     return g;
+  }
+  function mergeNaoIndexadaTHREE(lista) {
+    const out = new THREE.BufferGeometry();
+    ['position', 'normal', 'uv'].forEach(function (nome) {
+      if (!lista.every(function (g) { return g.getAttribute(nome); })) return;
+      const n = lista[0].getAttribute(nome).itemSize;
+      const total = lista.reduce(function (s, g) { return s + g.getAttribute(nome).array.length; }, 0);
+      const arr = new Float32Array(total);
+      let o = 0;
+      lista.forEach(function (g) { arr.set(g.getAttribute(nome).array, o); o += g.getAttribute(nome).array.length; });
+      out.setAttribute(nome, new THREE.BufferAttribute(arr, n));
+    });
+    out.computeBoundingBox();
+    out.computeBoundingSphere();
+    return out;
   }
 
   // PRATELEIRA 45° RECUADA E REGULÁVEL (2026-10-18, Matt: "a prateleira

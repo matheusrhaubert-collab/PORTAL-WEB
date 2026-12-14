@@ -113,7 +113,7 @@
       if (ignorar && ignorar.has && ignorar.has(s.id)) return;
       if (grupo && grupo.has && grupo.has(s.id)) return;
       if (slot.group_id && s.group_id === slot.group_id) return;
-      const b = (typeof projectSlotCollisionBox3D === 'function') ? projectSlotCollisionBox3D(s) : projectSlotWorldBox3D(s);
+      const b = (typeof projectSlotCollisionBox3D === 'function') ? projectSlotCollisionBox3D(s, null, slot) : projectSlotWorldBox3D(s);
       if (b) alvos.push({ b, parede: false });
     });
     if (typeof projectWallSegmentWorldBoxes === 'function') {

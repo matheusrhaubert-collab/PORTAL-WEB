@@ -1074,7 +1074,8 @@ function projectBuilderGrupoTela(a) {
   const slug = String(a.slug || '').toLowerCase();
   const n = projLibNorm(a.name);
   if (slug === 'painel_fixo' || /^painel fixo/.test(n)) return PROJECT_BUILDER_GRUPO_FRENTES;
-  if (slug === 'div_vert' || /^base divis|^lateral divis|^gola/.test(n)) return PROJECT_BUILDER_GRUPO_DIVISORIAS;
+  if (slug === 'div_vert' || slug === 'divisao_vao' || slug === 'divisao_vao_vertical'
+    || /^base divis|^lateral divis|^gola|^divis[aã]o de v[aã]o/.test(n)) return PROJECT_BUILDER_GRUPO_DIVISORIAS;
   return a.group_name || I18n.t('builder.group_other');
 }
 
@@ -2446,6 +2447,30 @@ function renderProjectBuilderStage() {
       height: vert ? p.h : p.h + folga,
       fill: 'transparent', class: vert ? 'po-proj-div-h' : 'po-proj-div-v'
     }, gH);
+    g.addEventListener('pointerdown', (ev) => startProjectBuilderDivDrag(ev, pai, p, vert ? 'x' : 'y'));
+  });
+
+  // ---- DIVISÃO DE VÃO SEM PEÇA (14/12, layout-engine `virtuais`): não tem
+  // chapa, então é desenhada como linha tracejada — arrasta igual divisória.
+  (built.virtuais || []).forEach((p) => {
+    const pai = LayoutEngine.findNode(projectBuilderRoot, p.nodeId);
+    if (!pai) return;
+    const vert = pai.splitAxis === 'x';
+    const x1 = p.x, y1 = sy(p.y), x2 = vert ? p.x : p.x + p.w, y2 = vert ? sy(p.y + p.h) : sy(p.y);
+    projBuilderSvgEl('line', {
+      x1: x1, y1: y1, x2: x2, y2: y2, stroke: '#8a6a3f', 'stroke-width': sw * 1.4,
+      'stroke-dasharray': (sw * 8) + ' ' + (sw * 6), 'pointer-events': 'none'
+    }, gH);
+    const folga = Math.max(K / 130, 16);
+    const g = projBuilderSvgEl('rect', {
+      x: vert ? p.x - folga / 2 : p.x,
+      y: vert ? sy(p.y, p.h) : sy(p.y) - folga / 2,
+      width: vert ? folga : p.w,
+      height: vert ? p.h : folga,
+      fill: 'transparent', class: vert ? 'po-proj-div-h' : 'po-proj-div-v'
+    }, gH);
+    const dica = projBuilderSvgEl('title', {}, g);
+    dica.textContent = I18n.t('builder.divisao_vao_dica');
     g.addEventListener('pointerdown', (ev) => startProjectBuilderDivDrag(ev, pai, p, vert ? 'x' : 'y'));
   });
 

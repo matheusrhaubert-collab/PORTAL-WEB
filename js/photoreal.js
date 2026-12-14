@@ -363,6 +363,9 @@ const Photoreal = (() => {
         transparent: true, opacity: escuro ? 0.32 : 0.14, depthWrite: false, side: T.DoubleSide
       });
     }
+    if (color && color.render_kind === 'espelho') {
+      return new T.MeshStandardMaterial({ color: '#e4eaec', roughness: 0.02, metalness: 1 });
+    }
     if (color && color.render_kind === 'metal') {
       return new T.MeshStandardMaterial({ color: color.swatch_hex || '#b8b29c', roughness: 0.3, metalness: 0.85 });
     }
@@ -399,9 +402,15 @@ const Photoreal = (() => {
     if (faceMm && ehGeometria) {
       scaleBoxUV(contentOrGeometry, quantizaRepeat(faceMm.u), quantizaRepeat(faceMm.v), rotateTexture);
     }
+    // ESPELHO (2026-12-14): frente (+Z) espelhada, verso e bordas cinza opaco
+    const espelhoFaces = (ehGeometria && color && color.render_kind === 'espelho' && contentOrGeometry.groups && contentOrGeometry.groups.length === 6)
+      ? (function () {
+        const cinza = new T.MeshStandardMaterial({ color: '#7d8184', roughness: 0.7, metalness: 0.05 });
+        return [cinza, cinza, cinza, cinza, makeMaterial(color, rotateTexture), cinza];
+      })() : null;
     const content = (contentOrGeometry && contentOrGeometry.isGroup)
       ? contentOrGeometry
-      : new T.Mesh(contentOrGeometry, makeMaterial(color, rotateTexture));
+      : new T.Mesh(contentOrGeometry, espelhoFaces || makeMaterial(color, rotateTexture));
     content.position.set(x, y, z);
     if (ehGeometria && ledPecaAtualPh && ledPecaAtualPh.led) ledMeshesPh(content, contentOrGeometry, ledPecaAtualPh); // LED embutido
     if (ledPecaAtualPh && ledPecaAtualPh.prateleira_vidro && typeof attachGlassShelfClips === 'function') {
@@ -732,24 +741,56 @@ const Photoreal = (() => {
     if (!part || part.shape_type !== 'perfil45') return null;
     if (typeof T.Shape !== 'function' || typeof T.ExtrudeGeometry !== 'function') return null;
     const ax = w / 2, by = h / 2;
-    const s = new T.Shape();
-    if (h >= w) {                                   // lateral (em pé)
-      if (h - 2 * w <= 0) return null;
-      const esquerda = (offX + w / 2) < W / 2;
-      if (esquerda) { s.moveTo(-ax, -by); s.lineTo(ax, -by + w); s.lineTo(ax, by - w); s.lineTo(-ax, by); }
-      else { s.moveTo(ax, -by); s.lineTo(ax, by); s.lineTo(-ax, by - w); s.lineTo(-ax, -by + w); }
-    } else {                                        // travessa (deitada)
-      if (w - 2 * h <= 0) return null;
-      const embaixo = (offY + h / 2) < H / 2;
-      if (embaixo) { s.moveTo(-ax, -by); s.lineTo(ax, -by); s.lineTo(ax - h, by); s.lineTo(-ax + h, by); }
-      else { s.moveTo(-ax, by); s.lineTo(-ax + h, -by); s.lineTo(ax - h, -by); s.lineTo(ax, by); }
+    const lateral = h >= w;
+    if (lateral ? h - 2 * w <= 0 : w - 2 * h <= 0) return null;
+    const esquerda = (offX + w / 2) < W / 2, embaixo = (offY + h / 2) < H / 2;
+    // trapézio da meia-esquadria com largura pw a partir da borda EXTERNA
+    const trap = function (pw) {
+      const s = new T.Shape();
+      if (lateral) {
+        if (esquerda) { s.moveTo(-ax, -by); s.lineTo(-ax + pw, -by + pw); s.lineTo(-ax + pw, by - pw); s.lineTo(-ax, by); }
+        else { s.moveTo(ax, -by); s.lineTo(ax, by); s.lineTo(ax - pw, by - pw); s.lineTo(ax - pw, -by + pw); }
+      } else if (embaixo) { s.moveTo(-ax, -by); s.lineTo(ax, -by); s.lineTo(ax - pw, -by + pw); s.lineTo(-ax + pw, -by + pw); }
+      else { s.moveTo(-ax, by); s.lineTo(-ax + pw, by - pw); s.lineTo(ax - pw, by - pw); s.lineTo(ax, by); }
+      s.closePath();
+      return s;
+    };
+    // pedaço extrudado entre z0 e z1 (frente = +d/2)
+    const fatia = function (pw, z0, z1) {
+      const g = new T.ExtrudeGeometry(trap(pw), { depth: z1 - z0, bevelEnabled: false, steps: 1 });
+      g.translate(0, 0, z0);
+      return g.index ? g.toNonIndexed() : g;
+    };
+    const P = lateral ? w : h;          // largura do perfil (56 mm, atrás do vidro)
+    let g;
+    // PERFIL EM DEGRAU (2026-12-14, Matt, foto do perfil): na FRENTE só uma
+    // borda de 8 mm (3 mm de espessura); o vidro (4 mm) entra ATRÁS dela; atrás
+    // do vidro o perfil cheio de 56 mm. Parede de 2 mm fecha o lado do vidro.
+    const L = 0.008, PAR = 0.002, ABA = 0.003, VID = 0.004;
+    if (d > ABA + VID + 0.002 && P > L + 0.002) {
+      const zF = d / 2, zV = zF - ABA, zC = zV - VID;
+      g = mergeNaoIndexadaT([fatia(P, -d / 2, zC), fatia(PAR, zC, zV), fatia(L, zV, zF)]);
+    } else {
+      g = fatia(P, -d / 2, d / 2);
     }
-    s.closePath();
-    const g = new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, steps: 1 });
-    g.translate(0, 0, -d / 2);
     g.userData = g.userData || {};
     g.userData.dimsMm = { w: w * 1000, h: h * 1000, d: d * 1000 };
     return g;
+  }
+  function mergeNaoIndexadaT(lista) {
+    const out = new T.BufferGeometry();
+    ['position', 'normal', 'uv'].forEach(function (nome) {
+      if (!lista.every(function (g) { return g.getAttribute(nome); })) return;
+      const n = lista[0].getAttribute(nome).itemSize;
+      const total = lista.reduce(function (s, g) { return s + g.getAttribute(nome).array.length; }, 0);
+      const arr = new Float32Array(total);
+      let o = 0;
+      lista.forEach(function (g) { arr.set(g.getAttribute(nome).array, o); o += g.getAttribute(nome).array.length; });
+      out.setAttribute(nome, new T.BufferAttribute(arr, n));
+    });
+    out.computeBoundingBox();
+    out.computeBoundingSphere();
+    return out;
   }
 
   // PRATELEIRA 45° RECUADA E REGULÁVEL (2026-10-18, Matt: "a prateleira

@@ -3051,7 +3051,7 @@ function projectCrossWallSnapTargets(slot, wallGeo) {
     if (typeof projectMultiSelectIds !== 'undefined' && projectMultiSelectIds.size >= 2 && projectMultiSelectIds.has(slot.id) && projectMultiSelectIds.has(s.id)) return;
     if (!isFloorSlot(s) && Number(s.wall_index || 0) === Number(wallGeo.wallIndex)) return;
     if (typeof isProjectWallStructureSlot === 'function' && isProjectWallStructureSlot(s)) return;
-    const b = projectSlotCollisionBox3D(s);
+    const b = projectSlotCollisionBox3D(s, null, slot);
     if (!b) return;
     const ax = Math.cos(b.angleRad), az = Math.sin(b.angleRad), ix = -az, iz = ax;
     let aMin = Infinity, aMax = -Infinity, iMin = Infinity, iMax = -Infinity;

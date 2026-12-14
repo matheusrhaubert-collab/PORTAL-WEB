@@ -1309,9 +1309,37 @@ function projectSlotPainelFixoProtrusaoMm(slot) {
   if (chave) projectPainelFixoProtrusaoCache.set(chave, p);
   return p;
 }
-function projectSlotCollisionBox3D(slot, overrides) {
+// FILLER/PAINEL BATE NA PORTA (2026-12-14, Matt: "o filler do chão não está
+// colidindo com a porta, só com a caixa do móvel"). A regra de cima deixa as
+// frentes fora da colisão entre MÓDULOS (porta abre, módulo não encosta
+// nela). Mas filler e painel são justamente as peças que encostam na porta:
+// quando quem se mexe é um deles (`mover`), o módulo com porta/frente ganha
+// a frente na caixa (D + folga + espessura da porta ≈ 22 mm).
+const PROJECT_FRENTE_PROTRUSAO_MM = 22;
+function projectSlotEhFillerOuPainel(slot) {
+  if (!slot || !slot.module) return false;
+  const nome = String(slot.module.name || '') + ' ' + String(slot.module.reference || '');
+  if (/filler|painel|panel|tamp/i.test(nome)) return true;
+  return Math.min(Number(slot.width_mm) || 1e9, Number(slot.depth_mm) || 1e9) <= 100;
+}
+const projectFrenteCache = new WeakMap();
+function projectSlotTemFrente(slot) {
+  const c = projectFrenteCache.get(slot);
+  if (c && c.pieces === slot.pieces && c.layout === slot.layoutPieces && c.modelo === slot.doorModelId) return c.val;
+  let val = false;
+  try {
+    const pecas = projectSlotEffectivePieces(slot);
+    val = (typeof piecesHaveHandleFront === 'function') ? piecesHaveHandleFront(pecas)
+      : (pecas || []).some((p) => p && (p.position_role === 'front' || p._layoutKind === 'front'));
+  } catch (e) { val = false; }
+  projectFrenteCache.set(slot, { pieces: slot.pieces, layout: slot.layoutPieces, modelo: slot.doorModelId, val });
+  return val;
+}
+function projectSlotCollisionBox3D(slot, overrides, mover) {
   const b = projectSlotWorldBox3D(slot, overrides);
-  const p = b ? projectSlotPainelFixoProtrusaoMm(slot) : 0;
+  let p = b ? projectSlotPainelFixoProtrusaoMm(slot) : 0;
+  if (b && mover && mover !== slot && projectSlotEhFillerOuPainel(mover) && !projectSlotEhFillerOuPainel(slot)
+    && projectSlotTemFrente(slot)) p = Math.max(p, PROJECT_FRENTE_PROTRUSAO_MM);
   if (!(p > 0)) return b;
   // eixo "into" do retângulo = (-sen, cos) do angleRad (ver obbOverlapXZ);
   // na parede ele é o intoDir, na ilha é o +Z local (frente) já girado.
@@ -1478,7 +1506,7 @@ function projectAllOtherSlotWorldBoxes(slot) {
     // barram (ver projectSlotWallStandoffMm).
     if (!isFloorSlot(slot) && !isFloorSlot(s) && Number(s.wall_index || 0) === Number(slot.wall_index || 0)
       && !projectSameWallLayer(slot, s)) return;
-    const b = projectSlotCollisionBox3D(s);
+    const b = projectSlotCollisionBox3D(s, null, slot);
     if (b) boxes.push(b);
   });
   const excludeWallIndex = isFloorSlot(slot) ? null : Number(slot.wall_index || 0);

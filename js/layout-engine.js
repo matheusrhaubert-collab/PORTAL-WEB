@@ -812,7 +812,7 @@
     var folgaDob = num(opts.folgaDobradica) || 2;
     var folgaFundo = FOLGA_CAIXOTE_MECANISMO_MM + (opts.temFundo ? FOLGA_CAIXOTE_FUNDO_MM : 0);
 
-    var out = [], voids = [], avisos = [];
+    var out = [], voids = [], avisos = [], virtuais = [];
 
     // FRENTE ABAIXO DO TOPO DO CASCO (2026-10-18, Matt: "as portas do base
     // são 10mm pra baixo do topo pra dar espaço da pedra"). Liga pelo
@@ -1754,7 +1754,13 @@
       if (node.splitAxis && node.children.length > 1) {
         var acc = cat[node.splitAcc];
         if (!acc) { node._box = box; voids.push({ nodeId: node.id, box: box, locked: !!node.locked }); return; }
-        var th = num(acc.espessura) || espCasco;
+        // DIVISÃO DE VÃO SEM PEÇA (2026-12-14, Matt: "preciso uma divisória
+        // só do vão, sem nenhuma peça, pra colocar uma gaveta menor e outras
+        // maiores embaixo sem divisão em peças"). acc.params.sem_peca: divide
+        // o vão com espessura 0 e NÃO emite peça (sem chapa, preço, furo);
+        // a fronteira vai em `virtuais` só pro Construtor desenhar/arrastar.
+        var semPeca = !!((acc.params || {}).sem_peca);
+        var th = semPeca ? 0 : (num(acc.espessura) || espCasco);
         var axis = node.splitAxis;
         var sizes = splitSizes(axis === 'x' ? box.w : box.h, node.children, th);
         // Prateleira regulável: o VÃO gera a grade e a prateleira pousa num furo.
@@ -1773,7 +1779,11 @@
           var c = consumoFrente(node, i, cat, esp, folgaDob);
           resolve(kid, Object.assign({}, kb, { d: Math.max(60, kb.d - c) }), node, i);
           cur += sizes[i];
-          if (i < node.children.length - 1) {
+          if (i < node.children.length - 1 && semPeca) {
+            virtuais.push(axis === 'x'
+              ? { kind: 'split', virtual: true, nodeId: node.id, accKey: node.splitAcc, divIndex: i, x: cur, y: box.y, z: box.z, w: 0, h: box.h, d: box.d }
+              : { kind: 'split', virtual: true, nodeId: node.id, accKey: node.splitAcc, divIndex: i, x: box.x, y: cur, z: box.z, w: box.w, h: 0, d: box.d });
+          } else if (i < node.children.length - 1) {
             emitDivider(node, acc, axis, cur, box, th, i, consDiv);
             // PRATELEIRA NA LARGURA CHEIA DO MÓVEL (2026-10-18, blind corner:
             // "deixar as prateleiras inteiras na largura do móvel") — o vão
@@ -1927,7 +1937,7 @@
         if (lx) { lx.accKey = lp.accKey; avisos.push(lx); out.splice(li, 1); }
       }
     }
-    return { pieces: out, voids: voids, zona: zona, avisos: avisos };
+    return { pieces: out, voids: voids, zona: zona, avisos: avisos, virtuais: virtuais };
   }
 
   // ------------------------------------------------------------------------
