@@ -5036,12 +5036,12 @@ function createViewerComposition3D() {
       }
       // 1º hit não é porta (bateu numa lateral/prateleira na frente): nada
       // INTERNOS (14/12, Matt: "quero dar 2 cliques nos internos pra poder
-      // mudar os tamanhos deles" — teste SÓ ADMIN): pra administrador, a
+      // mudar os tamanhos deles"): a
       // peça de dentro que está na frente (prateleira, divisória, gaveta
       // interna...) é selecionada. Peça de catálogo com N cópias do mesmo id
       // mexe nas N juntas (mesma limitação de sempre do ajuste de peça).
       if (i === 0) {
-        if (window.LEGNO_IS_ADMIN === true) {
+        {   // liberado pra todos (14/12, Matt: "pode liberar pra todos")
           let q = hits[0].object;
           while (q && q !== group) {
             if (q.userData && q.userData.pieceId != null && !q.userData.isDecorPiece) {
