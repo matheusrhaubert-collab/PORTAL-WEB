@@ -411,8 +411,68 @@ const Photoreal = (() => {
     if (ledPecaAtualPh && ledPecaAtualPh.handle && typeof attachHandleToObject3D === 'function') {
       try { attachHandleToObject3D(T, content, ledPecaAtualPh, 0.85); } catch (e) { /* ilustrativo */ }
     }
-    parentGroup.add(content);
+    const aberta = abrePortaPh(content, contentOrGeometry, ledPecaAtualPh, x, y, z);
+    parentGroup.add(aberta || content);
     return content;
+  }
+
+  // PORTA ABERTA NO RENDER (2026-12-14, Matt: "quero fazer um render com a
+  // porta aberta, mas no render só sai com ela fechada"). O 3D abre a porta
+  // num pivô na dobradiça (viewer3d positionWithOpening); a foto montava
+  // tudo fechado. Agora o módulo que está com as portas abertas na Vista 3D
+  // (m.doors_open, portal-08) monta cada porta dentro de um pivô na borda da
+  // dobradiça, com o MESMO ângulo do 3D (99°, ou 165° na dobradiça 165;
+  // basculante pra cima 100°, pra baixo 76°). Porta girada de canto
+  // (rotation_y 90°) gira em volta da própria borda, na direção dela.
+  let abrirPortasPh = false;
+  const PH_DOOR_OPEN = Math.PI * 0.55, PH_FLAP_OPEN = Math.PI * 0.42, PH_LIFT_OPEN = Math.PI * 0.56;
+  function ladoDobradicaPh(part) {
+    if (!part) return null;
+    if (part.is_module) {
+      const m = { hinge_left: 'left', hinge_right: 'right', hinge_top: 'top', hinge_bottom: 'bottom' }[part.opening_type];
+      return m || null;
+    }
+    return (part.hinge_side && part.hinge_side !== 'none') ? part.hinge_side : null;
+  }
+  function abrePortaPh(content, contentOrGeometry, part, x, y, z) {
+    if (!abrirPortasPh || !part) return null;
+    const lado = ladoDobradicaPh(part);
+    if (!lado) return null;
+    const rotY = ((part.rotation_y_deg || 0) * Math.PI) / 180;
+    // largura/altura da porta SEM o giro de canto
+    let w = 0, h = 0;
+    const dm = contentOrGeometry && !contentOrGeometry.isGroup && contentOrGeometry.userData && contentOrGeometry.userData.dimsMm;
+    if (dm) { w = dm.w / 1000; h = dm.h / 1000; }
+    else {
+      const rx = content.rotation.x, ry = content.rotation.y, p0 = content.position.clone();
+      content.rotation.x = 0; content.rotation.y = 0; content.position.set(0, 0, 0);
+      content.updateMatrixWorld(true);
+      const b = new T.Box3().setFromObject(content);
+      content.rotation.x = rx; content.rotation.y = ry; content.position.copy(p0);
+      if (b.isEmpty()) return null;
+      w = b.max.x - b.min.x; h = b.max.y - b.min.y;
+    }
+    if (!(w > 0) || !(h > 0)) return null;
+    const pivot = new T.Group();
+    if (lado === 'top' || lado === 'bottom') {
+      if (rotY) return null;   // basculante girada de canto: fica fechada
+      const dy = lado === 'top' ? h / 2 : -h / 2;
+      pivot.position.set(x, y + dy, z);
+      content.position.set(0, -dy, 0);
+      pivot.rotation.x = lado === 'top' ? -PH_LIFT_OPEN : PH_FLAP_OPEN;
+    } else {
+      const s = lado === 'left' ? -1 : 1;
+      // direção da largura da porta (X local girado pelo giro de canto)
+      const ux = Math.cos(rotY), uz = -Math.sin(rotY);
+      const hx = s * ux * w / 2, hz = s * uz * w / 2;
+      pivot.position.set(x + hx, y, z + hz);
+      content.position.set(-hx, 0, -hz);
+      const graus = /165/.test(String(part.reference || '') + ' ' + String(part.component_reference || '') + ' ' + String(part.hinge_model_name || '')) ? 165 : null;
+      const a = graus ? graus * Math.PI / 180 : PH_DOOR_OPEN;
+      pivot.rotation.y = lado === 'left' ? -a : a;
+    }
+    pivot.add(content);
+    return pivot;
   }
 
   // Caixa com aresta ARREDONDADA (~1mm) pra TODA peça de módulo (pedido do
@@ -2467,7 +2527,9 @@ const Photoreal = (() => {
 
       (wall.modules || []).forEach((m) => {
         const widthMod = m.width_mm / 1000, heightMod = m.height_mm / 1000, depthMod = m.depth_mm / 1000;
-        const group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true);
+        abrirPortasPh = !!m.doors_open;
+        let group;
+        try { group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true); } finally { abrirPortasPh = false; }
         const floorHeightM = (m.floor_height_mm || 0) / 1000;
         const alongOffset = (m.x_mm || 0) / 1000 + widthMod / 2;
         // Sem recuo de rodapé (2026-08-15) — a regra que empurrava o módulo de
@@ -2513,7 +2575,9 @@ const Photoreal = (() => {
     const floors = (sceneData.floors || []).filter((f) => f);
     floors.forEach((m) => {
       const widthMod = m.width_mm / 1000, heightMod = m.height_mm / 1000, depthMod = m.depth_mm / 1000;
-      const group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true);
+      abrirPortasPh = !!m.doors_open;
+      let group;
+      try { group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true); } finally { abrirPortasPh = false; }
       const rotY = (Number(m.floor_rotation_deg) || 0) * Math.PI / 180;
       const floorHeightM = (m.floor_height_mm || 0) / 1000 + (Number(m.fineOffsetYMm || 0) / 1000);
       group.rotation.set((Number(m.fineRotXDeg) || 0) * Math.PI / 180, rotY, (Number(m.fineRotZDeg) || 0) * Math.PI / 180);

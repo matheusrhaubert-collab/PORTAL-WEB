@@ -5607,6 +5607,14 @@ if (projPhotorealBtn) {
   // (250 amostras, minutos de GPU), quando o callback onSave tentava
   // gravar e falhava — agora barra ANTES de gastar esse tempo.
   const openPhotorealModal = () => {
+    // PORTA ABERTA NO RENDER (14/12): módulo com as portas abertas na Vista
+    // 3D sai com elas abertas na foto (photoreal abrePortaPh).
+    const portasAbertas = (slot) => {
+      try {
+        if (ViewerProjectEdit && ViewerProjectEdit.areDoorsOpen && ViewerProjectEdit.areDoorsOpen(slot.id)) return true;
+        return !!(ViewerProject && ViewerProject.areDoorsOpen && ViewerProject.areDoorsOpen());
+      } catch (e) { return false; }
+    };
     const walls = getProjectWallGeometry().map((wall) => ({
       ...wall,
       modules: projectSlotsOnWall(wall.wallIndex).map((slot) => ({
@@ -5614,6 +5622,7 @@ if (projPhotorealBtn) {
         width_mm: slot.width_mm, height_mm: slot.height_mm, depth_mm: slot.depth_mm,
         x_mm: Number(slot.x_mm || 0),
         z_order: Number(slot.z_order || 0),
+        doors_open: portasAbertas(slot),
         // afastamento da parede igual à Vista 3D: ajuste fino + recuo de painel
         wall_offset_mm: Number(slot.fineOffsetZMm || 0) + projectSlotWallStandoffMm(slot),
         floor_height_mm: Number(slot.floor_height_mm || 0),
@@ -5639,6 +5648,7 @@ if (projPhotorealBtn) {
       floor_z_mm: Number(slot.floor_z_mm || 0),
       floor_rotation_deg: Number(slot.floor_rotation_deg || 0),
       floor_height_mm: Number(slot.floor_height_mm || 0),
+      doors_open: portasAbertas(slot),
       fineOffsetYMm: Number(slot.fineOffsetYMm || 0),
       fineRotXDeg: Number(slot.fineRotXDeg || 0),
       fineRotZDeg: Number(slot.fineRotZDeg || 0),
