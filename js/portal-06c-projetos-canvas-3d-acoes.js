@@ -1491,6 +1491,7 @@ function renderProjectConfigPanel() {
 
   panel.innerHTML = `
     <h3>${slot.module.name}</h3>
+    ${projectSelectedPieceDimsBlock(slot, unit)}
     <div class="po-proj-config-medidas">
     ${skuBlock}
     <div class="po-proj-config-dims">
@@ -1533,6 +1534,16 @@ function renderProjectConfigPanel() {
     </div>
   `;
 
+  // Medidas da porta/frente selecionada (duplo clique) — ver projectSelectedPieceDimsBlock
+  panel.querySelectorAll('.po-proj-selpiece-input').forEach((input) => {
+    input.addEventListener('change', () => {
+      const unit2 = (document.getElementById('po-unit-select') || {}).value || 'mm';
+      const mm = projectDimInputMm(input, unit2);
+      if (mm !== null && !isNaN(mm) && mm > 0) setSelectedProjectPieceSize(input.dataset.eixo, mm);
+      else renderProjectConfigPanel();
+    });
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } });
+  });
   panel.querySelectorAll('.po-proj-dim-input').forEach((input) => {
     input.addEventListener('change', () => {
       const unit2 = (document.getElementById('po-unit-select') || {}).value || 'mm';
@@ -5512,6 +5523,65 @@ function projectPieceThicknessAxis(frame) {
   if (!frame || !frame.half) return null;
   const k = ['x', 'y', 'z'].reduce((m, e) => (frame.half[e] < frame.half[m] ? e : m), 'x');
   return frame.half[k] * 2 < 0.06 ? k : null;
+}
+
+// MEDIDA DA PEÇA NO PAINEL DA DIREITA (14/12, Matt: "quando dou 2 cliques em
+// uma porta ou frente quero que apareça o tamanho dela lá na direita pra eu
+// poder mudar o tamanho pelas propriedades e não só pelas setas"). Mesmos
+// eixos das setas da peça (largura X, altura Y, profundidade Z do módulo; o
+// eixo da espessura da chapa não aparece, igual às setas). Digitar = arrastar
+// a seta do lado "+": a largura cresce pra direita (esquerda parada) e a
+// altura pra cima (base parada). Grava no mesmo slot.pieceAdjustments.
+function projectSelectedPieceDimsBlock(slot, unit) {
+  if (!projectSelectedPiece || !slot || projectSelectedPiece.slotId !== slot.id) return '';
+  const frame = (ViewerProjectEdit && ViewerProjectEdit.getPieceFrame) ? ViewerProjectEdit.getPieceFrame(slot.id, projectSelectedPiece.pieceId) : null;
+  if (!frame || !frame.half) return '';
+  const esp = projectPieceThicknessAxis(frame);
+  const rot = { x: I18n.t('step1.filter_width'), y: I18n.t('step1.filter_height'), z: I18n.t('step1.filter_depth') };
+  const linhas = ['x', 'y', 'z'].filter((k) => k !== esp).map((k) => {
+    const mm = Math.round(frame.half[k] * 2000 * 10) / 10;
+    return `<div class="po-proj-config-dim-row">
+        <label>${rot[k]}</label>
+        <span class="po-proj-dim-value-wrap">
+          <input type="text" inputmode="decimal" class="po-proj-dim-input-peca po-proj-selpiece-input" data-eixo="${k}" value="${formatDimensionNumber(mm, unit)}" />
+          <span class="po-proj-dim-unit">${unitAbbrev(unit)}</span>
+        </span>
+      </div>`;
+  }).join('');
+  if (!linhas) return '';
+  const nome = escapeHtmlCutlist(projectSelectedPiece.reference || I18n.t('project.piece_label'));
+  return `<div class="po-proj-config-medidas po-proj-config-selpiece">
+      <span class="po-proj-config-section-label">${I18n.t('project.selpiece_label')}: ${nome}</span>
+      <div class="po-proj-config-dims">${linhas}</div>
+      <p class="hint" style="margin:0">${I18n.t('project.selpiece_hint')}</p>
+    </div>`;
+}
+
+function setSelectedProjectPieceSize(eixo, novoMm) {
+  if (!projectSelectedPiece || ['x', 'y', 'z'].indexOf(eixo) < 0) return;
+  const slot = projectSlots.find((s) => s.id === projectSelectedPiece.slotId);
+  const frame = slot ? ViewerProjectEdit.getPieceFrame(slot.id, projectSelectedPiece.pieceId) : null;
+  if (!frame) return;
+  if (eixo === projectPieceThicknessAxis(frame)) return;   // espessura do material não muda
+  const atualMm = frame.half[eixo] * 2000;
+  const alvo = Math.max(Number(novoMm) || 0, PROJECT_PIECE_MIN_MM);
+  const delta = Math.round(alvo - atualMm);
+  if (!delta) { renderProjectConfigPanel(); return; }
+  pushProjectUndoState();
+  const DIM = { x: 'dw', y: 'dh', z: 'dd' };
+  const pid = projectSelectedPiece.pieceId;
+  const todos = Object.assign({}, slot.pieceAdjustments || {});
+  const adj = Object.assign({}, todos[pid] || {});
+  adj[DIM[eixo]] = (Number(adj[DIM[eixo]]) || 0) + delta;
+  if (Object.keys(adj).every((k) => !adj[k])) delete todos[pid];
+  else todos[pid] = adj;
+  slot.pieceAdjustments = todos;
+  try { recomputeProjectSlotPricing(slot); } catch (e) { /* preço antigo continua */ }
+  renderProjectCanvas();
+  refreshProject3DResizeArrows();
+  renderProjectConfigPanel();
+  renderProjectPieceToolbar();
+  markProjectDirty();
 }
 
 // Barrinha flutuante da peça: nome + Remover + Desfazer ajuste + Concluir.

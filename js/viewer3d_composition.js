@@ -151,6 +151,43 @@ function createViewerComposition3D() {
   // abria de lado. Mesmos ângulos/sinais de viewer3d.js openAngleFor.
   const FLAP_OPEN_ANGLE = Math.PI * 0.42;
   const LIFT_OPEN_ANGLE = Math.PI * 0.56;
+  // PORTA ABERTA CONTINUA ABERTA (14/12, Matt: "se eu fizer a alteração e a
+  // porta estiver aberta, gostaria de manter ela aberta depois do ok. hoje
+  // ela fecha"). Abrir só o módulo selecionado mexe nas peças da cena (não
+  // existe estado salvo por módulo); qualquer redesenho (esticar uma peça,
+  // trocar puxador, ✓ da barrinha) montava o módulo de novo FECHADO. Antes
+  // de limpar a lista, guarda por módulo se as portas/gavetas estavam
+  // abertas; cada módulo remontado volta no mesmo estado, sem animação.
+  function lembraAberturaPorSlot() {
+    const m = new Map();
+    currentOpenables.forEach((op) => {
+      if (op.slotId == null) return;
+      const e = m.get(op.slotId) || { porta: null, gaveta: null };
+      if (op.kind === 'hinge') e.porta = !!(e.porta || op.targetAngle);
+      else if (op.kind === 'slide') e.gaveta = !!(e.gaveta || op.targetOffset);
+      m.set(op.slotId, e);
+    });
+    return m;
+  }
+  function reaplicaAberturaPorSlot(m, lista) {
+    if (!m || !m.size || !Array.isArray(lista)) return;
+    lista.forEach((op) => {
+      const e = m.get(op.slotId);
+      if (!e) return;
+      if (op.kind === 'hinge' && e.porta !== null) {
+        const ang = e.porta ? openAngleFor(op.hingeSide, op.graus) : 0;
+        op.targetAngle = ang; op.currentAngle = ang;
+        if (op.group) {
+          if (op.hingeSide === 'top' || op.hingeSide === 'bottom') op.group.rotation.x = ang; else op.group.rotation.y = ang;
+          if (op.group.userData && op.group.userData.updateStruts) op.group.userData.updateStruts();
+        }
+      } else if (op.kind === 'slide' && e.gaveta !== null) {
+        const off = e.gaveta ? (op.distance || 0) : 0;
+        op.targetOffset = off; op.currentOffset = off;
+        if (op.group) op.group.position.z = (op.baseZ || 0) + off;
+      }
+    });
+  }
   function openAngleFor(hingeSide, graus) {
     if (hingeSide === 'top') return -LIFT_OPEN_ANGLE;
     if (hingeSide === 'bottom') return FLAP_OPEN_ANGLE;
@@ -2592,6 +2629,7 @@ function createViewerComposition3D() {
     // ângulo/estado certo (portal.js passa doors/drawers atuais pra
     // Viewer3D.buildStandaloneAssembly), só falta juntar as listas pra
     // animate() conseguir interpolar o PRÓXIMO toggle.
+    const aberturaAntes = lembraAberturaPorSlot();
     currentOpenables = [];
 
     const list = (assemblies || []).filter((a) => a && a.group);
@@ -2644,6 +2682,7 @@ function createViewerComposition3D() {
       if (Array.isArray(a.openables) && a.openables.length) {
         a.openables.forEach((op) => { op.slotId = a.id; });
         currentOpenables.push(...a.openables);
+        reaplicaAberturaPorSlot(aberturaAntes, a.openables);
       }
       // Altura "total" de um bloco pro enquadramento/cotas é o TOPO dele
       // (chão + altura própria), não só a altura própria — um módulo
@@ -2738,6 +2777,7 @@ function createViewerComposition3D() {
     if (!scene || !available()) return;
     onResize();
     clearGroups();
+    const aberturaAntes = lembraAberturaPorSlot();
     currentOpenables = [];
     adicionaArquitetura();
 
@@ -2758,6 +2798,7 @@ function createViewerComposition3D() {
       if (Array.isArray(a.openables) && a.openables.length) {
         a.openables.forEach((op) => { op.slotId = a.id; });
         currentOpenables.push(...a.openables);
+        reaplicaAberturaPorSlot(aberturaAntes, a.openables);
       }
       maxHeight = Math.max(maxHeight, (a.floor_height_m || 0) + a.height_m);
       maxDepth = Math.max(maxDepth, a.depth_m + layerZ);
@@ -2823,6 +2864,7 @@ function createViewerComposition3D() {
     if (!scene || !available()) return;
     onResize();
     clearGroups();
+    const aberturaAntes = lembraAberturaPorSlot();
     currentOpenables = [];
     lastDimWalls = [];
     adicionaArquitetura();
@@ -2894,6 +2936,7 @@ function createViewerComposition3D() {
         if (Array.isArray(a.openables) && a.openables.length) {
           a.openables.forEach((op) => { op.slotId = a.id; });
           currentOpenables.push(...a.openables);
+          reaplicaAberturaPorSlot(aberturaAntes, a.openables);
         }
 
         maxHeight = Math.max(maxHeight, (a.floor_height_m || 0) + a.height_m);
@@ -2969,6 +3012,7 @@ function createViewerComposition3D() {
       if (Array.isArray(a.openables) && a.openables.length) {
         a.openables.forEach((op) => { op.slotId = a.id; }); // abrir só o selecionado (ilha)
         currentOpenables.push(...a.openables);
+        reaplicaAberturaPorSlot(aberturaAntes, a.openables);
       }
       maxHeight = Math.max(maxHeight, (a.floor_height_m || 0) + a.height_m);
       const halfW = a.width_m / 2, halfD = a.depth_m / 2;

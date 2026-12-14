@@ -6865,15 +6865,18 @@ body.proj-fullbleed #po-help-btn, body.proj-fullbleed #po-sup-btn { display: non
 }
 .po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-value-wrap { position: relative; display: block; width: 100%; }
 .po-proj-config-panel .po-proj-config-dim-row select,
-.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input {
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input,
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-selpiece-input {
   box-sizing: border-box; width: 100%; height: 32px; margin: 0; padding: 0 10px;
   font-size: 13px; line-height: 30px; color: var(--text, #2b2621); text-align: left;
   background-color: #fff; border: 1px solid #d9d2c6; border-radius: 7px; box-shadow: none;
 }
 .po-proj-config-panel .po-proj-config-dim-row select { padding-right: 26px; }
-.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input { padding-right: 34px; }
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input,
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-selpiece-input { padding-right: 34px; }
 .po-proj-config-panel .po-proj-config-dim-row select:focus,
-.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input:focus {
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-input:focus,
+.po-proj-config-panel .po-proj-config-dim-row .po-proj-selpiece-input:focus {
   outline: none; border-color: var(--accent, #8a5a34); box-shadow: 0 0 0 3px rgba(138, 90, 52, .14);
 }
 .po-proj-config-panel .po-proj-config-dim-row .po-proj-dim-unit {
@@ -7150,3 +7153,6 @@ body .cx-main tr.cx-ord-on > td:last-child { background: #faf6ee; }
 .po-proj-lib-cat { margin-top: 12px; padding-top: 8px; border-top: 1px solid #ece7e0; }
 .po-proj-lib-cat-tit { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #8a847b; margin: 0 0 6px; }
 .po-proj-lib-item-cat.fora .po-proj-lib-item-n { opacity: .45; text-decoration: line-through; }
+
+/* Medidas da peça selecionada (duplo clique) no painel — 14/12 */
+.po-proj-config-selpiece { border-color: #9cc3f0; background: #f3f8fe; }
