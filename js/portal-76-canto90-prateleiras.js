@@ -157,7 +157,10 @@
       + '<div class="c90p-side"><div style="display:flex;gap:8px"><button class="c90p-b" data-a="addP" style="flex:1">+ ' + esc(t('addP')) + '</button>'
       + '<button class="c90p-b" data-a="addC" style="flex:1">+ ' + esc(t('addC')) + '</button></div>'
       + '<div id="c90p-lista"></div><div id="c90p-ed" class="c90p-ed"></div><div id="c90p-av" class="c90p-av"></div></div></div>'
-      + '<div class="c90p-bot"><button class="c90p-b" data-a="padrao">' + esc(t('padrao')) + '</button><span class="c90p-dica" style="flex:1">'
+      + '<div class="c90p-bot"><button class="c90p-b" data-a="padrao">' + esc(t('padrao')) + '</button>'
+      + (window.LegnoGuiasVizinhos ? '<button class="c90p-b" data-a="guias" title="' + esc(LegnoGuiasVizinhos.t('dica')) + '">'
+        + esc(LegnoGuiasVizinhos.t(LegnoGuiasVizinhos.modo())) + '</button>' : '')
+      + '<span class="c90p-dica" style="flex:1">'
       + esc(t('dica')) + '</span><button class="c90p-b" data-a="cancelar">' + esc(t('cancelar')) + '</button>'
       + '<button class="c90p-b c90p-pri" data-a="salvar">' + esc(t('salvar')) + '</button></div></div>';
     document.body.appendChild(ov);
@@ -190,9 +193,15 @@
     svg.setAttribute('viewBox', '0 0 ' + VW + ' ' + VH);
     const GAP = 26;
     const lenB = st.D, lenA = st.W;               // asa B corre na profundidade, asa A na largura
-    const S = Math.min((VW - 2 * M - GAP - 110) / (lenA + lenB), (VH - 2 * M - 30) / st.H);
+    // GUIAS DOS VIZINHOS (14/12, portal-81): faixa do módulo encostado de
+    // cada lado, com as prateleiras dele; reserva espaço só se existir.
+    const GV = window.LegnoGuiasVizinhos || null;
+    const viz = GV ? GV.vizinhos(st.slot) : {};
+    const FX = 64, FG = 14;
+    const resE = viz.esq ? FX + FG : 0, resD = viz.dir ? FX + FG : 0;
+    const S = Math.min((VW - 2 * M - GAP - 110 - resE - resD) / (lenA + lenB), (VH - 2 * M - 30) / st.H);
     const larg = (lenA + lenB) * S + GAP;
-    const x0 = (VW - 110 - larg) / 2 + 10, y0 = M;
+    const x0 = (VW - 110 - larg - resE - resD) / 2 + 10 + resE, y0 = M;
     // Left: parede B à esquerda (frente do closet na ponta de fora), A à direita.
     // Right (espelhado): A à esquerda, B à direita.
     const painel = st.espelhado
@@ -221,12 +230,14 @@
       const cor = v < 150 ? '#b42318' : '#a59a8e';
       h += '<text x="' + (painel[0].x + painel[0].w / 2) + '" y="' + (ym + 5) + '" text-anchor="middle" font-size="13" fill="' + cor + '">' + esc(fmt(v)) + '</text>';
     }
+    const linhasViz = GV ? GV.todasLinhas(viz) : [];
     todos.forEach(function (l) {
       const on = st.sel === l.id;
       const fixo = !!l.fixo;
       const yy = yPx(l.y + st.E);
+      const alin = !fixo && GV && GV.modo() !== 'off' && GV.alinhada(l.y + st.E, linhasViz);
       painel.forEach(function (pn, k) {
-        const cor = on ? '#185FA5' : (fixo ? '#a8977d' : '#c2a982');
+        const cor = on ? '#185FA5' : (alin ? '#1D9E75' : (fixo ? '#a8977d' : '#c2a982'));
         h += '<rect data-n="' + l.id + '" x="' + (pn.x + e) + '" y="' + yy + '" width="' + (pn.w - 2 * e) + '" height="' + Math.max(e, 5)
           + '" rx="1" fill="' + cor + '" style="cursor:' + (fixo ? 'pointer' : 'ns-resize') + '"/>';
         // faixa invisível maior pra pegar com o dedo
@@ -240,9 +251,18 @@
           h += '<rect x="' + (naEsq ? pn.x + e : pn.x + pn.w - e - 12) + '" y="' + yPx(l.y) + '" width="12" height="' + (100 * S) + '" fill="#444441" pointer-events="none"/>';
         }
       });
-      const xl = painel[1].x + painel[1].w + 8;
+      const xl = painel[1].x + painel[1].w + 8 + resD;
       h += '<text x="' + xl + '" y="' + (yy + 5) + '" font-size="13" fill="' + (on ? '#185FA5' : '#5f5e5a') + '">' + esc(fmt(l.y)) + '</text>';
     });
+    if (GV) {
+      h += '<g pointer-events="none">' + GV.ladosSvg({
+        v: viz, yPx: yPx, xEsq: painel[0].x, xDir: painel[1].x + painel[1].w, larg: FX, gap: FG,
+        topo: st.H, chao: 0, sw: 1, fs: 14, arrastando: !!dr,
+        tops: todos.map(function (l) { return l.fixo === 'topo' ? st.H : l.y + st.E; }),
+        atravessa: painel.map(function (pn) { return [pn.x + e, pn.x + pn.w - e]; }),
+        etiqueta: dr && dr.snap ? { x: painel[0].x + e + 4, y: dr.snap.y, nome: dr.snap.nome } : null
+      }) + '</g>';
+    }
     svg.innerHTML = h;
     svg.querySelectorAll('rect[data-n]').forEach(function (r) { r.addEventListener('pointerdown', pega); });
     lista();
@@ -326,6 +346,12 @@
       st.niveis = niveisPadrao(st.slot).map(function (n) { return { y: n.y_mm, cab: !!n.cabide, id: 'n' + (++seq) }; });
       st.sel = null; st.sujo = true; st.voltouPadrao = true; desenha();
     }
+    else if (a === 'guias' && window.LegnoGuiasVizinhos) {
+      const G = LegnoGuiasVizinhos, ms = ['arrasto', 'sempre', 'off'];
+      G.setModo(ms[(ms.indexOf(G.modo()) + 1) % ms.length]);
+      b.textContent = G.t(G.modo());
+      desenha();
+    }
     else if (a === 'cancelar') cancelar();
     else if (a === 'salvar') salvar();
   }
@@ -348,10 +374,18 @@
     const k = Math.max(VW / r.width, VH / r.height);   // preserveAspectRatio meet
     let v = dr.v0 - (ev.clientY - dr.y0) * k / geo.S;
     if (!ev.shiftKey) v = Math.round(v / PASSO) * PASSO;
+    // ímã na prateleira do vizinho (portal-81): face de cima com face de cima; Alt solta
+    dr.snap = null;
+    const GV = window.LegnoGuiasVizinhos;
+    if (GV && GV.modo() !== 'off' && !ev.altKey) {
+      const viz = GV.vizinhos(st.slot);
+      const s = GV.imaY(v + st.E, GV.todasLinhas(viz));
+      if (s && lim(s.y - st.E) === Math.round((s.y - st.E) * 10) / 10) { v = s.y - st.E; dr.snap = { y: s.y, nome: GV.nomeDaLinha(viz, s.linha) }; }
+    }
     const novo = lim(v);
     if (novo !== dr.l.y) { dr.l.y = novo; st.sujo = true; desenha(); }
   }
-  function solta() { dr = null; }
+  function solta() { const tinha = !!dr; dr = null; if (tinha && st) desenha(); }
   function tecla(ev) {
     if (!st) return;
     const emCampo = ev.target && /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);

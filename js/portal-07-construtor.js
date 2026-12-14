@@ -3135,6 +3135,9 @@ function startProjectBuilderDivDrag(ev, node, peca, eixo) {
     let novo = tam0 + delta;
     novo = Math.round(novo / PROJECT_BUILDER_PASSO) * PROJECT_BUILDER_PASSO;
     novo = Math.max(PROJECT_BUILDER_MIN_VAO, Math.min(soma - PROJECT_BUILDER_MIN_VAO, novo));
+    // ÍMÃ NOS VIZINHOS (14/12, portal-81): prateleira gruda na linha da
+    // prateleira do módulo encostado (25 mm; Alt solta).
+    if (eixo === 'y' && window.LegnoGuiasVizinhos) novo = LegnoGuiasVizinhos.imaDivisoria(node, idx, novo, soma, e);
     kids[idx].sizeMode = 'fixed'; kids[idx].sizeValue = novo;
     kids[idx + 1].sizeMode = 'fixed'; kids[idx + 1].sizeValue = soma - novo;
     rebuildProjectBuilder();
@@ -3142,6 +3145,7 @@ function startProjectBuilderDivDrag(ev, node, peca, eixo) {
   const soltar = () => {
     removeEventListener('pointermove', mover);
     removeEventListener('pointerup', soltar);
+    if (window.LegnoGuiasVizinhos) LegnoGuiasVizinhos.fimArrasto();
     if (andou) markProjectDirty();
     // Não andou = clique. ANTES apagava a divisória (03/11, Matt: "quando
     // clico bem na divisoria ele deleta a peca... o deleta so deve
@@ -4179,6 +4183,9 @@ function projectSlotHandleCfg(slot) {
     // medidas do módulo: altura da porta pela fórmula (Roma deitado em porta < 1 m)
     dims: { W: Number(slot.width_mm) || 0, H: Number(slot.height_mm) || 0, D: Number(slot.depth_mm) || 0 } });
   if (porPeca) cfg.por_peca = porPeca;
+  // automático: além da regra do módulo, porta com o pé a 1 m do chão ou
+  // mais leva o puxador embaixo (module-pieces, HANDLE_POS.porta_alta_baixo_mm)
+  if (!h.doorPos || h.doorPos === 'auto') cfg.door_pos_auto = { chao_mm: Number(slot.floor_height_mm) || 0 };
   return cfg;
 }
 // Modelo de porta do módulo é de vidro? (não leva puxador pela frente)

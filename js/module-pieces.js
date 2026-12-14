@@ -1365,8 +1365,25 @@ const HANDLE_POS = {
   // ROMA DEITADO (2026-12-05, Matt: "puxador Roma para porta abaixo de 1 metro
   // de altura sempre entrar horizontal"): porta mais baixa que isto, no
   // sentido automático, leva o Roma deitado (borda de cima).
-  roma_deitado_ate_mm: 1000
+  roma_deitado_ate_mm: 1000,
+  // PORTA ALTA (2026-12-14, Matt: "puxador acima de 1 metro, deixa posição
+  // dele pra baixo assim como nos aéreos"): no automático, porta cujo PÉ fica
+  // a 1 m do chão ou mais leva o puxador embaixo — ex.: porta de torre de
+  // closet em cima do gaveteiro. Vale porta por porta (cfg.door_pos_auto).
+  porta_alta_baixo_mm: 1000
 };
+// Pé da porta (mm do chão do módulo): offset_y numérico ou fórmula com o
+// W/H/D do módulo. null = não dá pra saber (fica a posição do módulo).
+function handlePortaPeMm(p, dims) {
+  if (p && isFinite(Number(p.offset_y_mm)) && p.offset_y_mm != null && p.offset_y_formula == null) return Number(p.offset_y_mm);
+  const f = p && p.offset_y_formula;
+  if (f == null || String(f).trim() === '') return p && isFinite(Number(p.offset_y_mm)) && p.offset_y_mm != null ? Number(p.offset_y_mm) : null;
+  const n = Number(f);
+  if (isFinite(n)) return n;
+  if (!dims || typeof Pricing === 'undefined' || !Pricing.evalFormula) return null;
+  try { const v = Number(Pricing.evalFormula(f, { W: Number(dims.W) || 0, H: Number(dims.H) || 0, D: Number(dims.D) || 0 })); return isFinite(v) ? v : null; }
+  catch (e) { return null; }
+}
 // Altura da porta (mm) pra regra do Roma: número direto ou fórmula com o
 // W/H/D do módulo (cfg.dims, mandado pelo portal). Sem dado = 0 (não decide).
 function handlePortaAlturaMm(p, dims) {
@@ -1536,7 +1553,7 @@ function handleQtyOnFront(cfg, kind) {
   return (kind === 'drawer' && cfg && Number(cfg.drawer_qty) === 2 && cfg.tipo !== 'barra') ? 2 : 1;
 }
 
-function applyHandleConfigDeepInner(list, cfg, insideDrawer) {
+function applyHandleConfigDeepInner(list, cfg, insideDrawer, nivel) {
   let mudou = false;
   const out = [];
   (list || []).forEach((p) => {
@@ -1572,6 +1589,14 @@ function applyHandleConfigDeepInner(list, cfg, insideDrawer) {
       p = Object.assign({}, p); delete p._handleCfg;
       mudou = true;
       const hs = handleHingeSideOfRow(p);
+      // porta alta no automático → embaixo (só no nível de cima: peça de
+      // módulo aninhado tem a fórmula no referencial do filho)
+      if (kind === 'door' && cfg.door_pos_auto && !nivel && cfg.door_pos !== 'bottom') {
+        const pe = handlePortaPeMm(p, cfg.dims);
+        if (pe != null && (Number(cfg.door_pos_auto.chao_mm) || 0) + pe >= HANDLE_POS.porta_alta_baixo_mm - 0.5) {
+          cfg = Object.assign({}, cfg, { door_pos: 'bottom' });
+        }
+      }
       const posDaFrente = kind === 'drawer' ? (cfg.drawer_pos || 'center') : (cfg.door_pos || 'top');
       let orientDaFrente = (kind === 'drawer' ? cfg.drawer_orient : cfg.door_orient) || 'auto';
       if (cfg.formato === 'borda' && kind === 'door' && orientDaFrente === 'auto') {
@@ -1615,7 +1640,7 @@ function applyHandleConfigDeepInner(list, cfg, insideDrawer) {
       return;
     }
     if (p.is_module && Array.isArray(p.child_pieces) && p.child_pieces.length) {
-      const filhos = applyHandleConfigDeepInner(p.child_pieces, cfg, insideDrawer || p.opening_type === 'slide_out');
+      const filhos = applyHandleConfigDeepInner(p.child_pieces, cfg, insideDrawer || p.opening_type === 'slide_out', (nivel || 0) + 1);
       if (filhos !== p.child_pieces) { mudou = true; out.push(Object.assign({}, p, { child_pieces: filhos })); return; }
     }
     out.push(p);

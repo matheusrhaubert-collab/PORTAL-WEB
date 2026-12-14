@@ -225,10 +225,13 @@
     })() : null;
     return { n: pente ? pente.nf : n, slot, ripa, comp, hb, hf, Wi, Di, paredes, pente, maxN: Math.max(1, Math.floor((Wi - 3) / (slot + 3))) };
   }
+  function penteYs(L, y0) { // [ya, yb] de cada pente (mesma conta do meshPente)
+    const P = L.pente;
+    return P.fr.map((f, j) => { const ya = Math.min(y0 + L.comp - P.ep, Math.max(y0, y0 + L.comp * f - P.ep / 2 - (j > 0 && j === P.fr.length - 1 ? P.recuoTras : 0))); return [ya, ya + P.ep]; });
+  }
   function meshPente(L, y0, F, hMin) { // paredes atravessadas com fendas; y0 = início da rampa (frente); hMin = altura mínima (13/12)
     const P = L.pente; let m = null; const add = q => { m = m ? juntar(m, q) : q; };
-    P.fr.forEach((f, j) => {
-      const ya = Math.min(y0 + L.comp - P.ep, Math.max(y0, y0 + L.comp * f - P.ep / 2 - (j > 0 && j === P.fr.length - 1 ? P.recuoTras : 0))), yb = ya + P.ep;
+    penteYs(L, y0).forEach(([ya, yb]) => {
       const h = Math.max(hMin || 0, L.hf + (L.hb - L.hf) * ((ya + yb) / 2 - y0) / L.comp);   // segue a rampa, mas nunca abaixo de hMin (13/12, Matt: "sobe mais esse primeiro pente")
       // 13/12 (Matt: "grudar nas paredes laterais e aumentar a base desse pente"): pente de parede a parede
       // e base mais larga (5 mm de altura, 3,5 mm a mais de cada lado na profundidade)
@@ -987,10 +990,27 @@
     for (let i = 0; i <= N; i++) { const u = w * i / N, k = Math.sqrt(Math.max(0, 1 - ((u - r) / r) ** 2)); pts.push([u, conc ? Math.max(0.4, h * (1 - k)) : Math.max(0.4, h - r + r * k)]); }
     return pts;
   }
-  function almofada(x0, x1, cy, ry, rz, zb) { // rolo elíptico (eixo x) com base plana de 3 mm
-    const poly = [], N = 40, zc = zb + rz - 3;
-    for (let i = 0; i < N; i++) { const a = 2 * Math.PI * i / N; poly.push([cy + ry * Math.cos(a), Math.max(zb, zc + rz * Math.sin(a))]); }
-    return { mesh: prismaXq(x0, x1, poly), zc, ry, rz, topo: zc + rz };
+  // 13/12 (Matt: "parede mais grossa tipo 3 mm e oca, sem nada dentro, só um cilindro"): a almofada é um TUBO
+  // elíptico de parede 3 mm, aberto nas pontas (sem preenchimento) — imprime em pé, rápido e leve.
+  const ALM = { parede: 1.26 };   // 13/12: 3 linhas de 0,42 (Matt: "só com 3 linhas, assim ficou mais demorado")
+  function almofada(x0, x1, cy, ry, rz, zb) { // tubo elíptico (eixo x), base plana de 3 mm
+    const N = 48, zc = zb + rz - 3, e = ALM.parede, O = [], I = [];
+    for (let i = 0; i < N; i++) {
+      const a = 2 * Math.PI * i / N, c = Math.cos(a), sn = Math.sin(a);
+      O.push([cy + ry * c, Math.max(zb, zc + rz * sn)]);
+      I.push([cy + (ry - e) * c, Math.max(zb + e, zc + (rz - e) * sn)]);
+    }
+    const V = [], T = [], ad = (x, [y, z]) => (V.push([x, y, z]), V.length - 1);
+    const o0 = O.map(q => ad(x0, q)), o1 = O.map(q => ad(x1, q)), i0 = I.map(q => ad(x0, q)), i1 = I.map(q => ad(x1, q));
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      T.push([o0[i], o0[j], o1[j]], [o0[i], o1[j], o1[i]]);      // lado de fora
+      T.push([i0[i], i1[j], i0[j]], [i0[i], i1[i], i1[j]]);      // lado de dentro
+      T.push([o0[i], i0[j], o0[j]], [o0[i], i0[i], i0[j]]);      // anel da ponta x0
+      T.push([o1[i], o1[j], i1[j]], [o1[i], i1[j], i1[i]]);      // anel da ponta x1
+    }
+    const m = { V, T }; if (meshVolume(m) < 0) m.T = m.T.map(t => [t[0], t[2], t[1]]);
+    return { mesh: m, zc, ry, rz, topo: zc + rz };
   }
   function layoutCloset(p) {
     const t = p.wall, F = p.floor, H = p.h, x0 = t, x1 = p.w - t, y0 = t, y1 = p.d - t, Wi = x1 - x0, Di = y1 - y0, C2 = CLO;
@@ -1054,8 +1074,10 @@
         }
         // pra imprimir: almofada EM PÉ (eixo pra cima, sem suporte); rolo comprido (> 120 mm) vai deitado na base plana
         let x = 0, y = 0, lin = 0; pecas = null;
-        alm.forEach(a => {
-          let V = a.V.map(([X, Y, Z]) => [Y, Z, X]);                                    // em pé: eixo do rolo vira Z
+        alm.forEach(a0 => {
+          let a = a0;
+          const ap = comOrelhas({ V: a.V.map(([X, Y, Z]) => [Y, Z, X]), T: a.T });       // em pé: eixo do rolo vira Z + bases redondas em cada almofada (13/12: "pra não embalar")
+          let V = ap.V; a = { V, T: ap.T };
           const mn = [0, 1, 2].map(k => Math.min(...V.map(v => v[k]))), wx = Math.max(...V.map(v => v[0])) - mn[0], wy = Math.max(...V.map(v => v[1])) - mn[1];
           if (x + wx > 236) { x = 0; y += lin + 6; lin = 0; }
           V = V.map(v => [v[0] - mn[0] + x, v[1] - mn[1] + y, v[2] - mn[2]]); x += wx + 6; lin = Math.max(lin, wy);
@@ -1140,8 +1162,9 @@
   // cases, com textura tipo listas, que encaixe perfeito, como uma borda, bem delicado") ----------
   // Um tapete por nicho: base 0,8 + listras em relevo (1 mm a cada 2,4) de ponta a ponta (sem borda desde 13/12),
   // tudo com 1,6 mm de altura. 0,2 mm de folga em cada lado (TPU estica e encaixa justo). Imprime deitado.
-  const TAP = { h: 4, base: 2.4,   // 13/12 (Matt: "tapete de 4 mm total, se precisar lavar não ter problema")
-    borda: 1.2, folga: 0.2, rib: 1.0, passo: 2.4,
+  const TAP = { h: 4,   // 14/12 (Matt: "demorando 2 h, diminui pra metade"): base 1,0 + listras de 3 mm (1,2 a cada 5) — mesmos 4 mm, ~metade do material
+    base: 1.0,   // 13/12 (Matt: "tapete de 4 mm total, se precisar lavar não ter problema")
+    borda: 1.2, folga: 0.2, rib: 1.2, passo: 5,
     // 4 cores de TPU (13/12, Matt: "preto, rosa cinzento, azul escuro, bege escuro")
     cores: { preto: { nome: 'Preto', hex: 0x1f1f22 }, rosa: { nome: 'Rosa cinzento', hex: 0xb89597 }, azul: { nome: 'Azul escuro', hex: 0x1f2d4d }, bege: { nome: 'Bege escuro', hex: 0x9c8466 } } };
   function celulasTapete(p) {
@@ -1153,6 +1176,23 @@
       for (let j = 0; j < L.nl; j++) for (let i = 0; i < L.nc; i++) { const x = t + i * (L.cw + L.t), y = t + j * (L.cd + L.t); cel.push([x, x + L.cw, y, y + L.cd]); }
     } else if (tipo === 'aberto') {
       if (p.textura !== 'chapa' && p.textura !== 'sem' && p.w <= PECA_MAX && p.d <= PECA_MAX) cel.push([t, p.w - t, t, p.d - t]);
+    } else if (tipo === 'facas') {
+      // 13/12 (Matt: "faltam os tapetes em preto pro faqueiro, pra colocar nas bases, uns 4"): fundo da frente
+      // (cabos) + os vãos da de trás entre os pentes. Só no modelo pente.
+      const L = layoutFacas(p);
+      if (L.pente) {
+        const w = p.w, d = p.d, U = UNIAO;
+        let ya0, y0, comp;
+        if (d > PECA_MAX) {
+          const maxA = PECA_MAX + (w + PECA_MAX + U.trasExtra <= 350 ? U.trasExtra : 0), dA = Math.min(maxA, d - 40), ys = d - dA;
+          comp = Math.max(20, Math.min(L.comp, dA - 2 * t - U.folga - U.esp - 2));
+          cel.push([t, w - t, t, ys - t]);                                   // caixa da frente
+          ya0 = ys + t;
+        } else { comp = L.comp; ya0 = t; }
+        y0 = d - t - comp;
+        const cortes = [ya0]; penteYs({ ...L, comp }, y0).forEach(([a, b]) => cortes.push(a, b)); cortes.push(d - t);
+        for (let k = 0; k < cortes.length; k += 2) if (cortes[k + 1] - cortes[k] > 12) cel.push([t, w - t, cortes[k], cortes[k + 1]]);
+      }
     } else if (MODELOS[tipo]) {
       const L = layoutCloset(p);
       if (tipo === 'joias' && L.nichos) g(L.nichos.xa, L.nichos.xb, L.y0, L.y1, L.nichos.nc, L.nichos.nr, t);
