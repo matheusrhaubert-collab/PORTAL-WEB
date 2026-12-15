@@ -30,7 +30,10 @@
       vaoPeq: 'Vão de {v} acima de {n} é pequeno demais (mín. 150 mm).',
       cabPeq: 'Cabide a {y}: só {v} livre embaixo pra pendurar.',
       semVao: 'Não cabe mais prateleira: nenhum vão com 340 mm livres.',
-      padrao: 'Voltar ao padrão', cancelar: 'Cancelar', salvar: 'Salvar', sair: 'Sair sem salvar as mudanças?'
+      padrao: 'Voltar ao padrão', cancelar: 'Cancelar', salvar: 'Salvar', sair: 'Sair sem salvar as mudanças?',
+      portas: 'Portas', semPortas: 'Sem portas', comPortas: 'Com portas',
+      portasDica: '2 portas, uma de cada lado, com dobradiça 165° soft close. Abrem pras laterais; a menor encaixa atrás da maior no canto.',
+      portaA: 'Porta A', portaB: 'Porta B', portaLarga: 'Porta {n} com {v} de largura: acima de 600 mm fica pesada pra uma folha só.'
     },
     en: {
       titulo: 'Corner closet shelves', paredeA: 'Wall A (X wing)', paredeB: 'Wall B (Z wing)', canto: 'corner',
@@ -41,7 +44,10 @@
       vaoPeq: 'The {v} gap above the {n} is too small (min. 150 mm).',
       cabPeq: 'Rod at {y}: only {v} of hanging space below.',
       semVao: 'No room for another shelf: no gap with 340 mm free.',
-      padrao: 'Reset to default', cancelar: 'Cancel', salvar: 'Save', sair: 'Leave without saving changes?'
+      padrao: 'Reset to default', cancelar: 'Cancel', salvar: 'Save', sair: 'Leave without saving changes?',
+      portas: 'Doors', semPortas: 'No doors', comPortas: 'With doors',
+      portasDica: '2 doors, one on each side, with 165° soft-close hinges. They open toward the side panels; the smaller one closes behind the larger one at the corner.',
+      portaA: 'Door A', portaB: 'Door B', portaLarga: 'Door {n} is {v} wide: over 600 mm is heavy for a single door.'
     },
     es: {
       titulo: 'Estantes del clóset esquinero', paredeA: 'Pared A (ala en X)', paredeB: 'Pared B (ala en Z)', canto: 'esquina',
@@ -52,7 +58,10 @@
       vaoPeq: 'El espacio de {v} sobre {n} es muy pequeño (mín. 150 mm).',
       cabPeq: 'Barra a {y}: solo {v} libres abajo para colgar.',
       semVao: 'No cabe otro estante: ningún espacio con 340 mm libres.',
-      padrao: 'Volver al estándar', cancelar: 'Cancelar', salvar: 'Guardar', sair: '¿Salir sin guardar los cambios?'
+      padrao: 'Volver al estándar', cancelar: 'Cancelar', salvar: 'Guardar', sair: '¿Salir sin guardar los cambios?',
+      portas: 'Puertas', semPortas: 'Sin puertas', comPortas: 'Con puertas',
+      portasDica: '2 puertas, una de cada lado, con bisagra 165° cierre suave. Abren hacia los laterales; la menor cierra detrás de la mayor en la esquina.',
+      portaA: 'Puerta A', portaB: 'Puerta B', portaLarga: 'La puerta {n} tiene {v} de ancho: más de 600 mm es pesada para una sola hoja.'
     }
   };
   function t(k, v) {
@@ -74,11 +83,46 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   function pecasDo(slot) { try { return projectSlotEffectivePieces(slot); } catch (e) { return null; } }
-  // módulo pro editor: canto 90° com prateleiras do closet e sem porta
+  // módulo pro editor: canto 90° com prateleiras do closet (com ou sem as
+  // portas opcionais — 14/12, migration 416)
   function ehCloset(slot) {
     if (!slot || !slot.module || typeof Pricing === 'undefined' || !Pricing.canto90TemNiveis) return false;
     const p = pecasDo(slot);
-    return !!(p && Pricing.canto90TemAsas(p) && Pricing.canto90TemNiveis(p) && !Pricing.canto90TemPorta(p));
+    return !!(p && Pricing.canto90TemAsas(p) && Pricing.canto90TemNiveis(p));
+  }
+  // PORTAS OPCIONAIS (14/12, Matt: "opção de porta de cada lado, uma menor que
+  // a outra pra encaixar, abrindo das laterais pra fora, dobradiça 165").
+  // Linhas "Porta A/B (asa em X/Z)" do cadastro com client_optional (migration
+  // 416): ligar = os ids entram em slot.selectedOptionalIds — mesmo caminho de
+  // qualquer opcional (preço, 3D, corte, furação, pedido, ERP).
+  const RE_PORTA = /^Porta [AB] \(asa em [XZ]\)/i;
+  function portasDo(slot) {
+    return (slot && slot.pieces || []).filter(function (p) { return p && p.client_optional && RE_PORTA.test(String(p.reference || '')); });
+  }
+  function portasLigadas(slot) {
+    const ps = portasDo(slot), sel = slot.selectedOptionalIds || [];
+    return ps.length > 0 && ps.every(function (p) { return sel.indexOf(p.id) >= 0; });
+  }
+  function aplicaPortas(slot, on) {
+    const ps = portasDo(slot);
+    const ids = ps.map(function (p) { return p.id; });
+    let sel = (slot.selectedOptionalIds || []).filter(function (id) { return ids.indexOf(id) < 0; });
+    if (on) sel = sel.concat(ids);
+    slot.selectedOptionalIds = sel;
+    // projeto antigo (antes da 416) não tem a cor da porta escolhida: usa a da caixa
+    const role = on && ps[0] && ps[0].color_role_id;
+    if (role && !(slot.colorsByRole || {})[role] && typeof applyColorToProjectSlot === 'function') {
+      const opts = (slot.colorOptionsByRole || {})[role] || [];
+      const caixa = Object.keys(slot.colorsByRole || {}).map(function (k) { return slot.colorsByRole[k]; }).find(Boolean);
+      const c = (caixa && opts.find(function (o) { return o && o.id === caixa.id; })) || opts[0] || caixa;
+      if (c) { try { applyColorToProjectSlot(slot, role, c); } catch (e) { /* fica sem cor própria */ } }
+    }
+  }
+  // larguras das 2 portas (mesmas contas da migration 416, com a asa editada)
+  function larguraPortas() {
+    const p = pecasDo(st.slot) || [];
+    const asas = Pricing.canto90AsasDe(st.slot.dimOverrides, Pricing.canto90PadraoDe(p));
+    return { A: st.W - asas.b - 2.5, B: st.D - asas.a - 4.5 - st.E };
   }
   function espessura(slot, p) {
     try { return Pricing.cascoThicknessMm(p, slot.colorsByRole || {}, slot.pieceColorOverrides || {}) || Pricing.DEFAULT_THICKNESS_MM || 19.5; }
@@ -144,8 +188,10 @@
       slot, W: Number(slot.width_mm), D: Number(slot.depth_mm), H: Number(slot.height_mm), E: espessura(slot, p),
       espelhado: Pricing.canto90Espelhado ? Pricing.canto90Espelhado(p) : false,
       niveis: ini.map(function (n) { return { y: n.y_mm, cab: !!n.cabide, id: 'n' + (++seq) }; }),
-      sel: null, sujo: false
+      sel: null, sujo: false,
+      portasOpc: portasDo(slot).length === 2, portas: portasLigadas(slot)
     };
+    st.portas0 = st.portas;
     let ov = document.getElementById('c90p-ov');
     if (ov) ov.remove();
     ov = document.createElement('div');
@@ -156,7 +202,7 @@
       + '<div class="c90p-main"><div class="c90p-stage"><svg id="c90p-svg"></svg></div>'
       + '<div class="c90p-side"><div style="display:flex;gap:8px"><button class="c90p-b" data-a="addP" style="flex:1">+ ' + esc(t('addP')) + '</button>'
       + '<button class="c90p-b" data-a="addC" style="flex:1">+ ' + esc(t('addC')) + '</button></div>'
-      + '<div id="c90p-lista"></div><div id="c90p-ed" class="c90p-ed"></div><div id="c90p-av" class="c90p-av"></div></div></div>'
+      + '<div id="c90p-portas"></div><div id="c90p-lista"></div><div id="c90p-ed" class="c90p-ed"></div><div id="c90p-av" class="c90p-av"></div></div></div>'
       + '<div class="c90p-bot"><button class="c90p-b" data-a="padrao">' + esc(t('padrao')) + '</button>'
       + (window.LegnoGuiasVizinhos ? '<button class="c90p-b" data-a="guias" title="' + esc(LegnoGuiasVizinhos.t('dica')) + '">'
         + esc(LegnoGuiasVizinhos.t(LegnoGuiasVizinhos.modo())) + '</button>' : '')
@@ -263,11 +309,38 @@
         etiqueta: dr && dr.snap ? { x: painel[0].x + e + 4, y: dr.snap.y, nome: dr.snap.nome } : null
       }) + '</g>';
     }
+    // portas: contorno tracejado por cima de cada parede, dobradiças na ponta
+    // de FORA (longe do canto) — painel 0 abre pela esquerda, painel 1 pela direita
+    if (st.portas) {
+      const lp = larguraPortas();
+      painel.forEach(function (pn, k) {
+        const ehA = st.espelhado ? k === 0 : k === 1;
+        const lado = ehA ? 'A' : 'B';
+        const yT = yPx(st.H - 2), yB = yPx(78);
+        h += '<rect x="' + (pn.x + 1) + '" y="' + yT + '" width="' + (pn.w - 2) + '" height="' + (yB - yT) + '" fill="rgba(107,79,53,.06)" stroke="#6b4f35" stroke-width="1.5" stroke-dasharray="7 5" pointer-events="none"/>';
+        const xh = k === 0 ? pn.x + 7 : pn.x + pn.w - 7;
+        [0.12, 0.5, 0.88].forEach(function (f) {
+          h += '<circle cx="' + xh + '" cy="' + (yT + (yB - yT) * f) + '" r="4" fill="#6b4f35" pointer-events="none"/>';
+        });
+        h += '<text x="' + (pn.x + pn.w / 2) + '" y="' + (yT + 18) + '" text-anchor="middle" font-size="13" fill="#6b4f35" pointer-events="none">'
+          + esc(t(lado === 'A' ? 'portaA' : 'portaB') + ' · ' + fmt(lp[lado]) + ' · 165°') + '</text>';
+      });
+    }
     svg.innerHTML = h;
     svg.querySelectorAll('rect[data-n]').forEach(function (r) { r.addEventListener('pointerdown', pega); });
+    portasUi();
     lista();
     editor();
     avisos();
+  }
+  function portasUi() {
+    const d = document.getElementById('c90p-portas');
+    if (!d) return;
+    if (!st.portasOpc) { d.innerHTML = ''; return; }
+    d.innerHTML = '<div style="color:#7a7068;margin-bottom:6px">' + esc(t('portas')) + '</div>'
+      + '<div style="display:flex;gap:8px"><button class="c90p-b' + (st.portas ? '' : ' c90p-pri') + '" data-a="portasOff" style="flex:1">' + esc(t('semPortas')) + '</button>'
+      + '<button class="c90p-b' + (st.portas ? ' c90p-pri' : '') + '" data-a="portasOn" style="flex:1">' + esc(t('comPortas')) + '</button></div>'
+      + (st.portas ? '<div class="c90p-dica" style="margin-top:6px">' + esc(t('portasDica')) + '</div>' : '');
   }
 
   function lista() {
@@ -313,6 +386,10 @@
       if (v < (Pricing.CANTO90_NIVEL_MIN_VAO_MM || 150)) out.push(t('vaoPeq', { v: fmt(v), n: nome(a).toLowerCase() }));
       if (b.cab && v - 100 < 600) out.push(t('cabPeq', { y: fmt(b.y), v: fmt(Math.max(0, v - 100)) }));
     }
+    if (st.portas) {
+      const lp = larguraPortas();
+      ['A', 'B'].forEach(function (n) { if (lp[n] > 600) out.push(t('portaLarga', { n: n, v: fmt(lp[n]) })); });
+    }
     d.innerHTML = out.map(function (s) { return '<div style="margin-bottom:5px">⚠ ' + esc(s) + '</div>'; }).join('');
   }
 
@@ -340,6 +417,7 @@
     const l = st.niveis.find(function (x) { return x.id === st.sel; });
     if (a === 'addP') add(false);
     else if (a === 'addC') add(true);
+    else if (a === 'portasOn' || a === 'portasOff') { st.portas = a === 'portasOn'; st.sujo = true; desenha(); }
     else if (a === 'cab' && l) { l.cab = !l.cab; st.sujo = true; desenha(); }
     else if (a === 'del' && l) { st.niveis = st.niveis.filter(function (x) { return x !== l; }); st.sel = null; st.sujo = true; desenha(); }
     else if (a === 'padrao') {
@@ -410,11 +488,17 @@
   }
   function setNiveis(slot, niveis) {
     pushProjectUndoState();
+    gravaNiveis(slot, niveis);
+    atualiza(slot);
+  }
+  function gravaNiveis(slot, niveis) {
     const novo = Object.assign({}, slot.dimOverrides || {});
     const c = Object.assign({}, novo.__canto90 || {});
     if (niveis) { c.niveis = niveis; delete c.cabide_mm; } else delete c.niveis;
     if (Object.keys(c).length) novo.__canto90 = c; else delete novo.__canto90;
     slot.dimOverrides = novo;
+  }
+  function atualiza(slot) {
     try { recomputeProjectSlotPricing(slot); } catch (e) { /* preço antigo continua */ }
     try { renderProjectCanvas(); } catch (e) { /* */ }
     try { renderProjectConfigPanel(); } catch (e) { /* */ }
@@ -431,9 +515,17 @@
     const temChave = slot.dimOverrides && slot.dimOverrides.__canto90 && Array.isArray(slot.dimOverrides.__canto90.niveis);
     const pad = niveisPadrao(slot);
     const semCabideMm = !(slot.dimOverrides && slot.dimOverrides.__canto90 && slot.dimOverrides.__canto90.cabide_mm);
+    const portasMudou = st.portasOpc && st.portas !== st.portas0;
+    const portasOn = st.portas;
     fechar();
-    if (iguais(niveis, pad) && semCabideMm) { if (temChave) setNiveis(slot, null); return; }
-    setNiveis(slot, niveis);
+    // undefined = prateleiras sem mudança
+    let novos = niveis;
+    if (iguais(niveis, pad) && semCabideMm) novos = temChave ? null : undefined;
+    if (novos === undefined && !portasMudou) return;
+    pushProjectUndoState();
+    if (portasMudou) aplicaPortas(slot, portasOn);
+    if (novos !== undefined) gravaNiveis(slot, novos);
+    atualiza(slot);
   }
 
   // ---------------------------------------------------------------- lápis
@@ -453,5 +545,5 @@
   }
   if (!embrulha()) document.addEventListener('DOMContentLoaded', embrulha);
 
-  window.LegnoCanto90Prateleiras = { abrir: abrir, ehCloset: ehCloset, setNiveis: setNiveis };
+  window.LegnoCanto90Prateleiras = { abrir: abrir, ehCloset: ehCloset, setNiveis: setNiveis, portasDo: portasDo, aplicaPortas: aplicaPortas };
 })();

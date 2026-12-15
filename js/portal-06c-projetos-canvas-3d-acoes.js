@@ -1423,7 +1423,7 @@ function renderProjectConfigPanel() {
         + (c90.temCabide && c90.faixaCab ? linha90('cab', I18n.t('project.canto90_cabide'), c90.cabideMm, c90.faixaCab) : '')
         + (c90.temPrateleiras ? `<button type="button" class="secondary po-proj-canto90-prat" style="margin-top:6px;width:100%">✎ ${I18n.t('project.canto90_shelves')}</button>` : '')
         + (c90.temAjuste ? `<button type="button" class="secondary po-proj-canto90-reset" style="margin-top:4px">↺ ${I18n.t('project.canto90_reset')}</button>` : '')
-        + `<p class="hint" style="margin:4px 0 0">${I18n.t(c90.semPorta ? 'project.canto90_hint_closet' : 'project.canto90_hint')}</p></div>`;
+        + `<p class="hint" style="margin:4px 0 0">${I18n.t((c90.semPorta || c90.temPrateleiras) ? 'project.canto90_hint_closet' : 'project.canto90_hint')}</p></div>`;
     }
   } catch (e) { canto90Block = ''; }
 
@@ -6177,7 +6177,8 @@ function projectCanto90Info(slot) {
   const c90 = (slot.dimOverrides && slot.dimOverrides.__canto90) || null;
   const temNiveis = !!(c90 && Array.isArray(c90.niveis));
   const temCabide = !temNiveis && (Pricing.canto90TemCabide ? Pricing.canto90TemCabide(pecas) : false);
-  const temPrateleiras = semPorta && !!(Pricing.canto90TemNiveis && Pricing.canto90TemNiveis(pecas));
+  // closet de canto = tem as prateleiras do closet (com ou sem as portas opcionais, 14/12)
+  const temPrateleiras = !!(Pricing.canto90TemNiveis && Pricing.canto90TemNiveis(pecas));
   const asas = Pricing.canto90AsasDe(slot.dimOverrides, P0);
   const espelhado = Pricing.canto90Espelhado ? Pricing.canto90Espelhado(pecas) : false;   // closet canto 90° · Right
   return { asaAMm: asas.a, asaBMm: asas.b, cabideMm: asas.cab, padraoMm: P0, semPorta, temCabide, espelhado,
