@@ -3487,8 +3487,11 @@ function doorModelServeNoSlot(slot, dm) {
 
 // Slot tem porta de abrir giro? (decide se o seletor aparece no painel)
 function projectSlotHasPortaGiro(slot) {
+  // porta opcional desligada (portas do closet canto 90°) não conta
+  const sel = (slot && slot.selectedOptionalIds) || [];
+  const cad = ((slot && slot.pieces) || []).filter((p) => !p || !p.client_optional || sel.includes(p.id));
   return ((slot && slot._layoutGeometry) || []).some((p) => isPortaGiroPiece(p))
-    || projectCatalogHingedFronts(slot && slot.pieces).length > 0;
+    || projectCatalogHingedFronts(cad).length > 0;
 }
 
 // ==========================================================================
@@ -3508,8 +3511,16 @@ function projectSlotHasPortaGiro(slot) {
 // Frente de gaveta (slide_out) e basculante nunca entram.
 // ==========================================================================
 function isCatalogHingedFrontRow(p) {
-  return !!p && p.position_role === 'front' && !p._doorModelSwap
+  return !!p && (p.position_role === 'front' || isCanto90PortaRow(p)) && !p._doorModelSwap
     && (p.opening_type === 'hinge_left' || p.opening_type === 'hinge_right');
+}
+// PORTAS DO CANTO 90° (15/12, Matt: "disponibilizar todos os modelos de porta
+// possíveis pro canto 90 que inserimos ontem, hoje só tem opção flat"): as
+// portas A/B do canto (cozinha e closet, migrations 182/416) são linhas 'free'
+// (posição absoluta, porta B girada) — o seletor de modelo só via 'front'.
+// Entram pela referência; a troca mantém posição, giro e a dobradiça de 165°.
+function isCanto90PortaRow(p) {
+  return !!p && p.position_role === 'free' && !!p.is_module && /^Porta [AB] \(asa em [XZ]\)/i.test(String(p.reference || ''));
 }
 // Portas de giro do cadastro: nível de cima + dentro de peça-módulo que não
 // é ela mesma uma frente (ex.: corpo aninhado com a porta dentro).
@@ -3556,7 +3567,8 @@ function catalogDoorModelRow(orig, m, ex) {
     hinge_side: orig.hinge_side,
     slides_per_unit: 0,
     tilt_angle_deg: 0,
-    rotation_y_deg: 0,
+    // porta B do canto 90° é girada (90° / 270° no closet Right) — o giro fica
+    rotation_y_deg: isCanto90PortaRow(orig) ? (orig.rotation_y_deg || 0) : 0,
     width_formula: orig.width_formula,
     height_formula: orig.height_formula,
     depth_formula: orig.depth_formula,
