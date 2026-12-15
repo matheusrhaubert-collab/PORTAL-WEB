@@ -131,6 +131,8 @@ APONTAR.after = function (params, d) {
     ev.preventDefault();
     const lido = String(busca.value || '').trim();
     if (!lido || !APONTAR._d) return;
+    const fe = String(lido).toUpperCase().match(/^FE\W?(\d{3,})$/);
+    if (fe) { busca.value = ''; APONTAR._filtra(); APONTAR._bipaFerragem(parseInt(fe[1], 10)); return; }
     const num = APONTAR._numCodigo(lido);
     if (num == null) return;   // texto de busca: Enter não faz nada, o filtro já está aplicado
     // leitor: limpa SEMPRE e o campo continua com o foco, pronto pro próximo bipe
@@ -257,7 +259,7 @@ APONTAR._marcaSubstituidas = function (d, principalId) {
   d.unidades = d.todas.slice();
   const r = function (v) { return Math.round(Number(v) || 0); };
   const ehGaveta = function (u) { return APONTAR._RE_GAVETA.test(String(u.p.reference || '')); };
-  const orig = d.unidades.filter(function (u) { return u.p._batchId === principalId; });
+  const orig = d.unidades.filter(function (u) { return u.p._batchId === principalId && !u.p._hw; });
   const origTem = {};
   orig.forEach(function (u) { origTem[APONTAR._chavePeca(u.p)] = true; });
   // GAVETA REFEITA (23/11, 3ª rodada, módulo 003 do L0021/L0026: laterais
@@ -269,7 +271,7 @@ APONTAR._marcaSubstituidas = function (d, principalId) {
   const refeitas = {};
   const compTem = {};
   d.unidades.forEach(function (u) {
-    if (u.p._batchId === principalId) return;
+    if (u.p._batchId === principalId || u.p._hw) return;
     const k = APONTAR._chavePeca(u.p);
     comp[k] = (comp[k] || 0) + 1;
     compTem[k] = true;
@@ -333,17 +335,29 @@ APONTAR.carrega = async function (batchId) {
         if (p.duplado_role === 'blank') return;   // flatbord do duplado (385): sem código, não se aponta
         p._batchId = lt.id; p._batchCode = lt.code; todasPecas.push(p);
       });
+      // FERRAGENS E ITENS ESPECIAIS (15/12, migration 419): cada linha vira uma
+      // "peça" do apontamento, com N unidades e o código FE-000123.
+      try {
+        const hw = await APONTAR._todas(function () { return erp.from('batch_hardware').select('*').eq('batch_id', lt.id).order('sort_order'); });
+        const hs = await APONTAR._todas(function () { return erp.from('hardware_scans').select('*').eq('batch_id', lt.id); });
+        hw.forEach(function (h) {
+          todasPecas.push({ id: 'hw:' + h.id, _hw: h, order_id: h.order_id, reference: h.name, quantity: h.quantity,
+            module_number: '', module_name: APONTAR.HW_GRUPO, sort_order: h.sort_order, _batchId: lt.id, _batchCode: lt.code });
+        });
+        hs.forEach(function (x) { x._hw = true; scans.push(x); });
+      } catch (eH) { if (!/batch_hardware|hardware_scans|does not exist|schema cache/i.test(String((eH && eH.message) || eH))) console.warn('[apontar] ferragens', eH); }
     }
     const pecas = todasPecas.slice().sort(function (a, b) {
       const pa = pedNome[a.order_id] || a.po_name || '', pb = pedNome[b.order_id] || b.po_name || '';
-      return pa.localeCompare(pb) || String(a.module_number || '').localeCompare(String(b.module_number || ''), undefined, { numeric: true }) ||
+      return pa.localeCompare(pb) || ((a._hw ? 1 : 0) - (b._hw ? 1 : 0)) || String(a.module_number || '').localeCompare(String(b.module_number || ''), undefined, { numeric: true }) ||
         (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
     });
-    const d = { lote: lote, lotes: lotes, unidades: [], porKey: {}, porCodigo: {}, scans: {}, pedNome: pedNome };
+    const d = { lote: lote, lotes: lotes, unidades: [], porKey: {}, porCodigo: {}, porFE: {}, scans: {}, pedNome: pedNome };
     pecas.forEach(function (p) {
       const q = Math.max(1, Number(p.quantity) || 1);
       for (let i = 1; i <= q; i++) {
         const u = { key: p.id + '|' + i, p: p, idx: i, q: q };
+        if (p._hw) { u.code = LOTES.hardwareCode(p._hw.code_num); (d.porFE[Number(p._hw.code_num)] = d.porFE[Number(p._hw.code_num)] || []).push(u); }
         d.unidades.push(u); d.porKey[u.key] = u;
       }
     });
@@ -359,7 +373,7 @@ APONTAR.carrega = async function (batchId) {
         if (u && n != null) { d.porCodigo[n] = u; if (!u.code || APONTAR._planoPrincipal(lotes, u.p._batchId) === k.split('§')[0]) u.code = code; }
       });
     });
-    scans.forEach(function (s) { d.scans[s.batch_piece_id + '|' + s.unit_idx] = s; });
+    scans.forEach(function (s) { d.scans[(s._hw ? 'hw:' + s.hardware_id : s.batch_piece_id) + '|' + s.unit_idx] = s; });
     if (lotes.length > 1) APONTAR._marcaSubstituidas(d, lote.id);
     APONTAR._d = d;
     // filtro de pedido
@@ -399,9 +413,21 @@ APONTAR._med = function (p) {
   return r(p.comprimento_mm) + ' × ' + r(p.largura_mm) + ' × ' + (Number(p.espessura_mm) || 0);
 };
 
+APONTAR.HW_GRUPO = 'Ferragens e itens especiais';
+APONTAR.HW_KIND = { vidro: 'VIDRO · compra por demanda', dovetail: 'GAVETA DOVETAIL · compra por demanda' };
 APONTAR._rowHtml = function (u) {
   const s = APONTAR._d.scans[u.key];
   const p = u.p;
+  if (p._hw) {
+    const h = p._hw;
+    return '<div class="ap-row ap-hw' + (s ? ' on' : '') + '" data-k="' + UI.esc(u.key) + '" data-o="' + UI.esc(p.order_id || '') + '" data-t="' +
+      UI.esc(((h.name || '') + ' ' + APONTAR.HW_GRUPO + ' ' + (APONTAR._d.pedNome[p.order_id] || '') + ' ' + (u.code || '') + ' ferragem').toLowerCase()) + '">' +
+      '<div class="ap-ck">' + (s ? '✓' : '') + '</div>' +
+      '<div class="ap-ref"><b>' + UI.esc(h.name || 'Ferragem') + '</b>' + (u.q > 1 ? ' <span class="erp-muted">(' + u.idx + '/' + u.q + ')</span>' : '') +
+        '<small>' + UI.esc([h.qty_text, u.code, APONTAR.HW_KIND[h.kind] || null].filter(Boolean).join(' · ')) + '</small></div>' +
+      '<div class="ap-quando">' + (s ? '✓ ' + UI.esc(APONTAR._hora(s.scanned_at)) : '') + '</div>' +
+    '</div>';
+  }
   return '<div class="ap-row' + (s ? ' on' : '') + '" data-k="' + UI.esc(u.key) + '" data-o="' + UI.esc(p.order_id || '') + '" data-t="' +
     UI.esc(((p.reference || '') + ' ' + (p.module_name || '') + ' ' + (p.module_number || '') + ' ' + (APONTAR._d.pedNome[p.order_id] || '') + ' ' + (u.code || '')).toLowerCase()) + '">' +
     '<div class="ap-ck">' + (s ? '✓' : '') + '</div>' +
@@ -429,7 +455,8 @@ APONTAR._desenha = function () {
     if (mod !== modAtual) {
       if (modAtual !== null) html += '</div>';
       html += '<div class="ap-mod" data-mod="' + UI.esc(mod) + '" data-o="' + UI.esc(ped) + '"><div class="ap-mod-h"><span>' +
-        UI.esc((u.p.module_number ? u.p.module_number + ' · ' : '') + (u.p.module_name || 'Peças avulsas')) +
+        (u.p._hw ? '🔩 ' : '') + UI.esc((u.p.module_number ? u.p.module_number + ' · ' : '') + (u.p.module_name || 'Peças avulsas')) +
+        (u.p._hw ? ' <button type="button" class="erp-btn-ghost erp-btn-sm ap-hw-print" data-o="' + UI.esc(ped) + '" style="margin-left:8px">Imprimir checklist</button>' : '') +
         '</span><span class="ap-mod-n"></span><span class="ap-mini"><div></div></span></div>';
       modAtual = mod;
     }
@@ -600,10 +627,15 @@ APONTAR.aponta = async function (k, codigo) {
   APONTAR._atualizaLinha(k, true);
   APONTAR._aviso('✓ ' + (codigo ? codigo + ' · ' : '') + (u.p.reference || 'Peça') + (u.p.module_name ? ' — ' + u.p.module_name : '') + ' · ' + APONTAR._hora(agora), 'ok', true);
   const user = (typeof DATA !== 'undefined' && DATA.user) || null;
-  const { data, error } = await LOTES.erp().from('piece_scans').insert({
-    batch_id: u.p._batchId || d.lote.id, batch_piece_id: u.p.id, unit_idx: u.idx, order_id: u.p.order_id || null,
-    piece_code: codigo || u.code || null, scanned_at: agora, scanned_by_name: user ? (user.email || null) : null
-  }).select().maybeSingle();
+  const { data, error } = u.p._hw
+    ? await LOTES.erp().from('hardware_scans').insert({
+      hardware_id: u.p._hw.id, batch_id: u.p._batchId || d.lote.id, unit_idx: u.idx, order_id: u.p.order_id || null,
+      scanned_at: agora, scanned_by_name: user ? (user.email || null) : null
+    }).select().maybeSingle()
+    : await LOTES.erp().from('piece_scans').insert({
+      batch_id: u.p._batchId || d.lote.id, batch_piece_id: u.p.id, unit_idx: u.idx, order_id: u.p.order_id || null,
+      piece_code: codigo || u.code || null, scanned_at: agora, scanned_by_name: user ? (user.email || null) : null
+    }).select().maybeSingle();
   if (error) {
     delete d.scans[k];
     APONTAR._atualizaLinha(k, false);
@@ -619,10 +651,55 @@ APONTAR.desfaz = async function (k) {
   const d = APONTAR._d;
   const s = d.scans[k];
   if (!s || !s.id) return;
-  const { error } = await LOTES.erp().from('piece_scans').delete().eq('id', s.id);
+  const { error } = await LOTES.erp().from(d.porKey[k] && d.porKey[k].p._hw ? 'hardware_scans' : 'piece_scans').delete().eq('id', s.id);
   if (error) { APONTAR._aviso('Não desfez: ' + (error.message || error), 'err', true); return; }
   delete d.scans[k];
   APONTAR._atualizaLinha(k, false);
   APONTAR._aviso('Apontamento desfeito.', 'warn', false);
   APONTAR._foco();
 };
+
+
+/* FERRAGEM PELO LEITOR (15/12): FE-000123 é o código da LINHA (ex.: 8
+   dobradiças) — cada bipe aponta a próxima unidade ainda não apontada. */
+APONTAR._bipaFerragem = function (num) {
+  const d = APONTAR._d;
+  const cod = LOTES.hardwareCode(num);
+  const us = (d.porFE || {})[num];
+  if (!us || !us.length) { APONTAR._aviso('⛔ ' + cod + ' NÃO É DESTE LOTE — separe o item.', 'alarm', true); return; }
+  const prox = us.filter(function (u) { return !d.scans[u.key]; })[0];
+  if (!prox) { APONTAR._aviso('↺ ' + cod + ' · ' + (us[0].p._hw.name || '') + ' — já está completo (' + us.length + '/' + us.length + ').', 'warn', true); APONTAR._mostra(us[0].key); return; }
+  APONTAR.aponta(prox.key, cod);
+  APONTAR._mostra(prox.key);
+};
+
+/* CHECKLIST IMPRESSO das ferragens de um pedido: uma linha por item com o
+   código de barras (FE-…) pra bipar na embalagem. Sem a marca da fábrica. */
+APONTAR._imprimeChecklist = function (orderId) {
+  const d = APONTAR._d; if (!d) return;
+  const linhas = [], vistos = {};
+  d.unidades.forEach(function (u) {
+    if (!u.p._hw || (orderId && u.p.order_id !== orderId) || vistos[u.p._hw.id]) return;
+    vistos[u.p._hw.id] = true; linhas.push(u);
+  });
+  if (!linhas.length) return;
+  const svg = function (txt) { try { return BARCODE.svg(txt, { height: 38 }); } catch (e) { return ''; } };
+  const corpo = linhas.map(function (u) {
+    const h = u.p._hw;
+    return '<tr><td style="width:28px;font-size:20px">☐</td><td><b>' + UI.esc(h.name) + '</b><br><small>' + UI.esc([h.qty_text, APONTAR.HW_KIND[h.kind]].filter(Boolean).join(' · ')) + '</small></td>' +
+      '<td style="text-align:center;font-size:18px;font-weight:700">' + u.q + '</td><td style="text-align:center">' + svg(u.code) + '<div style="font:11px monospace">' + UI.esc(u.code) + '</div></td></tr>';
+  }).join('');
+  const w = window.open('', '_blank');
+  if (!w) { alert('Libere as janelas pop-up pra imprimir o checklist.'); return; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Checklist de ferragens</title><style>body{font:13px system-ui,sans-serif;margin:18px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:6px;vertical-align:middle}th{text-align:left;font-size:11px;text-transform:uppercase;color:#666}svg{max-width:240px;height:38px}</style></head><body>' +
+    '<h2 style="margin:0 0 4px">Ferragens e itens especiais</h2><div style="margin:0 0 12px;color:#555">' + UI.esc((d.pedNome[orderId] || '') + ' · ' + ((d.lotes || [d.lote]).map(function (l) { return l.code; }).join(' + '))) + '</div>' +
+    '<table><thead><tr><th></th><th>Item</th><th style="text-align:center">Qtd</th><th style="text-align:center">Código</th></tr></thead><tbody>' + corpo + '</tbody></table>' +
+    '<script>setTimeout(function(){window.print()},300)<\/script></body></html>');
+  w.document.close();
+};
+document.addEventListener('click', function (ev) {
+  const b = ev.target.closest && ev.target.closest('.ap-hw-print');
+  if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  APONTAR._imprimeChecklist(b.getAttribute('data-o'));
+}, true);

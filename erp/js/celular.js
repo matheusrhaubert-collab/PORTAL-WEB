@@ -90,7 +90,7 @@ CEL.digitado = function () {
 /* "pc-930", "PC000930", "*PC-000930*" → "PC-000930" */
 CEL.normaliza = function (raw) {
   let s = String(raw || '').toUpperCase().replace(/\s+/g, '').replace(/^\*|\*$/g, '');
-  const m = s.match(/^(PC|RET)-?(\d{1,9})$/);
+  const m = s.match(/^(PC|RET|FE)-?(\d{1,9})$/);
   if (m) s = m[1] + '-' + m[2].padStart(6, '0');
   return s;
 };
@@ -290,6 +290,7 @@ CEL.telaApontar = function () {
   CEL._religa();
 };
 CEL.aponta = async function (code) {
+  if (/^FE-?\d{3,}$/i.test(String(code || '').trim())) return CEL.apontaFerragem(String(code).trim().toUpperCase());
   CEL.card('ap-res', '', '<div class="s">Procurando ' + CEL.esc(code) + '…</div>');
   try {
     const p = await CEL.peca(code);
@@ -326,6 +327,38 @@ CEL.aponta = async function (code) {
   } catch (e) {
     CEL.card('ap-res', 'err', '<div class="t">✕ ' + CEL.esc(code) + '</div><div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
   }
+};
+/* FERRAGEM / ITEM ESPECIAL (15/12, migration 419): FE-000123 = a linha do
+   checklist (ex.: 8 dobradiças). Cada leitura aponta a próxima unidade. */
+CEL.apontaFerragem = async function (code) {
+  CEL.card('ap-res', '', '<div class="s">Procurando ' + CEL.esc(code) + '…</div>');
+  try {
+    const n = parseInt(code.replace(/\D/g, ''), 10);
+    const erp = CEL.erp();
+    const { data: h, error } = await erp.from('batch_hardware').select('*').eq('code_num', n).maybeSingle();
+    if (error) throw error;
+    if (!h) throw new Error('O código ' + code + ' não existe em nenhum lote.');
+    const r = await erp.from('hardware_scans').select('unit_idx').eq('hardware_id', h.id);
+    if (r.error) throw r.error;
+    const feitos = new Set((r.data || []).map(function (x) { return x.unit_idx; }));
+    let idx = 0; for (let i = 1; i <= h.quantity; i++) { if (!feitos.has(i)) { idx = i; break; } }
+    const desc = '<div class="s"><b>' + CEL.esc(h.name) + '</b></div><div class="k">' + CEL.esc(code) + (h.qty_text ? ' · ' + CEL.esc(h.qty_text) : '') + '</div>';
+    if (!idx) { CEL.card('ap-res', 'warn', '<div class="t">⚠ Já está completo (' + h.quantity + '/' + h.quantity + ')</div>' + desc); return; }
+    const ins = await erp.from('hardware_scans').insert({ hardware_id: h.id, batch_id: h.batch_id, order_id: h.order_id, unit_idx: idx, scanned_by_name: CEL.quem() }).select('id').maybeSingle();
+    if (ins.error) throw ins.error;
+    CEL._apCont++;
+    CEL.card('ap-res', 'ok', '<div class="t">✓ Apontado ' + idx + '/' + h.quantity + '</div>' + desc +
+      '<button class="cel-link" style="margin:8px 0 0" onclick="CEL.desfazFerragem(\'' + ins.data.id + '\')">desfazer</button>');
+    const c = CEL.$('ap-cont'); if (c) c.textContent = CEL._apCont + ' item(ns) apontado(s) agora.';
+  } catch (e) {
+    CEL.card('ap-res', 'err', '<div class="t">✕ ' + CEL.esc(code) + '</div><div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
+  }
+};
+CEL.desfazFerragem = async function (id) {
+  const { error } = await CEL.erp().from('hardware_scans').delete().eq('id', id);
+  if (error) { CEL.card('ap-res', 'err', '<div class="s">Não desfez: ' + CEL.esc(error.message) + '</div>'); return; }
+  CEL._apCont = Math.max(0, CEL._apCont - 1);
+  CEL.card('ap-res', '', '<div class="s">Apontamento desfeito.</div>');
 };
 CEL.desfazApont = async function (id) {
   const { error } = await CEL.erp().from('piece_scans').delete().eq('id', id);

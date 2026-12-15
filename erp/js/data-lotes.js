@@ -911,6 +911,9 @@ LOTES.removeOrderFromBatch = async function (batchId, orderId) {
   if (planos.count) throw new Error('Este lote já tem plano de corte salvo. Apague o plano antes (Histórico de planos) — senão o plano do chão de fábrica deixa de bater com a lista de peças.');
   if (await conta('piece_scans')) throw new Error('Este pedido já tem peça apontada neste lote. Desfaça os apontamentos em Produção › Apontar peças antes de tirar.');
   if (await conta('packages')) throw new Error('Este pedido já tem volumes criados neste lote. Apague os volumes do lote antes de tirar.');
+  if (await conta('hardware_scans')) throw new Error('Este pedido já tem ferragem apontada neste lote. Desfaça os apontamentos em Produção › Apontar peças antes de tirar.');
+  { const rh = await erp.from('batch_hardware').delete().eq('batch_id', batchId).eq('order_id', orderId);
+    if (rh.error && !/does not exist|schema cache|relation/i.test(rh.error.message || '')) throw rh.error; }
   const pecas = await erp.from('batch_pieces').delete().eq('batch_id', batchId).eq('order_id', orderId).neq('source', 'manual').select('id');
   if (pecas.error) throw pecas.error;
   const vinc = await erp.from('batch_orders').delete().eq('batch_id', batchId).eq('order_id', orderId).select('id');
@@ -1591,6 +1594,17 @@ LOTES.savePlan = async function (opts) {
     }
   }
 
+  /* APONTAMENTO DE FERRAGENS (15/12, migration 419): salvar o plano gera as
+     linhas de ferragem/especial de cada pedido do lote. Falha aqui não
+     derruba o plano (ele já está salvo) — vira aviso. */
+  try {
+    const fr = await LOTES.gerarFerragens(batchId);
+    if (fr && fr.linhas) estoqueAvisos.push(fr.linhas + ' linha(s) de ferragem/itens especiais entraram no apontamento do lote.');
+  } catch (eF) {
+    console.warn('[ferragens do apontamento]', eF);
+    if (!/batch_hardware|does not exist|schema cache/i.test(String((eF && eF.message) || eF))) estoqueAvisos.push('Ferragens do apontamento não foram geradas: ' + ((eF && eF.message) || eF));
+  }
+
   return {
     plan: plan,
     consumed: consumedOffcutIds.length,
@@ -1598,6 +1612,80 @@ LOTES.savePlan = async function (opts) {
     estoqueAvisos: estoqueAvisos
   };
 };
+
+/* ============================================================
+   FERRAGENS NO APONTAMENTO (15/12, migration 419 — Matt: "preciso um
+   apontamento pras ferragens, pra não esquecer de embalar… igual das peças,
+   inclusive os itens especiais (vidros, dovetail, lixeira)" / "só os que já
+   estão 100% não mexe").
+   Pra cada pedido do lote que ainda NÃO tem linhas de ferragem: monta a
+   lista com a mesma separação do lote (LOTES.processosDosItens — dobradiça,
+   corrediça, lift, kits de suporte, itens comprados como lixeira/puxador/LED,
+   vidros e gavetas dovetail) e grava em erp.batch_hardware.
+   NÃO mexe em pedido que já tem peça apontada neste lote (lote que já estava
+   rodando antes disto), nem em pedido com coleta liberada/entregue.
+   Ferragem de montagem (minifix, cavilha, tambor) não entra: nasce da
+   furação, não do pedido. Quantidade não inteira (cabide em metros) vira 1
+   linha com o texto da medida.
+   ============================================================ */
+LOTES.gerarFerragens = async function (batchId) {
+  const erp = LOTES.erp(), sb = DATA.sb();
+  const [bo, ja, sc] = await Promise.all([
+    erp.from('batch_orders').select('order_id').eq('batch_id', batchId),
+    erp.from('batch_hardware').select('order_id').eq('batch_id', batchId),
+    erp.from('piece_scans').select('order_id').eq('batch_id', batchId).limit(5000)
+  ]);
+  if (ja.error) throw ja.error;
+  if (bo.error) throw bo.error;
+  const tem = new Set((ja.data || []).map(function (r) { return r.order_id; }));
+  const rodando = new Set(((sc && sc.data) || []).map(function (r) { return r.order_id; }));
+  let ids = (bo.data || []).map(function (r) { return r.order_id; }).filter(function (id) { return id && !tem.has(id) && !rodando.has(id); });
+  if (!ids.length) return { linhas: 0 };
+  const [ordRes, itRes, piRes] = await Promise.all([
+    sb.from('orders').select('id, client_name, po_name, status, pickup_released_at, delivered_at').in('id', ids),
+    sb.from('order_items').select('id, order_id, module_name, quantity, breakdown, sort_order').in('order_id', ids).order('sort_order'),
+    sb.from('purchased_items').select('id, code, name, kind, unit, attrs')
+  ]);
+  if (ordRes.error) throw ordRes.error;
+  if (itRes.error) throw itRes.error;
+  const orderById = {}, piById = {};
+  (ordRes.data || []).forEach(function (o) { orderById[o.id] = o; });
+  (piRes.error ? [] : (piRes.data || [])).forEach(function (p) { piById[p.id] = p; });
+  ids = ids.filter(function (id) { const o = orderById[id]; return o && !o.pickup_released_at && !o.delivered_at && o.status !== 'delivered'; });
+  const INTEIRA = /^(un|und|unid|unidade|pc|pç|pc\.|peça|peca|par|pares|kit|jogo|cx|caixa|barra)$/i;
+  const rows = [];
+  ids.forEach(function (oid) {
+    const its = (itRes.data || []).filter(function (it) { return it.order_id === oid; });
+    if (!its.length) return;
+    const pr = LOTES.processosDosItens(its, orderById, piById);
+    let ord = 0;
+    const add = function (kind, cat, name, code, unit, qtd) {
+      const q = Number(qtd) || 0;
+      if (!(q > 0)) return;
+      const inteira = INTEIRA.test(String(unit || 'un').trim()) || unit == null;
+      const qi = inteira ? Math.max(1, Math.ceil(q - 1e-6)) : 1;
+      rows.push({ batch_id: batchId, order_id: oid, kind: kind, cat: cat, name: String(name || '—').slice(0, 300), item_code: code || null,
+        unit: unit || 'un', quantity: qi, qty_text: inteira ? null : (Math.round(q * 100) / 100) + ' ' + (unit || ''), sort_order: ++ord });
+    };
+    (pr.ferragens || []).forEach(function (f) {
+      if (f.daFuracao) return;
+      add('ferragem', f.cat, f.nome, f.code, f.unit, f.total);
+    });
+    (pr.vidros || []).forEach(function (v) {
+      add('vidro', 'vidro', 'Vidro ' + v.tipo + ' — ' + Math.round(v.w) + ' × ' + Math.round(v.h) + ' mm', null, 'un', v.quantity);
+    });
+    (pr.dovetail || []).forEach(function (g) {
+      add('dovetail', 'dovetail', 'Gaveta dovetail ' + (g.reference && /^DOVETAIL\b/i.test(g.reference) ? g.reference : Math.round(g.w) + ' × ' + Math.round(g.h) + ' × ' + Math.round(g.d) + ' mm'), null, 'un', g.quantity);
+    });
+  });
+  if (!rows.length) return { linhas: 0 };
+  for (let i = 0; i < rows.length; i += 200) {
+    const r = await erp.from('batch_hardware').insert(rows.slice(i, i + 200));
+    if (r.error) throw r.error;
+  }
+  return { linhas: rows.length };
+};
+LOTES.hardwareCode = function (n) { return 'FE-' + String(Number(n) || 0).padStart(6, '0'); };
 
 /* Uma peça de plano de corte já salva, pelo código de barras impresso na
    etiqueta (PC-000930...). Usado pelo visor 3D da peça (#/peca/:codigo,
