@@ -1303,6 +1303,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
       + ((meus || adm) && !cxSeller() && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
     + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
+      + (adm && itens.some((o) => o._proj && o._pid) ? it('transfer', cxTrT('folder_btn')) : '')
       + it('rename', T('fav.folder_rename_btn'))
       // Arquivar saiu do menu (28/11, Matt: "oculta o arquivar" — o Perdido com motivo faz esse papel)
       + '')
@@ -1468,6 +1469,87 @@ async function cxFolderTechPlans(nome, lista) {
   }
   alert(fdT('tp_done', { ok, n: lista.length }) + (falhas.length ? '\n\n' + fdT('tp_fail') + '\n' + falhas.join('\n') : ''));
 }
+// ==========================================================================
+// PASSAR PROJETO / PASTA PRA OUTRO USUÁRIO (15/12, migration 417 — Matt: "faço
+// a primeira versão, mas o projeto é do vendedor; ele precisa acessar e ver o
+// status. Só admin."). RPC admin_transfer_projects: troca o dono e a loja,
+// marca o valor pra recalcular com o preço do novo dono e TRAVA o valor da
+// proposta já enviada (projeto sem valor manual ganha o valor da proposta).
+// Projeto que já virou pedido não muda.
+// ==========================================================================
+const CX_TR_TXT = {
+  pt: { folder_btn: 'Passar a pasta para outro usuário…', proj_btn: 'Passar para…', tit: 'Passar para outro usuário', busca: 'Buscar por nome, e-mail ou loja', nenhum: 'Ninguém encontrado.', atual: 'dono atual',
+    q: 'Passar {o} ({n} projeto(s)) para {u}?\n\n• O projeto some da sua lista e aparece pra ele (você continua vendo como administrador).\n• A loja passa a ser a dele.\n• O valor de fábrica é recalculado com o preço dele.\n• Valor manual e proposta já enviada NÃO mudam — projeto sem valor manual que já teve proposta fica com o valor da proposta.',
+    ped: '\n\n{n} pedido(s) da pasta já foram pra fábrica e continuam como estão.', ok: '{n} projeto(s) passado(s) para {u}.', trava: '{n} ficaram com o valor da proposta enviada.', frz: '{n} já viraram pedido e não mudaram.', mig: 'Falta rodar a migration 417 no Supabase.', nada: 'Não há projeto em construção pra passar.', cancelar: 'Cancelar' },
+  en: { folder_btn: 'Transfer folder to another user…', proj_btn: 'Transfer to…', tit: 'Transfer to another user', busca: 'Search by name, email or store', nenhum: 'No one found.', atual: 'current owner',
+    q: 'Transfer {o} ({n} project(s)) to {u}?\n\n• It leaves your list and shows up for them (you still see it as admin).\n• The store becomes theirs.\n• The factory price is recalculated with their pricing.\n• Manual price and proposals already sent do NOT change — a project without a manual price that already had a proposal keeps the proposal price.',
+    ped: '\n\n{n} order(s) in the folder already went to the factory and stay as they are.', ok: '{n} project(s) transferred to {u}.', trava: '{n} kept the price of the proposal sent.', frz: '{n} already became orders and did not change.', mig: 'Migration 417 must be run in Supabase.', nada: 'There is no project in design to transfer.', cancelar: 'Cancel' },
+  es: { folder_btn: 'Pasar la carpeta a otro usuario…', proj_btn: 'Pasar a…', tit: 'Pasar a otro usuario', busca: 'Buscar por nombre, correo o tienda', nenhum: 'No se encontró a nadie.', atual: 'dueño actual',
+    q: '¿Pasar {o} ({n} proyecto(s)) a {u}?\n\n• Sale de tu lista y aparece para él (sigues viéndolo como administrador).\n• La tienda pasa a ser la de él.\n• El valor de fábrica se recalcula con su precio.\n• El valor manual y la propuesta ya enviada NO cambian — un proyecto sin valor manual que ya tuvo propuesta queda con el valor de la propuesta.',
+    ped: '\n\n{n} pedido(s) de la carpeta ya fueron a fábrica y quedan como están.', ok: '{n} proyecto(s) pasado(s) a {u}.', trava: '{n} quedaron con el valor de la propuesta enviada.', frz: '{n} ya son pedidos y no cambiaron.', mig: 'Falta ejecutar la migration 417 en Supabase.', nada: 'No hay proyecto en diseño para pasar.', cancelar: 'Cancelar' }
+};
+function cxTrT(k, v) {
+  let l = 'en'; try { l = cxLang(); } catch (e) { /* en */ }
+  let t = (CX_TR_TXT[String(l).slice(0, 2)] || CX_TR_TXT.en)[k] || CX_TR_TXT.en[k] || k;
+  Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(String(v[x])); });
+  return t;
+}
+function cxTransferir(ids, rotulo, nPedidos, donoAtual) {
+  if (!cxAdmin()) return;
+  ids = Array.from(new Set((ids || []).filter(Boolean)));
+  if (!ids.length) { alert(cxTrT('nada')); return; }
+  const s = cxState.scope || {};
+  const team = s.team || {};
+  const pessoas = Object.keys(team).filter((u) => team[u] && team[u].active !== false).map((u) => {
+    const m = team[u];
+    const loja = (cxState.accNames || {})[m.account_id] || '';
+    const nome = cxUserName(u, []);
+    const mail = m.email || '';
+    return { u, nome: nome || mail, mail: mail !== nome ? mail : '', loja, txt: [nome, mail, loja].join(' ').toLowerCase() };
+  }).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+  const ov = document.createElement('div');
+  ov.id = 'cx-tr-ov';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(20,16,12,.45);display:flex;align-items:center;justify-content:center';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;width:min(520px,94vw);max-height:84vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.25);font:13px/1.4 system-ui,sans-serif;color:#2b2520">'
+    + '<div style="padding:14px 16px 8px"><b style="font-size:16px">' + cEsc(cxTrT('tit')) + '</b><div class="hint" style="margin-top:2px">' + cEsc(rotulo) + ' · ' + ids.length + '</div>'
+    + '<input type="text" id="cx-tr-q" placeholder="' + cEsc(cxTrT('busca')) + '" style="width:100%;box-sizing:border-box;margin-top:10px;padding:7px 9px;border:1px solid #d6cdc1;border-radius:6px;font:inherit"></div>'
+    + '<div id="cx-tr-l" style="overflow:auto;padding:0 8px 8px;flex:1;min-height:120px"></div>'
+    + '<div style="padding:10px 16px;border-top:1px solid #eee;text-align:right"><button type="button" class="secondary" data-tr="x">' + cEsc(cxTrT('cancelar')) + '</button></div></div>';
+  document.body.appendChild(ov);
+  const lista = ov.querySelector('#cx-tr-l');
+  const desenha = () => {
+    const q = String(ov.querySelector('#cx-tr-q').value || '').trim().toLowerCase();
+    const f = pessoas.filter((p) => !q || p.txt.includes(q)).slice(0, 200);
+    lista.innerHTML = f.length ? f.map((p) => '<div data-tr-u="' + cEsc(p.u) + '" style="padding:8px 10px;border-radius:6px;cursor:' + (p.u === donoAtual ? 'default;opacity:.5' : 'pointer') + ';display:flex;gap:8px;align-items:baseline" onmouseover="this.style.background=\'#f4efe8\'" onmouseout="this.style.background=\'\'">'
+      + '<b>' + cEsc(p.nome) + '</b>' + (p.mail ? '<span class="hint">' + cEsc(p.mail) + '</span>' : '')
+      + '<span class="hint" style="margin-left:auto">' + cEsc(p.u === donoAtual ? cxTrT('atual') : p.loja) + '</span></div>').join('')
+      : '<div class="hint" style="padding:10px">' + cEsc(cxTrT('nenhum')) + '</div>';
+  };
+  desenha();
+  ov.querySelector('#cx-tr-q').addEventListener('input', desenha);
+  ov.querySelector('#cx-tr-q').focus();
+  ov.addEventListener('pointerdown', (ev) => ev.stopPropagation(), true);   // clicar fora não fecha (regra do Matt)
+  ov.addEventListener('click', async (ev) => {
+    ev.stopPropagation();
+    if (ev.target.closest('[data-tr="x"]')) { ov.remove(); return; }
+    const linha = ev.target.closest('[data-tr-u]');
+    if (!linha) return;
+    const u = linha.getAttribute('data-tr-u');
+    if (u === donoAtual) return;
+    const p = pessoas.find((x) => x.u === u);
+    const quem = p ? p.nome + (p.loja ? ' (' + p.loja + ')' : '') : u;
+    if (!confirm(cxTrT('q', { o: rotulo, n: ids.length, u: quem }) + (nPedidos ? cxTrT('ped', { n: nPedidos }) : ''))) return;
+    try {
+      const { data, error } = await supabaseClient.rpc('admin_transfer_projects', { p_ids: ids, p_user: u });
+      if (error) throw new Error(/admin_transfer_projects|schema cache|does not exist/i.test(error.message || '') ? cxTrT('mig') : error.message);
+      ov.remove();
+      const d = data || {};
+      alert([cxTrT('ok', { n: d.moved || 0, u: quem }), d.price_locked ? cxTrT('trava', { n: d.price_locked }) : '', d.skipped_frozen ? cxTrT('frz', { n: d.skipped_frozen }) : ''].filter(Boolean).join('\n'));
+      cxState.fmenu = null; cxState.scope = null;
+      if (typeof mpLoad === 'function') mpLoad(); else if (typeof mpRender === 'function') mpRender();
+    } catch (e) { alert((e && e.message) || String(e)); }
+  });
+}
 async function cxFolderAction(v, k) {
   const itens = cxNetRows().filter((o) => cxFolderKey(o) === k);
   if (!itens.length || cxSemPasta(k)) return;
@@ -1475,6 +1557,10 @@ async function cxFolderAction(v, k) {
   let stEl = null;
   document.querySelectorAll('.cx-fstatus').forEach((el) => { if (el.getAttribute('data-fst') === k) stEl = el; });
   if (v === 'share') return shareProjectFolder(nome);
+  if (v === 'transfer') {
+    const ids = itens.filter((o) => o._proj && o._pid).map((o) => o._pid);
+    return cxTransferir(ids, '📁 ' + nome, itens.length - ids.length, itens[0].client_user_id);
+  }
   if (v === 'invrep') { cxState.fmenu = ''; const s = cxState.scope; const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean); if (typeof mpRender === 'function') mpRender(); return ped.length ? cxInvoiceManual(ped, true) : undefined; }
   if (v === 'lost') {
     // só os projetos EM CONSTRUÇÃO da pasta (pedido enviado não é "perdido");
@@ -1560,6 +1646,7 @@ function cxProjCardHtml(o, doPedido) {
     + '<div class="hint">' + cEsc([cxPnum(o.project_number), o._folder ? '📁 ' + o._folder : '', cxUserName(o.client_user_id, [o])].filter(Boolean).join(' · ')) + '</div>'
     + '<div class="cx-pacts">' + bt('open', T('project.load_btn'), 1) + (doPedido ? '' : bt('rename', T('fav.rename_btn'))) + bt('dup', T('fav.duplicate_btn')) + bt('share', T('project.share_btn')) + bt('v3d', T('fav.view3d_btn')) + (doPedido ? '' : bt('folder', T('fav.folder_btn')))
       // EXCLUIR PROJETO (22/11, Matt: "quero deletar uns projetos"): dono ou admin, só projeto que NÃO virou pedido.
+      + (!doPedido && cxAdmin() && o._pid ? bt('transfer', cxTrT('proj_btn')) : '')
       + (!doPedido && (cxAdmin() || o.client_user_id === cxMe()) ? '<button type="button" class="secondary" style="color:#9a2b1e;border-color:#d9b3ad" data-cx="pj" data-a="del" data-id="' + cEsc(o.id) + '">' + cEsc(odT('pdel_btn')) + '</button>' : '') + '</div>'
     + '</div></div>';
 }
@@ -1923,6 +2010,7 @@ function cxOrdProj(o) {
   return px;
 }
 async function cxProjAction(a, o) {
+  if (a === 'transfer') return cxTransferir([o._pid], o._pname || o.po_name || '', 0, o.client_user_id);
   const T = (k, v) => (typeof I18n !== 'undefined' ? I18n.t(k, v) : k);
   const proj = o._row || (o._row = { id: o._pid, name: o._pname, client_folder: o._folder || null, client_user_id: o.client_user_id });
   const full = async () => { await fetchProjectFullRow(proj); return proj; }; // sempre relê (24/11: versão velha na memória apagava o salvo)
@@ -4719,4 +4807,43 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
     if (!box.parentNode && document.body) document.body.appendChild(box);
   };
   setInterval(pinta, 3000);
+})();
+
+// MENU ⋯ DA PASTA POR CIMA DA LISTA (15/12, Matt: "quando clica nas opções da
+// pasta, ver inteiro por cima da planilha o dropdown"). A lista rola dentro de
+// uma caixa que corta o que passa da borda; o menu passa a ser FIXO na tela,
+// encostado no botão ⋯ (abre pra cima quando não cabe embaixo). Reposiciona
+// a cada desenho da lista, rolagem e mudança de tamanho da janela.
+(function () {
+  let pend = false;
+  function fixa() {
+    pend = false;
+    document.querySelectorAll('.cx-fmenu').forEach((m) => {
+      const td = m.closest('td');
+      const bt = td && td.querySelector('.cx-fdots');
+      if (!bt) return;
+      const r = bt.getBoundingClientRect();
+      m.style.position = 'fixed';
+      m.style.zIndex = '9000';
+      m.style.left = 'auto';
+      m.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+      m.style.maxHeight = (window.innerHeight - 16) + 'px';
+      m.style.overflowY = 'auto';
+      const h = m.offsetHeight;
+      const embaixo = window.innerHeight - r.bottom - 8;
+      const top = (h <= embaixo || r.top - 8 < h) ? Math.min(r.bottom + 2, Math.max(8, window.innerHeight - h - 8)) : r.top - h - 2;
+      m.style.top = Math.max(8, top) + 'px';
+    });
+  }
+  function agenda() { if (!pend) { pend = true; requestAnimationFrame(fixa); } }
+  function liga() {
+    new MutationObserver((ms) => {
+      for (const mu of ms) for (const n of mu.addedNodes) {
+        if (n.nodeType === 1 && (n.classList.contains('cx-fmenu') || (n.querySelector && n.querySelector('.cx-fmenu')))) { agenda(); return; }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('scroll', () => { if (document.querySelector('.cx-fmenu')) agenda(); }, true);
+    window.addEventListener('resize', agenda);
+  }
+  if (document.body) liga(); else document.addEventListener('DOMContentLoaded', liga);
 })();
