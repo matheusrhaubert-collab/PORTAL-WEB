@@ -456,6 +456,29 @@ const Viewer3D = (function () {
     return [cinza, cinza, cinza, cinza, esp, cinza];
   }
 
+  // COR ESPECIAL CLARA ESTOURANDO NO BRANCO (14/12/2026, Matt: "cadastrei uma
+  // cor nova mas aparece só em algumas faces, outras ficam brancas"). Não era
+  // textura faltando: as faces viradas pra CIMA (topo, base, prateleira) levam
+  // ~1,5× mais luz que as laterais (HemisphereLight 1.15 + sol), e uma cor
+  // bem clara (a foto dele, ~#EAE0D6) passa de 100% e satura em 255 puro.
+  // Correção só pras cores especiais (is_special) — o portfólio padrão fica
+  // idêntico: um "joelho" suave no brilho máximo que preserva o TOM (escala os
+  // 3 canais juntos). Laterais quase não mudam; topo fica mais claro, mas na
+  // cor da chapa em vez de branco.
+  function suavizaBrilhoEspecial(mat, color) {
+    if (!mat || !color || !color.is_special) return mat;
+    mat.onBeforeCompile = function (shader) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <tonemapping_fragment>',
+        '{ float m = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));\n' +
+        '  const float K = 0.72; const float L = 0.90;\n' +
+        '  if (m > K) { float n = K + (L - K) * (1.0 - exp(-(m - K) / (L - K))); gl_FragColor.rgb *= n / m; } }\n' +
+        '#include <tonemapping_fragment>');
+    };
+    mat.customProgramCacheKey = function () { return 'legno-especial-joelho'; };
+    return mat;
+  }
+
   function makeMaterial(color, rotateTexture) {
     // Modo "só cor" (ver estiloDesenho): nem chega a pedir a imagem. É o que
     // faz a cena pesar menos — textura de chapa é o item mais caro aqui, em
@@ -468,10 +491,10 @@ const Viewer3D = (function () {
     const textureUrl = estiloDesenho.textura ? (color && color.texture_url) : null;
     const tex = textureUrl ? loadTexture(textureUrl, rotateTexture) : null;
     if (tex) {
-      return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 });
+      return suavizaBrilhoEspecial(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 }), color);
     }
     const hex = (color && color.swatch_hex) || '#cccccc';
-    return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0.05 });
+    return suavizaBrilhoEspecial(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0.05 }), color);
   }
 
   // ==========================================================================

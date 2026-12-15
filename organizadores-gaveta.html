@@ -144,7 +144,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--mut);margin-top:10px}
   </div>
 </div>
 
-<script src="js/organizadores-core.js?v=202612141940"></script>
+<script src="js/organizadores-core.js?v=202612150018"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 {
@@ -423,7 +423,7 @@ function painelVinho(b) {
   return `<h2 style="margin-top:14px">Porta-vinho</h2>
     <div class="presets">${Object.keys(C.GARRAFAS).map(k => `<button data-garrafa="${k}" class="${k === gk && !b.garrafaD && !b.garrafaL ? 'pri' : ''}">${C.GARRAFAS[k].nome} Ø${C.GARRAFAS[k].d} × ${C.GARRAFAS[k].l}</button>`).join('')}</div>
     <div class="row" style="margin-top:6px">${f('garrafaD', 'Diâmetro da garrafa (mm)', L.D)}${f('garrafaL', 'Comprimento (mm)', L.Lg)}</div>
-    <p class="hint">${L.n} garrafa(s) deitadas e niveladas, espaço igual entre elas. 2 traves de ${T.esp} mm: a do <b>corpo</b> (${fmt(L.topoC)} mm de altura, meia-lua Ø${fmt(2 * L.R)}) e a do <b>gargalo</b> (${fmt(L.topoG)} mm, meia-lua Ø${fmt(2 * L.rn)}).${L.cortes.length > 2 ? ` Cada trave sai em ${L.cortes.length - 1} pedaços (cortados entre garrafas).` : ''} As traves imprimem <b>em pé</b>, do jeito que ficam na gaveta, com um pé de ${T.pe} mm embaixo.</p>
+    <p class="hint">${L.n} garrafa(s) deitadas, ${L.incl > 0.001 ? `inclinadas ${fmt(L.incl * 180 / Math.PI)}° com o gargalo pra cima` : 'niveladas'}, espaço igual entre elas. 2 traves de ${T.esp} mm: a do <b>corpo</b> (${fmt(L.topoC)} mm de altura, meia-lua Ø${fmt(2 * L.R)}) e a do <b>gargalo</b> (${fmt(L.topoG)} mm, meia-lua Ø${fmt(2 * L.rn)}).${L.cortes.length > 2 ? ` Cada trave sai em ${L.cortes.length - 1} pedaços (cortados entre garrafas).` : ''} As traves imprimem <b>em pé</b>, do jeito que ficam na gaveta, com um pé de ${T.pe} mm embaixo.</p>
     <p class="hint"><b>Furação do fundo da gaveta:</b> ${L.nFuros} furos Ø${fmt(T.baseD)} × ${fmt(T.baseH)} mm de fundo. Trave do corpo a <b>${fmt(L.traves[0].doFundo)} mm</b> e do gargalo a <b>${fmt(L.traves[1].doFundo)} mm</b> da borda de trás do bloco; da lateral esquerda: ${L.traves[0].pedacos.map(pc => pc.furos.map(x => fmt(x)).join(', ')).join(' · ')} mm (corpo) e ${L.traves[1].pedacos.map(pc => pc.furos.map(x => fmt(x)).join(', ')).join(' · ')} mm (gargalo). Cada trave tem os furos de Ø${fmt(T.furoD)} × ${fmt(T.furoH)} mm embaixo; a cavilha de 8 × ${fmt(T.cavL)} mm (vai no 3MF) prende a trave no fundo.</p>`;
 }
 function painelCloset(b) {
@@ -545,7 +545,7 @@ $('selbox').addEventListener('change', e => {
   const k2 = e.target.dataset.c2;
   if (k2 && blocos[sel]) {
     const b = blocos[sel], v = Math.max(0, +e.target.value || 0);
-    if (k2 === 'diam') { b.diam = Math.max(5, v); b.cols = 0; b.rows = 0; } else if (k2 === 'largSache') { b.largSache = Math.max(20, v); b.colsCha = 0; } else if (k2 === 'cols' || k2 === 'rows' || k2 === 'nFacas' || k2 === 'fileiras' || k2 === 'colsCha' || k2 === 'divCols' || k2 === 'divRows' || k2 === 'anguloT' || ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares', 'nPentes'].includes(k2)) b[k2] = Math.max(1, Math.round(v)); else if (k2 === 'degrau') b[k2] = Math.max(0, v); else if (k2 === 'divAltura') b[k2] = Math.min(100, Math.max(10, v)); else if (k2 === 'parteAneis') b[k2] = Math.min(80, Math.max(20, v)); else b[k2] = Math.max(1, v);
+    if (k2 === 'diam') { b.diam = Math.max(5, v); b.cols = 0; b.rows = 0; } else if (k2 === 'largSache') { b.largSache = Math.max(20, v); b.colsCha = 0; } else if (k2 === 'cols' || k2 === 'rows' || k2 === 'nFacas' || k2 === 'fileiras' || k2 === 'colsCha' || k2 === 'divCols' || k2 === 'divRows' || k2 === 'anguloT' || ['nAneis', 'jCols', 'jRows', 'nOculos', 'oCols', 'rCols', 'rRows', 'nColares', 'nPentes'].includes(k2)) b[k2] = Math.max(1, Math.round(v)); else if (k2 === 'degrau') b[k2] = Math.max(0, v); else if (k2 === 'divAltura') b[k2] = Math.min(100, Math.max(10, v)); else if (k2 === 'parteAneis') b[k2] = Math.min(80, Math.max(20, v)); else if (k2 === 'inclVinho') b[k2] = Math.min(20, Math.max(0, v)); else b[k2] = Math.max(1, v);
     if (b.tipo === 'temperos' || b.tipo === 'vinho') corrigeTemp(sel);
     render(); return;
   }

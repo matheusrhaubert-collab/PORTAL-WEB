@@ -568,24 +568,28 @@
     const g = GARRAFAS[p.garrafa] || GARRAFAS.bordeaux, T = TVI;
     const D = p.garrafaD || g.d, Lg = p.garrafaL || g.l, rg = (p.gargaloD || g.gargalo) / 2;
     const R = D / 2 + T.folga, rn = rg + T.folga + 0.5;
-    const az = T.vao + D / 2;                                            // eixo da garrafa acima do fundo
+    const az = T.vao + D / 2;                                            // eixo da garrafa no FUNDO dela (atrás)
+    // 14/12 (Matt: "a garrafa levemente inclinada, gargalo pra cima"): eixo sobe pra frente; padrão 8°
+    // 14/12: inclinação DESLIGADA (Matt: "não funcionou bem", "deixa normal, como padrão") — garrafa nivelada
+    const incl = 0, tg = 0, kz = 1;
     const n = Math.max(0, Math.floor((p.w - 2 * T.margem + T.entre) / (D + T.entre)));
     const vaoIgual = n ? (p.w - n * D) / (n + 1) : 0;
     const centros = []; for (let k = 0; k < n; k++) centros.push(vaoIgual * (k + 1) + D * (k + 0.5));
     const yBase = p.d - T.recuo;                                         // fundo da garrafa (atrás), gargalo pra frente
     const yCorpo = yBase - Lg * T.posCorpo, yGarg = yBase - Lg * T.posGarg;
-    const topoC = az - R * T.abraco, topoG = az - rn * T.abracoG;
+    const azC = az + tg * (yBase - yCorpo), azG = az + tg * (yBase - yGarg);   // eixo na altura de cada trave
+    const topoC = azC - R * kz * T.abraco, topoG = azG - rn * kz * T.abracoG;
     // cortes da trave em pedaços <= PECA_MAX, sempre no meio entre duas garrafas
     const cortes = [0]; const meios = centros.slice(1).map((c, k) => (c + centros[k]) / 2);
     let ini = 0; while (p.w - ini > PECA_MAX) { const cand = meios.filter(m => m > ini + 10 && m - ini <= PECA_MAX); const c = cand.length ? cand[cand.length - 1] : ini + PECA_MAX; cortes.push(c); ini = c; }
     cortes.push(p.w);
-    const L = { g, D, Lg, R, rn, az, n, centros, yBase, yCorpo, yGarg, topoC, topoG, cortes, cabe: n > 0 && yBase - Lg >= -1 };
+    const L = { g, D, Lg, R, rn, az, azC, azG, incl, kz, n, centros, yBase, yCorpo, yGarg, topoC, topoG, cortes, cabe: n > 0 && yBase - Lg >= -1 };
     // furos das cavilhas, por trave e por pedaço (x medido da lateral esquerda do bloco)
-    L.traves = [['corpo', yCorpo, R, topoC], ['gargalo', yGarg, rn, topoG]].map(([nome, yc, r, topo]) => {
+    L.traves = [['corpo', yCorpo, R, topoC, azC], ['gargalo', yGarg, rn, topoG, azG]].map(([nome, yc, r, topo, azT]) => {
       const pedacos = [];
       for (let k = 0; k < cortes.length - 1; k++) {
         const xa = cortes[k] + (k ? 0.2 : 0), xb = cortes[k + 1] - (k < cortes.length - 2 ? 0.2 : 0);
-        const pf = perfilTrave(L, r, topo, xa, xb);
+        const pf = perfilTrave(L, r, topo, xa, xb, azT);
         pedacos.push({ xa, xb, U: pf.U, H: pf.H, furos: n ? furosTrave(pf, xa, xb) : [] });
       }
       return { nome, yc, r, topo, doFundo: p.d - yc, pedacos };
@@ -649,11 +653,12 @@
     let m = null; for (let i = 0; i < n; i++) { const q = discoZ(i * 12, 0, TVI.cavD / 2, 0, TVI.cavL, 32); m = m ? juntar(m, q) : q; }
     return m;
   }
-  function perfilTrave(L, r, topo, xa, xb) { // alturas do topo da trave ao longo de x (meia-lua em cada garrafa)
+  function perfilTrave(L, r, topo, xa, xb, azT) { // alturas do topo da trave ao longo de x (meia-lua em cada garrafa)
+    const AZ = azT ?? L.az, kz = L.kz || 1;   // garrafa inclinada: corte vertical do cilindro = elipse (alto = r / cos)
     const us = [xa], hs = [topo];
     L.centros.forEach(c => {
-      const hw = Math.sqrt(Math.max(0, r * r - (L.az - topo) ** 2)), N = 24;
-      for (let i = 0; i <= N; i++) { const u = c - hw + 2 * hw * i / N; const dz = Math.sqrt(Math.max(0, r * r - (u - c) ** 2)); us.push(u); hs.push(Math.max(1.2, Math.min(topo, L.az - dz))); }
+      const hw = r * Math.sqrt(Math.max(0, 1 - ((AZ - topo) / (r * kz)) ** 2)), N = 24;
+      for (let i = 0; i <= N; i++) { const u = c - hw + 2 * hw * i / N; const dz = r * kz * Math.sqrt(Math.max(0, 1 - ((u - c) / r) ** 2)); us.push(u); hs.push(Math.max(1.2, Math.min(topo, AZ - dz))); }
     });
     us.push(xb); hs.push(topo);
     const U = [], H = []; us.forEach((u, i) => { if (u >= xa - 1e-6 && u <= xb + 1e-6 && (!U.length || u > U[U.length - 1] + 1e-6)) { U.push(u); H.push(hs[i]); } });
@@ -689,8 +694,9 @@
       const c3 = new TH.Mesh(new TH.CylinderGeometry(rg, rg, Ln, 28), vidro); c3.position.y = Lc + Lo + Ln / 2;
       const c4 = new TH.Mesh(new TH.CylinderGeometry(rg + 0.4, rg + 0.4, Ln * 0.6, 28), caps); c4.position.y = Lc + Lo + Ln * 0.7;
       g.add(c1, c2, c3, c4);
-      g.rotation.z = Math.PI; g.position.set(cx, L.yBase, L.az);           // fundo atrás, gargalo pra frente
-      gr.add(g);
+      g.rotation.z = Math.PI;                                              // fundo atrás, gargalo pra frente
+      const gi = new TH.Group(); gi.add(g); gi.rotation.x = -(L.incl || 0); gi.position.set(cx, L.yBase, L.az);   // gargalo sobe (14/12)
+      gr.add(gi);
     });
     return gr;
   }
@@ -1316,7 +1322,7 @@
   // Medidas impressas do bloco: nominal (vão na gaveta) menos a folga.
   function blocoParams(b, cfg) {
     return {
-      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, modeloFacas: b.modeloFacas, nPentes: b.nPentes, tapete: !!b.tapete, corTapete: b.corTapete, deco: b.deco, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
+      w: b.w - cfg.folga, d: b.d - cfg.folga, h: b.h || cfg.altura, textura: b.textura || 'liso', direcao: b.direcao || 'largura', tipo: b.tipo || 'aberto', diam: b.diam || 30, cols: b.cols || 0, rows: b.rows || 0, nFacas: b.nFacas, ranhura: b.ranhura, compRanhura: b.compRanhura, hFrente: b.hFrente, hFundo: b.hFundo, fileiras: b.fileiras, angulo: b.angulo, degrau: b.degrau, largSache: b.largSache, colsCha: b.colsCha, divCols: b.divCols, divRows: b.divRows, divAltura: b.divAltura, internos: !!b.internos, diamPote: b.diamPote, anguloT: b.anguloT, compPote: b.compPote, garrafa: b.garrafa, garrafaD: b.garrafaD, garrafaL: b.garrafaL, inclVinho: b.inclVinho, fechado: !!b.fechado, acab: b.acab, grampo: b.grampo, modeloFacas: b.modeloFacas, nPentes: b.nPentes, tapete: !!b.tapete, corTapete: b.corTapete, deco: b.deco, modelo: b.modelo, nAneis: b.nAneis, jCols: b.jCols, jRows: b.jRows, parteAneis: b.parteAneis, nOculos: b.nOculos, oCols: b.oCols, rCols: b.rCols, rRows: b.rRows, nColares: b.nColares,
       wall: cfg.parede, floor: cfg.fundo, radius: cfg.raio,
     };
   }
