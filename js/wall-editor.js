@@ -881,7 +881,7 @@
     // meia-esquadria (senão sobraria um vão em cunha).
     const reto = (dj) => {
       const L = Math.hypot(d.x, d.z) * Math.hypot(dj.x, dj.z);
-      return L > 0 && Math.abs((d.x * dj.x + d.z * dj.z) / L) < 0.02;
+      return L > 0 && Math.abs((d.x * dj.x + d.z * dj.z) / L) < 0.05;   // 15/12: ~3° (antes 1°: quase-reto saía em 45°)
     };
     let ia = a, fbM = null;
     if (temPrev) {
@@ -1096,6 +1096,7 @@
       preserveAspectRatio: 'xMidYMid meet'
     }, stage);
     const K = Math.max(x1 - x0, z1 - z0) / vis.s;
+    estado._K = K;
     const fino = K / 500;
     const unidade = unidadeAtual();
 
@@ -1265,8 +1266,18 @@
         const tt = el('title', {}, te); tt.textContent = tr('wall_editor.outside') || 'outside';
         const ti = el('title', {}, t); ti.textContent = tr('wall_editor.inside') || 'inside';
       }
-      // Alças dos cantos — só no contorno selecionado.
-      if (!selC) return;
+      // Alças dos cantos — no contorno selecionado todas; nos outros, as PONTAS
+      // LIVRES (15/12, Matt: "ao tentar ligar com a bolinha ela não conecta…
+      // com simples cliques a parede deve conectar"): dá pra pegar a ponta de
+      // qualquer contorno sem selecionar antes.
+      if (!selC) {
+        if (!c.fechada && c.v.length >= 2) [0, c.v.length - 1].forEach((k) => {
+          const p = c.v[k];
+          const circ = el('circle', { cx: p.x, cy: p.z, r: K / 110, fill: '#fff', stroke: '#8d8375', 'stroke-width': fino * 1.6, class: 'po-wall-handle' }, svg);
+          circ.addEventListener('pointerdown', (ev) => { estado.sel = { c: ci, i: k === 0 ? 0 : nParedes(c) - 1 }; iniciaArrasteCanto(ev, ci, k); });
+        });
+        return;
+      }
       c.v.forEach((p, k) => {
         const circ = el('circle', {
           cx: p.x, cy: p.z, r: K / 90, fill: '#fff', stroke: '#e0921f',
@@ -1276,6 +1287,20 @@
       });
       // Número do canto/parede selecionada (giro é "em relação à anterior")
     });
+
+    // ÍMÃ (15/12): durante o arraste, os pontos de encaixe aparecem e o que vai
+    // grudar fica verde.
+    if (estado._snapAlvos) {
+      estado._snapAlvos.forEach((a) => {
+        if (a.tipo === 'f') return;
+        el('circle', { cx: a.x, cy: a.z, r: K / 160, fill: a.tipo === 'v' ? '#e0921f' : '#8d8375', 'fill-opacity': 0.55, 'pointer-events': 'none' }, svg);
+      });
+    }
+    if (estado._snap) {
+      const a = estado._snap;
+      if (a.tipo === 'f' && a.l) el('line', { x1: a.l.a.x, y1: a.l.a.z, x2: a.l.b.x, y2: a.l.b.z, stroke: '#2f9e5b', 'stroke-width': fino * 3, 'pointer-events': 'none' }, svg);
+      el('circle', { cx: a.x, cy: a.z, r: K / 60, fill: 'none', stroke: '#2f9e5b', 'stroke-width': fino * 3, 'pointer-events': 'none' }, svg);
+    }
 
     // Painel lateral — valores na unidade escolhida pelo cliente.
     const s = selecionada();
@@ -1355,6 +1380,71 @@
     return { x: p.x, z: p.y };
   }
 
+  // ------------------------------------------------------------------------
+  // ÍMÃ DE ENCAIXE (15/12/2026, solicitação #00002 — Matt: "não tem um ímã de
+  // encaixe nos pontos de uma parede e outra, ao tentar ligar com a bolinha
+  // ela não conecta. As junções ficam estranhas, algumas formam um ângulo de
+  // 45, outras fica parede sobre a outra. Tudo deve ficar bem acabado, e as
+  // conexões bem fáceis, com simples cliques"). A espessura NÃO muda.
+  // Alvos (de qualquer contorno, aberto ou fechado):
+  //   'v' canto de dentro de outra parede (ponta livre de contorno aberto =
+  //       EMENDA de verdade; ponta do próprio contorno = FECHA o ambiente);
+  //   'p' canto de FORA de uma parede (esquina externa);
+  //   'f' FACE de uma parede (junção em T): a face do lado de onde a parede
+  //       que está sendo arrastada vem — nunca atravessa a espessura.
+  // Pontos ganham das faces quando estão perto.
+  // ------------------------------------------------------------------------
+  function raioIma() { return Math.max(RAIO_JUNCAO, (estado._K || 6000) / 28); }
+  // excluir(oc, ov) -> true = canto que não conta; excluirParede(oc, i) idem.
+  // lado(wall) -> ponto de referência pra escolher a face (o lado de onde vem).
+  function alvosIma(excluirCanto, excluirParede, ref) {
+    const centro = centroGeral();
+    const out = [];
+    estado.cadeias.forEach((o, oc) => {
+      const n = o.v.length;
+      o.v.forEach((p, ov) => {
+        if (excluirCanto(oc, ov)) return;
+        out.push({ tipo: 'v', x: p.x, z: p.z, ci: oc, k: ov, ponta: !o.fechada && (ov === 0 || ov === n - 1) });
+      });
+      for (let i = 0; i < nParedes(o); i++) {
+        if (excluirParede(oc, i)) continue;
+        const a = vIni(o, i), b = vFim(o, i);
+        const e = Number(o.paredes[i].thicknessMm) || ESPESSURA_PADRAO;
+        const nf = normalFora(o, i, centro);
+        const pol = poligonoParede(o, i, centro);
+        [pol.pts[2], pol.pts[3]].forEach((q) => out.push({ tipo: 'p', x: q.x, z: q.z }));
+        // face do lado de onde a parede arrastada vem
+        const r = ref && ref(oc, i);
+        const sLado = r ? (r.x - a.x) * nf.x + (r.z - a.z) * nf.z : 0;
+        const off = sLado > e / 2 ? e : 0;
+        out.push({ tipo: 'f', l: { a: { x: a.x + nf.x * off, z: a.z + nf.z * off }, b: { x: b.x + nf.x * off, z: b.z + nf.z * off } } });
+      }
+    });
+    return out;
+  }
+  // Melhor alvo pro ponto (x,z): {x, z, ...alvo} ou null.
+  function melhorAlvo(alvos, x, z) {
+    const R = raioIma();
+    let best = null, bs = Infinity;
+    alvos.forEach((a) => {
+      if (a.tipo === 'f') {
+        const dx = a.l.b.x - a.l.a.x, dz = a.l.b.z - a.l.a.z, L2 = dx * dx + dz * dz;
+        if (L2 < 1) return;
+        const t = ((x - a.l.a.x) * dx + (z - a.l.a.z) * dz) / L2;
+        if (t < -0.02 || t > 1.02) return;
+        const tt = Math.max(0, Math.min(1, t));
+        const px = a.l.a.x + dx * tt, pz = a.l.a.z + dz * tt;
+        const d = Math.hypot(px - x, pz - z);
+        if (d < R && d * 1.6 < bs) { bs = d * 1.6; best = Object.assign({}, a, { x: px, z: pz }); }
+        return;
+      }
+      const d = Math.hypot(a.x - x, a.z - z);
+      const sc = a.tipo === 'v' ? d : d * 1.1;
+      if (d < R && sc < bs) { bs = sc; best = a; }
+    });
+    return best;
+  }
+
   // Corpo: translada o CONTORNO inteiro. Shift: destaca a parede do contorno
   // (vira solta) e leva só ela.
   function iniciaArrasteCorpo(ev, ci, i) {
@@ -1374,6 +1464,10 @@
     }
     const base = c.v.map((p) => ({ x: p.x, z: p.z }));
     let andou = false;
+    // ÍMÃ do ambiente inteiro (15/12): qualquer canto do contorno arrastado
+    // encaixa num canto/face de OUTRO contorno — juntar dois ambientes.
+    const cm = base.reduce((acc, q) => ({ x: acc.x + q.x / base.length, z: acc.z + q.z / base.length }), { x: 0, z: 0 });
+    let alvos = null;
     const mover = (e) => {
       const p = paraMm(e);
       if (!p) return;
@@ -1381,12 +1475,26 @@
       if (Math.abs(dx) < 2 && Math.abs(dz) < 2 && !andou) return;  // clique puro
       andou = true;
       if (!e.shiftKey) { dx = Math.round(dx / SNAP_MM) * SNAP_MM; dz = Math.round(dz / SNAP_MM) * SNAP_MM; }
+      estado._snap = null;
+      if (!e.shiftKey && estado.cadeias.length > 1) {
+        const meu = estado.cadeias.indexOf(c);
+        if (!alvos) alvos = alvosIma((oc) => oc === meu, (oc) => oc === meu, () => ({ x: cm.x + dx, z: cm.z + dz }));
+        let melhor = null, md = Infinity;
+        base.forEach((q) => {
+          const a = melhorAlvo(alvos, q.x + dx, q.z + dz);
+          if (!a) return;
+          const d = Math.hypot(a.x - (q.x + dx), a.z - (q.z + dz));
+          if (d < md) { md = d; melhor = { a, q }; }
+        });
+        if (melhor) { dx = melhor.a.x - melhor.q.x; dz = melhor.a.z - melhor.q.z; estado._snap = melhor.a; }
+      }
       c.v.forEach((q, k) => { q.x = base[k].x + dx; q.z = base[k].z + dz; });
       desenha();
     };
     const soltar = () => {
       removeEventListener('pointermove', mover);
       removeEventListener('pointerup', soltar);
+      if (estado) { estado._snap = null; desenha(); }
     };
     addEventListener('pointermove', mover);
     addEventListener('pointerup', soltar);
@@ -1440,6 +1548,22 @@
     const n = c.v.length;
     const ehPonta = !c.fechada && (k === 0 || k === n - 1);
     let alvoJuncao = null;
+    // vizinhos do canto (as paredes que mexem junto não são alvo)
+    const kPrev = k > 0 ? k - 1 : (c.fechada ? n - 1 : -1);
+    const kNext = k < n - 1 ? k + 1 : (c.fechada ? 0 : -1);
+    const wPrev = k > 0 ? k - 1 : (c.fechada ? nParedes(c) - 1 : -1);
+    const wNext = (c.fechada || k < n - 1) ? (k % Math.max(1, nParedes(c))) : -1;
+    const fixo = kPrev >= 0 ? c.v[kPrev] : (kNext >= 0 ? c.v[kNext] : null);
+    estado._snapAlvos = alvosIma(
+      // do próprio contorno só vale a OUTRA PONTA (fechar o ambiente)
+      (oc, ov) => oc === ci && !(ehPonta && nParedes(c) >= 3 && ov === (k === 0 ? n - 1 : 0)),
+      (oc, i) => oc === ci && (i === wPrev || i === wNext),
+      () => fixo);
+    // a outra ponta do próprio contorno aberto (pra FECHAR o ambiente) conta como alvo
+    if (ehPonta && nParedes(c) >= 3) {
+      const ko = k === 0 ? n - 1 : 0;
+      if (!estado._snapAlvos.some((a) => a.tipo === 'v' && a.ci === ci && a.k === ko)) estado._snapAlvos.push({ tipo: 'v', x: c.v[ko].x, z: c.v[ko].z, ci, k: ko, ponta: true });
+    }
     const mover = (e) => {
       const mm = paraMm(e);
       if (!mm) return;
@@ -1459,16 +1583,13 @@
         }
       }
       alvoJuncao = null;
-      if (!livre && ehPonta) {
-        let dist = RAIO_JUNCAO;
-        estado.cadeias.forEach((o, oj) => {
-          if (oj === ci || o.fechada) return;
-          [[0, o.v[0]], [o.v.length - 1, o.v[o.v.length - 1]]].forEach(([ok, p]) => {
-            const d = Math.hypot(p.x - x, p.z - z);
-            if (d < dist) { dist = d; alvoJuncao = { cadeia: oj, k: ok, x: p.x, z: p.z }; }
-          });
-        });
-        if (alvoJuncao) { x = alvoJuncao.x; z = alvoJuncao.z; }
+      estado._snap = null;
+      if (!livre) {
+        const a = melhorAlvo(estado._snapAlvos || [], x, z);
+        if (a) {
+          x = a.x; z = a.z; estado._snap = a;
+          if (a.tipo === 'v' && ehPonta && a.ponta) alvoJuncao = { cadeia: a.ci, k: a.k, x: a.x, z: a.z };
+        }
       }
       // não deixa a parede virar ponto
       const vizs = [];
@@ -1481,10 +1602,25 @@
     const soltar = () => {
       removeEventListener('pointermove', mover);
       removeEventListener('pointerup', soltar);
-      if (alvoJuncao) juntar(ci, k, alvoJuncao.cadeia, alvoJuncao.k);
+      if (!estado) return;
+      estado._snap = null; estado._snapAlvos = null;
+      if (alvoJuncao && alvoJuncao.cadeia === ci) fechaNaPonta(ci, k);
+      else if (alvoJuncao) juntar(ci, k, alvoJuncao.cadeia, alvoJuncao.k);
+      else desenha();
     };
     addEventListener('pointermove', mover);
     addEventListener('pointerup', soltar);
+  }
+  // FECHAR pela bolinha (15/12): soltar uma ponta em cima da outra ponta do
+  // mesmo contorno fecha o ambiente (o canto vira um só).
+  function fechaNaPonta(ci, k) {
+    const c = estado.cadeias[ci];
+    if (!c || c.fechada || nParedes(c) < 3) { desenha(); return; }
+    if (k === 0) { c.v.shift(); c.paredes.push(c.paredes.shift()); }
+    else c.v.pop();
+    c.fechada = true;
+    estado.sel = { c: ci, i: Math.min(estado.sel.i, nParedes(c) - 1) };
+    desenha();
   }
   // Emenda dois contornos abertos pela ponta: A (ponta k) + B (ponta ok).
   // Resultado: um contorno só, A depois B, orientado pra ponta de A ser o fim.
