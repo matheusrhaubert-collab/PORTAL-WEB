@@ -1271,6 +1271,14 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const fbtns = pend.length && !cxSemPasta(k) ? '<button type="button" class="cx-mini cx-mini-go" data-cx="fgerinv" data-k="' + cEsc(k) + '">' + cEsc(cxGerTxt()) + ' (' + (pend.length + ped.length) + ')</button>'
     : (!ped.length && !pend.length) ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fInvBtns();
   const semPasta = cxSemPasta(k);
+  // situação da PROPOSTA do cliente na pasta (15/12): não enviada / enviada / vista / aprovada…
+  let propSt = '';
+  try {
+    if (!semPasta && window.LegnoPropostaCliente && LegnoPropostaCliente.folderStatusHtml) {
+      const h = LegnoPropostaCliente.folderStatusHtml(itens.map(cxFPid));
+      if (h) propSt = '<span class="cx-fprop" style="margin-right:6px">' + h + '</span>';
+    }
+  } catch (e) { propSt = ''; }
   const nome = semPasta ? (typeof I18n !== 'undefined' ? I18n.t('fav.folder_none') : 'No folder') : itens[0]._folder;
   const fechada = cxFolderClosed().has(k);
   const meus = itens[0].client_user_id === cxMe();
@@ -1310,8 +1318,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore" title="' + cEsc(lj) + '">' + cEsc(lj) + '</span>' : ' <span class="cx-fstore cx-fstore-0"></span>'; })()
     + (() => { const q = String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]; return ' <span class="cx-fquem" title="' + cEsc(q) + '">' + cEsc(q) + '</span>'; })()
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
-      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
+    + (enx ? '<td class="cx-facts cx-facts-l">' + propSt + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
+      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + propSt + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
 const FD_TXT = {

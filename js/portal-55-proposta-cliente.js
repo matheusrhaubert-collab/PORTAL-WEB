@@ -501,6 +501,40 @@
     else { cls = 'st-dev'; k = 'st_env'; }
     return '<span class="mp-chip ' + cls + '">' + esc(t(k)) + '</span>';
   }
+  // STATUS DA PROPOSTA NA PASTA (15/12, Matt: "quero saber na pasta do pedido
+  // se a proposta foi aprovada ou só enviada, ou não enviada"). Junta os
+  // projetos da pasta: vale a proposta MAIS NOVA entre eles. Nenhuma = "não
+  // enviada"; projeto da pasta fora de qualquer proposta = "+ n sem proposta".
+  // '' enquanto carrega (a tela redesenha quando chega).
+  const FT = {
+    pt: { nao: 'Proposta não enviada', env: 'Proposta enviada', vista: 'Proposta vista pelo cliente', sem: '{n} sem proposta' },
+    en: { nao: 'Proposal not sent', env: 'Proposal sent', vista: 'Proposal viewed by client', sem: '{n} without proposal' },
+    es: { nao: 'Propuesta no enviada', env: 'Propuesta enviada', vista: 'Propuesta vista por el cliente', sem: '{n} sin propuesta' }
+  };
+  function ft(k, v) { let x = (FT[lang()] || FT.en)[k] || FT.en[k]; if (v) Object.keys(v).forEach((c) => { x = x.split('{' + c + '}').join(v[c]); }); return x; }
+  function folderStatusHtml(pids) {
+    const ids = Array.from(new Set((pids || []).filter(Boolean)));
+    if (!ids.length) return '';
+    let falta = false;
+    ids.forEach((pid) => { if (!(pid in cache)) { carrega(pid); falta = true; } });
+    if (falta) return '';
+    css();
+    let p = null;
+    ids.forEach((pid) => { const x = (cache[pid] || [])[0]; if (x && (!p || String(x.created_at) > String(p.created_at))) p = x; });
+    if (!p) return '<span class="mp-chip pr-waiting" title="' + esc(ft('nao')) + '">' + esc(ft('nao')) + '</span>';
+    const hoje = new Date().toISOString().slice(0, 10);
+    let cls, txt;
+    if (p.accepted_at) { cls = 'pr-done'; txt = t('st_ok'); }
+    else if (p.responded_at && p.status === 'declined') { cls = 'st-lost'; txt = t('st_rec'); }
+    else if (p.responded_at) { cls = 'st-proposal'; txt = t('st_alt'); }
+    else if (p.valid_until && p.valid_until < hoje) { cls = 'st-draft'; txt = t('st_venc'); }
+    else { cls = 'st-dev'; txt = p.viewed_at ? ft('vista') : ft('env'); }
+    const fora = ids.filter((pid) => !(cache[pid] || []).length).length;
+    const quando = p.accepted_at || p.responded_at || p.created_at;
+    const tip = txt + (p.signed_name ? ' · ' + p.signed_name : '') + (quando ? ' · ' + String(quando).slice(0, 10) : '');
+    return '<span class="mp-chip ' + cls + '" title="' + esc(tip) + '">' + esc(txt) + '</span>'
+      + (fora ? ' <small class="hint">' + esc(ft('sem', { n: fora })) + '</small>' : '');
+  }
   async function verAceite(id) {
     const r = await supabaseClient.from('client_proposals').select('*').eq('id', id).maybeSingle();
     if (r.error || !r.data) return alert(t('erro') + ((r.error && r.error.message) || '—'));
@@ -595,7 +629,7 @@
     };
   })();
 
-  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, info: (pid) => { if (!pid) return null; if (!(pid in cache)) { carrega(pid); return null; } return (cache[pid] || [])[0] || null; },
+  window.LegnoPropostaCliente = { abrir, docsHtml, statusHtml, folderStatusHtml, info: (pid) => { if (!pid) return null; if (!(pid in cache)) { carrega(pid); return null; } return (cache[pid] || [])[0] || null; },
     // versões: [{...proposta, versao: n}] mais nova primeiro; espera carregar se preciso
     versoes: async (pid) => {
       if (!pid) return [];
