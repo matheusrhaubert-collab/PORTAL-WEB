@@ -1175,9 +1175,65 @@ function cxFolderPackHtml(itens) {
   });
   if (tot <= 0) return '';
   const n = fei <= 0 ? 0 : Math.max(1, Math.min(100, Math.round((fei / tot) * 100)));
+  // 15/12 (Matt: "não aparece nada liberado pra coleta mesmo 100% e pagos"): 100% não é mais
+  // "Embalando" — vira "Embalado" e, com a coleta liberada em todos, "Liberado pra coleta".
+  const peds = itens.filter((o) => !o._proj && (pcs[o.id] && Number(pcs[o.id].total) > 0));
+  const Lx = (k, alt) => { try { if (typeof mpT === 'function') { const v = mpT(k); if (v && v !== 'mp.' + k) return v; } } catch (e) { /* local */ } return alt; };
+  if (peds.length && peds.every((o) => o._s === 'ready' || o._s === 'done')) return ' <span class="mp-chip pr-ready cx-fpack">' + cEsc(Lx('pr_ready', cT('s_ready'))) + '</span>';
+  if (n >= 100) return ' <span class="mp-chip pr-packed cx-fpack" title="' + fei + '/' + tot + '">' + cEsc(cxColT('embalado')) + '</span>';
   let rot = 'Packing';
   try { if (typeof mpT === 'function') { const v = mpT('pr_packing'); if (v && v !== 'mp.pr_packing') rot = v; } } catch (e) { /* texto local */ }
   return ' <span class="mp-chip pr-packing cx-fpack" title="' + fei + '/' + tot + '">' + cEsc(rot) + ' <span class="mp-pack-bar"><i style="width:' + n + '%"></i></span> ' + n + '%</span>';
+}
+// LIBERAR COLETA DA PASTA (15/12): pedidos da pasta 100% embalados e pagos
+const CX_COL_TXT = {
+  pt: { embalado: 'Embalado', btn: 'Liberar coleta ({n})', q: 'Liberar MANUALMENTE pra COLETA os {n} pedido(s) da pasta "{p}"?\n\nA coleta sai sozinha quando o pedido está 100% pago e 100% apontado. Estes ainda não estão:', falta_pag: 'falta pagamento', falta_apt: 'apontadas {a} de {b}', sem_lote: 'sem peças em lote', auto: 'Liberada sozinha: 100% pago e 100% apontado' },
+  en: { embalado: 'Packed', btn: 'Release pickup ({n})', q: 'MANUALLY release the {n} order(s) of folder "{p}" for PICKUP?\n\nPickup is released automatically when the order is 100% paid and 100% scanned. These are not yet:', falta_pag: 'payment missing', falta_apt: '{a} of {b} parts scanned', sem_lote: 'no parts in a batch', auto: 'Released automatically: 100% paid and 100% scanned' },
+  es: { embalado: 'Embalado', btn: 'Liberar retiro ({n})', q: '¿Liberar MANUALMENTE para RETIRO los {n} pedido(s) de la carpeta "{p}"?\n\nEl retiro se libera solo cuando el pedido está 100% pagado y 100% registrado. Estos todavía no:', falta_pag: 'falta pago', falta_apt: '{a} de {b} piezas registradas', sem_lote: 'sin piezas en lote', auto: 'Liberado solo: 100% pagado y 100% registrado' }
+};
+function cxColT(k, v) {
+  let l = 'en'; try { l = cxLang(); } catch (e) { /* en */ }
+  let t = (CX_COL_TXT[String(l).slice(0, 2)] || CX_COL_TXT.en)[k] || CX_COL_TXT.en[k] || k;
+  Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(String(v[x])); });
+  return t;
+}
+function cxPagoTotal(o) {
+  if (o.paid_at || o.qbo_paid_at) return true;
+  const it = Number(o._it) || 0;
+  return it > 0 && cxPagoDe(o) >= it - 0.005;
+}
+// 15/12 (2ª versão): 100% pago + 100% apontado = a coleta sai SOZINHA (migration 418).
+// O botão da pasta é a liberação MANUAL dos que ainda não estão — todos em produção sem coleta.
+function cxProntosColeta(itens) {
+  return (itens || []).filter((o) => !o._proj && o._s === 'prod');
+}
+// o que falta pra coleta sair sozinha ('' = nada)
+function cxFaltaColeta(o) {
+  const out = [];
+  if (!cxPagoTotal(o)) out.push(cxColT('falta_pag'));
+  const pc = ((cxState.scope || {}).pieces || {})[o.id];
+  const tot = pc ? Number(pc.total) || 0 : 0, fei = pc ? Number(pc.feitas) || 0 : 0;
+  if (tot <= 0) out.push(cxColT('sem_lote'));
+  else if (fei < tot) out.push(cxColT('falta_apt', { a: fei, b: tot }));
+  return out.join(', ');
+}
+async function cxFolderReleasePick(k) {
+  if (!cxAdmin()) return;
+  const s = cxState.scope; if (!s) return;
+  const itens = (s.orders || []).filter((o) => cxFolderKey(o) === k);
+  const lista = cxProntosColeta(itens);
+  if (!lista.length) return;
+  const num = (o) => (Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : (o.po_name || ''));
+  const det = lista.map((o) => '• ' + num(o) + ' — ' + (cxFaltaColeta(o) || '✓')).join('\n');
+  if (!confirm(cxColT('q', { n: lista.length, p: itens[0]._folder || '' }) + '\n' + det)) return;
+  const agora = new Date().toISOString();
+  const patch = { pickup_released_at: agora, pickup_released_by: cxMe() };
+  const { data, error } = await supabaseClient.from('orders').update(patch).in('id', lista.map((o) => o.id)).select('id');
+  if (error) { alert(error.message); return; }
+  const ok = new Set((data || []).map((r) => r.id));
+  lista.forEach((o) => { if (ok.has(o.id)) { Object.assign(o, patch); o._s = cxStage(o); } });
+  if (ok.size < lista.length) alert((lista.length - ok.size) + ' pedido(s) não foram liberados (permissão).');
+  mpRender();
 }
 function cxGerTxt() { return { pt: 'Gerar invoice', es: 'Generar factura' }[cxLang()] || 'Create invoice'; }
 // pedidos aguardando aprovação desta pasta que ESTE login pode aprovar (dono, equipe ou admin; nunca o vendedor)
@@ -1271,6 +1327,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const fbtns = pend.length && !cxSemPasta(k) ? '<button type="button" class="cx-mini cx-mini-go" data-cx="fgerinv" data-k="' + cEsc(k) + '">' + cEsc(cxGerTxt()) + ' (' + (pend.length + ped.length) + ')</button>'
     : (!ped.length && !pend.length) ? '' : cxSemPasta(k) ? '<button type="button" class="cx-mini" data-cx="fsetfold" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('need_folder')) + '">📁 ' + cEsc(ivT('need_folder_btn')) + '</button>' : fInvBtns();
   const semPasta = cxSemPasta(k);
+  const nCol = cxAdmin() ? cxProntosColeta(itens).length : 0;
+  const relCol = nCol ? '<button type="button" class="cx-mini" data-cx="frelpick" data-k="' + cEsc(k) + '" style="margin-right:6px" title="' + cEsc(cxColT('auto')) + '">' + cEsc(cxColT('btn', { n: nCol })) + '</button>' : '';
   // situação da PROPOSTA do cliente na pasta (15/12): não enviada / enviada / vista / aprovada…
   let propSt = '';
   try {
@@ -1319,8 +1377,8 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore" title="' + cEsc(lj) + '">' + cEsc(lj) + '</span>' : ' <span class="cx-fstore cx-fstore-0"></span>'; })()
     + (() => { const q = String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]; return ' <span class="cx-fquem" title="' + cEsc(q) + '">' + cEsc(q) + '</span>'; })()
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l">' + propSt + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
-      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + propSt + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
+    + (enx ? '<td class="cx-facts cx-facts-l">' + relCol + propSt + fbtns + '</td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
+      : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + relCol + propSt + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
 const FD_TXT = {
@@ -3018,6 +3076,7 @@ async function cxAdminRelease(id, qual) {
   // plano 50/50: a entrada deveria estar paga antes da produção (só avisa, quem decide é a fábrica)
   if (qual === 'prod' && o.pay_plan === 'split' && !o.pay_deposit_at && !o.paid_at && !o.qbo_paid_at && !confirm(pyT('rel_dep_q'))) return;
   // 03/12 (Matt: "só libera coleta depois dos 2 pagos"): coleta só com tudo pago; a fábrica pode forçar
+  if (qual === 'pick' && cxFaltaColeta(o) && (o.paid_at || o.qbo_paid_at) && !confirm(cxColT('q', { n: 1, p: o._folder || '' }) + '\n• ' + n + ' — ' + cxFaltaColeta(o))) return;
   if (qual === 'pick' && !(o.paid_at || o.qbo_paid_at)) {
     const falta = o.qbo_balance_invoice_id ? (o.pay_deposit_at ? cMoney(Number(o.qbo_balance_due) || 0) : cMoney((Number(o.qbo_balance) || 0) + (Number(o.qbo_balance_due) || 0))) : cMoney(o.qbo_balance != null ? Number(o.qbo_balance) : (Number(o._it) || 0));
     if (!confirm(pyT('pick_lock', { f: falta }))) return;
@@ -4177,6 +4236,7 @@ document.addEventListener('click', (e) => {
   if (a === 'delall') { e.stopPropagation(); e.preventDefault(); return cxDeleteOrders(cxExcluiveis().map((o) => o.id)); }
   if (a === 'relprod') return cxAdminRelease(b.getAttribute('data-id'), 'prod');
   if (a === 'relpick') return cxAdminRelease(b.getAttribute('data-id'), 'pick');
+  if (a === 'frelpick') { e.stopPropagation(); e.preventDefault(); return cxFolderReleasePick(b.getAttribute('data-k')); }
   if (a === 'reldone') return cxAdminRelease(b.getAttribute('data-id'), 'done');
   if (a === 'openorder') {
     const id = b.getAttribute('data-id');
