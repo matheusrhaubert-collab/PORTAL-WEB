@@ -552,6 +552,18 @@ MAQD._grafPecas = function (x, rs, W, L, H, colW) {
     const dd = new Date(r.dia + 'T12:00:00');
     if (i % 3 === 0 || i === rs.length - 1) g += '<text x="' + cx + '" y="' + (H + T + 14) + '" class="mqd-ax" text-anchor="middle">' + String(dd.getDate()).padStart(2, '0') + '/' + String(dd.getMonth() + 1).padStart(2, '0') + '</text>';
   });
+  // MÉDIA DOS ÚLTIMOS 30 DIAS (15/12, Matt: "linha azul fraquinha com o número médio de peças"):
+  // média só dos dias em que a máquina cortou (fim de semana/parada não puxa pra baixo).
+  if (rs.length) {
+    const fim = new Date(rs[rs.length - 1].dia + 'T12:00:00').getTime();
+    const trab = rs.filter(function (r) { return r.pecas > 0 && fim - new Date(r.dia + 'T12:00:00').getTime() < 30 * 86400000; });
+    if (trab.length) {
+      const med = Math.round(trab.reduce(function (a, r) { return a + r.pecas; }, 0) / trab.length);
+      const ym = H + T - (med / maxP) * (H - 10);
+      g += '<line x1="' + L + '" x2="' + W + '" y1="' + ym + '" y2="' + ym + '" stroke="rgba(37,125,224,.45)" stroke-width="1.5" stroke-dasharray="6 5"><title>Média dos últimos 30 dias: ' + med + ' peças por dia trabalhado (' + trab.length + ' dias)</title></line>' +
+        '<text x="' + (L + 4) + '" y="' + (ym - 5) + '" class="mqd-ax" style="fill:rgba(37,125,224,.85);font-weight:600">média 30 dias: ' + med + ' peças</text>';
+    }
+  }
   if (pts.length > 1) g += '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="' + cor + '" stroke-width="2.5" stroke-linejoin="round"/>';
   pts.forEach(function (p) {
     g += '<a href="#/maquina-dia?dia=' + p[3] + '"><circle cx="' + p[0] + '" cy="' + p[1] + '" r="4" fill="#fff" stroke="' + cor + '" stroke-width="2.5"><title>' + p[2] + ' peças</title></circle></a>' +
