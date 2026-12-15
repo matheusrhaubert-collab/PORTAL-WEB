@@ -156,6 +156,19 @@ async function sinoCarregar() {
       itens.push({ tipo: 'ticket', id: tk.id, t: new Date(tk.created_at).toISOString(), titulo: no + (tk.title || String(tk.description || '').split('\n')[0] || '—'), sub: [String(tk.email || '').split('@')[0], tk.kind === 'problem' ? '⚠' : '✚'].filter(Boolean).join(' · ') });
     });
   } catch (e) { /* segue */ }
+  // RESPOSTA DO CLIENTE numa solicitação (15/12, migration 420 — conversa contínua)
+  try {
+    const { data, error } = await supabaseClient.from('support_tickets')
+      .select('id, ticket_no, title, description, email, thread, client_last_at')
+      .gte('client_last_at', desde).order('client_last_at', { ascending: false }).limit(SINO_MAX);
+    if (!error) (data || []).forEach((tk) => {
+      const th = Array.isArray(tk.thread) ? tk.thread : [];
+      const ult = th.length ? th[th.length - 1] : null;
+      if (!ult || ult.de !== 'cliente') return;
+      const no = tk.ticket_no != null ? '#' + String(tk.ticket_no).padStart(5, '0') + ' ' : '';
+      itens.push({ tipo: 'ticket', id: tk.id, t: new Date(tk.client_last_at).toISOString(), titulo: '↩ ' + no + String(ult.texto || '').split('\n')[0].slice(0, 90), sub: [String(tk.email || '').split('@')[0], tk.title || ''].filter(Boolean).join(' · ') });
+    });
+  } catch (e) { /* sem a 420 */ }
   itens.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
   sinoState.itens = itens.slice(0, SINO_MAX);
   sinoState.carregando = false;

@@ -111,7 +111,20 @@ function supCss() {
     + '#po-sup .sp-rb p{white-space:pre-wrap;margin:6px 0}#po-sup .sp-meta{color:#8b8377;font-size:12px}'
     + '#po-sup .sp-rep{background:#eef6f1;border-left:3px solid #2f6f4f;border-radius:6px;padding:8px 10px;margin-top:10px}'
     + '#po-sup .sp-rep.vazio{background:#f6f3ef;border-left-color:#c9bfb1;color:#8b8377}'
-    + '#po-sup .sp-adm{display:flex;gap:8px;align-items:flex-start;margin-top:10px}#po-sup .sp-adm select{width:auto;margin:0}#po-sup .sp-adm textarea{flex:1;min-height:56px;margin:0}';
+    + '#po-sup .sp-adm{display:flex;gap:8px;align-items:flex-start;margin-top:10px}#po-sup .sp-adm select{width:auto;margin:0}#po-sup .sp-adm textarea{flex:1;min-height:56px;margin:0}'
+    // conversa + IA (15/12, migration 420)
+    + '#po-sup .sp-th{display:flex;flex-direction:column;gap:6px;margin:10px 0 0}'
+    + '#po-sup .sp-mg{max-width:82%;padding:8px 10px;border-radius:10px;font-size:13px;line-height:1.4;white-space:pre-wrap}'
+    + '#po-sup .sp-mg.fabrica{align-self:flex-start;background:#eef6f1;border-left:3px solid #2f6f4f}'
+    + '#po-sup .sp-mg.cliente{align-self:flex-end;background:#f3eee7;border-right:3px solid #6e4527}'
+    + '#po-sup .sp-mg small{display:block;color:#8b8377;font-size:11px;margin-bottom:2px}'
+    + '#po-sup .sp-cli{display:flex;gap:8px;align-items:flex-start;margin-top:10px}#po-sup .sp-cli textarea{flex:1;min-height:48px;margin:0}'
+    + '#po-sup .sp-ia{margin-top:10px;border:1px solid #d9cfe8;background:#f8f5fd;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45}'
+    + '#po-sup .sp-ia h5{margin:0 0 6px;font-size:13px;color:#4b2e83}#po-sup .sp-ia b{color:#3d2a14}#po-sup .sp-ia ol,#po-sup .sp-ia ul{margin:4px 0 6px 18px;padding:0}'
+    + '#po-sup .sp-ia .sp-tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;margin-right:4px;background:#ece5f6;color:#4b2e83}'
+    + '#po-sup .sp-ia .sp-tag.alta{background:#fde7e4;color:#a3352b}#po-sup .sp-ia .sp-sug{background:#fff;border:1px dashed #c9bfdc;border-radius:8px;padding:8px;white-space:pre-wrap;margin:4px 0 6px}'
+    + '#po-sup .sp-iab{background:#4b2e83;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}#po-sup .sp-iab:disabled{opacity:.5}'
+    + '#po-sup .sp-ia2{background:#fff;color:#4b2e83;border:1px solid #c9bfdc;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:600;margin-right:6px}';
   document.head.appendChild(st);
 }
 
@@ -254,6 +267,101 @@ function supPasso(st) {
   const ordem = ['open', 'doing', 'done']; const i = Math.max(0, ordem.indexOf(st));
   return '<div class="sp-steps">' + ordem.map((s, j) => '<span class="' + (j <= i ? (st === 'done' ? 'fim' : 'on') : '') + '">' + supEsc(supT('s_' + s)) + '</span>').join('') + '</div>';
 }
+// ---------- CONVERSA + IA (15/12, migration 420) ----------
+// Matt: "quero uma IA que analise e proponha solução dos problemas, um botão
+// só pra adm" + "dar continuidade e resposta de cada solicitação".
+const SUP_CT = {
+  pt: { fabrica: 'Fábrica', cliente: 'Cliente', cli_ph: 'Responder ou acrescentar informação…', enviar: 'Enviar', ia_btn: '🤖 Analisar com IA', ia_de_novo: '↻ Analisar de novo', ia_usar: 'Usar resposta sugerida', ia_lendo: 'A IA está analisando… (lendo os prints)', ia_t: 'Análise da IA (só administrador vê)', ia_ent: 'Entendimento', ia_causa: 'Causa provável', ia_sol: 'Solução proposta', ia_passos: 'Passos', ia_perg: 'Perguntar ao cliente', ia_resp: 'Resposta sugerida ao cliente', ia_420: 'Falta rodar a migration 420 no Supabase.', ia_fn: 'A função de IA ainda não tem a análise de solicitações — dê dois cliques em publicar-funcao-ia.bat.', ia_erro: 'A IA não respondeu: ', vazio: 'Escreva a mensagem.', ok: '✓ Enviado' },
+  en: { fabrica: 'Factory', cliente: 'Client', cli_ph: 'Reply or add information…', enviar: 'Send', ia_btn: '🤖 Analyze with AI', ia_de_novo: '↻ Analyze again', ia_usar: 'Use suggested reply', ia_lendo: 'AI is analyzing… (reading the screenshots)', ia_t: 'AI analysis (admin only)', ia_ent: 'Understanding', ia_causa: 'Likely cause', ia_sol: 'Proposed solution', ia_passos: 'Steps', ia_perg: 'Ask the client', ia_resp: 'Suggested reply to the client', ia_420: 'Migration 420 must be run in Supabase.', ia_fn: 'The AI function does not have the request analysis yet — double-click publicar-funcao-ia.bat.', ia_erro: 'The AI did not answer: ', vazio: 'Write the message.', ok: '✓ Sent' },
+  es: { fabrica: 'Fábrica', cliente: 'Cliente', cli_ph: 'Responder o agregar información…', enviar: 'Enviar', ia_btn: '🤖 Analizar con IA', ia_de_novo: '↻ Analizar de nuevo', ia_usar: 'Usar respuesta sugerida', ia_lendo: 'La IA está analizando…', ia_t: 'Análisis de la IA (solo administrador)', ia_ent: 'Entendimiento', ia_causa: 'Causa probable', ia_sol: 'Solución propuesta', ia_passos: 'Pasos', ia_perg: 'Preguntar al cliente', ia_resp: 'Respuesta sugerida al cliente', ia_420: 'Falta ejecutar la migration 420 en Supabase.', ia_fn: 'La función de IA todavía no tiene el análisis de solicitudes — haga doble clic en publicar-funcao-ia.bat.', ia_erro: 'La IA no respondió: ', vazio: 'Escriba el mensaje.', ok: '✓ Enviado' }
+};
+function supCT(k) { let l = 'en'; try { l = String((typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en').slice(0, 2); } catch (e) { /* en */ } return (SUP_CT[l] || SUP_CT.en)[k] || SUP_CT.en[k] || k; }
+supState.rascunho = {}; supState.ia = {}; supState.iaBusy = {};
+function supUltimaDe(r) { const th = Array.isArray(r.thread) ? r.thread : []; return th.length ? th[th.length - 1].de : ''; }
+function supConversaHtml(r) {
+  let th = Array.isArray(r.thread) ? r.thread : [];
+  if (!th.length && r.admin_reply) th = [{ de: 'fabrica', texto: r.admin_reply, em: r.updated_at }];   // sem a 420
+  if (!th.length) return '';
+  return '<div class="sp-th">' + th.map((m) => '<div class="sp-mg ' + (m.de === 'cliente' ? 'cliente' : 'fabrica') + '"><small>' + supEsc(supCT(m.de === 'cliente' ? 'cliente' : 'fabrica'))
+    + (m.em ? ' · ' + supEsc(new Date(m.em).toLocaleString()) : '') + '</small>' + supEsc(m.texto || '') + '</div>').join('') + '</div>';
+}
+function supIaHtml(r) {
+  const st = supState.ia[r.id];
+  if (st === undefined) supIaCarrega(r.id);
+  const busy = supState.iaBusy[r.id];
+  const btn = '<button type="button" class="sp-iab" data-sup-ia="' + r.id + '"' + (busy ? ' disabled' : '') + '>' + supEsc(busy ? supCT('ia_lendo') : (st && st.analysis ? supCT('ia_de_novo') : supCT('ia_btn'))) + '</button>';
+  if (!st || !st.analysis) return '<div style="margin-top:10px">' + btn + (st && st.erro ? ' <span style="color:#a3352b;font-size:12px">' + supEsc(st.erro) + '</span>' : '') + '</div>';
+  const a = st.analysis;
+  const li = (arr, ord) => (arr && arr.length ? '<' + (ord ? 'ol' : 'ul') + '>' + arr.map((x) => '<li>' + supEsc(x) + '</li>').join('') + '</' + (ord ? 'ol' : 'ul') + '>' : '');
+  return '<div class="sp-ia"><h5>🤖 ' + supEsc(supCT('ia_t')) + ' <small style="color:#8b8377;font-weight:400">' + supEsc(st.at ? new Date(st.at).toLocaleString() : '') + '</small></h5>'
+    + '<span class="sp-tag">' + supEsc(a.categoria || '') + '</span><span class="sp-tag ' + supEsc(a.prioridade || '') + '">' + supEsc(a.prioridade || '') + '</span>'
+    + '<p style="margin:6px 0"><b>' + supEsc(supCT('ia_ent')) + ':</b> ' + supEsc(a.entendimento || '') + '</p>'
+    + '<p style="margin:6px 0"><b>' + supEsc(supCT('ia_causa')) + ':</b> ' + supEsc(a.causa_provavel || '') + '</p>'
+    + '<p style="margin:6px 0"><b>' + supEsc(supCT('ia_sol')) + ':</b> ' + supEsc(a.solucao || '') + '</p>'
+    + (a.passos && a.passos.length ? '<b>' + supEsc(supCT('ia_passos')) + ':</b>' + li(a.passos, true) : '')
+    + (a.perguntas_ao_cliente && a.perguntas_ao_cliente.length ? '<b>' + supEsc(supCT('ia_perg')) + ':</b>' + li(a.perguntas_ao_cliente, false) : '')
+    + '<b>' + supEsc(supCT('ia_resp')) + (a.idioma_cliente ? ' (' + supEsc(a.idioma_cliente) + ')' : '') + ':</b><div class="sp-sug">' + supEsc(a.resposta_cliente || '') + '</div>'
+    + '<button type="button" class="sp-ia2" data-sup-iausar="' + r.id + '">' + supEsc(supCT('ia_usar')) + '</button>' + btn + '</div>';
+}
+async function supIaCarrega(id) {
+  supState.ia[id] = null;
+  try {
+    const { data, error } = await supabaseClient.from('support_ticket_ai').select('analysis, created_at').eq('ticket_id', id).maybeSingle();
+    if (error) throw error;
+    supState.ia[id] = data ? { analysis: data.analysis, at: data.created_at } : null;
+  } catch (e) { supState.ia[id] = null; }
+  if (supState.aba === 'lista') { supRender(); supMostraArquivos(id); }
+}
+async function supB64(url, max) {
+  const r = await fetch(url); const bl = await r.blob();
+  if (bl.size > max) return null;
+  return await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok({ base64: String(fr.result).split(',')[1], mime: bl.type || 'image/jpeg' }); fr.onerror = () => ok(null); fr.readAsDataURL(bl); });
+}
+async function supIaAnalisa(id) {
+  if (!supAdmin() || supState.iaBusy[id]) return;
+  const r = (supState.lista || []).find((x) => x.id === id); if (!r) return;
+  const rasc = document.getElementById('sup-rep-' + id); if (rasc) supState.rascunho[id] = rasc.value;
+  supState.iaBusy[id] = true; supRender(); supMostraArquivos(id);
+  try {
+    const images = [];
+    for (const f of (r.files || [])) {
+      if (images.length >= 4 || !/^image\//.test(f.type || '')) continue;
+      try { const { data } = await supabaseClient.storage.from('support-files').createSignedUrl(f.path, 600); const im = data && data.signedUrl ? await supB64(data.signedUrl, 4 * 1048576) : null; if (im) images.push(im); } catch (e) { /* segue sem o print */ }
+    }
+    const body = { stage: 'suporte', ticket: { no: r.ticket_no, kind: r.kind, title: r.title, description: r.description, page: r.page, project_name: r.project_name, email: r.email }, thread: r.thread || [], images };
+    const { data, error } = await supabaseClient.functions.invoke('generate-project-from-photo', { body });
+    if (error || !data || data.error) {
+      let m = (data && data.error) || (error && error.message) || '?';
+      if (typeof describeEdgeFunctionError === 'function' && error) { try { m = await describeEdgeFunctionError(error, data, 'generate-project-from-photo'); } catch (e) { /* ok */ } }
+      throw new Error(/Foto ausente|no_image|Informe o pé-direito/i.test(m) ? supCT('ia_fn') : m);
+    }
+    const at = new Date().toISOString();
+    supState.ia[id] = { analysis: data, at };
+    const sv = await supabaseClient.from('support_ticket_ai').upsert({ ticket_id: id, analysis: data, model: data.model || null, created_at: at });
+    if (sv.error && /support_ticket_ai|does not exist|schema cache/i.test(sv.error.message || '')) supState.ia[id].erro = supCT('ia_420');
+    // admin abriu a análise: a solicitação passa pra "Em análise"
+    if (r.status === 'open') { const u = await supabaseClient.from('support_tickets').update({ status: 'doing' }).eq('id', id).select('id'); if (!u.error && u.data && u.data.length) r.status = 'doing'; }
+  } catch (e) {
+    supState.ia[id] = { erro: supCT('ia_erro') + ((e && e.message) || e) };
+  }
+  supState.iaBusy[id] = false;
+  if (supState.aba === 'lista') { supRender(); supMostraArquivos(id); }
+}
+async function supMensagem(id, texto) {
+  const { data, error } = await supabaseClient.rpc('support_ticket_message', { p_id: id, p_text: texto });
+  if (error) throw new Error(/support_ticket_message|schema cache|does not exist/i.test(error.message || '') ? supCT('ia_420') : error.message);
+  const r = (supState.lista || []).find((x) => x.id === id);
+  if (r && data) Object.assign(r, data);
+  return data;
+}
+async function supClienteEnvia(id) {
+  const ta = document.getElementById('sup-cli-' + id); const t = ta ? ta.value.trim() : '';
+  if (!t) { alert(supCT('vazio')); return; }
+  const b = document.querySelector('#po-sup [data-sup-cli="' + id + '"]'); if (b) { b.disabled = true; b.textContent = '…'; }
+  try { await supMensagem(id, t); supRender(); supMostraArquivos(id); }
+  catch (e) { alert((e && e.message) || e); if (b) { b.disabled = false; b.textContent = supCT('enviar'); } }
+}
+
 function supHtmlLista() {
   if (supState.erro && !supState.lista) return '<div class="sp-msg err">' + supEsc(supState.erro) + '</div>';
   if (!supState.lista) return '<div class="sp-msg">' + supEsc(supT('carregando')) + '</div>';
@@ -272,7 +380,7 @@ function supHtmlLista() {
         + '<td class="sp-ds">' + supEsc(tt) + (supAdmin() ? ' <small>' + supEsc(r.email || '') + '</small>' : (sub ? '<small>' + supEsc(sub) + '</small>' : ''))
         + ((r.files || []).length ? '<small>📎 ' + r.files.length + '</small>' : '') + '</td>'
         + '<td style="white-space:nowrap">' + supEsc(new Date(r.created_at).toLocaleDateString()) + '</td>'
-        + '<td><span class="sp-st ' + r.status + '">' + supEsc(supT('s_' + r.status)) + '</span>' + (r.admin_reply && r.status !== 'done' ? ' 💬' : '') + '</td></tr>';
+        + '<td><span class="sp-st ' + r.status + '">' + supEsc(supT('s_' + r.status)) + '</span>' + (supUltimaDe(r) === (supAdmin() ? 'cliente' : 'fabrica') && r.status !== 'done' ? ' 💬' : (r.admin_reply && r.status !== 'done' && !supAdmin() ? ' 💬' : '')) + '</td></tr>';
       if (ab) {
         const fs = r.files || [];
         linha += '<tr><td colspan="5" class="sp-rb">' + supPasso(r.status)
@@ -280,13 +388,14 @@ function supHtmlLista() {
           + (r.title ? '<p><b>' + supEsc(r.title) + '</b></p>' : '')
           + (r.description ? '<p>' + supEsc(r.description) + '</p>' : '')
           + (fs.length ? '<div class="sp-files" data-sup-arqs="' + r.id + '">' + fs.map((x, i) => '<div class="sp-f" data-sup-f="' + i + '"><div style="height:80px;display:flex;align-items:center;justify-content:center;color:#999">…</div><div class="sp-fn" title="' + supEsc(x.name) + '">' + supEsc(x.name) + '</div></div>').join('') + '</div>' : '')
+          + supConversaHtml(r)
           + (supAdmin()
-            ? '<div class="sp-adm"><select data-sup-status="' + r.id + '">' + ['open', 'doing', 'done'].map((s) => '<option value="' + s + '"' + (r.status === s ? ' selected' : '') + '>' + supEsc(supT('s_' + s)) + '</option>').join('') + '</select>'
-              + '<textarea class="sp-in" id="sup-rep-' + r.id + '" placeholder="' + supEsc(supT('responder')) + '">' + supEsc(r.admin_reply || '') + '</textarea>'
+            ? supIaHtml(r)
+              + '<div class="sp-adm"><select data-sup-status="' + r.id + '">' + ['open', 'doing', 'done'].map((s) => '<option value="' + s + '"' + (r.status === s ? ' selected' : '') + '>' + supEsc(supT('s_' + s)) + '</option>').join('') + '</select>'
+              + '<textarea class="sp-in" id="sup-rep-' + r.id + '" placeholder="' + supEsc(supT('responder')) + '">' + supEsc(supState.rascunho[r.id] || '') + '</textarea>'
               + '<button type="button" class="sp-go" data-sup-rep="' + r.id + '">' + supEsc(supT('salvar')) + '</button></div>'
-            : (r.admin_reply
-              ? '<div class="sp-rep"><b>' + supEsc(supT('resposta')) + ':</b><br>' + supEsc(r.admin_reply).replace(/\n/g, '<br>') + '</div>'
-              : ''))
+            : '<div class="sp-cli"><textarea class="sp-in" id="sup-cli-' + r.id + '" placeholder="' + supEsc(supCT('cli_ph')) + '"></textarea>'
+              + '<button type="button" class="sp-go" data-sup-cli="' + r.id + '">' + supEsc(supCT('enviar')) + '</button></div>')
           + '</td></tr>';
       }
       return linha;
@@ -375,8 +484,16 @@ async function supEnviar() {
 }
 
 function supClick(e) {
-  const el = e.target.closest ? e.target.closest('[data-sup],[data-sup-aba],[data-sup-kind],[data-sup-del],[data-sup-row],[data-sup-rep],[data-sup-fil]') : null;
+  const el = e.target.closest ? e.target.closest('[data-sup],[data-sup-aba],[data-sup-kind],[data-sup-del],[data-sup-row],[data-sup-rep],[data-sup-fil],[data-sup-ia],[data-sup-iausar],[data-sup-cli]') : null;
   if (!el) return;
+  if (el.hasAttribute('data-sup-ia')) { supIaAnalisa(el.getAttribute('data-sup-ia')); return; }
+  if (el.hasAttribute('data-sup-cli')) { supClienteEnvia(el.getAttribute('data-sup-cli')); return; }
+  if (el.hasAttribute('data-sup-iausar')) {
+    const id = el.getAttribute('data-sup-iausar'); const st = supState.ia[id];
+    const ta = document.getElementById('sup-rep-' + id);
+    if (ta && st && st.analysis) { ta.value = st.analysis.resposta_cliente || ''; supState.rascunho[id] = ta.value; ta.focus(); }
+    return;
+  }
   if (el.hasAttribute('data-sup-aba')) {
     supState.aba = el.getAttribute('data-sup-aba');
     if (supState.aba === 'lista') { supState.lista = null; supState.erro = ''; } else supState.enviado = null;
@@ -420,12 +537,23 @@ async function supSalvaAdmin(id) {
   const rep = document.getElementById('sup-rep-' + id);
   const patch = {};
   if (sel) patch.status = sel.value;
-  if (rep) patch.admin_reply = rep.value.trim() || null;
+  // 15/12 (migration 420): a resposta entra na CONVERSA (mensagem nova); o campo fica vazio depois
+  const texto = rep ? rep.value.trim() : '';
+  if (rep) supState.rascunho[id] = rep.value;
   const btn = document.querySelector('#po-sup [data-sup-rep="' + id + '"]');
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const { data, error } = await supabaseClient.from('support_tickets').update(patch).eq('id', id).select('id');
   if (error || !data || !data.length) { if (btn) { btn.disabled = false; btn.textContent = supT('salvar'); } alert(supT('erro', { e: (error && error.message) || 'RLS' })); return; }
   const r = (supState.lista || []).find((x) => x.id === id); if (r) Object.assign(r, patch);
+  if (texto) {
+    try { await supMensagem(id, texto); delete supState.rascunho[id]; patch.admin_reply = texto; }
+    catch (e2) {
+      // sem a 420: grava como antes (resposta única)
+      const u = await supabaseClient.from('support_tickets').update({ admin_reply: texto }).eq('id', id).select('id');
+      if (u.error) { if (btn) { btn.disabled = false; btn.textContent = supT('salvar'); } alert((e2 && e2.message) || e2); return; }
+      if (r) r.admin_reply = texto; delete supState.rascunho[id]; patch.admin_reply = texto;
+    }
+  }
   supRender(); supMostraArquivos(id);
   // 03/12 (Matt: "dei save e nada mudou"): confirmação visível; o cliente recebe no sininho dele (portal-46)
   const b2 = document.querySelector('#po-sup [data-sup-rep="' + id + '"]');
