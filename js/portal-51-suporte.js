@@ -276,6 +276,7 @@ const SUP_CT = {
   es: { fabrica: 'Fábrica', cliente: 'Cliente', cli_ph: 'Responder o agregar información…', enviar: 'Enviar', ia_btn: '🤖 Analizar con IA', ia_de_novo: '↻ Analizar de nuevo', ia_usar: 'Usar respuesta sugerida', ia_lendo: 'La IA está analizando…', ia_t: 'Análisis de la IA (solo administrador)', ia_ent: 'Entendimiento', ia_causa: 'Causa probable', ia_sol: 'Solución propuesta', ia_passos: 'Pasos', ia_perg: 'Preguntar al cliente', ia_resp: 'Respuesta sugerida al cliente', ia_420: 'Falta ejecutar la migration 420 en Supabase.', ia_fn: 'La función de IA todavía no tiene el análisis de solicitudes — haga doble clic en publicar-funcao-ia.bat.', ia_erro: 'La IA no respondió: ', vazio: 'Escriba el mensaje.', ok: '✓ Enviado' }
 };
 function supCT(k) { let l = 'en'; try { l = String((typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en').slice(0, 2); } catch (e) { /* en */ } return (SUP_CT[l] || SUP_CT.en)[k] || SUP_CT.en[k] || k; }
+const SUP_IA_ON = false;
 supState.rascunho = {}; supState.ia = {}; supState.iaBusy = {};
 function supUltimaDe(r) { const th = Array.isArray(r.thread) ? r.thread : []; return th.length ? th[th.length - 1].de : ''; }
 function supConversaHtml(r) {
@@ -390,7 +391,9 @@ function supHtmlLista() {
           + (fs.length ? '<div class="sp-files" data-sup-arqs="' + r.id + '">' + fs.map((x, i) => '<div class="sp-f" data-sup-f="' + i + '"><div style="height:80px;display:flex;align-items:center;justify-content:center;color:#999">…</div><div class="sp-fn" title="' + supEsc(x.name) + '">' + supEsc(x.name) + '</div></div>').join('') + '</div>' : '')
           + supConversaHtml(r)
           + (supAdmin()
-            ? supIaHtml(r)
+            // 15/12 (Matt: "tira a opção IA das solicitações pra não ter confusão"): análise fica desligada;
+            // as solicitações são resolvidas direto no chat com o Claude. Religar: SUP_IA_ON = true.
+            ? (SUP_IA_ON ? supIaHtml(r) : '')
               + '<div class="sp-adm"><select data-sup-status="' + r.id + '">' + ['open', 'doing', 'done'].map((s) => '<option value="' + s + '"' + (r.status === s ? ' selected' : '') + '>' + supEsc(supT('s_' + s)) + '</option>').join('') + '</select>'
               + '<textarea class="sp-in" id="sup-rep-' + r.id + '" placeholder="' + supEsc(supT('responder')) + '">' + supEsc(supState.rascunho[r.id] || '') + '</textarea>'
               + '<button type="button" class="sp-go" data-sup-rep="' + r.id + '">' + supEsc(supT('salvar')) + '</button></div>'
