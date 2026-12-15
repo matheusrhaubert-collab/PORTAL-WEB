@@ -98,17 +98,23 @@ function createViewerComposition3D() {
   let wallCutaway = false;
   let cutawayItens = [];   // { obj, ix, iz, px, pz, h }
   const PAREDE_REBAIXADA_M = 0.10;
+  // MANUAL (15/12, solicitação #00003 — "selecionar por clique qual parede
+  // rebaixar, sem que ocorra automaticamente"): paredes escolhidas pelo
+  // índice (wallIndex) ficam rebaixadas, giro de câmera não muda nada.
+  let wallManual = new Set();
   function aplicarRebaixoParedes() {
     if (!camera || !cutawayItens.length) return;
     const cx = camera.position.x, cz = camera.position.z;
     for (let i = 0; i < cutawayItens.length; i++) {
       const it = cutawayItens[i];
-      const naFrente = wallCutaway && ((cx - it.px) * it.ix + (cz - it.pz) * it.iz) < 0;
+      const naFrente = (wallCutaway && ((cx - it.px) * it.ix + (cz - it.pz) * it.iz) < 0) || (it.w != null && wallManual.has(it.w));
       const alvo = naFrente ? Math.min(1, PAREDE_REBAIXADA_M / Math.max(it.h, 0.01)) : 1;
       if (it.obj.scale.y !== alvo) it.obj.scale.y = alvo;
     }
   }
   function setWallCutaway(on) { wallCutaway = !!on; aplicarRebaixoParedes(); }
+  function setWallsLowered(lista) { wallManual = new Set((lista || []).map(Number)); aplicarRebaixoParedes(); }
+  function getWallsLowered() { return Array.from(wallManual); }
   function isWallCutaway() { return wallCutaway; }
   let doorsOpen = false;
   let drawersOpen = false;
@@ -2563,14 +2569,14 @@ function createViewerComposition3D() {
         wallSurface.userData.wallIndex = seg.wallIndex;
         try { aplicaTexturaParede(wallSurface, seg, p0); } catch (e) { console.warn('[textura parede]', e); }
         group.add(wallSurface);
-        cutawayItens.push({ obj: wallSurface, ix, iz, px: A.x, pz: A.z, h: Math.max(ceilingH, ceilingFimH) });
+        cutawayItens.push({ obj: wallSurface, ix, iz, px: A.x, pz: A.z, h: Math.max(ceilingH, ceilingFimH), w: seg.wallIndex });
       }
 
       group.add(makeLine(p0.clone(), p1.clone()));
       // linhas de cima e de canto descem junto com a parede rebaixada (mesma
       // escala Y — nascem em y=0..ceilingH)
       const rebaixavel = (obj) => {
-        if (seg.intoDir) cutawayItens.push({ obj, ix: seg.intoDir.x || 0, iz: seg.intoDir.z || 0, px: p0.x, pz: p0.z, h: ceilingH });
+        if (seg.intoDir) cutawayItens.push({ obj, ix: seg.intoDir.x || 0, iz: seg.intoDir.z || 0, px: p0.x, pz: p0.z, h: ceilingH, w: seg.wallIndex });
         return obj;
       };
       group.add(rebaixavel(makeLine(p0.clone().setY(ceilingH), p1.clone().setY(ceilingFimH))));
@@ -5239,7 +5245,7 @@ function createViewerComposition3D() {
     // Versão estúdio (2026-12-04, teste só admin) — ver bloco VERSÃO ESTÚDIO.
     setStudioMode, isStudioMode, setStudioLed, isStudioLed,
     // Rebaixar paredes que ficam na frente da vista (2026-10-22)
-    setWallCutaway, isWallCutaway,
+    setWallCutaway, isWallCutaway, setWallsLowered, getWallsLowered,
     pickAssemblyAtSticky, worldToClient, zoomByStep, highlightResizeArrow,
     // Cotas só do selecionado (2026-10-14) — ver refreshDimensionLines.
     refreshDimensionLines,

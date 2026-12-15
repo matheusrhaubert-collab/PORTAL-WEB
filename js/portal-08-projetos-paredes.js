@@ -7728,23 +7728,61 @@ function serializeProjectSlots() {
 // lembrada no navegador. Só desenho — não mexe em projeto/preço/foto.
 // ==========================================================================
 (function ligaRebaixarParedes() {
+  // 15/12 (solicitação #00003, Matt: "é uma opção a mais, não muda o que já
+  // temos"): o botão passa a ter 3 estados, um clique pro próximo:
+  //   desligado → AUTOMÁTICO (o de sempre: a parede na frente da vista desce)
+  //             → MANUAL (clique numa parede no 3D pra rebaixar / clique de
+  //               novo pra subir; fica baixa mesmo girando a câmera)
+  //             → desligado (todas voltam).
+  // Paredes do manual valem enquanto a tela está aberta. Só desenho.
   const CHAVE = 'legno.portal.rebaixarParedes';
   const btn = document.getElementById('po-proj-wall-cutaway-btn');
   if (!btn) return;
-  let ligado = false;
-  try { ligado = localStorage.getItem(CHAVE) === '1'; } catch (e) { /* ok */ }
+  const TXT = {
+    pt: { off: 'Rebaixar paredes', auto: 'Rebaixar: automático', manual: 'Rebaixar: clique na parede', dica_manual: 'Clique numa parede no 3D pra rebaixar; clique de novo pra subir. Clique aqui pra desligar.', dica_auto: 'A parede na frente da vista desce sozinha. Clique aqui pra escolher as paredes no clique.', dica_off: 'Rebaixar paredes: automático ou escolhendo no clique' },
+    en: { off: 'Lower walls', auto: 'Lower: automatic', manual: 'Lower: click a wall', dica_manual: 'Click a wall in 3D to lower it; click again to raise it. Click here to turn off.', dica_auto: 'The wall in front of the view lowers by itself. Click here to pick walls by clicking.', dica_off: 'Lower walls: automatic or picking by click' },
+    es: { off: 'Bajar paredes', auto: 'Bajar: automático', manual: 'Bajar: clic en la pared', dica_manual: 'Haga clic en una pared en 3D para bajarla; clic de nuevo para subirla. Clic aquí para apagar.', dica_auto: 'La pared delante de la vista baja sola. Clic aquí para elegir las paredes con clic.', dica_off: 'Bajar paredes: automático o eligiendo con clic' }
+  };
+  const tx = (k) => { let l = 'en'; try { l = String((typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en').slice(0, 2); } catch (e) { /* en */ } return (TXT[l] || TXT.en)[k]; };
+  let modo = 'off';
+  try { const v = localStorage.getItem(CHAVE); modo = v === '1' || v === 'auto' ? 'auto' : v === 'manual' ? 'manual' : 'off'; } catch (e) { /* ok */ }
+  const manual = new Set();
+  const viewers = () => [typeof ViewerProjectEdit !== 'undefined' ? ViewerProjectEdit : null,
+    typeof ViewerProject !== 'undefined' ? ViewerProject : null].filter(Boolean);
   const aplicar = () => {
-    btn.classList.toggle('active', ligado);
-    btn.setAttribute('aria-pressed', ligado ? 'true' : 'false');
-    [typeof ViewerProjectEdit !== 'undefined' ? ViewerProjectEdit : null,
-     typeof ViewerProject !== 'undefined' ? ViewerProject : null].forEach((v) => {
-      if (v && typeof v.setWallCutaway === 'function') v.setWallCutaway(ligado);
+    btn.classList.toggle('active', modo !== 'off');
+    btn.setAttribute('aria-pressed', modo !== 'off' ? 'true' : 'false');
+    const sp = btn.querySelector('span'); if (sp) sp.textContent = tx(modo);
+    btn.title = tx('dica_' + modo);
+    viewers().forEach((v) => {
+      if (typeof v.setWallCutaway === 'function') v.setWallCutaway(modo === 'auto');
+      if (typeof v.setWallsLowered === 'function') v.setWallsLowered(modo === 'manual' ? Array.from(manual) : []);
     });
   };
   btn.addEventListener('click', () => {
-    ligado = !ligado;
-    try { localStorage.setItem(CHAVE, ligado ? '1' : '0'); } catch (e) { /* ok */ }
+    modo = modo === 'off' ? 'auto' : modo === 'auto' ? 'manual' : 'off';
+    if (modo === 'off') manual.clear();
+    try { localStorage.setItem(CHAVE, modo); } catch (e) { /* ok */ }
     aplicar();
   });
+  // clique (sem arrastar) numa parede no 3D, no modo manual
+  const wrap = document.getElementById('po-proj-canvas-3d-edit-wrap');
+  if (wrap) {
+    let ini = null;
+    wrap.addEventListener('pointerdown', (ev) => { ini = ev.button === 0 ? { x: ev.clientX, y: ev.clientY, t: Date.now() } : null; }, true);
+    wrap.addEventListener('pointerup', (ev) => {
+      if (modo !== 'manual' || !ini || ev.button !== 0) return;
+      const longe = Math.hypot(ev.clientX - ini.x, ev.clientY - ini.y) > 5 || Date.now() - ini.t > 500;
+      ini = null;
+      if (longe || typeof ViewerProjectEdit === 'undefined' || !ViewerProjectEdit.pickRoomSurfaceAt) return;
+      const s = ViewerProjectEdit.pickRoomSurfaceAt(ev.clientX, ev.clientY);
+      if (!s || s.kind !== 'wall' || s.wallIndex == null) return;
+      const w = Number(s.wallIndex);
+      if (manual.has(w)) manual.delete(w); else manual.add(w);
+      aplicar();
+    }, true);
+  }
   aplicar();
+  // o 3D é refeito a cada mudança: reaplica quando o viewer recria as paredes
+  setInterval(() => { if (modo === 'manual' && manual.size) viewers().forEach((v) => { if (v.getWallsLowered && v.getWallsLowered().length !== manual.size) v.setWallsLowered(Array.from(manual)); }); }, 1500);
 })();
