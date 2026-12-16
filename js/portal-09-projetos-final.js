@@ -4104,7 +4104,7 @@ function mpRender() {
       + '<div class="cu-bar"><div class="mp-tabs cu-tabs">'
       + ['build', 'prod', 'done'].map((t) => '<button type="button" class="mp-tab cu-tab cu-' + t + (mpState.ctab === t ? ' is-on' : '') + '" data-act="ctab" data-tab="' + t + '">' + mpEsc((t === 'all' ? mpT('tab_all') : I18n.t('cu.tab_' + t))) + ' <span class="cu-n">' + nC(t) + '</span></button>').join('')
       + '</div>'
-      + '<label class="mp-search">' + MP_ICO.search + '<input type="search" class="mp-search-input" placeholder="' + mpEsc(mpT('search_ph')) + '" value="' + mpEsc(mpState.q) + '"></label>'
+      + '<label class="mp-search">' + MP_ICO.search + '<input type="search" class="mp-search-input" name="mp-busca-central" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="' + mpEsc(mpT('search_ph')) + '" value="' + mpEsc(mpState.q) + '"></label>'
       + (mpState.archCol ? '<button type="button" class="cu-arch' + (mpState.ctab === 'archived' ? ' is-on' : '') + '" data-act="ctab" data-tab="archived">' + mpEsc(mpT('tab_archived')) + ' (' + nC('archived') + ')</button>' : '')
       + '</div>'
       + (vis.length
@@ -4131,7 +4131,7 @@ function mpRender() {
     + stat('s-done', MP_ICO.check, mpT('stat_done'), nDone)
     + '</div>'
     + '<div class="mp-filters">'
-    + '<label class="mp-search">' + MP_ICO.search + '<input type="search" class="mp-search-input" placeholder="' + mpEsc(mpT('search_ph')) + '" value="' + mpEsc(mpState.q) + '"></label>'
+    + '<label class="mp-search">' + MP_ICO.search + '<input type="search" class="mp-search-input" name="mp-busca-central" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="' + mpEsc(mpT('search_ph')) + '" value="' + mpEsc(mpState.q) + '"></label>'
     + '<select data-f="status">' + opt('all', mpT('f_status_all'), mpState.status) + opt('dev', mpT('f_status') + ' ' + mpT('st_dev'), mpState.status) + opt('proposal', mpT('f_status') + ' ' + mpT('st_proposal'), mpState.status) + opt('approved', mpT('f_status') + ' ' + mpT('st_approved'), mpState.status) + '</select>'
     + '<select data-f="client">' + opt('all', mpT('f_client_all'), mpState.client) + clientes.map((c) => opt(c, c, mpState.client)).join('') + '</select>'
     + '<select data-f="sort">' + opt('updated', mpT('sort_updated'), mpState.sort) + opt('name', mpT('sort_name'), mpState.sort) + '</select>'
@@ -4485,7 +4485,16 @@ function mpOnClick(ev) {
 }
 function mpOnInput(ev) {
   const t = ev.target;
-  if (t.classList && t.classList.contains('mp-search-input')) { if (ev.type === 'input') { mpState.q = t.value.trim(); mpRender(); } return; }
+  if (t.classList && t.classList.contains('mp-search-input')) {
+    if (ev.type === 'input') {
+      // 16/12: o Chrome preenchia a busca com o e-mail do login salvo (autofill) e a Central
+      // abria vazia ("Nenhum pedido"). O próprio e-mail de login nunca é busca: limpa.
+      const meu = typeof currentUser !== 'undefined' && currentUser && currentUser.email ? String(currentUser.email).toLowerCase() : '';
+      if (meu && t.value.trim().toLowerCase() === meu) t.value = '';
+      mpState.q = t.value.trim(); mpRender();
+    }
+    return;
+  }
   if (ev.type !== 'change' || !t.dataset || !t.dataset.f) return;
   if (t.dataset.f === 'status') mpState.status = t.value;
   else if (t.dataset.f === 'client') mpState.client = t.value;

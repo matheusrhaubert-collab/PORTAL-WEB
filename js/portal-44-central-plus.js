@@ -4907,3 +4907,39 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   }
   if (document.body) liga(); else document.addEventListener('DOMContentLoaded', liga);
 })();
+
+// ---------- TELA MENOR (16/12, Matt: "a Natalia tem um scroll lateral que esconde muita coisa, o meu tiramos isso") ----------
+// Mesma conta de administrador, outra tela: no monitor do Matt (1920) a lista cabe; num notebook
+// (1280–1600) a lista de Pedidos de fábrica passava da tela (~1770 px com a pasta aberta) e escondia
+// invoice, pagamento e o ⋯ / ▾ do pedido atrás da barra de rolagem de baixo.
+// 1) até 1700 px: botões da pasta, detalhe do valor base e pagamento quebram em linhas;
+// 2) se ainda não couber, a tabela encolhe (zoom, mínimo 75%) até caber — sem rolar pro lado.
+(function cxTelaMenor() {
+  try {
+    if (!document.getElementById('cx-estreita')) {
+      const st = document.createElement('style'); st.id = 'cx-estreita';
+      st.textContent = '@media (max-width:1700px){'
+        + '.cx-main td.cx-facts{white-space:normal!important;min-width:150px;max-width:210px}'
+        + '.cx-main td.cx-facts>*{display:inline-block;margin:1px 4px 1px 0!important}'
+        + '.cx-main td.cx-r .cx-dnote{white-space:normal;max-width:120px;font-size:10px;line-height:1.25}'
+        + '.cx-main td.cx-r{white-space:normal!important}.cx-main th{white-space:normal!important}'
+        + '.cx-main td,.cx-main th{padding-left:5px;padding-right:5px}'
+        + '.cx-main td.cx-fpay{white-space:normal!important}.cx-main td.cx-num{white-space:normal!important}}';
+      document.head.appendChild(st);
+    }
+  } catch (e) { return; }
+  const cabe = () => {
+    document.querySelectorAll('table.cx-main').forEach((t) => {
+      const wr = t.closest('.cx-inner, .cx-wrap') || t.parentElement;
+      if (!wr || !t.offsetParent) return;
+      const cur = parseFloat(t.style.zoom) || 1;
+      if (cur === 1 && wr.scrollWidth <= wr.clientWidth + 1) return;
+      t.style.zoom = '';
+      const nat = t.offsetWidth, cw = wr.clientWidth;
+      const z = nat > cw + 1 ? Math.max(0.75, Math.floor((cw / nat) * 1000) / 1000) : 1;
+      t.style.zoom = z < 1 ? String(z) : '';
+    });
+  };
+  setInterval(cabe, 800);
+  window.addEventListener('resize', cabe);
+})();
