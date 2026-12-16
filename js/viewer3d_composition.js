@@ -1287,7 +1287,7 @@ function createViewerComposition3D() {
           lo = Math.max(lo, s1); hi = Math.min(hi, s2);
         };
         clip(u0, du, -TOL, Lv + TOL);
-        clip(q0, dq, -t - 0.001, 0.001);
+        clip(q0, dq, -t - 1e-6, 1e-6);
         lo = Math.max(lo, 0); hi = Math.min(hi, L);
         if (hi - lo > 0.005) cortes.push([lo, hi]);
       });

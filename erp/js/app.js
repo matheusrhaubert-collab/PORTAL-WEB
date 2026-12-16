@@ -31,6 +31,7 @@ APP.menu = [
 
   { id: 'comercial', label: 'Comercial', items: [
     { hash: '#/comercial',          label: 'Painel' },
+    { hash: '#/marketing',          label: 'Marketing e leads' },
     { hash: '#/eng/crm',            label: 'Clientes (CRM)' },
     { hash: '#/projetos',    label: 'Projetos' },
     { hash: '#/pedidos',     label: 'Pedidos' },
@@ -343,6 +344,8 @@ APP.routes = [
      trabalhos diferentes, feitos por pessoas diferentes. */
   { re: /^#\/etiquetas-impressao$/, load: ADMINX.printLabelsLoad,          render: ADMINX.printLabels,            nav: '#/etiquetas-impressao' },
   /* Painel comercial BI (04/11) — erp/js/screens-dashboard-comercial.js */
+  /* Marketing e leads (16/12, migration 421) — leads do formulário do site. erp/js/screens-marketing.js */
+  { re: /^#\/marketing$/, load: MKT.load, render: MKT.render, nav: '#/marketing' },
   { re: /^#\/comercial$/,       load: DASHC.load,                          render: DASHC.render,                  nav: '#/comercial', after: DASHC.after },
   { re: /^#\/projetos$/,        load: ScreensApoio.projectsLoad,           render: ScreensApoio.projects,         nav: '#/projetos' },
   { re: /^#\/projetos\/(.+)$/,  load: ScreensApoio.projectDetailLoad,      render: ScreensApoio.projectDetail,    nav: '#/projetos' },

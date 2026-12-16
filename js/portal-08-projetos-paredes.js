@@ -2668,6 +2668,13 @@ function attachProject3DEditDrag() {
     if (now - prev.t > ROOM_DOUBLE_TAP_MS) return;
     if (Math.hypot(ev.clientX - prev.x, ev.clientY - prev.y) > ROOM_DOUBLE_TAP_PX) return;
     lastRoomTap = null;
+    // Rebaixar paredes no modo MANUAL (15/12): os 2 cliques na parede são pra
+    // rebaixar/subir — não pode também pular a câmera pra frente da parede.
+    if (surface.kind === 'wall') {
+      let modoRebaixar = null;
+      try { modoRebaixar = localStorage.getItem('legno.portal.rebaixarParedes'); } catch (e) { /* ok */ }
+      if (modoRebaixar === 'manual') return;
+    }
     applyRoomDoubleTap(surface);
   }
 
