@@ -268,15 +268,49 @@ MAQD._casaChapa = function (c, porN) {
   return null;
 };
 
+// chapa ainda livre pra esta passada: não foi casada por uma passada anterior (nesta
+// leitura) nem confirmada como cortada ANTES desta passada começar (cut_at é gravado
+// depois do corte, então a própria passada não se bloqueia ao recarregar a tela).
+MAQD._livre = function (s, c) {
+  if (!s) return false;
+  if (MAQD._usadas && s.id && MAQD._usadas[s.id]) return false;
+  return !(s.cut_at && c.ini && new Date(s.cut_at) < new Date(c.ini));
+};
+MAQD._igual = function (x, y) {
+  return Math.round(x.width_mm) === Math.round(y.width_mm) && Math.round(x.height_mm) === Math.round(y.height_mm) &&
+    (x._pieces || []).length + (x.offcuts_json || []).length === (y._pieces || []).length + (y.offcuts_json || []).length;
+};
+// PILHA DE CHAPAS COM 1–2 ETIQUETAS (16/12, Matt: "chapas empilhadas não dão baixa — a máquina
+// corta duas ao mesmo tempo e emite 2 etiquetas quando os tamanhos são iguais"). Antes, com
+// 1–2 etiquetas por chapa a pilha era descartada (reimpressão podia virar pilha falsa) e
+// nada dava baixa (L0048 White Classic 10+11, 12+13, 4+5, 6+7; L0046 Diamond 1+2).
+// Agora aceita a pilha só se as k chapas forem SEGUIDAS, do MESMO TAMANHO e mesmo nº de
+// etiquetas, todas livres, e a pilha encostar na chapa que a máquina selecionou
+// (começa em a+1, senão em a).
+MAQD._casaPilhaPequena = function (c, porN) {
+  if (c.a == null || !(c.etq > 1)) return null;
+  for (const ini of [c.a + 1, c.a]) {
+    const s = porN[ini];
+    if (!s || !MAQD._livre(s, c)) continue;
+    const esp = (s._pieces || []).length + (s.offcuts_json || []).length;
+    if (!esp || esp > 2 || c.etq % esp !== 0) continue;
+    const k = c.etq / esp; if (k < 2 || k > 5) continue;
+    let ok = true;
+    for (let i = 1; i < k; i++) { const o = porN[ini + i]; if (!o || !MAQD._livre(o, c) || !MAQD._igual(o, s)) { ok = false; break; } }
+    if (ok) return { n: ini, k: k, s: s, porEtq: true };
+  }
+  return null;
+};
+
 MAQD._casaSemBoard = function (c, porN) {
   const ns = Object.keys(porN).map(Number).sort(function (x, y) { return x - y; });
   for (const n of ns) {
-    const s = porN[n]; if (!s || s.cut_at) continue;
+    const s = porN[n]; if (!MAQD._livre(s, c)) continue;
     const esp = (s._pieces || []).length + (s.offcuts_json || []).length;
     if (esp < 3 || c.etq % esp !== 0) continue;
     const k = c.etq / esp; if (k > 5) continue;
     let ok = true;
-    for (let i = 1; i < k; i++) { const o = porN[n + i]; if (!o || o.cut_at || (o._pieces || []).length + (o.offcuts_json || []).length !== esp) { ok = false; break; } }
+    for (let i = 1; i < k; i++) { const o = porN[n + i]; if (!MAQD._livre(o, c) || (o._pieces || []).length + (o.offcuts_json || []).length !== esp) { ok = false; break; } }
     if (ok) return { n: n, k: k, s: s, porEtq: true };
   }
   return null;
@@ -286,7 +320,7 @@ MAQD._aplica = function (c, pl, mat, r) {
   c.batch = pl.batch; c.planId = pl.planId;
   c.sheet = r.s; c.nChapa = r.n; c.k = r.k; c.porEtq = r.porEtq;
   // chapas da passada (pilha = k chapas seguidas) — usadas pra confirmar os retalhos (384)
-  c.sheetIds = []; for (let i = 0; i < (r.k || 1); i++) { const sh = mat.n[r.n + i]; if (sh && sh.id) c.sheetIds.push(sh.id); }
+  c.sheetIds = []; for (let i = 0; i < (r.k || 1); i++) { const sh = mat.n[r.n + i]; if (sh && sh.id) { c.sheetIds.push(sh.id); if (MAQD._usadas) MAQD._usadas[sh.id] = true; } }
   // 03/12: casou com outro plano/material que não o informado -> mostra o achado (senão a linha dizia "L0031 v4 Cashemere")
   const outro = c.arq && (c.arq.code !== pl.batch.code || c.arq.version !== pl.version || MAQD.norm(c.arq.material) !== MAQD.norm(mat.nome));
   if (!c.arq || c.arqVelho || outro) { c.arqDeduzido = true; c.arqTxt = mat.nome; c.arqLote = pl.batch.code + ' v' + pl.version; }
@@ -300,6 +334,7 @@ MAQD.casaComPlano = async function (chapas) {
   const erp = LOTES.erp();
   if (!chapas.length) return;
   chapas.forEach(function (c) { c.sheet = null; c.k = 1; });
+  MAQD._usadas = {};
   // 1) arquivo informado pela máquina
   const chaves = {};
   chapas.forEach(function (c) { if (c.arq && c.arq.code && !c.arqVelho) chaves[c.arq.code + '|' + c.arq.version] = c.arq; });
@@ -324,8 +359,12 @@ MAQD.casaComPlano = async function (chapas) {
     // procura a 1ª sequência de chapas AINDA NÃO CORTADAS cujas etiquetas batem (pilha
     // até 5). Só com 3+ etiquetas por chapa (com 1–2 qualquer chapa "bate").
     if (!r && mat && c.arq.aberto && c.a == null && c.painel == null && c.etq > 0) r = MAQD._casaSemBoard(c, mat.n);
-    // chapa de 1–2 etiquetas: qualquer contagem "bate" (reimpressão vira pilha falsa)
-    if (r && r.k > 1 && ((r.s._pieces || []).length + (r.s.offcuts_json || []).length) <= 2) { r.k = 1; r.porEtq = false; }
+    // chapa de 1–2 etiquetas: a contagem sozinha não prova pilha (reimpressão vira pilha
+    // falsa) -> só vale pilha de chapas seguidas, livres e do mesmo tamanho (16/12)
+    if (r && r.k > 1 && ((r.s._pieces || []).length + (r.s.offcuts_json || []).length) <= 2) {
+      r = (c.arq.aberto && MAQD._casaPilhaPequena(c, mat.n)) || { n: r.n, k: 1, s: r.s, porEtq: false };
+    }
+    if ((!r || !r.porEtq) && mat && c.arq.aberto) { const rp = MAQD._casaPilhaPequena(c, mat.n); if (rp) r = rp; }
     // 03/12: só confia no arquivo informado se as ETIQUETAS baterem. A máquina
     // avisa o arquivo que ENTROU na pasta CUTTING, não o que está aberto (em
     // 03/12 entraram White Classic + Stone Grey do L0031 juntos e o operador
