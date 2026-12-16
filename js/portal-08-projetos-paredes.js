@@ -7739,9 +7739,9 @@ function serializeProjectSlots() {
   const btn = document.getElementById('po-proj-wall-cutaway-btn');
   if (!btn) return;
   const TXT = {
-    pt: { off: 'Rebaixar paredes', auto: 'Rebaixar: automático', manual: 'Rebaixar: clique na parede', dica_manual: 'Clique numa parede no 3D pra rebaixar; clique de novo pra subir. Clique aqui pra desligar.', dica_auto: 'A parede na frente da vista desce sozinha. Clique aqui pra escolher as paredes no clique.', dica_off: 'Rebaixar paredes: automático ou escolhendo no clique' },
-    en: { off: 'Lower walls', auto: 'Lower: automatic', manual: 'Lower: click a wall', dica_manual: 'Click a wall in 3D to lower it; click again to raise it. Click here to turn off.', dica_auto: 'The wall in front of the view lowers by itself. Click here to pick walls by clicking.', dica_off: 'Lower walls: automatic or picking by click' },
-    es: { off: 'Bajar paredes', auto: 'Bajar: automático', manual: 'Bajar: clic en la pared', dica_manual: 'Haga clic en una pared en 3D para bajarla; clic de nuevo para subirla. Clic aquí para apagar.', dica_auto: 'La pared delante de la vista baja sola. Clic aquí para elegir las paredes con clic.', dica_off: 'Bajar paredes: automático o eligiendo con clic' }
+    pt: { off: 'Rebaixar paredes', auto: 'Rebaixar: automático', manual: 'Rebaixar: 2 cliques na parede', dica_manual: 'Dois cliques numa parede no 3D pra rebaixar; dois cliques de novo pra subir. Clique aqui pra desligar.', dica_auto: 'A parede na frente da vista desce sozinha. Clique aqui pra escolher as paredes no clique.', dica_off: 'Rebaixar paredes: automático ou escolhendo no clique' },
+    en: { off: 'Lower walls', auto: 'Lower: automatic', manual: 'Lower: double-click a wall', dica_manual: 'Double-click a wall in 3D to lower it; double-click again to raise it. Click here to turn off.', dica_auto: 'The wall in front of the view lowers by itself. Click here to pick walls by clicking.', dica_off: 'Lower walls: automatic or picking by click' },
+    es: { off: 'Bajar paredes', auto: 'Bajar: automático', manual: 'Bajar: doble clic en la pared', dica_manual: 'Doble clic en una pared en 3D para bajarla; doble clic de nuevo para subirla. Clic aquí para apagar.', dica_auto: 'La pared delante de la vista baja sola. Clic aquí para elegir las paredes con clic.', dica_off: 'Bajar paredes: automático o eligiendo con clic' }
   };
   const tx = (k) => { let l = 'en'; try { l = String((typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en').slice(0, 2); } catch (e) { /* en */ } return (TXT[l] || TXT.en)[k]; };
   let modo = 'off';
@@ -7768,7 +7768,7 @@ function serializeProjectSlots() {
   // clique (sem arrastar) numa parede no 3D, no modo manual
   const wrap = document.getElementById('po-proj-canvas-3d-edit-wrap');
   if (wrap) {
-    let ini = null;
+    let ini = null, ultimo = null;
     wrap.addEventListener('pointerdown', (ev) => { ini = ev.button === 0 ? { x: ev.clientX, y: ev.clientY, t: Date.now() } : null; }, true);
     wrap.addEventListener('pointerup', (ev) => {
       if (modo !== 'manual' || !ini || ev.button !== 0) return;
@@ -7777,7 +7777,12 @@ function serializeProjectSlots() {
       if (longe || typeof ViewerProjectEdit === 'undefined' || !ViewerProjectEdit.pickRoomSurfaceAt) return;
       const s = ViewerProjectEdit.pickRoomSurfaceAt(ev.clientX, ev.clientY);
       if (!s || s.kind !== 'wall' || s.wallIndex == null) return;
+      // DOIS CLIQUES (15/12, Matt: "com um clique rebaixa sem necessidade,
+      // troca pra 2 cliques") — 2º clique na MESMA parede em até 450 ms.
       const w = Number(s.wallIndex);
+      const agora = Date.now();
+      if (!ultimo || ultimo.w !== w || agora - ultimo.t > 450) { ultimo = { w, t: agora }; return; }
+      ultimo = null;
       if (manual.has(w)) manual.delete(w); else manual.add(w);
       aplicar();
     }, true);

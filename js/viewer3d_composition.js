@@ -1312,6 +1312,23 @@ function createViewerComposition3D() {
         anchor.userData.dimGapMm = Math.round((b - a) * 10000) / 10;
         g.add(anchor);
       });
+      // ALTURA (15/12, Matt: "só faltou mostrar a altura") — régua vertical
+      // perto do começo da parede; inclinada (pé-direito diferente no fim)
+      // ganha outra perto do fim.
+      const vert = (s, h) => {
+        if (!(h > 0.05)) return;
+        const sx = P0x + w.ax * s + w.into.x * 0.01, sz = P0z + w.az * s + w.into.z * 0.01;
+        const p1 = new THREE.Vector3(sx, 0, sz), p2 = new THREE.Vector3(sx, h, sz);
+        ln(p1, p2);
+        [p1, p2].forEach((p) => ln(p.clone().add(new THREE.Vector3(w.ax * -TICK / 2, 0, w.az * -TICK / 2)), p.clone().add(new THREE.Vector3(w.ax * TICK / 2, 0, w.az * TICK / 2))));
+        const anchor = new THREE.Object3D();
+        anchor.position.copy(p1.clone().lerp(p2, 0.5));
+        anchor.userData.dimGapMm = Math.round(h * 10000) / 10;
+        g.add(anchor);
+      };
+      const sIni = Math.min(0.15, L * 0.25);
+      vert(sIni, w.ceil);
+      if (w.ceilFim && Math.abs(w.ceilFim - w.ceil) > 0.001) vert(L - sIni, w.ceilFim);
       if (g.children.length) { scene.add(g); currentGroups.push(g); }
     });
   }
@@ -3026,7 +3043,9 @@ function createViewerComposition3D() {
       applyBaseboardJoins(list);
       const wallWidthMForDims = Number(wall.widthM) || 0;
       const intoDim = wall.oculta ? null : { x: Number(wall.intoDirX) || 0, z: Number(wall.intoDirZ) || 0 };
-      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim, wallIndex: wall.wallIndex, thick: (Number(wall.thicknessMm) || 150) / 1000 });
+      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim, wallIndex: wall.wallIndex, thick: (Number(wall.thicknessMm) || 150) / 1000,
+        ceil: Number(wall.ceilingMm) > 0 ? Number(wall.ceilingMm) / 1000 : ((room && Number(room.ceiling_m) > 0) ? Number(room.ceiling_m) : 0),
+        ceilFim: Number(wall.ceilingFimMm) > 0 ? Number(wall.ceilingFimMm) / 1000 : null });
       if (options && options.dimensionsEnabled) buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthMForDims, room, options.dimensionSlotIds || null, intoDim);
 
       // Inclui a PAREDE em si (não só os módulos) na caixa delimitadora —
