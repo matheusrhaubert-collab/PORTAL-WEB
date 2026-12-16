@@ -47,3 +47,6 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 .cel-msg{margin:10px 14px;font-size:14px;opacity:.85}
 .cel-cam .dica{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;font-size:14px;text-align:center;background:rgba(0,0,0,.55)}
 .cel-cam .dica.trava{background:#2c5d8a}.cel-cam .dica.trava.ok{background:#2f6f4f}.cel-cam .dica.trava.ruim{background:#a3362e}
+
+.c-ld{background:#07539a;position:relative}.cel-badge{position:absolute;top:8px;right:12px;background:#c62828;color:#fff;border-radius:999px;font-size:16px;min-width:28px;padding:2px 8px}
+.ld-acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.ld-acoes .cel-chip{text-decoration:none}.cel-chip.on{background:#07539a;color:#fff}
