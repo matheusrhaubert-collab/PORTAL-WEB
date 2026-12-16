@@ -3559,8 +3559,12 @@ function createViewerComposition3D() {
     if (!g) return null;
     if (mouseNavCfg.pan === g) return 'pan';
     if (mouseNavCfg.rotate === g) return 'rotate';
-    if (ehMac && g === 'alt+left') return 'rotate';
-    if (ehMac && g === 'space+left') return 'pan';
+    // Alt + esquerdo GIRA e Espaço + esquerdo MOVE em qualquer sistema
+    // (16/12, solicitação #00004 — usuário de Windows com touchpad: "the
+    // project won't rotate at all"). Antes era só no Mac; no Windows o único
+    // jeito de girar era rodinha + direito juntos, impossível sem botão do meio.
+    if (g === 'alt+left') return 'rotate';
+    if (g === 'space+left') return 'pan';
     return null;
   }
   const gestoUsado = (g) => mouseNavCfg.pan === g || mouseNavCfg.rotate === g;
@@ -3586,7 +3590,7 @@ function createViewerComposition3D() {
     let espacoApertado = false;
     const emCampo = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
     window.addEventListener('keydown', (ev) => {
-      if ((ehMac || gestoUsado('space+left')) && ev.code === 'Space' && !emCampo(ev.target)) {
+      if (ev.code === 'Space' && !emCampo(ev.target)) {   // 16/12: Espaço+arrastar vale fora do Mac também
         espacoApertado = true;
         if (ativo() && el.matches(':hover')) ev.preventDefault(); // sem rolar a página
         // Mac (21/11 — "as portas ficam abrindo ao mover, como se clicasse O"):

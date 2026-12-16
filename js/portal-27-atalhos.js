@@ -397,6 +397,7 @@ function atalhoHtmlHoldMouse() {
     <p class="hint">${I18n.t('sc.hold_note')}</p>
   </div>`;
 }
+const gestoUsadoCfg = (r, g) => r.mouse_pan === g || r.mouse_rotate === g;
 function atalhoHtmlMouse(mac) {
   const r = atalhoRascunho || atalhoMapaEfetivo();
   const config = [atalhoGestoLinha(r.mouse_pan, 'sc.do_pan'), atalhoGestoLinha(r.mouse_rotate, 'sc.do_rotate')];
@@ -410,11 +411,16 @@ function atalhoHtmlMouse(mac) {
     [atalhoMouseSvg('wheel'), 'sc.mouse_wheel', 'sc.do_zoom'],
     [atalhoMouseSvg('left'), 'sc.mouse_left', 'sc.do_select'],
     [atalhoMouseSvg('left'), 'sc.mouse_dbl', 'sc.do_edit']
-  ]) : config.concat([
-    [atalhoMouseSvg('wheel'), 'sc.mouse_wheel', 'sc.do_zoom'],
-    [atalhoMouseSvg('left'), 'sc.mouse_left', 'sc.do_select'],
-    [atalhoMouseSvg('left'), 'sc.mouse_dbl', 'sc.do_edit']
-  ]).concat(usaDireito ? [] : [[atalhoMouseSvg('right'), 'sc.mouse_right_drag', 'sc.do_reposition']])
+  ]) : config
+    // 16/12 (#00004): Alt/Espaço + arrastar agora valem no Windows também
+    // (touchpad sem botão do meio) — viewer3d_composition acaoDoGesto.
+    .concat(gestoUsadoCfg(r, 'alt+left') ? [] : [[atalhoMouseSvg('left'), 'sc.g_alt_left', 'sc.do_rotate']])
+    .concat(gestoUsadoCfg(r, 'space+left') ? [] : [[atalhoMouseSvg('left'), 'sc.g_space_left', 'sc.do_pan']])
+    .concat([
+      [atalhoMouseSvg('wheel'), 'sc.mouse_wheel', 'sc.do_zoom'],
+      [atalhoMouseSvg('left'), 'sc.mouse_left', 'sc.do_select'],
+      [atalhoMouseSvg('left'), 'sc.mouse_dbl', 'sc.do_edit']
+    ]).concat(usaDireito ? [] : [[atalhoMouseSvg('right'), 'sc.mouse_right_drag', 'sc.do_reposition']])
     .concat([[atalhoMouseSvg('right'), 'sc.mouse_right_click', 'sc.do_menu']]);
   return `${atalhoHtmlMouseConfig()}${atalhoHtmlHoldMouse()}<div class="po-sc-mouse-grid">${linhas.map((l) => `<div class="po-sc-mouse-item">${l[0]}<div><b>${I18n.t(l[2])}</b><span>${I18n.t(l[1])}</span></div></div>`).join('')}</div>
     <p class="hint">${I18n.t('sc.mouse_note')}</p>`;
@@ -558,7 +564,7 @@ function abrirTelaAtalhos() {
       if (ev.key === 'Escape' && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey) { atalhoGravando = null; atalhoRenderTela(); return; }
       const combo = atalhoTeclaDoEvento(ev);
       if (!combo) return;   // só o modificador apertado até agora
-      if (ATALHO_FIXOS.some((f) => f.k === combo) || (ATALHO_EH_MAC && combo === 'Space')) {
+      if (ATALHO_FIXOS.some((f) => f.k === combo) || combo === 'Space') {
         atalhoMsg(I18n.t('sc.reserved', { key: atalhoTexto(combo) }), true);
         return;
       }

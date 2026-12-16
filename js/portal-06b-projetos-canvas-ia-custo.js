@@ -1741,6 +1741,34 @@ if (projZoomOutBtn) {
     if (ViewerProjectEdit && ViewerProjectEdit.zoomByStep) ViewerProjectEdit.zoomByStep(1 / PROJECT_ZOOM_STEP);
   });
 }
+// GIRAR A VISTA POR BOTÃO (16/12, solicitação #00004 — Windows + touchpad:
+// "the project won't rotate at all"). ↺ ↻ na barra de zoom: clique = um
+// passo (o mesmo do atalho Ctrl+Shift+seta); segurar = gira contínuo até
+// soltar. Usa ViewerProjectEdit.navRotateBy, a mesma conta do arraste.
+(function attachProjectRotateButtons() {
+  const PASSO = 40, PASSO_CONTINUO = 6, ESPERA_MS = 350, INTERVALO_MS = 30;
+  const girar = (dx) => {
+    if (ViewerProjectEdit && ViewerProjectEdit.navRotateBy) ViewerProjectEdit.navRotateBy(dx, 0);
+  };
+  [['po-proj-rot-left-btn', 1], ['po-proj-rot-right-btn', -1]].forEach(([id, sinal]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    let espera = null, repete = null;
+    const parar = () => { clearTimeout(espera); clearInterval(repete); espera = repete = null; };
+    btn.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      parar();
+      girar(sinal * PASSO);
+      espera = setTimeout(() => { repete = setInterval(() => girar(sinal * PASSO_CONTINUO), INTERVALO_MS); }, ESPERA_MS);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((t) => btn.addEventListener(t, parar));
+    // teclado (Enter/Espaço no botão focado) = um passo
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); girar(sinal * PASSO); }
+    });
+  });
+})();
 // ABERTURA DA CÂMERA (17/11, Matt: "preciso enquadrar minha visão num
 // espaço pequeno e não cabe tudo") — botão ∠ na barra de zoom abre um
 // controle deslizante: puxar pra cima abre a lente (grande-angular), pra
