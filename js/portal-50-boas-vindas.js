@@ -278,7 +278,7 @@
   }
 
   // ---------- 4. Vídeo ----------
-  function videoUrl(l, nome) { return 'assets/tutorial/' + (nome || 'tutorial') + '-' + l + '.mp4'; }
+  function videoUrl(l, nome) { return 'assets/tutorial/' + (nome || 'tutorial') + '-' + l + '.mp4?v=20261216'; }
   async function videoExiste(url) {
     try { const r = await fetch(url, { method: 'HEAD', cache: 'no-store' }); return r.ok; } catch (e) { return false; }
   }
@@ -326,9 +326,9 @@
     { nome: 'pedido', dur: '2:07',
       t: { pt: 'Do projeto à coleta', en: 'From project to pickup', es: 'Del proyecto a la recogida' },
       s: { pt: 'Enviar pra fábrica, termos, invoice, pagamento, produção, embalagem e coleta.', en: 'Send to factory, terms, invoice, payment, production, packing and pickup.', es: 'Enviar a la fábrica, términos, factura, pago, producción, embalaje y recogida.' } },
-    { nome: 'paredes', dur: '2:11',
+    { nome: 'paredes', dur: '3:08',
       t: { pt: 'Paredes, piso e estruturas', en: 'Walls, floor and structures', es: 'Paredes, piso y estructuras' },
-      s: { pt: 'Planta, portas e janelas, parede solta, parede inclinada, piso e tomadas/canos.', en: 'Floor plan, doors and windows, free wall, sloped wall, floor and outlets/pipes.', es: 'Planta, puertas y ventanas, pared suelta, pared inclinada, piso y enchufes/caños.' } },
+      s: { pt: 'Planta, portas e janelas, parede solta, parede inclinada, piso e tomadas/canos. Novo: ímã entre paredes, medida livre, cotas da parede e rebaixar com 2 cliques.', en: 'Floor plan, doors and windows, free wall, sloped wall, floor and outlets/pipes. New: wall snapping, clear length, wall dimensions and lowering walls with a double-click.', es: 'Planta, puertas y ventanas, pared suelta, pared inclinada, piso y enchufes/caños. Nuevo: imán entre paredes, medida libre, cotas de la pared y bajar paredes con doble clic.' } },
     { nome: 'conectar', dur: '2:31',
       t: { pt: 'Conectar e mover os móveis', en: 'Connecting and moving cabinets', es: 'Conectar y mover los muebles' },
       s: { pt: 'Parede e chão com o mouse, encostar um no outro, colisão, ímã, junção de rodapé/gola e teclas X, Y e Z.', en: 'Walls and floor with the mouse, butting cabinets together, collision, magnet, toe kick/handle channel join and the X, Y and Z keys.', es: 'Pared y piso con el ratón, arrimar un mueble a otro, colisión, imán, unión de zócalo/gola y las teclas X, Y y Z.' } },
