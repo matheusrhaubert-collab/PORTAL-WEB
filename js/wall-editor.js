@@ -1252,7 +1252,16 @@
           'dominant-baseline': 'middle', 'font-size': K / 34,
           fill: sel ? '#b9761a' : '#8d8375', 'font-family': 'sans-serif', 'pointer-events': 'none'
         }, svg);
-        t.textContent = mmParaNumeroWE(compDe(c, i), unidade);
+        t.textContent = (sel ? (tr('wall_editor.clear') !== 'wall_editor.clear' ? tr('wall_editor.clear') : ({ en: 'clear', es: 'libre' }[(typeof I18n !== 'undefined' && I18n.getLanguage ? String(I18n.getLanguage()).slice(0, 2) : 'pt')] || 'livre')) + ' ' : '') + mmParaNumeroWE(compDe(c, i), unidade);
+        // 15/12 (Matt: "2951 é livre ou tem parede nesse valor? … preciso sempre valor livre"):
+        // a selecionada ganha a LINHA DE COTA por dentro, de canto de dentro a canto de
+        // dentro, com os traços nas pontas — mostra exatamente o vão livre medido.
+        if (sel) {
+          const off = K / 70, nx = -pol.n.x, nz = -pol.n.z;
+          const c0 = { x: a.x + nx * off, z: a.z + nz * off }, c1 = { x: b.x + nx * off, z: b.z + nz * off };
+          el('line', { x1: c0.x, y1: c0.z, x2: c1.x, y2: c1.z, stroke: '#b9761a', 'stroke-width': fino * 1.2, 'pointer-events': 'none' }, svg);
+          [[a, c0], [b, c1]].forEach(([v, q]) => el('line', { x1: v.x, y1: v.z, x2: q.x + nx * off * 0.6, y2: q.z + nz * off * 0.6, stroke: '#b9761a', 'stroke-width': fino * 1.2, 'pointer-events': 'none' }, svg));
+        }
         // 04/12 (Matt: "coloca a medida dos dois lados da parede sempre"): face de FORA também,
         // do lado de fora da parede, em itálico pra não confundir com a de dentro.
         const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 55), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 55);
@@ -1394,6 +1403,24 @@
   //       que está sendo arrastada vem — nunca atravessa a espessura.
   // Pontos ganham das faces quando estão perto.
   // ------------------------------------------------------------------------
+  // Deslocamentos dos "pontos" de um canto em relação ao canto de dentro:
+  // [0] = o próprio canto; + canto de fora de cada parede que chega/sai dele;
+  // + a esquina de fora combinada (as duas espessuras). Assim QUALQUER ponta
+  // da faixa da parede encaixa, não só a linha de dentro.
+  function pontosDoCanto(c, k, centro) {
+    const out = [{ dx: 0, dz: 0 }];
+    const np = nParedes(c), n = c.v.length;
+    const ws = [];
+    if (k > 0 || c.fechada) ws.push(k > 0 ? k - 1 : np - 1);
+    if (k < n - 1 || c.fechada) ws.push(k % Math.max(1, np));
+    const vs = ws.filter((w) => w >= 0 && w < np).map((w) => {
+      const nf = normalFora(c, w, centro), e = Number(c.paredes[w].thicknessMm) || ESPESSURA_PADRAO;
+      return { dx: nf.x * e, dz: nf.z * e };
+    });
+    vs.forEach((v) => out.push(v));
+    if (vs.length === 2) out.push({ dx: vs[0].dx + vs[1].dx, dz: vs[0].dz + vs[1].dz });
+    return out;
+  }
   function raioIma() { return Math.max(RAIO_JUNCAO, (estado._K || 6000) / 28); }
   // excluir(oc, ov) -> true = canto que não conta; excluirParede(oc, i) idem.
   // lado(wall) -> ponto de referência pra escolher a face (o lado de onde vem).
@@ -1413,11 +1440,11 @@
         const nf = normalFora(o, i, centro);
         const pol = poligonoParede(o, i, centro);
         [pol.pts[2], pol.pts[3]].forEach((q) => out.push({ tipo: 'p', x: q.x, z: q.z }));
-        // face do lado de onde a parede arrastada vem
-        const r = ref && ref(oc, i);
-        const sLado = r ? (r.x - a.x) * nf.x + (r.z - a.z) * nf.z : 0;
-        const off = sLado > e / 2 ? e : 0;
-        out.push({ tipo: 'f', l: { a: { x: a.x + nf.x * off, z: a.z + nf.z * off }, b: { x: b.x + nf.x * off, z: b.z + nf.z * off } } });
+        // 15/12, 2ª rodada (Matt: "preciso ponto em todos os lados da parede"):
+        // as DUAS faces (de dentro e de fora) viram alvo, e a reta continua além
+        // das pontas — dá pra alinhar uma parede na mesma linha da outra.
+        [0, e].forEach((off) => out.push({ tipo: 'f', l: { a: { x: a.x + nf.x * off, z: a.z + nf.z * off }, b: { x: b.x + nf.x * off, z: b.z + nf.z * off } } }));
+        void ref;
       }
     });
     return out;
@@ -1426,22 +1453,34 @@
   function melhorAlvo(alvos, x, z) {
     const R = raioIma();
     let best = null, bs = Infinity;
+    const faces = [];
     alvos.forEach((a) => {
       if (a.tipo === 'f') {
         const dx = a.l.b.x - a.l.a.x, dz = a.l.b.z - a.l.a.z, L2 = dx * dx + dz * dz;
         if (L2 < 1) return;
         const t = ((x - a.l.a.x) * dx + (z - a.l.a.z) * dz) / L2;
-        if (t < -0.02 || t > 1.02) return;
-        const tt = Math.max(0, Math.min(1, t));
+        // além das pontas vale até 1 comprimento (reta da face prolongada)
+        if (t < -1 || t > 2) return;
+        const tt = t;
         const px = a.l.a.x + dx * tt, pz = a.l.a.z + dz * tt;
         const d = Math.hypot(px - x, pz - z);
-        if (d < R && d * 1.6 < bs) { bs = d * 1.6; best = Object.assign({}, a, { x: px, z: pz }); }
+        if (d < R) faces.push(a);
+        // face sozinha perde pra canto/cruzamento perto (penalidade fixa)
+        if (d < R && d * 1.6 + R * 0.3 < bs) { bs = d * 1.6 + R * 0.3; best = Object.assign({}, a, { x: px, z: pz }); }
         return;
       }
       const d = Math.hypot(a.x - x, a.z - z);
-      const sc = a.tipo === 'v' ? d : d * 1.1;
+      const sc = a.tipo === 'v' ? (a.ponta ? d * 0.5 : d) : d * 1.1;   // ponta livre (emendar) ganha
       if (d < R && sc < bs) { bs = sc; best = a; }
     });
+    // duas faces perto ao mesmo tempo: o cruzamento delas é o encaixe (canto exato)
+    for (let i = 0; i < faces.length; i++) for (let j = i + 1; j < faces.length; j++) {
+      const f = faces[i].l, g = faces[j].l;
+      const X = intersecao(f.a, { x: f.b.x - f.a.x, z: f.b.z - f.a.z }, g.a, { x: g.b.x - g.a.x, z: g.b.z - g.a.z });
+      if (!X) continue;
+      const d = Math.hypot(X.x - x, X.z - z);
+      if (d < R && d * 0.5 < bs) { bs = d * 0.5; best = { tipo: 'p', x: X.x, z: X.z }; }
+    }
     return best;
   }
 
@@ -1480,13 +1519,15 @@
         const meu = estado.cadeias.indexOf(c);
         if (!alvos) alvos = alvosIma((oc) => oc === meu, (oc) => oc === meu, () => ({ x: cm.x + dx, z: cm.z + dz }));
         let melhor = null, md = Infinity;
-        base.forEach((q) => {
-          const a = melhorAlvo(alvos, q.x + dx, q.z + dz);
+        if (!c._ptsIma) { const ce = centroGeral(); c._ptsIma = base.map((q, k) => pontosDoCanto(c, k, ce)); }
+        base.forEach((q, k) => (c._ptsIma[k] || [{ dx: 0, dz: 0 }]).forEach((o) => {
+          const px = q.x + o.dx + dx, pz = q.z + o.dz + dz;
+          const a = melhorAlvo(alvos, px, pz);
           if (!a) return;
-          const d = Math.hypot(a.x - (q.x + dx), a.z - (q.z + dz));
-          if (d < md) { md = d; melhor = { a, q }; }
-        });
-        if (melhor) { dx = melhor.a.x - melhor.q.x; dz = melhor.a.z - melhor.q.z; estado._snap = melhor.a; }
+          const d = Math.hypot(a.x - px, a.z - pz);
+          if (d < md) { md = d; melhor = { a, px: q.x + o.dx, pz: q.z + o.dz }; }
+        }));
+        if (melhor) { dx = melhor.a.x - melhor.px; dz = melhor.a.z - melhor.pz; estado._snap = melhor.a; }
       }
       c.v.forEach((q, k) => { q.x = base[k].x + dx; q.z = base[k].z + dz; });
       desenha();
@@ -1494,6 +1535,7 @@
     const soltar = () => {
       removeEventListener('pointermove', mover);
       removeEventListener('pointerup', soltar);
+      delete c._ptsIma;
       if (estado) { estado._snap = null; desenha(); }
     };
     addEventListener('pointermove', mover);
@@ -1559,6 +1601,7 @@
       (oc, ov) => oc === ci && !(ehPonta && nParedes(c) >= 3 && ov === (k === 0 ? n - 1 : 0)),
       (oc, i) => oc === ci && (i === wPrev || i === wNext),
       () => fixo);
+    const pts = pontosDoCanto(c, k, centroGeral());
     // a outra ponta do próprio contorno aberto (pra FECHAR o ambiente) conta como alvo
     if (ehPonta && nParedes(c) >= 3) {
       const ko = k === 0 ? n - 1 : 0;
@@ -1585,10 +1628,16 @@
       alvoJuncao = null;
       estado._snap = null;
       if (!livre) {
-        const a = melhorAlvo(estado._snapAlvos || [], x, z);
-        if (a) {
-          x = a.x; z = a.z; estado._snap = a;
-          if (a.tipo === 'v' && ehPonta && a.ponta) alvoJuncao = { cadeia: a.ci, k: a.k, x: a.x, z: a.z };
+        let melhor = null, md = Infinity;
+        (pts || [{ dx: 0, dz: 0 }]).forEach((o, oi) => {
+          const a = melhorAlvo(estado._snapAlvos || [], x + o.dx, z + o.dz);
+          if (!a) return;
+          const d = Math.hypot(a.x - (x + o.dx), a.z - (z + o.dz)) + (oi === 0 ? 0 : 1);   // empate: canto de dentro ganha
+          if (d < md) { md = d; melhor = { a, o, oi }; }
+        });
+        if (melhor) {
+          x = melhor.a.x - melhor.o.dx; z = melhor.a.z - melhor.o.dz; estado._snap = melhor.a;
+          if (melhor.oi === 0 && melhor.a.tipo === 'v' && ehPonta && melhor.a.ponta) alvoJuncao = { cadeia: melhor.a.ci, k: melhor.a.k, x: melhor.a.x, z: melhor.a.z };
         }
       }
       // não deixa a parede virar ponto
