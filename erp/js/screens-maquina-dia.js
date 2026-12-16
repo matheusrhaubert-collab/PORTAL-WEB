@@ -217,7 +217,15 @@ MAQD.confirmaRetalhos = function (chapas) {
   // etiquetas — com 1–2 etiquetas qualquer retalho "bate"). Sem certeza: fica pro
   // "Marcar como cortado" manual.
   (chapas || []).forEach(function (c) {
-    if (!c.sheet || !c.porEtq) return;
+    if (!c.sheet) return;
+    // 16/12 (Matt, L0041 RET-000754: "o retalho foi utilizado, gerou retalho, mas o estoque
+    // não atualizou"): retalho de 1 peça + 1 sobra = 2 etiquetas, e a PanelSaw imprimiu as
+    // etiquetas DEPOIS da passada (etq 0 na passada) -> porEtq nunca vinha. Sem etiqueta,
+    // também confirma quando a PRÓPRIA MÁQUINA disse qual chapa terminou: arquivo ABERTO
+    // no PanelSaw (não deduzido) + CompleteBoardId a -> b com b = a chapa casada, 1 chapa.
+    const pelaMaquina = !c.porEtq && c.arq && c.arq.aberto && !c.arqDeduzido && !c.arqVelho &&
+      (c.k || 1) === 1 && c.painel != null && c.painel === c.nChapa;
+    if (!c.porEtq && !pelaMaquina) return;
     const esp = (c.sheet._pieces || []).length + (c.sheet.offcuts_json || []).length;
     if (c.arqDeduzido && esp < 3) return;
     (c.sheetIds || []).forEach(function (id) { if (!MAQD._retOk[id] && !c.sheet.cut_at) ids.push(id); });
@@ -260,6 +268,20 @@ MAQD._casaChapa = function (c, porN) {
   return null;
 };
 
+MAQD._casaSemBoard = function (c, porN) {
+  const ns = Object.keys(porN).map(Number).sort(function (x, y) { return x - y; });
+  for (const n of ns) {
+    const s = porN[n]; if (!s || s.cut_at) continue;
+    const esp = (s._pieces || []).length + (s.offcuts_json || []).length;
+    if (esp < 3 || c.etq % esp !== 0) continue;
+    const k = c.etq / esp; if (k > 5) continue;
+    let ok = true;
+    for (let i = 1; i < k; i++) { const o = porN[n + i]; if (!o || o.cut_at || (o._pieces || []).length + (o.offcuts_json || []).length !== esp) { ok = false; break; } }
+    if (ok) return { n: n, k: k, s: s, porEtq: true };
+  }
+  return null;
+};
+
 MAQD._aplica = function (c, pl, mat, r) {
   c.batch = pl.batch; c.planId = pl.planId;
   c.sheet = r.s; c.nChapa = r.n; c.k = r.k; c.porEtq = r.porEtq;
@@ -296,7 +318,12 @@ MAQD.casaComPlano = async function (chapas) {
     const pl = c.arq && c.arq.code && !c.arqVelho ? porChave[c.arq.code + '|' + c.arq.version] : null;
     if (!pl) return;
     const mat = pl.porMat[MAQD.norm(c.arq.material)];
-    const r = mat && MAQD._casaChapa(c, mat.n);
+    let r = mat && MAQD._casaChapa(c, mat.n);
+    // 16/12 (L0046 v3 Diamond, 12:56): a máquina NÃO mandou CompleteBoardId na passada
+    // (sem a/b) -> não havia candidata e a linha ficou "não achei no plano". Arquivo ABERTO:
+    // procura a 1ª sequência de chapas AINDA NÃO CORTADAS cujas etiquetas batem (pilha
+    // até 5). Só com 3+ etiquetas por chapa (com 1–2 qualquer chapa "bate").
+    if (!r && mat && c.arq.aberto && c.a == null && c.painel == null && c.etq > 0) r = MAQD._casaSemBoard(c, mat.n);
     // chapa de 1–2 etiquetas: qualquer contagem "bate" (reimpressão vira pilha falsa)
     if (r && r.k > 1 && ((r.s._pieces || []).length + (r.s.offcuts_json || []).length) <= 2) { r.k = 1; r.porEtq = false; }
     // 03/12: só confia no arquivo informado se as ETIQUETAS baterem. A máquina
