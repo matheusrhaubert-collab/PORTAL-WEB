@@ -3468,6 +3468,10 @@ function projectDimensionSelectionIds() {
   const ids = new Set();
   try { (projectMultiSelectIds || new Set()).forEach((id) => ids.add(id)); } catch (e) { /* ok */ }
   if (!ids.size && selectedProjectSlotId != null) ids.add(selectedProjectSlotId);
+  // parede clicada (15/12) — mede a própria parede (ver buildSelectedWallDims)
+  try {
+    if (!ids.size && projectSelectedRoomFace && projectSelectedRoomFace.kind === 'wall') ids.add('wall:' + projectSelectedRoomFace.wallIndex);
+  } catch (e) { /* ok */ }
   return ids;
 }
 function projectDimensionSelectionKey() {

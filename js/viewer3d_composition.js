@@ -61,6 +61,7 @@ function createViewerComposition3D() {
     });
     if (!enabled) return;
     lastDimWalls.forEach((w) => buildProjectDimensionLines(w.list, w.ax, w.az, w.ox, w.oz, w.wallW, w.room, selIds || null, w.into));
+    buildSelectedWallDims(selIds || null);
   }
   // Contorno de destaque (hover/seleção) — pedido do usuário 2026-07-26:
   // "quero que quando o mouse passe em cima do modulo ele fique contorno
@@ -1257,30 +1258,65 @@ function createViewerComposition3D() {
   // lastDimWalls guarda os dados de cada parede do último render, pra
   // refreshDimensionLines refazer SÓ as linhas quando a seleção muda — sem
   // remontar a cena inteira (selecionar não chama renderProjectCanvas).
-  function buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthM, room, selIds, into) {
-    // PAREDE VAZIA (15/12, Matt: "se não tiver nada na parede deve medir a
-    // parede"): com as Cotas ligadas, parede sem nenhum módulo ganha a cota do
-    // comprimento LIVRE (face interna, canto a canto), a 1 m do chão e 2 cm pra
-    // dentro do ambiente — independe de seleção.
-    if ((!Array.isArray(list) || !list.some((a) => a && a.group)) && into && Number(wallWidthM) > 0.05) {
-      const W = Number(wallWidthM), off = 0.02, y = 1.0, tick = 0.04;
-      const p1 = new THREE.Vector3(ox + into.x * off, y, oz + into.z * off);
-      const p2 = new THREE.Vector3(ox + ax * W + into.x * off, y, oz + az * W + into.z * off);
+  // COTA DA PAREDE CLICADA (15/12, Matt: "só deve aparecer as cotas quando eu
+  // clicar em alguma das paredes" + "coloquei uma parede ligada nela, então a
+  // régua deveria ser dividida e não pode atravessar a parede conectada").
+  // selIds traz 'wall:N' quando a parede N está selecionada. Mede a face
+  // interna canto a canto, quebrando nos trechos ocupados por outras paredes
+  // que encostam nela (T), cada trecho com sua própria medida livre.
+  function buildSelectedWallDims(selIds) {
+    if (!selIds || !selIds.size) return;
+    const OFF = 0.02, Y = 1.0, TICK = 0.04, TOL = 0.02;
+    lastDimWalls.forEach((w) => {
+      if (!w.into || !(w.wallW > 0.05) || !selIds.has('wall:' + w.wallIndex)) return;
+      const L = w.wallW;
+      const P0x = w.ox + w.into.x * OFF, P0z = w.oz + w.into.z * OFF;
+      const cortes = [];
+      lastDimWalls.forEach((v) => {
+        if (v === w || !v.into || !(v.wallW > 0)) return;
+        if (Math.abs(w.ax * v.ax + w.az * v.az) > 0.99) return; // paralela
+        const t = v.thick || 0.15, Lv = v.wallW;
+        // coords locais da outra parede: u ao longo dela, q pra dentro dela
+        const u0 = (P0x - v.ox) * v.ax + (P0z - v.oz) * v.az, du = w.ax * v.ax + w.az * v.az;
+        const q0 = (P0x - v.ox) * v.into.x + (P0z - v.oz) * v.into.z, dq = w.ax * v.into.x + w.az * v.into.z;
+        let lo = -Infinity, hi = Infinity;
+        const clip = (a0, d, mn, mx) => {
+          if (Math.abs(d) < 1e-9) { if (a0 < mn || a0 > mx) { lo = 1; hi = 0; } return; }
+          let s1 = (mn - a0) / d, s2 = (mx - a0) / d;
+          if (s1 > s2) { const tmp = s1; s1 = s2; s2 = tmp; }
+          lo = Math.max(lo, s1); hi = Math.min(hi, s2);
+        };
+        clip(u0, du, -TOL, Lv + TOL);
+        clip(q0, dq, -t - 0.001, 0.001);
+        lo = Math.max(lo, 0); hi = Math.min(hi, L);
+        if (hi - lo > 0.005) cortes.push([lo, hi]);
+      });
+      cortes.sort((a, b) => a[0] - b[0]);
+      const trechos = [];
+      let cur = 0;
+      cortes.forEach(([a, b]) => { if (a > cur) trechos.push([cur, a]); cur = Math.max(cur, b); });
+      if (cur < L) trechos.push([cur, L]);
       const g = new THREE.Group();
       g.userData.legnoLayer = 'cotas';
       g.userData.isProjectDimGroup = true;
       const mat = new THREE.LineBasicMaterial({ color: 0x2b6cb0 });
       const ln = (a, b) => g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), mat));
-      ln(p1, p2);
-      [p1, p2].forEach((p) => ln(p.clone().add(new THREE.Vector3(0, -tick / 2, 0)), p.clone().add(new THREE.Vector3(0, tick / 2, 0))));
-      const anchor = new THREE.Object3D();
-      anchor.position.copy(p1.clone().lerp(p2, 0.5));
-      anchor.userData.dimGapMm = Math.round(W * 10000) / 10;
-      g.add(anchor);
-      scene.add(g);
-      currentGroups.push(g);
-      return;
-    }
+      trechos.forEach(([a, b]) => {
+        if (b - a < 0.03) return;
+        const p1 = new THREE.Vector3(P0x + w.ax * a, Y, P0z + w.az * a);
+        const p2 = new THREE.Vector3(P0x + w.ax * b, Y, P0z + w.az * b);
+        ln(p1, p2);
+        [p1, p2].forEach((p) => ln(p.clone().add(new THREE.Vector3(0, -TICK / 2, 0)), p.clone().add(new THREE.Vector3(0, TICK / 2, 0))));
+        const anchor = new THREE.Object3D();
+        anchor.position.copy(p1.clone().lerp(p2, 0.5));
+        anchor.userData.dimGapMm = Math.round((b - a) * 10000) / 10;
+        g.add(anchor);
+      });
+      if (g.children.length) { scene.add(g); currentGroups.push(g); }
+    });
+  }
+
+  function buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthM, room, selIds, into) {
     if (!Array.isArray(list) || !list.length) return;
     if (selIds && !selIds.size) return;
     const alongDir = new THREE.Vector3(ax, 0, az);
@@ -2990,7 +3026,7 @@ function createViewerComposition3D() {
       applyBaseboardJoins(list);
       const wallWidthMForDims = Number(wall.widthM) || 0;
       const intoDim = wall.oculta ? null : { x: Number(wall.intoDirX) || 0, z: Number(wall.intoDirZ) || 0 };
-      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim });
+      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim, wallIndex: wall.wallIndex, thick: (Number(wall.thicknessMm) || 150) / 1000 });
       if (options && options.dimensionsEnabled) buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthMForDims, room, options.dimensionSlotIds || null, intoDim);
 
       // Inclui a PAREDE em si (não só os módulos) na caixa delimitadora —
@@ -3011,6 +3047,7 @@ function createViewerComposition3D() {
         minZ = Math.min(minZ, wz); maxZ = Math.max(maxZ, wz);
       });
     });
+    if (options && options.dimensionsEnabled) buildSelectedWallDims(options.dimensionSlotIds || null);
 
     // ---------- Módulos ILHA (soltos no chão) ----------
     // Pedido do usuário (2026-08-08): "O modulo deve estar ligado a uma parede

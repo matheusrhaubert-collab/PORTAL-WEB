@@ -1246,11 +1246,11 @@
         let ang = Math.atan2(b.z - a.z, b.x - a.x) * 180 / Math.PI;
         if (ang > 90) ang -= 180; else if (ang <= -90) ang += 180;
         const gira = (x, y) => 'rotate(' + ang.toFixed(2) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1) + ')';
-        const tix = (a.x + b.x) / 2 - pol.n.x * (K / 48), tiy = (a.z + b.z) / 2 - pol.n.z * (K / 48);
+        const tix = (a.x + b.x) / 2 - pol.n.x * (K / (sel ? 30 : 48)), tiy = (a.z + b.z) / 2 - pol.n.z * (K / (sel ? 30 : 48));
         const t = el('text', {
           x: tix, y: tiy, transform: gira(tix, tiy),
           'text-anchor': 'middle',
-          'dominant-baseline': 'middle', 'font-size': K / 58,
+          'dominant-baseline': 'middle', 'font-size': sel ? K / 30 : K / 58,
           fill: sel ? '#b9761a' : '#3a3730', 'font-family': 'Arial, Helvetica, sans-serif', 'letter-spacing': '0.02em', 'pointer-events': 'none'
         }, svg);
         t.textContent = (sel ? (tr('wall_editor.clear') !== 'wall_editor.clear' ? tr('wall_editor.clear') : ({ en: 'clear', es: 'libre' }[(typeof I18n !== 'undefined' && I18n.getLanguage ? String(I18n.getLanguage()).slice(0, 2) : 'pt')] || 'livre')) + ' ' : '') + mmParaNumeroWE(compDe(c, i), unidade);
@@ -1267,11 +1267,11 @@
         // do lado de fora da parede, em itálico pra não confundir com a de dentro.
         // medida por FORA só na parede selecionada (limpa a planta)
         if (sel) {
-          const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 60), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 60);
+          const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 40), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 40);
           const te = el('text', {
             x: tex, y: tey, transform: gira(tex, tey),
             'text-anchor': 'middle',
-            'dominant-baseline': 'middle', 'font-size': K / 68, 'font-style': 'italic',
+            'dominant-baseline': 'middle', 'font-size': K / 42, 'font-style': 'italic',
             fill: '#b9761a', 'font-family': 'Arial, Helvetica, sans-serif', 'pointer-events': 'none'
           }, svg);
           te.textContent = mmParaNumeroWE(pol.ext, unidade);
