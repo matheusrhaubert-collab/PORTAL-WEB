@@ -60,7 +60,7 @@ function createViewerComposition3D() {
       return false;
     });
     if (!enabled) return;
-    lastDimWalls.forEach((w) => buildProjectDimensionLines(w.list, w.ax, w.az, w.ox, w.oz, w.wallW, w.room, selIds || null));
+    lastDimWalls.forEach((w) => buildProjectDimensionLines(w.list, w.ax, w.az, w.ox, w.oz, w.wallW, w.room, selIds || null, w.into));
   }
   // Contorno de destaque (hover/seleção) — pedido do usuário 2026-07-26:
   // "quero que quando o mouse passe em cima do modulo ele fique contorno
@@ -1257,7 +1257,30 @@ function createViewerComposition3D() {
   // lastDimWalls guarda os dados de cada parede do último render, pra
   // refreshDimensionLines refazer SÓ as linhas quando a seleção muda — sem
   // remontar a cena inteira (selecionar não chama renderProjectCanvas).
-  function buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthM, room, selIds) {
+  function buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthM, room, selIds, into) {
+    // PAREDE VAZIA (15/12, Matt: "se não tiver nada na parede deve medir a
+    // parede"): com as Cotas ligadas, parede sem nenhum módulo ganha a cota do
+    // comprimento LIVRE (face interna, canto a canto), a 1 m do chão e 2 cm pra
+    // dentro do ambiente — independe de seleção.
+    if ((!Array.isArray(list) || !list.some((a) => a && a.group)) && into && Number(wallWidthM) > 0.05) {
+      const W = Number(wallWidthM), off = 0.02, y = 1.0, tick = 0.04;
+      const p1 = new THREE.Vector3(ox + into.x * off, y, oz + into.z * off);
+      const p2 = new THREE.Vector3(ox + ax * W + into.x * off, y, oz + az * W + into.z * off);
+      const g = new THREE.Group();
+      g.userData.legnoLayer = 'cotas';
+      g.userData.isProjectDimGroup = true;
+      const mat = new THREE.LineBasicMaterial({ color: 0x2b6cb0 });
+      const ln = (a, b) => g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), mat));
+      ln(p1, p2);
+      [p1, p2].forEach((p) => ln(p.clone().add(new THREE.Vector3(0, -tick / 2, 0)), p.clone().add(new THREE.Vector3(0, tick / 2, 0))));
+      const anchor = new THREE.Object3D();
+      anchor.position.copy(p1.clone().lerp(p2, 0.5));
+      anchor.userData.dimGapMm = Math.round(W * 10000) / 10;
+      g.add(anchor);
+      scene.add(g);
+      currentGroups.push(g);
+      return;
+    }
     if (!Array.isArray(list) || !list.length) return;
     if (selIds && !selIds.size) return;
     const alongDir = new THREE.Vector3(ax, 0, az);
@@ -2966,8 +2989,9 @@ function createViewerComposition3D() {
       // parecerem próximas.
       applyBaseboardJoins(list);
       const wallWidthMForDims = Number(wall.widthM) || 0;
-      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room });
-      if (options && options.dimensionsEnabled) buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthMForDims, room, options.dimensionSlotIds || null);
+      const intoDim = wall.oculta ? null : { x: Number(wall.intoDirX) || 0, z: Number(wall.intoDirZ) || 0 };
+      lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim });
+      if (options && options.dimensionsEnabled) buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthMForDims, room, options.dimensionSlotIds || null, intoDim);
 
       // Inclui a PAREDE em si (não só os módulos) na caixa delimitadora —
       // pedido do usuário (2026-07-26, Vista de Canto 3D): "a cena esta

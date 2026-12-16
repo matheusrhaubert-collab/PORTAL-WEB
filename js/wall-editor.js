@@ -1168,7 +1168,7 @@
         g2.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); iniciaArrastePisoBorda(ev, lado); });
         g2.addEventListener('dblclick', (ev) => { ev.stopPropagation(); ext[lado] = 0; desenha(); });
       });
-      const rp = el('text', { x: pisoR.x0 + K / 80, y: pisoR.z1 - K / 70, 'font-size': K / 46, fill: '#8a6f45', 'font-family': 'sans-serif', 'pointer-events': 'none' }, svg);
+      const rp = el('text', { x: pisoR.x0, y: pisoR.z1 + K / 38, 'font-size': K / 75, fill: '#9a8a6c', 'font-family': 'Arial, Helvetica, sans-serif', 'pointer-events': 'none' }, svg);
       rp.textContent = (tr('wall_editor.floor') || 'Piso') + ' ' + mmParaNumeroWE(pisoR.x1 - pisoR.x0, unidade) + ' × ' + mmParaNumeroWE(pisoR.z1 - pisoR.z0, unidade);
     }
 
@@ -1176,7 +1176,8 @@
     estado.cadeias.forEach((c, ci) => {
       const selC = ci === estado.sel.c;
       // Folga de fechamento: linha tracejada entre a última ponta e a primeira.
-      if (!c.fechada && nParedes(c) >= 2) {
+      // 15/12 (Matt: "muito número, cara de Paint… cara de CAD, mais limpo"): folga só do selecionado
+      if (selC && !c.fechada && nParedes(c) >= 2) {
         const a = c.v[0], b = c.v[c.v.length - 1];
         const gap = folga(c);
         if (gap > 0 && gap < K * 0.6) {
@@ -1191,10 +1192,10 @@
         const pts = pol.pts.map((q) => q.x.toFixed(1) + ',' + q.z.toFixed(1)).join(' ');
         const poly = el('polygon', Object.assign({
           points: pts,
-          fill: sel ? '#e0921f' : '#cfc9bd',
-          'fill-opacity': p.oculta ? 0.12 : (sel ? 0.5 : 0.9),
-          stroke: sel ? '#e0921f' : '#8d8375',
-          'stroke-width': fino * (sel ? 2.5 : 1.2),
+          fill: sel ? '#f3d29e' : '#dcd8d0',
+          'fill-opacity': p.oculta ? 0.12 : 1,
+          stroke: sel ? '#c97a12' : '#4a463f',
+          'stroke-width': fino * (sel ? 1.8 : 0.9),
           class: 'po-wall-seg'
         }, p.oculta ? { 'stroke-dasharray': (fino * 6) + ' ' + (fino * 4) } : {}), svg);
         // Clicar seleciona; ARRASTAR O CORPO leva o CONTORNO inteiro (o
@@ -1212,7 +1213,7 @@
         });
         // Face interna em traço mais forte: é a linha medida.
         const a = vIni(c, i), b = vFim(c, i);
-        el('line', { x1: a.x, y1: a.z, x2: b.x, y2: b.z, stroke: sel ? '#b9761a' : '#6f665a', 'stroke-width': fino * 1.6, 'pointer-events': 'none' }, svg);
+        el('line', { x1: a.x, y1: a.z, x2: b.x, y2: b.z, stroke: sel ? '#b9761a' : '#2f2c27', 'stroke-width': fino * 1.1, 'pointer-events': 'none' }, svg);
         // Aberturas: vão em branco atravessando a espessura; janela com o
         // traço do vidro no meio; porta com o arco de abertura pra dentro.
         const compI = compDe(c, i) || 1;
@@ -1245,12 +1246,12 @@
         let ang = Math.atan2(b.z - a.z, b.x - a.x) * 180 / Math.PI;
         if (ang > 90) ang -= 180; else if (ang <= -90) ang += 180;
         const gira = (x, y) => 'rotate(' + ang.toFixed(2) + ' ' + x.toFixed(1) + ' ' + y.toFixed(1) + ')';
-        const tix = (a.x + b.x) / 2 - pol.n.x * (K / 50), tiy = (a.z + b.z) / 2 - pol.n.z * (K / 50);
+        const tix = (a.x + b.x) / 2 - pol.n.x * (K / 48), tiy = (a.z + b.z) / 2 - pol.n.z * (K / 48);
         const t = el('text', {
           x: tix, y: tiy, transform: gira(tix, tiy),
           'text-anchor': 'middle',
-          'dominant-baseline': 'middle', 'font-size': K / 34,
-          fill: sel ? '#b9761a' : '#8d8375', 'font-family': 'sans-serif', 'pointer-events': 'none'
+          'dominant-baseline': 'middle', 'font-size': K / 58,
+          fill: sel ? '#b9761a' : '#3a3730', 'font-family': 'Arial, Helvetica, sans-serif', 'letter-spacing': '0.02em', 'pointer-events': 'none'
         }, svg);
         t.textContent = (sel ? (tr('wall_editor.clear') !== 'wall_editor.clear' ? tr('wall_editor.clear') : ({ en: 'clear', es: 'libre' }[(typeof I18n !== 'undefined' && I18n.getLanguage ? String(I18n.getLanguage()).slice(0, 2) : 'pt')] || 'livre')) + ' ' : '') + mmParaNumeroWE(compDe(c, i), unidade);
         // 15/12 (Matt: "2951 é livre ou tem parede nesse valor? … preciso sempre valor livre"):
@@ -1264,15 +1265,18 @@
         }
         // 04/12 (Matt: "coloca a medida dos dois lados da parede sempre"): face de FORA também,
         // do lado de fora da parede, em itálico pra não confundir com a de dentro.
-        const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 55), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 55);
-        const te = el('text', {
-          x: tex, y: tey, transform: gira(tex, tey),
-          'text-anchor': 'middle',
-          'dominant-baseline': 'middle', 'font-size': K / 40, 'font-style': 'italic',
-          fill: sel ? '#b9761a' : '#a39a8c', 'font-family': 'sans-serif', 'pointer-events': 'none'
-        }, svg);
-        te.textContent = mmParaNumeroWE(pol.ext, unidade);
-        const tt = el('title', {}, te); tt.textContent = tr('wall_editor.outside') || 'outside';
+        // medida por FORA só na parede selecionada (limpa a planta)
+        if (sel) {
+          const tex = (a.x + b.x) / 2 + pol.n.x * (pol.e + K / 60), tey = (a.z + b.z) / 2 + pol.n.z * (pol.e + K / 60);
+          const te = el('text', {
+            x: tex, y: tey, transform: gira(tex, tey),
+            'text-anchor': 'middle',
+            'dominant-baseline': 'middle', 'font-size': K / 68, 'font-style': 'italic',
+            fill: '#b9761a', 'font-family': 'Arial, Helvetica, sans-serif', 'pointer-events': 'none'
+          }, svg);
+          te.textContent = mmParaNumeroWE(pol.ext, unidade);
+          const tt = el('title', {}, te); tt.textContent = tr('wall_editor.outside') || 'outside';
+        }
         const ti = el('title', {}, t); ti.textContent = tr('wall_editor.inside') || 'inside';
       }
       // Alças dos cantos — no contorno selecionado todas; nos outros, as PONTAS
@@ -1282,15 +1286,15 @@
       if (!selC) {
         if (!c.fechada && c.v.length >= 2) [0, c.v.length - 1].forEach((k) => {
           const p = c.v[k];
-          const circ = el('circle', { cx: p.x, cy: p.z, r: K / 110, fill: '#fff', stroke: '#8d8375', 'stroke-width': fino * 1.6, class: 'po-wall-handle' }, svg);
+          const circ = el('circle', { cx: p.x, cy: p.z, r: K / 160, fill: '#fff', stroke: '#6f6a60', 'stroke-width': fino * 1.2, class: 'po-wall-handle' }, svg);
           circ.addEventListener('pointerdown', (ev) => { estado.sel = { c: ci, i: k === 0 ? 0 : nParedes(c) - 1 }; iniciaArrasteCanto(ev, ci, k); });
         });
         return;
       }
       c.v.forEach((p, k) => {
         const circ = el('circle', {
-          cx: p.x, cy: p.z, r: K / 90, fill: '#fff', stroke: '#e0921f',
-          'stroke-width': fino * 2, class: 'po-wall-handle'
+          cx: p.x, cy: p.z, r: K / 130, fill: '#fff', stroke: '#c97a12',
+          'stroke-width': fino * 1.6, class: 'po-wall-handle'
         }, svg);
         circ.addEventListener('pointerdown', (ev) => iniciaArrasteCanto(ev, ci, k));
       });
