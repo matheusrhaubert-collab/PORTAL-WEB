@@ -1302,6 +1302,12 @@
         }
         const ti = el('title', {}, t); ti.textContent = tr('wall_editor.inside') || 'inside';
       }
+      // ÂNGULO EM CADA CANTO CONECTADO (16/12, Matt: "coloca o ângulo de cada
+      // parede conectada e deixa ímã em 90 graus, de 45 em 45"). Ângulo de
+      // DENTRO do ambiente entre as duas paredes do canto. Verde = múltiplo
+      // exato de 45° (esquadro); laranja = fora (ex.: 90.57°), que é o que
+      // deixa um móvel torto em relação ao vizinho da outra parede.
+      desenhaAngulosCantos(c, svg, K, fino);
       // Alças dos cantos — no contorno selecionado todas; nos outros, as PONTAS
       // LIVRES (15/12, Matt: "ao tentar ligar com a bolinha ela não conecta…
       // com simples cliques a parede deve conectar"): dá pra pegar a ponta de
@@ -1604,6 +1610,102 @@
     estado.sel = { c: ci + 1, i: 0 }; return { ci: ci + 1, k: 0 };
   }
 
+  // Ângulo de dentro em cada canto que liga duas paredes (16/12).
+  function anguloInternoCanto(c, k) {
+    const n = c.v.length;
+    const kp = k > 0 ? k - 1 : (c.fechada ? n - 1 : -1);
+    const kn = k < n - 1 ? k + 1 : (c.fechada ? 0 : -1);
+    if (kp < 0 || kn < 0) return null;
+    const v = c.v[k], a = c.v[kp], b = c.v[kn];
+    const ux = a.x - v.x, uz = a.z - v.z, wx = b.x - v.x, wz = b.z - v.z;
+    const lu = Math.hypot(ux, uz), lw = Math.hypot(wx, wz);
+    if (lu < 1 || lw < 1) return null;
+    let ang = Math.acos(Math.max(-1, Math.min(1, (ux * wx + uz * wz) / (lu * lw)))) * 180 / Math.PI;
+    let bx = ux / lu + wx / lw, bz = uz / lu + wz / lw;              // bissetriz (lado menor)
+    if (c.fechada && n >= 3) {
+      // orientação do contorno (área com sinal) decide se o canto é côncavo
+      let area = 0;
+      for (let i = 0; i < n; i++) { const p = c.v[i], q = c.v[(i + 1) % n]; area += p.x * q.z - q.x * p.z; }
+      const cruz = (v.x - a.x) * (b.z - v.z) - (v.z - a.z) * (b.x - v.x);
+      if (cruz * area < 0) { ang = 360 - ang; bx = -bx; bz = -bz; }  // canto pra dentro do ambiente
+    }
+    const lb = Math.hypot(bx, bz);
+    if (lb < 1e-6) { bx = -uz / lu; bz = ux / lu; } else { bx /= lb; bz /= lb; }
+    return { ang, bx, bz };
+  }
+  function desenhaAngulosCantos(c, svg, K, fino) {
+    c.v.forEach((v, k) => {
+      const r = anguloInternoCanto(c, k);
+      if (!r) return;
+      const esquadro = Math.abs(r.ang - Math.round(r.ang / 45) * 45) < 0.05;
+      const d = K / 26;
+      const tx = v.x + r.bx * d, tz = v.z + r.bz * d;
+      const t = el('text', { x: tx, y: tz, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': K / 70,
+        'font-weight': esquadro ? 'normal' : 'bold', fill: esquadro ? '#3f7d51' : '#c9530f',
+        'font-family': 'Arial, Helvetica, sans-serif', 'pointer-events': 'none' }, svg);
+      const casas = esquadro ? 0 : 2;
+      t.textContent = (esquadro ? Math.round(r.ang) : arred(r.ang, casas)) + '°';
+    });
+  }
+
+  // ÍMÃ DE 45° NOS DOIS LADOS DO CANTO ARRASTADO (16/12). Antes só a parede
+  // ANTERIOR grudava em múltiplo de 45° (e em ângulo absoluto); a seguinte
+  // ficava solta, então arrastar um canto de ambiente fechado deixava o
+  // vizinho com 90.57°. Agora cada uma das duas paredes do canto gruda em
+  // 45/90/135/180° em relação à parede que vem antes dela (o ângulo que
+  // aparece no canto) — ou ao absoluto se não houver parede antes — e, se as
+  // duas grudam, o canto vai pro cruzamento das duas retas.
+  function imaAnguloCanto(c, k, x, z) {
+    const n = c.v.length;
+    const idx = (j) => (c.fechada ? ((j % n) + n) % n : j);
+    const ok = (j) => c.fechada || (j >= 0 && j < n);
+    const kp = idx(k - 1), kpp = idx(k - 2), kn = idx(k + 1), knn = idx(k + 2);
+    const tol = SNAP_ANGULO_GRAUS;
+    // 1º o esquadro da planta (0/45/90° absolutos — sala no prumo); se não
+    // pegar, 45/90° em relação à parede de antes (sala girada de propósito)
+    const gruda = (ang, ref) => {
+      const tenta = (r) => { const alvo = r + Math.round(norm180(ang - r) / 45) * 45; return Math.abs(norm180(ang - alvo)) <= tol ? alvo : null; };
+      const abs = tenta(0);
+      return abs != null ? abs : tenta(ref);
+    };
+    let rP = null, rN = null;
+    if (ok(k - 1) && kp !== k) {
+      const base = c.v[kp];
+      const ref = (ok(k - 2) && kpp !== k && kpp !== kp) ? anguloEntre(c.v[kpp], base) : 0;
+      const a = gruda(anguloEntre(base, { x, z }), ref);
+      if (a != null) rP = { p: base, a };
+    }
+    if (ok(k + 1) && kn !== k) {
+      const base = c.v[kn];
+      const ref = (ok(k + 2) && knn !== k && knn !== kn) ? anguloEntre(c.v[knn], base) : 0;
+      const a = gruda(anguloEntre(base, { x, z }), ref);
+      if (a != null) rN = { p: base, a };
+    }
+    const dirDe = (g) => ({ x: Math.cos(g * Math.PI / 180), z: -Math.sin(g * Math.PI / 180) });
+    const projeta = (r) => {
+      const d = dirDe(r.a);
+      const t = Math.max(MIN_COMPRIMENTO, (x - r.p.x) * d.x + (z - r.p.z) * d.z);
+      return { x: r.p.x + d.x * t, z: r.p.z + d.z * t };
+    };
+    if (rP && rN) {
+      const d1 = dirDe(rP.a), d2 = dirDe(rN.a);
+      const den = d1.x * d2.z - d1.z * d2.x;
+      if (Math.abs(den) > 1e-6) {
+        const t = ((rN.p.x - rP.p.x) * d2.z - (rN.p.z - rP.p.z) * d2.x) / den;
+        const q = { x: rP.p.x + d1.x * t, z: rP.p.z + d1.z * t };
+        if (t > 0 && Math.hypot(q.x - x, q.z - z) <= Math.max(300, SNAP_MM * 6)) return q;
+      }
+    }
+    if (rP && rN) {
+      // sem cruzamento bom: fica com a que pede o menor deslocamento
+      const qa = projeta(rP), qb = projeta(rN);
+      return Math.hypot(qa.x - x, qa.z - z) <= Math.hypot(qb.x - x, qb.z - z) ? qa : qb;
+    }
+    if (rP) return projeta(rP);
+    if (rN) return projeta(rN);
+    return { x, z };
+  }
+
   function iniciaArrasteCanto(ev, ci, k) {
     ev.preventDefault();
     ev.stopPropagation();
@@ -1640,18 +1742,8 @@
       let x = mm.x, z = mm.z;
       const livre = e.shiftKey;
       if (!livre) { x = Math.round(x / SNAP_MM) * SNAP_MM; z = Math.round(z / SNAP_MM) * SNAP_MM; }
-      // ímã de 45° em relação ao vizinho (o anterior, ou o seguinte se for o 1º)
-      const viz = k > 0 ? c.v[k - 1] : (c.fechada ? c.v[n - 1] : c.v[1]);
-      if (!livre && viz) {
-        const ang = anguloEntre(viz, { x, z });
-        const alvo = Math.round(ang / 45) * 45;
-        if (Math.abs(norm180(ang - alvo)) <= SNAP_ANGULO_GRAUS) {
-          const comp = Math.max(MIN_COMPRIMENTO, Math.hypot(x - viz.x, z - viz.z));
-          const r = alvo * Math.PI / 180;
-          x = viz.x + Math.cos(r) * comp;
-          z = viz.z - Math.sin(r) * comp;
-        }
-      }
+      // ímã de 45° nas DUAS paredes do canto (16/12, ver imaAnguloCanto)
+      if (!livre) { const q = imaAnguloCanto(c, k, x, z); x = q.x; z = q.z; }
       alvoJuncao = null;
       estado._snap = null;
       if (!livre) {
