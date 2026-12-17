@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-17.1 recebe-pastas'
+$VERSAO = '2026-12-17.2 gerencia-planos'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -400,47 +400,165 @@ function Envia($estado) {
 # pergunta se tem envio, grava em C:\Users\PT\Desktop\CUTTING\<pasta> e confirma.
 # Grava numa pasta temporaria e so depois renomeia (o PanelSaw nunca ve pasta pela metade).
 $DESTINO_CORTE = 'C:\Users\PT\Desktop\CUTTING'
+$ARQUIVO_CORTE = Join-Path $DESTINO_CORTE '_cortados'
 $script:proxPasta = Get-Date
+$script:proxAcomp = Get-Date
+$script:sqliteOk = $null
+function Rpc([string]$fn, $corpo, [int]$tempo) {
+  if (-not $tempo) { $tempo = 20 }
+  $json = $corpo | ConvertTo-Json -Depth 6 -Compress
+  return Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/' + $fn) -Headers @{ apikey = $SB_KEY } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $tempo
+}
+# baixa os arquivos do envio e grava a pasta (temporaria -> nome final). Devolve quantos gravou.
+function GravaPasta([string]$jobId, [string]$final) {
+  $arqs = @(Rpc 'machine_job_files_get' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $jobId } 120)
+  if ($arqs.Count -eq 0 -or -not $arqs[0]) { throw 'envio sem arquivos' }
+  $pai = Split-Path $final -Parent
+  New-Item -ItemType Directory -Force -Path $pai | Out-Null
+  $tmp = Join-Path $pai ('.recebendo_' + $jobId)
+  if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+  foreach ($a in $arqs) {
+    $fn = ([string]$a.name) -replace '[\\/:*?"<>|]', ''
+    [IO.File]::WriteAllBytes((Join-Path $tmp $fn), [Convert]::FromBase64String([string]$a.b64))
+  }
+  if (@(Get-ChildItem $tmp -File).Count -ne $arqs.Count) { throw 'gravou menos arquivos que o enviado' }
+  Rename-Item -Path $tmp -NewName (Split-Path $final -Leaf)
+  return $arqs.Count
+}
+function NomeLivre([string]$pai, [string]$nome) {
+  $f = Join-Path $pai $nome; $n = 2
+  while (Test-Path $f) { $f = Join-Path $pai ($nome + ' (' + $n + ')'); $n++ }
+  return $f
+}
 function RecebePastas {
   if ((Agora) -lt $script:proxPasta) { return }
   $script:proxPasta = (Agora).AddSeconds(10)
-  $hdr = @{ apikey = $SB_KEY }
-  try {
-    $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY } | ConvertTo-Json -Compress
-    $pend = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_jobs_pending') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 20
-  } catch { return }   # sem rede / sem a 422
+  try { $pend = Rpc 'machine_jobs_pending' @{ p_machine = $MAQ; p_key = $MAQ_KEY } } catch { return }   # sem rede / sem a 422
   foreach ($j in @($pend)) {
     if (-not $j -or -not $j.id) { continue }
     $ok = $false; $det = ''; $final = ''
     try {
-      $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id } | ConvertTo-Json -Compress
-      $arqs = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_job_files_get') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 120
-      $arqs = @($arqs)
-      if ($arqs.Count -eq 0) { throw 'envio sem arquivos' }
-      New-Item -ItemType Directory -Force -Path $DESTINO_CORTE | Out-Null
       $nome = ([string]$j.folder) -replace '[\\/:*?"<>|]', ''
       if (-not $nome) { $nome = 'Lote_' + $j.id }
-      $final = Join-Path $DESTINO_CORTE $nome
-      $n = 2; while (Test-Path $final) { $final = Join-Path $DESTINO_CORTE ($nome + ' (' + $n + ')'); $n++ }
-      $tmp = Join-Path $DESTINO_CORTE ('.recebendo_' + $j.id)
-      if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-      New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-      foreach ($a in $arqs) {
-        $fn = ([string]$a.name) -replace '[\\/:*?"<>|]', ''
-        [IO.File]::WriteAllBytes((Join-Path $tmp $fn), [Convert]::FromBase64String([string]$a.b64))
-      }
-      if (@(Get-ChildItem $tmp -File).Count -ne $arqs.Count) { throw 'gravou menos arquivos que o enviado' }
-      Rename-Item -Path $tmp -NewName (Split-Path $final -Leaf)
-      $ok = $true; $det = [string]$arqs.Count + ' arquivo(s)'
-      Evento 'pasta' ('recebeu ' + (Split-Path $final -Leaf) + ' (' + $arqs.Count + ' arquivos)')
+      $final = NomeLivre $DESTINO_CORTE $nome
+      $n = GravaPasta ([string]$j.id) $final
+      $ok = $true; $det = [string]$n + ' arquivo(s)'
+      Evento 'pasta' ('recebeu ' + (Split-Path $final -Leaf) + ' (' + $n + ' arquivos)')
     } catch {
       $det = 'monitor: ' + $_
       if ($script:erros.Count -lt 20) { [void]$script:erros.Add('pasta: ' + $_) }
     }
+    try { [void](Rpc 'machine_job_done' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id; p_ok = $ok; p_path = $final; p_detail = $det }) } catch {}
+  }
+}
+
+# ---------- GERENCIAMENTO DOS PLANOS (17/12, 2a parte) ----------
+# Le o Work.db do PanelSaw (tabela Work_Log: 1 linha por XML importado, CutNum = cortes
+# de cada chapa, 0|1|1|2...). Pra cada envio que esta na maquina:
+#  - andamento: chapas cortadas / total -> 'cortando' / 'cortado'
+#  - chapa cortada 2 vezes -> alerta (tela da maquina + ERP)
+#  - pasta apagada antes de cortar tudo -> grava de novo
+#  - cortado 100% -> move pra CUTTING\_cortados\JA CORTADO - <pasta>
+#  - plano ja cortado aberto de novo no PanelSaw -> alerta
+function CopiaCompart([string]$src, [string]$dst) {
+  $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+  $i = [IO.File]::Open($src, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+  try { $o = [IO.File]::Create($dst); try { $i.CopyTo($o) } finally { $o.Close() } } finally { $i.Close() }
+}
+function LeWorkLog {
+  $dst = Join-Path $dados 'wl'
+  New-Item -ItemType Directory -Force -Path $dst | Out-Null
+  foreach ($x in 'Work.db', 'Work.db-wal', 'Work.db-shm') {
+    $src = Join-Path $ps ('Temp\' + $x); $d = Join-Path $dst $x
+    if (Test-Path $src) { CopiaCompart $src $d } elseif (Test-Path $d) { Remove-Item $d -Force }
+  }
+  if ($null -eq $script:sqliteOk) {
+    try { Add-Type -Path (Join-Path $ps 'System.Data.SQLite.dll'); $script:sqliteOk = $true }
+    catch { $script:sqliteOk = $false; Evento 'monitor' ('gerenciamento: SQLite do PanelSaw nao carregou: ' + $_) }
+  }
+  if (-not $script:sqliteOk) { return $null }
+  $rows = New-Object System.Collections.ArrayList
+  $cn = New-Object System.Data.SQLite.SQLiteConnection ('Data Source=' + (Join-Path $dst 'Work.db') + ';')
+  $cn.Open()
+  try {
+    $cmd = $cn.CreateCommand()
+    $cmd.CommandText = 'select FileName, CutNum, cast(CreatedTime as text) from Work_Log'
+    $r = $cmd.ExecuteReader()
+    while ($r.Read()) { [void]$rows.Add([pscustomobject]@{ f = [string]$r.GetValue(0); c = [string]$r.GetValue(1); t = [string]$r.GetValue(2) }) }
+    $r.Close()
+  } finally { $cn.Close() }
+  return $rows
+}
+function AvisaTela([string]$t) {
+  try { Start-Process -FilePath (Join-Path $env:windir 'System32\msg.exe') -ArgumentList @('*', '/TIME:1800', $t) -WindowStyle Hidden } catch {}
+}
+function Acompanha {
+  if ((Agora) -lt $script:proxAcomp) { return }
+  $script:proxAcomp = (Agora).AddSeconds(20)
+  try { $jobs = @(Rpc 'machine_jobs_tracked' @{ p_machine = $MAQ; p_key = $MAQ_KEY }) } catch { return }
+  if ($jobs.Count -eq 0 -or -not $jobs[0]) { return }
+  $rows = $null
+  try { $rows = LeWorkLog } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('worklog: ' + $_) } }
+  foreach ($j in $jobs) {
+    if (-not $j -or -not $j.id) { continue }
+    $id = [string]$j.id
+    $final = [string]$j.path
+    $nome = if ($final) { Split-Path $final -Leaf } else { [string]$j.folder }
+    $total = 0; [void][int]::TryParse([string]$j.total, [ref]$total)
+    $recutAntes = 0; [void][int]::TryParse([string]$j.recut, [ref]$recutAntes)
+    $estado = [string]$j.status
+    $pastaEst = [string]$j.folder_state
+    $evs = New-Object System.Collections.ArrayList
+    $cut = 0; $recut = 0; $viu = $false; $reab = ''
+    if ($rows) {
+      foreach ($w in $rows) {
+        $pasta = Split-Path (Split-Path $w.f -Parent) -Leaf
+        $base = $pasta -replace '^JA CORTADO - ', ''
+        if ($base -ne $nome) { continue }
+        $viu = $true
+        if ($pasta -ne $base -or $w.f -like '*\_cortados\*') { $reab = $w.t; continue }   # aberto da pasta de cortados
+        if ($w.f -like '*-Processing') { continue }
+        foreach ($v in ($w.c -split '\|')) { $n = 0; if ([int]::TryParse($v, [ref]$n)) { if ($n -ge 1) { $cut++ }; if ($n -ge 2) { $recut++ } } }
+      }
+    }
+    $novo = if ($total -gt 0 -and $cut -ge $total) { 'cortado' } elseif ($cut -gt 0 -or $viu) { 'cortando' } else { 'nao_iniciado' }
+    if ($estado -eq 'cortado') { $novo = 'cortado' }   # cortado nao volta atras
+    if ($recut -gt $recutAntes) {
+      [void]$evs.Add(@{ tipo = 'corte_repetido'; alerta = $true; det = [string]($recut - $recutAntes) + ' chapa(s) cortada(s) mais de uma vez em ' + $nome })
+      AvisaTela ('ATENCAO: chapa cortada DUAS VEZES no plano ' + $nome + '. Confira antes de continuar.')
+    }
+    if ($reab -and $mem['reab_' + $id] -ne $reab) {
+      $mem['reab_' + $id] = $reab
+      [void]$evs.Add(@{ tipo = 'reaberto_cortado'; alerta = $true; det = 'plano ja cortado aberto de novo no PanelSaw (' + $reab + ')' })
+      AvisaTela ('ATENCAO: o plano ' + $nome + ' JA FOI CORTADO. Nao corte de novo.')
+    }
+    # pasta: protege enquanto nao cortou; arquiva quando cortou
     try {
-      $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id; p_ok = $ok; p_path = $final; p_detail = $det } | ConvertTo-Json -Compress
-      Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_job_done') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 20 | Out-Null
-    } catch {}
+      if ($novo -ne 'cortado') {
+        if ($final -and -not (Test-Path $final)) {
+          $q = GravaPasta $id $final
+          $pastaEst = 'restaurada'
+          [void]$evs.Add(@{ tipo = 'pasta_restaurada'; alerta = $true; det = 'pasta apagada na maquina antes de terminar o corte - gravada de novo (' + $q + ' arquivos)' })
+          Evento 'pasta' ('restaurou ' + $nome)
+        }
+      } elseif ($pastaEst -ne 'arquivada') {
+        if ($final -and (Test-Path $final)) {
+          New-Item -ItemType Directory -Force -Path $ARQUIVO_CORTE | Out-Null
+          $dest = NomeLivre $ARQUIVO_CORTE ('JA CORTADO - ' + $nome)
+          Move-Item -Path $final -Destination $dest
+          [void]$evs.Add(@{ tipo = 'arquivada'; alerta = $false; det = 'movida pra ' + $dest })
+          Evento 'pasta' ('arquivou ' + $nome)
+        }
+        $pastaEst = 'arquivada'
+      }
+    } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('pasta ' + $nome + ': ' + $_) } }
+    $sig = $novo + '|' + $cut + '|' + $recut + '|' + $pastaEst
+    if ($evs.Count -eq 0 -and $mem['acomp_' + $id] -eq $sig) { continue }
+    try {
+      [void](Rpc 'machine_job_progress' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $id; p = @{ cut = $cut; recut = $recut; status = $novo; folder_state = $pastaEst }; p_events = @($evs) })
+      $mem['acomp_' + $id] = $sig
+    } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('progresso: ' + $_) } }
   }
 }
 
@@ -454,6 +572,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   LeContadores
   try { LeMaquina } catch { [void]$script:erros.Add('maquina: ' + $_) }
   try { RecebePastas } catch { [void]$script:erros.Add('pasta: ' + $_) }
+  try { Acompanha } catch { [void]$script:erros.Add('acompanha: ' + $_) }
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }

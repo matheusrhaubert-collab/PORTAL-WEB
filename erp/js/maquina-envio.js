@@ -51,6 +51,18 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
     if (/machine_jobs/.test((e && e.message) || '')) { alert('Falta rodar a migration 422 no Supabase.'); return; }
   }
 
+  // outro plano do MESMO lote ainda na máquina sem terminar de cortar (17/12: não cortar duas vezes)
+  try {
+    const pl0 = (await erp.from('cut_plans').select('batch_id, version').eq('id', planId).maybeSingle()).data;
+    if (pl0) {
+      const { data: outros } = await erp.from('machine_jobs').select('folder_name, cut_status, sheets_cut, sheets_total, plan_id')
+        .eq('batch_id', pl0.batch_id).in('status', ['enviado', 'na_maquina']).neq('cut_status', 'cortado').neq('plan_id', planId);
+      if (outros && outros.length && !confirm('ATENÇÃO: este lote já tem plano na máquina que ainda não terminou de cortar:\n\n' +
+          outros.map(function (o) { return '• ' + o.folder_name + ' (' + (o.sheets_cut || 0) + ' de ' + (o.sheets_total || '?') + ' chapas cortadas)'; }).join('\n') +
+          '\n\nSe as cores forem as mesmas, as peças podem ser cortadas DUAS VEZES. Cancele o envio antigo antes, se for o caso.\n\nEnviar mesmo assim?')) return;
+    }
+  } catch (e) { /* sem a 422 completa */ }
+
   const texto = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
   const trava = (typeof UI !== 'undefined' && UI.trava) ? UI.trava('Enviando pra máquina', [
@@ -85,7 +97,7 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
     trava.etapa('subir');
     let email = null;
     try { const u = await DATA.sb().auth.getUser(); email = u && u.data && u.data.user ? u.data.user.email : null; } catch (e) { /* ok */ }
-    const ins = await erp.from('machine_jobs').insert({ machine: 'seccionadora', plan_id: planId, batch_id: plan.batch_id, folder_name: pasta, n_files: files.length, status: 'montando', created_by_email: email }).select('id').single();
+    const ins = await erp.from('machine_jobs').insert({ machine: 'seccionadora', plan_id: planId, batch_id: plan.batch_id, folder_name: pasta, n_files: files.length, sheets_total: (plan._sheets || []).length, status: 'montando', created_by_email: email }).select('id').single();
     if (ins.error) throw ins.error;
     jobId = ins.data.id;
     const linhas = files.map(function (f) { return { job_id: jobId, name: f.name, data_b64: MAQ_ENVIO._b64(f.data) }; });
@@ -118,7 +130,13 @@ MAQ_ENVIO._dt = function (iso) {
 MAQ_ENVIO.selo = function (job) {
   const esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   if (!job) return '';
-  if (job.status === 'na_maquina') return '<span class="erp-pill erp-pill-ok" title="' + esc((job.dest_path || '') + ' · ' + job.folder_name) + '">✓ Na máquina ' + esc(MAQ_ENVIO._dt(job.delivered_at)) + '</span>';
+  const alerta = Number(job.alerts_n) > 0
+    ? ' <span class="erp-pill erp-pill-danger" title="Abra Planos › Planos na máquina pra ver o que aconteceu">⚠ ' + job.alerts_n + ' alerta(s)</span>' : '';
+  if (job.status === 'na_maquina') {
+    if (job.cut_status === 'cortado') return '<span class="erp-pill erp-pill-ok" title="' + esc(job.folder_name) + '">✓ Cortado ' + esc(MAQ_ENVIO._dt(job.cut_done_at)) + '</span>' + alerta;
+    if (job.cut_status === 'cortando') return '<span class="erp-pill erp-pill-info" title="' + esc(job.folder_name) + '">✂ Cortando · ' + (job.sheets_cut || 0) + ' de ' + (job.sheets_total || '?') + ' chapas</span>' + alerta;
+    return '<span class="erp-pill erp-pill-ok" title="' + esc((job.dest_path || '') + ' · ' + job.folder_name) + '">✓ Na máquina ' + esc(MAQ_ENVIO._dt(job.delivered_at)) + '</span>' + alerta;
+  }
   if (job.status === 'enviado' || job.status === 'montando') {
     const min = job.sent_at ? (Date.now() - new Date(job.sent_at).getTime()) / 60000 : 0;
     return '<span class="erp-pill erp-pill-warn" title="' + esc(job.folder_name) + '">Enviado · aguardando a máquina' + (min > 3 ? ' (' + MAQ_ENVIO._espera(min) + ' — a máquina está ligada?)' : '') + '</span>' +
@@ -157,7 +175,7 @@ MAQ_ENVIO.pinta = async function () {
   if (!els.length) return;
   const ids = Array.from(new Set(els.map(function (e) { return e.getAttribute('data-maq-plan'); }).filter(Boolean)));
   try {
-    const { data, error } = await LOTES.erp().from('machine_jobs').select('id, plan_id, status, folder_name, dest_path, detail, sent_at, delivered_at, created_at').in('plan_id', ids).neq('status', 'cancelado').order('created_at', { ascending: false });
+    const { data, error } = await LOTES.erp().from('machine_jobs').select('id, plan_id, status, folder_name, dest_path, detail, sent_at, delivered_at, created_at, cut_status, sheets_cut, sheets_total, cut_done_at, alerts_n').in('plan_id', ids).neq('status', 'cancelado').order('created_at', { ascending: false });
     if (error) return;
     const ult = {};
     (data || []).forEach(function (j) { if (!ult[j.plan_id]) ult[j.plan_id] = j; });
@@ -194,3 +212,118 @@ MAQ_ENVIO.publicaMonitor = async function () {
   } catch (e) { /* não é admin / sem rede: tenta na próxima */ }
 };
 setTimeout(MAQ_ENVIO.publicaMonitor, 8000);
+
+/* ============================================================
+   GERENCIAMENTO (17/12, 2ª parte) — painel "Planos na máquina" no topo de
+   #/planos (ERP e PC da seccionadora) + travas.
+   Matt: "pro operador não deletar, e não não saber ou ele querer cortar duas vezes".
+   ============================================================ */
+MAQ_ENVIO.carregaPainel = async function () {
+  try {
+    const erp = LOTES.erp();
+    const desde = new Date(Date.now() - 14 * 86400000).toISOString();
+    const { data, error } = await erp.from('machine_jobs')
+      .select('id, plan_id, batch_id, folder_name, status, cut_status, sheets_cut, sheets_total, recut_n, alerts_n, alerts_seen_at, folder_state, sent_at, delivered_at, cut_started_at, cut_done_at, created_by_email, detail')
+      .neq('status', 'cancelado').or('cut_status.neq.cortado,cut_done_at.gte.' + desde).order('created_at', { ascending: false }).limit(80);
+    if (error) return null;
+    const jobs = data || [];
+    const ids = jobs.map(function (j) { return j.id; });
+    let evs = [];
+    if (ids.length) {
+      const r = await erp.from('machine_job_events').select('job_id, at, tipo, alerta, detalhe').in('job_id', ids).order('at', { ascending: false }).limit(300);
+      evs = r.data || [];
+    }
+    const bids = Array.from(new Set(jobs.map(function (j) { return j.batch_id; }).filter(Boolean)));
+    const lotes = {};
+    if (bids.length) { const b = await erp.from('batches').select('id, code').in('id', bids); (b.data || []).forEach(function (x) { lotes[x.id] = x.code; }); }
+    jobs.forEach(function (j) { j._evs = evs.filter(function (e) { return e.job_id === j.id; }); j._lote = lotes[j.batch_id] || ''; });
+    return jobs;
+  } catch (e) { return null; }
+};
+
+MAQ_ENVIO.painelHtml = function (jobs) {
+  if (!jobs || !jobs.length) return '';
+  const esc = function (s) { return UI.esc(s == null ? '' : String(s)); };
+  const ordem = { enviado: 0, montando: 0, na_maquina: 1, erro: 3 };
+  const peso = function (j) { return j.status === 'na_maquina' ? (j.cut_status === 'cortando' ? 1 : j.cut_status === 'cortado' ? 4 : 2) : (ordem[j.status] || 0); };
+  jobs = jobs.slice().sort(function (a, b) { return (Number(b.alerts_n) > 0) - (Number(a.alerts_n) > 0) || peso(a) - peso(b); });
+  const nAlertas = jobs.filter(function (j) { return Number(j.alerts_n) > 0 && !j.alerts_seen_at; }).length;
+  const linhas = jobs.map(function (j) {
+    const pct = j.sheets_total ? Math.round(100 * Math.min(1, (j.sheets_cut || 0) / j.sheets_total)) : 0;
+    const barra = j.status === 'na_maquina' && j.cut_status !== 'nao_iniciado'
+      ? '<div style="background:#eee;border-radius:4px;height:6px;width:120px;margin-top:4px"><i style="display:block;height:6px;border-radius:4px;width:' + pct + '%;background:' + (j.cut_status === 'cortado' ? '#2f7d4f' : '#3a6ea5') + '"></i></div>' : '';
+    const alertas = j._evs.filter(function (e) { return e.alerta; });
+    const hist = j._evs.slice(0, 8).map(function (e) {
+      return '<div class="erp-xs" style="' + (e.alerta ? 'color:#a3362e;font-weight:600' : 'color:#7c766c') + '">' + esc(MAQ_ENVIO._dt(e.at)) + ' · ' + esc(MAQ_ENVIO._evNome(e.tipo)) + (e.detalhe ? ' — ' + esc(e.detalhe) : '') + '</div>';
+    }).join('');
+    return '<tr' + (alertas.length && !j.alerts_seen_at ? ' style="background:#fff3f1"' : '') + '>' +
+      '<td><a href="#/planos/' + j.plan_id + '"><b>' + esc(j.folder_name) + '</b></a><div class="erp-xs erp-muted">' + esc(j._lote) + (j.created_by_email ? ' · enviado por ' + esc(j.created_by_email.split('@')[0]) : '') + '</div></td>' +
+      '<td>' + MAQ_ENVIO.selo(j) + barra + '</td>' +
+      '<td class="erp-xs">' + (j.sent_at ? 'enviado ' + esc(MAQ_ENVIO._dt(j.sent_at)) : '') + (j.delivered_at ? '<br>recebido ' + esc(MAQ_ENVIO._dt(j.delivered_at)) : '') + (j.cut_started_at ? '<br>início corte ' + esc(MAQ_ENVIO._dt(j.cut_started_at)) : '') + (j.cut_done_at ? '<br>fim corte ' + esc(MAQ_ENVIO._dt(j.cut_done_at)) : '') + '</td>' +
+      '<td>' + (hist || '<span class="erp-xs erp-muted">—</span>') +
+        (alertas.length && !j.alerts_seen_at ? '<button class="erp-btn-ghost erp-btn-sm" onclick="MAQ_ENVIO.visto(&quot;' + j.id + '&quot;, this)">✓ visto</button>' : '') + '</td>' +
+    '</tr>';
+  }).join('');
+  return '<div class="erp-card" id="maqpainel" style="margin-bottom:16px;' + (nAlertas ? 'border:2px solid #a3362e' : '') + '">' +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b style="font-size:16px">🪚 Planos na máquina</b>' +
+      (nAlertas ? '<span class="erp-pill erp-pill-danger">⚠ ' + nAlertas + ' com alerta</span>' : '') +
+      '<span class="erp-muted erp-xs">a máquina avisa sozinha: chapas cortadas, pasta apagada (ela grava de novo), corte repetido, plano cortado aberto de novo. Cortado 100% vai pra CUTTING\\_cortados.</span></div>' +
+    '<table class="erp-table"><thead><tr><th>Pasta</th><th>Situação</th><th>Quando</th><th>Histórico</th></tr></thead><tbody>' + linhas + '</tbody></table></div>';
+};
+
+MAQ_ENVIO._evNome = function (t) {
+  return ({ recebida: 'chegou na máquina', cortando: 'começou o corte', cortado: 'corte terminado', arquivada: 'pasta arquivada em _cortados',
+    pasta_restaurada: 'PASTA APAGADA — gravada de novo', corte_repetido: 'CHAPA CORTADA DUAS VEZES', reaberto_cortado: 'PLANO JÁ CORTADO ABERTO DE NOVO',
+    cancelado: 'cancelado', erro: 'erro' })[t] || t;
+};
+
+MAQ_ENVIO.visto = async function (jobId, btn) {
+  try { await LOTES.erp().from('machine_jobs').update({ alerts_seen_at: new Date().toISOString() }).eq('id', jobId); } catch (e) { /* ok */ }
+  MAQ_ENVIO._painelSig = ''; MAQ_ENVIO._tickPainel(true);
+};
+
+MAQ_ENVIO._painelSig = '';
+MAQ_ENVIO._tickPainel = async function (forca) {
+  if (location.hash !== '#/planos' || (document.hidden && !forca)) return;
+  const jobs = await MAQ_ENVIO.carregaPainel();
+  const sig = JSON.stringify((jobs || []).map(function (j) { return [j.id, j.status, j.cut_status, j.sheets_cut, j.alerts_n, j.alerts_seen_at, j._evs.length]; }));
+  if (sig === MAQ_ENVIO._painelSig && !forca) return;
+  MAQ_ENVIO._painelSig = sig;
+  const el = document.getElementById('maqpainel');
+  const novo = MAQ_ENVIO.painelHtml(jobs);
+  if (el) { if (novo) el.outerHTML = novo; else el.remove(); }
+  else if (novo && window.APP && APP.render) APP.render();
+};
+setInterval(MAQ_ENVIO._tickPainel, 15000);
+
+(function () {
+  if (typeof LOTES_UI === 'undefined') return;
+  if (LOTES_UI.plansLoad && LOTES_UI.plansList) {
+    const load = LOTES_UI.plansLoad, list = LOTES_UI.plansList;
+    LOTES_UI.plansLoad = async function () {
+      const [d, jobs] = await Promise.all([load.apply(this, arguments), MAQ_ENVIO.carregaPainel()]);
+      d._maqJobs = jobs;
+      return d;
+    };
+    LOTES_UI.plansList = function (params, d) {
+      const html = list.apply(this, arguments);
+      const p = MAQ_ENVIO.painelHtml(d && d._maqJobs);
+      return p ? p + html : html;
+    };
+  }
+  /* não apagar plano que está na máquina (ou já foi cortado por ela) sem saber */
+  if (LOTES_UI.apagarPlano) {
+    const apagar = LOTES_UI.apagarPlano;
+    LOTES_UI.apagarPlano = async function (planId) {
+      try {
+        const { data } = await LOTES.erp().from('machine_jobs').select('folder_name, status, cut_status, sheets_cut, sheets_total').eq('plan_id', planId).in('status', ['enviado', 'na_maquina']).limit(1);
+        const j = data && data[0];
+        if (j) {
+          const onde = j.status === 'enviado' ? 'foi ENVIADO pra máquina (ainda esperando)' : j.cut_status === 'cortado' ? 'JÁ FOI CORTADO na máquina' : j.cut_status === 'cortando' ? 'está SENDO CORTADO (' + (j.sheets_cut || 0) + ' de ' + (j.sheets_total || '?') + ' chapas)' : 'está NA MÁQUINA (pasta ' + j.folder_name + ')';
+          if (prompt('ATENÇÃO: este plano ' + onde + '.\n\nApagar aqui não apaga a pasta da máquina. Pra apagar mesmo assim, digite APAGAR:') !== 'APAGAR') return;
+        }
+      } catch (e) { /* sem a 422 */ }
+      return apagar.apply(this, arguments);
+    };
+  }
+})();
