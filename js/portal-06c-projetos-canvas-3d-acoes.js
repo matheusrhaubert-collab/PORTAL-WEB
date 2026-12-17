@@ -2347,6 +2347,14 @@ function buildProjectWallPaneDom(paneEl, wallIndex, wallWidthMm, ceilingMm, unit
           resizeH.title = I18n.t('project.module_resize_height_title');
           div.appendChild(resizeH);
           attachProjectSlotResizeHandle(resizeH, slot, 'height-top');
+          // suspenso/painel: seta de baixo também (16/12, ver projectSlotTemSetaBaixo)
+          if (projectSlotTemSetaBaixo(slot)) {
+            const resizeHB = document.createElement('div');
+            resizeHB.className = 'po-proj-slot-resize po-proj-slot-resize-bottom';
+            resizeHB.title = I18n.t('project.module_resize_height_title');
+            div.appendChild(resizeHB);
+            attachProjectSlotResizeHandle(resizeHB, slot, 'height-bottom');
+          }
         }
       } else {
         // Parede vizinha (dobrada na visão de canto, ou fantasma na vista de
@@ -2837,6 +2845,17 @@ function projectSlotEhPainel(slot) {
   const m = (slot && slot.module) || {};
   return /pain[eé]|panel/i.test(String(m.family || '')) || /painel|panel/i.test(String(m.name || ''));
 }
+// SUSPENSO TAMBÉM GANHA A SETA DE BAIXO (16/12, Matt, numa Floating Vanity:
+// "ele deve ter seta embaixo também já que é floating, e não pode mexer no
+// lado oposto da seta, arruma isso em tudo que estiver assim"). Todo módulo
+// fora do chão (floating, aéreo, qualquer coisa pendurada) tem a base livre,
+// então ganha a seta de BAIXO igual ao painel: a base anda e o topo fica.
+// Módulo apoiado no chão continua sem ela (tiraria o móvel do piso).
+function projectSlotTemSetaBaixo(slot) {
+  if (!slot) return false;
+  if (projectSlotEhPainel(slot)) return true;
+  return Number(slot.floor_height_mm || 0) > 0.5;
+}
 function refreshProject3DResizeArrows() {
   if (!ViewerProjectEdit || !ViewerProjectEdit.setResizeArrows) return;
   projectCanto45Marcas = null;   // cotas do canto 45° no 3D: só voltam se a seta da porta for desenhada
@@ -2909,7 +2928,7 @@ function refreshProject3DResizeArrows() {
     }
     if (axes.height) {
       spec.push({ axis: 'height-top', dir: { x: 0, y: 1, z: 0 }, position: { x: cx, y: baseY + heightM + PROJECT_ARROW_GAP_M, z: cz } });
-      if (projectSlotEhPainel(slot)) spec.push({ axis: 'height-bottom', dir: { x: 0, y: -1, z: 0 }, position: { x: cx, y: baseY - PROJECT_ARROW_GAP_M, z: cz } });
+      if (projectSlotTemSetaBaixo(slot)) spec.push({ axis: 'height-bottom', dir: { x: 0, y: -1, z: 0 }, position: { x: cx, y: baseY - PROJECT_ARROW_GAP_M, z: cz } });
     }
     if (axes.depth) {
       // Eixo local +Z da ilha (perpendicular ao +X já calculado acima).
@@ -2954,7 +2973,7 @@ function refreshProject3DResizeArrows() {
       dir: { x: 0, y: 1, z: 0 },
       position: worldAt(x0M + widthM / 2, baseY + heightM + PROJECT_ARROW_GAP_M)
     });
-    if (projectSlotEhPainel(slot)) {
+    if (projectSlotTemSetaBaixo(slot)) {
       spec.push({ axis: 'height-bottom', dir: { x: 0, y: -1, z: 0 }, position: worldAt(x0M + widthM / 2, baseY - PROJECT_ARROW_GAP_M) });
     }
   }

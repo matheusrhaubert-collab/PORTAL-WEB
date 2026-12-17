@@ -597,6 +597,29 @@
     ['po-wall-comp', 'po-wall-ang', 'po-wall-esp', 'po-wall-pd'].forEach((id) => {
       m.querySelector('#' + id).addEventListener('change', aplicaCampos);
     });
+    // CAMPO DA PAREDE APLICA AO CLICAR FORA OU DAR ENTER (16/12, Matt:
+    // "quando clico em uma parede não consigo editar o tamanho na direita").
+    // O valor só entra no 'change', que vem quando o campo perde o foco — mas
+    // o pointerdown do desenho chama preventDefault (pra arrastar a planta),
+    // e isso impede o navegador de tirar o foco do campo: o número ficava
+    // digitado e nunca aplicava. E clicando em OUTRA parede, o change vinha
+    // depois da troca de seleção e ia pra parede errada. Agora qualquer
+    // clique na janela fora do campo tira o foco ANTES (fase de captura) — o
+    // change aplica na parede certa — e o Enter confirma na hora.
+    let valorAoFocar = null;
+    m.addEventListener('focusin', (ev) => { if (ev.target && ev.target.tagName === 'INPUT') valorAoFocar = ev.target.value; });
+    m.addEventListener('pointerdown', (ev) => {
+      const a = document.activeElement;
+      if (!a || a.tagName !== 'INPUT' || !m.contains(a) || ev.target === a) return;
+      const mudou = a.value !== valorAoFocar;
+      a.blur();
+      // o navegador pode ou não soltar o change no blur — garante uma vez
+      if (mudou) { valorAoFocar = a.value; a.dispatchEvent(new Event('change', { bubbles: true })); }
+    }, true);
+    ['po-wall-comp', 'po-wall-ang', 'po-wall-esp', 'po-wall-pd', 'po-wall-teto', 'po-wall-rodape'].forEach((id) => {
+      const el = m.querySelector('#' + id);
+      if (el) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const mudou = el.value !== valorAoFocar; el.blur(); if (mudou) { valorAoFocar = el.value; el.dispatchEvent(new Event('change', { bubbles: true })); } } });
+    });
     // 01/11 (Matt: "ele aceita eu digitar 50 na altura mas a parede se
     // mantém alta. quando desço o mouse aí sim"): a ALTURA aplica enquanto
     // digita (comprimento/ângulo não — número pela metade faria a parede

@@ -677,7 +677,8 @@ function attachProjectSlotResizeHandle(handleEl, slot, axis) {
       startY: ev.clientY,
       startXMm: Number(slot.x_mm || 0),
       startWidthMm: Number(slot.width_mm || 0),
-      startHeightMm: Number(slot.height_mm || 0)
+      startHeightMm: Number(slot.height_mm || 0),
+      startFloorMm: Number(slot.floor_height_mm || 0)
     };
     handleEl.classList.add('dragging');
   });
@@ -784,6 +785,11 @@ document.addEventListener('pointermove', (ev) => {
       const rawTopEdge = Number(slot.floor_height_mm || 0) + state.startHeightMm + dyMm;
       const snappedTopEdge = snapProjectEdge(rawTopEdge, false, others);
       updateProjectSlotDimensionAncorada(slot, 'height', snappedTopEdge - Number(slot.floor_height_mm || 0));
+    } else if (state.axis === 'height-bottom' && typeof projectResizeSlotFromBottom === 'function') {
+      // Seta de BAIXO (suspenso/painel, 16/12): a base anda, o topo fica.
+      const dyMm = -(ev.clientY - state.startY) / (projectPxPerMm || 1);
+      const rawBottomEdge = state.startFloorMm + dyMm;
+      projectResizeSlotFromBottom(state, slot, snapProjectEdge(rawBottomEdge, false, others));
     }
   }
 });

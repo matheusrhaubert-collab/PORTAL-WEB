@@ -3652,6 +3652,7 @@ body:has(.po-tb-dd.aberto) .po-proj-canvas-name { visibility: hidden; }
 .po-proj-slot-resize-left { left: 0; }
 .po-proj-slot-resize-right { right: 0; }
 .po-proj-slot-resize-top { left: 0; right: 0; top: 0; height: 7px; cursor: ns-resize; }
+.po-proj-slot-resize-bottom { left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
 .po-proj-slot-resize:hover, .po-proj-slot-resize.dragging { background: rgba(0,0,0,0.16); }
 
 /* ---- Setas visíveis no módulo SELECIONADO (2026-08-06) ----
@@ -3673,6 +3674,7 @@ body:has(.po-tb-dd.aberto) .po-proj-canvas-name { visibility: hidden; }
 @media (pointer: coarse) {
   .po-proj-slot-resize-left, .po-proj-slot-resize-right { width: 18px; }
   .po-proj-slot-resize-top { height: 18px; }
+  .po-proj-slot-resize-bottom { height: 18px; }
 }
 
 /* ---- Janela de propriedades do módulo (segurar o clique) ---- */

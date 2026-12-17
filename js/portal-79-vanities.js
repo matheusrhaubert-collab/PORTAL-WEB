@@ -41,8 +41,28 @@
     return slot;
   };
 
+  // ESTICAR PELA SETA NÃO SEGURA O TOPO (16/12, Matt: "quando eu subo a seta
+  // de cima ele mexe embaixo... não pode mexer no lado oposto da seta"). O
+  // "segura o topo" abaixo é só pra troca de altura pelo painel/medida; numa
+  // seta quem decide o lado que anda é a própria seta (topo: sobe/desce o
+  // topo, base fica; baixo: anda a base, topo fica).
+  let esticandoPelaSeta = 0;
+  const setaAtiva = () => {
+    if (esticandoPelaSeta > 0) return true;
+    try { if (typeof projectResizeDragState !== 'undefined' && projectResizeDragState) return true; } catch (e) { /* ok */ }
+    try { if (typeof projectDrag3DState !== 'undefined' && projectDrag3DState && projectDrag3DState.dragMode === 'resize') return true; } catch (e) { /* ok */ }
+    return false;
+  };
+  if (typeof stretchProjectSlotToCollision === 'function') {
+    const origStretch = stretchProjectSlotToCollision;
+    stretchProjectSlotToCollision = function () {
+      esticandoPelaSeta++;
+      try { return origStretch.apply(this, arguments); } finally { esticandoPelaSeta--; }
+    };
+  }
+
   // Troca de altura do Floating: segura o topo (só se a pessoa não mexeu na
-  // altura do chão ao mesmo tempo).
+  // altura do chão ao mesmo tempo, e não está esticando por uma seta).
   if (typeof recomputeProjectSlotPricing === 'function') {
     const origRec = recomputeProjectSlotPricing;
     recomputeProjectSlotPricing = function (slot) {
@@ -50,7 +70,7 @@
         if (ehFloating(slot)) {
           const h = Number(slot.height_mm) || 0;
           const fh = Number(slot.floor_height_mm) || 0;
-          if (slot._vfH && Math.abs(h - slot._vfH) > 0.5 && Math.abs(fh - slot._vfFh) < 0.5) {
+          if (!setaAtiva() && slot._vfH && Math.abs(h - slot._vfH) > 0.5 && Math.abs(fh - slot._vfFh) < 0.5) {
             slot.floor_height_mm = Math.max(0, fh + slot._vfH - h);
           }
           marca(slot);
