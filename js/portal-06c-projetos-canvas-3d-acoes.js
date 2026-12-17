@@ -3298,6 +3298,27 @@ function projectSlotActionsAnchorWorld(slot) {
   };
 }
 
+// BARRA NUNCA EM CIMA DO MÓVEL (16/12, Matt: "preciso dar 2 cliques no
+// rodapé pra editar"). Móvel de chão: a âncora (18 cm abaixo da base) vira o
+// próprio piso, no meio da profundidade — na tela, a barra caía bem em cima
+// do rodapé e o duplo clique ia pro botão, não pra peça. Agora a barra fica
+// sempre abaixo do ponto mais baixo do móvel NA TELA (os 8 cantos da caixa
+// projetados), com o mesmo afastamento de sempre (translate 24px do CSS).
+function projectSlotScreenBottomY(slot) {
+  let maxY = -Infinity;
+  try {
+    const b = projectSlotWorldBox3D(slot);
+    if (!b) return maxY;
+    const ax = Math.cos(b.angleRad), az = Math.sin(b.angleRad);
+    [-1, 1].forEach((sa) => [-1, 1].forEach((si) => [b.yMin, b.yMax].forEach((y) => {
+      const xMm = b.cx + ax * b.halfAlongMm * sa - az * b.halfIntoMm * si;
+      const zMm = b.cz + az * b.halfAlongMm * sa + ax * b.halfIntoMm * si;
+      const sc = ViewerProjectEdit.worldToClient({ x: xMm / 1000, y: y / 1000, z: zMm / 1000 });
+      if (sc && isFinite(sc.y)) maxY = Math.max(maxY, sc.y);
+    })));
+  } catch (e) { /* sem caixa: fica a âncora */ }
+  return maxY;
+}
 function refreshProjectSlotActions() {
   const el = document.getElementById('po-proj-slot-actions');
   if (!el) return;
@@ -3329,7 +3350,7 @@ function refreshProjectSlotActions() {
     else {
       el.style.display = 'flex';
       el.style.left = Math.round(screen.x) + 'px';
-      el.style.top = Math.round(screen.y) + 'px';
+      el.style.top = Math.round(Math.max(screen.y, projectSlotScreenBottomY(liveSlot))) + 'px';
     }
     projectSlotActionsRafId = requestAnimationFrame(tick);
   };
