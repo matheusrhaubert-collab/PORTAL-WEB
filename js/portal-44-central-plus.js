@@ -1179,6 +1179,15 @@ function cxFolderPackHtml(itens) {
   // "Embalando" — vira "Embalado" e, com a coleta liberada em todos, "Liberado pra coleta".
   const peds = itens.filter((o) => !o._proj && (pcs[o.id] && Number(pcs[o.id].total) > 0));
   const Lx = (k, alt) => { try { if (typeof mpT === 'function') { const v = mpT(k); if (v && v !== 'mp.' + k) return v; } } catch (e) { /* local */ } return alt; };
+  // 17/12 (Matt: "esse já tá coletado, já deu baixa no ERP, mas aqui não atualizou"): pasta com tudo
+  // COLETADO (status delivered) não pode dizer "Pronto pra coleta" — com saldo aberto o pedido fica
+  // em 'ready' (regra de 03/12), mas o selo da pasta tem que mostrar que já saiu da fábrica.
+  if (peds.length && peds.every((o) => o.status === 'delivered')) {
+    const LG = cxLang();
+    const saldo = peds.some((o) => o._s === 'ready');
+    const rot = saldo ? ({ pt: 'Coletado · saldo aberto', es: 'Retirado · saldo pendiente' }[LG] || 'Picked up · balance due') : ({ pt: 'Coletado', es: 'Retirado' }[LG] || 'Picked up');
+    return ' <span class="mp-chip ' + (saldo ? 'pr-ready' : 'pr-done') + ' cx-fpack">' + cEsc(rot) + '</span>';
+  }
   if (peds.length && peds.every((o) => o._s === 'ready' || o._s === 'done')) return ' <span class="mp-chip pr-ready cx-fpack">' + cEsc(Lx('pr_ready', cT('s_ready'))) + '</span>';
   if (n >= 100) return ' <span class="mp-chip pr-packed cx-fpack" title="' + fei + '/' + tot + '">' + cEsc(cxColT('embalado')) + '</span>';
   let rot = 'Packing';
