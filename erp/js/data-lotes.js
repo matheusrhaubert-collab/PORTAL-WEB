@@ -349,6 +349,7 @@ LOTES.flattenBreakdown = function (breakdown, multiplier, out, nomeDoPai, emGave
       // em explodeOrders. tilt_parent_ids: fallback pro pedido antigo.
       tilt_angle_deg: (Number(p.tilt_angle_deg) || 0) || herdado.tilt || 0,
       tilt_parent_ids: herdado.ids,
+      especial_color_id: p.especial_color_id || null, // cor especial da peça (pricing, migration 408)
       // Painel 1 1/2" duplado (migration 385) — vira duplado_role 'final' no lote
       duplado: !!p.duplado
     });
@@ -369,6 +370,24 @@ LOTES.ehGavetaDovetail = function (leaf) {
 
 /* Peças de um conjunto de pedidos, já agrupadas (mesma peça = mesma linha com
    quantidade somada). Devolve o formato de erp.batch_pieces, sem batch_id. */
+/* Cor efetiva de uma peça do pedido (17/12). Devolve no formato de selected_colors
+   ({ role_id, color_id, color_name }) ou o próprio sc0 (cor do papel). */
+LOTES.corDaPecaNoPedido = function (item, leaf, sc0, colorById) {
+  const pco = (item && item.piece_color_overrides) || {};
+  const role = leaf && leaf.color_role_id;
+  if (role) {
+    const ids = [leaf.piece_id].concat((leaf.tilt_parent_ids || []).slice().reverse()).filter(Boolean);
+    for (let i = 0; i < ids.length; i++) {
+      const ov = pco[ids[i]] && pco[ids[i]][role];
+      if (ov && ov.color_id) return { role_id: role, color_id: ov.color_id, color_name: ov.color_name || ((colorById[ov.color_id] || {}).name) || null };
+    }
+  }
+  if (leaf && leaf.especial_color_id && colorById[leaf.especial_color_id]) {
+    return { role_id: role || null, color_id: leaf.especial_color_id, color_name: colorById[leaf.especial_color_id].name };
+  }
+  return sc0;
+};
+
 LOTES.explodeOrders = async function (orderIds) {
   if (!orderIds || !orderIds.length) return [];
   const sb = DATA.sb();
@@ -393,7 +412,7 @@ LOTES.explodeOrders = async function (orderIds) {
 
   const [itemsRes, cutRes] = await Promise.all([
     moduleOrderIds.length
-      ? sb.from('order_items').select('id, order_id, module_name, quantity, selected_colors, breakdown, sort_order').in('order_id', moduleOrderIds).order('sort_order')
+      ? sb.from('order_items').select('id, order_id, module_name, quantity, selected_colors, piece_color_overrides, breakdown, sort_order').in('order_id', moduleOrderIds).order('sort_order')
       : Promise.resolve({ data: [] }),
     cutlistOrderIds.length
       ? sb.from('cutting_list_items').select('*').in('order_id', cutlistOrderIds).order('sort_order')
@@ -582,7 +601,12 @@ LOTES.explodeOrders = async function (orderIds) {
       if (leaf.origin === 'comprado') return; // ferragem não se corta
       /* Cor por papel (migration 035): selected_colors é o jsonb do pedido,
          casado pelo role_id da peça. */
-      const sc = (item.selected_colors || []).find(function (x) { return x.role_id === leaf.color_role_id; });
+      const sc0 = (item.selected_colors || []).find(function (x) { return x.role_id === leaf.color_role_id; });
+      /* COR POR PEÇA (17/12, Matt: "criei um pedido com a cor nova Milkshake e foi produzido em BRANCO"):
+         a cor trocada só em algumas peças (piece_color_overrides, migration 046) nunca chegava no lote —
+         o lote só olhava a cor do papel (selected_colors). Ordem: override da própria peça → do
+         sub-módulo mais próximo acima dela → cor especial gravada na peça pelo preço → cor do papel. */
+      const sc = LOTES.corDaPecaNoPedido(item, leaf, sc0, colorById);
       const color = sc && sc.color_id ? colorById[sc.color_id] : null;
       // comprimento no sentido do VEIO quando o material tem veio (ver
       // LOTES.cutDimsPeloVeio) — antes era sempre o lado longo

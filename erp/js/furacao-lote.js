@@ -204,7 +204,7 @@ FURACAO_LOTE._itensDoPedido = async function (orderId, coresPorId, catAgregados,
        FURACAO_LOTE._catalogoDeAgregados. */
     .select('id, module_id, module_name, quantity, width_mm, height_mm, depth_mm, ' +
             'shelf_quantities, dim_overrides, selected_optional_component_ids, removed_piece_ids, led_configs, piece_adjustments, sort_order, ' +
-            'selected_colors, layout, modules(is_decoration)')
+            'selected_colors, piece_color_overrides, layout, modules(is_decoration)')
     .eq('order_id', orderId)
     .order('sort_order');
   if (error) throw error;
@@ -318,7 +318,23 @@ FURACAO_LOTE._itensDoPedido = async function (orderId, coresPorId, catAgregados,
       { W: item.width_mm, H: item.height_mm, D: item.depth_mm },
       colorsByRole,
       item.shelf_quantities || {},
-      item.dim_overrides || {}
+      item.dim_overrides || {},
+      /* COR POR PEÇA (17/12, pedido 00092 Milkshake): a peça com cor própria tem a espessura dela
+         (ex.: 18) — sem isto a furação resolvia na cor do papel e a medida não casava com o plano
+         (SEM-CODIGO, peça sem furação). */
+      (function () {
+        const out = {};
+        const pco = item.piece_color_overrides || {};
+        Object.keys(pco).forEach(function (pid) {
+          Object.keys(pco[pid] || {}).forEach(function (rid) {
+            const ov = pco[pid][rid]; if (!ov || !ov.color_id) return;
+            let cor = (coresPorId && coresPorId[ov.color_id]) || (ov.color_name ? { name: ov.color_name } : null);
+            if (cor && medidasComoCortadas && cor.thickness_mm != null) cor = Object.assign({}, cor, { thickness_mm: null, _thickness_real_mm: cor.thickness_mm });
+            if (cor) { out[pid] = out[pid] || {}; out[pid][rid] = cor; }
+          });
+        });
+        return out;
+      })()
     );
     if (medidasComoCortadas) {
       // vão de referência dos offsets = corpo (H já sem o pé), igual a
