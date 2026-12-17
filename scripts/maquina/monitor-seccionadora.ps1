@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-02.5 chapa-tira-simplecut'
+$VERSAO = '2026-12-17.1 recebe-pastas'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -395,6 +395,55 @@ function Envia($estado) {
   }
 }
 
+# ---------- ENVIAR PRA MAQUINA (17/12, migration 422) ----------
+# O ERP manda a pasta do plano (XML + etiquetas .emf) pro banco; aqui a cada ~10 s
+# pergunta se tem envio, grava em C:\Users\PT\Desktop\CUTTING\<pasta> e confirma.
+# Grava numa pasta temporaria e so depois renomeia (o PanelSaw nunca ve pasta pela metade).
+$DESTINO_CORTE = 'C:\Users\PT\Desktop\CUTTING'
+$script:proxPasta = Get-Date
+function RecebePastas {
+  if ((Agora) -lt $script:proxPasta) { return }
+  $script:proxPasta = (Agora).AddSeconds(10)
+  $hdr = @{ apikey = $SB_KEY }
+  try {
+    $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY } | ConvertTo-Json -Compress
+    $pend = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_jobs_pending') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 20
+  } catch { return }   # sem rede / sem a 422
+  foreach ($j in @($pend)) {
+    if (-not $j -or -not $j.id) { continue }
+    $ok = $false; $det = ''; $final = ''
+    try {
+      $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id } | ConvertTo-Json -Compress
+      $arqs = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_job_files_get') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 120
+      $arqs = @($arqs)
+      if ($arqs.Count -eq 0) { throw 'envio sem arquivos' }
+      New-Item -ItemType Directory -Force -Path $DESTINO_CORTE | Out-Null
+      $nome = ([string]$j.folder) -replace '[\\/:*?"<>|]', ''
+      if (-not $nome) { $nome = 'Lote_' + $j.id }
+      $final = Join-Path $DESTINO_CORTE $nome
+      $n = 2; while (Test-Path $final) { $final = Join-Path $DESTINO_CORTE ($nome + ' (' + $n + ')'); $n++ }
+      $tmp = Join-Path $DESTINO_CORTE ('.recebendo_' + $j.id)
+      if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+      New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+      foreach ($a in $arqs) {
+        $fn = ([string]$a.name) -replace '[\\/:*?"<>|]', ''
+        [IO.File]::WriteAllBytes((Join-Path $tmp $fn), [Convert]::FromBase64String([string]$a.b64))
+      }
+      if (@(Get-ChildItem $tmp -File).Count -ne $arqs.Count) { throw 'gravou menos arquivos que o enviado' }
+      Rename-Item -Path $tmp -NewName (Split-Path $final -Leaf)
+      $ok = $true; $det = [string]$arqs.Count + ' arquivo(s)'
+      Evento 'pasta' ('recebeu ' + (Split-Path $final -Leaf) + ' (' + $arqs.Count + ' arquivos)')
+    } catch {
+      $det = 'monitor: ' + $_
+      if ($script:erros.Count -lt 20) { [void]$script:erros.Add('pasta: ' + $_) }
+    }
+    try {
+      $corpo = @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id; p_ok = $ok; p_path = $final; p_detail = $det } | ConvertTo-Json -Compress
+      Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/machine_job_done') -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) -TimeoutSec 20 | Out-Null
+    } catch {}
+  }
+}
+
 # ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
 $inicio = Agora
 $proxLento = $inicio
@@ -404,6 +453,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   LeImpressao
   LeContadores
   try { LeMaquina } catch { [void]$script:erros.Add('maquina: ' + $_) }
+  try { RecebePastas } catch { [void]$script:erros.Add('pasta: ' + $_) }
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }

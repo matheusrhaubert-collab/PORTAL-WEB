@@ -1086,6 +1086,7 @@ LOTES_UI.detail = function (params, d) {
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
             '<a class="erp-btn erp-btn-sm" href="#/planos/' + atual.id + '">Abrir plano</a>' +
+            (typeof MAQ_ENVIO !== 'undefined' ? MAQ_ENVIO.botao(atual.id, true) : '') +
             '<a class="erp-btn erp-btn-secondary erp-btn-sm" href="#/planos/' + atual.id + '/etiquetas">Etiquetas</a>' +
             /* ETIQUETAS GRANDES (08/12, Matt: "pode colocar a impressão das
                etiquetas grandes aqui com botão"): ½ Letter de módulo com a
@@ -2098,7 +2099,9 @@ LOTES_UI.planBody = function (d) {
         'gera uma pasta com o XML de corte (um por material) e as etiquetas de peça e retalho em .emf, do jeito que a máquina espera — ' +
         'sem precisar zipar. Os três CSV continuam aqui como alternativa manual.</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-        '<button class="erp-btn" onclick="MAQUINA_EXPORT.gerar(&quot;' + plan.id + '&quot;, this)">Gerar pasta pra máquina (Samach)</button>' +
+        // 17/12 (Matt: "botão enviar pra máquina e enviado"): manda direto pro PC da seccionadora (migration 422)
+        (typeof MAQ_ENVIO !== 'undefined' ? MAQ_ENVIO.botao(plan.id, false) : '') +
+        '<button class="erp-btn-secondary" onclick="MAQUINA_EXPORT.gerar(&quot;' + plan.id + '&quot;, this)" title="Grava a pasta num pendrive/pasta escolhida (jeito antigo)">Gerar pasta (pendrive)</button>' +
       '</div>' +
       /* PDFs de retalho (pedido do Matt, 22/09-15): o que pegar no estoque
          antes de cortar (ordem da máquina) e o que conferir/guardar depois. */
@@ -2424,6 +2427,7 @@ LOTES_UI.plCarregar = async function (id) {
           '" · versão imutável (gerar de novo cria a v' + (plan.version + 1) + ')</span>' +
         '<span class="sp"></span>' +
         '<a class="erp-btn erp-btn-sm" href="#/planos/' + plan.id + '/etiquetas">Etiquetas</a>' +
+        (typeof MAQ_ENVIO !== 'undefined' ? MAQ_ENVIO.botao(plan.id, true) : '') +
         (plan.status === 'salvo'
           ? '<button class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.marcarCortado(\'' + plan.id + '\')">Marcar como cortado</button>' : '') +
         '<a class="erp-btn-secondary erp-btn erp-btn-sm" href="#/planos/' + plan.id + '" title="Abre este plano numa página só dele">Abrir sozinho ↗</a>' +
