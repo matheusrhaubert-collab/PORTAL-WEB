@@ -49,6 +49,8 @@ function createViewerComposition3D() {
   // Dados de cada parede do último renderFreeformWalls — ver
   // buildProjectDimensionLines/refreshDimensionLines.
   let lastDimWalls = [];
+  // Ilhas do último render — entram como vizinhos nas Cotas das paredes (16/12).
+  let lastDimFloor = [];
   // Refaz SÓ as linhas de Cotas (seleção mudou) — tira as antigas da cena e
   // desenha de novo com os mesmos assemblies já posicionados.
   function refreshDimensionLines(enabled, selIds) {
@@ -1372,10 +1374,42 @@ function createViewerComposition3D() {
       yBottom: a.group.position.y,
       yTop: a.group.position.y + a.height_m
     }));
+    // VIZINHO DE OUTRA PAREDE / ILHA (16/12, Matt, gaveteiro na parede do fundo
+    // com o canto da parede lateral do lado: "a medida é da parede e não do
+    // módulo do lado"). Só entravam os módulos DESTA parede; o canto que mora
+    // na parede vizinha (ou uma ilha) não existia pra cota, que passava por
+    // ele até o fim da parede. Agora todo módulo de fora que ocupa a faixa de
+    // profundidade deste (da parede até a frente dele) entra como vizinho —
+    // pegada real (4 cantos girados) projetada no eixo desta parede.
+    if (into && (Math.abs(into.x) + Math.abs(into.z)) > 0) {
+      const meus = new Set(list.map((a) => a && a.id));
+      const prof = list.reduce((m, a) => Math.max(m, Number(a && a.depth_m) || 0), 0);
+      const outros = [];
+      lastDimWalls.forEach((w) => { if (w.list !== list) (w.list || []).forEach((a) => outros.push(a)); });
+      (lastDimFloor || []).forEach((a) => outros.push(a));
+      outros.forEach((a) => {
+        if (!a || !a.group || meus.has(a.id) || a.isDecoration) return;
+        const g = a.group, cR = Math.cos(g.rotation.y), sR = Math.sin(g.rotation.y);
+        const hw = (Number(a.width_m) || 0) / 2, hd = (Number(a.depth_m) || 0) / 2;
+        let a0 = Infinity, a1 = -Infinity, i0 = Infinity, i1 = -Infinity;
+        [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]].forEach(([lx, lz]) => {
+          const wx = g.position.x + lx * cR + lz * sR, wz = g.position.z - lx * sR + lz * cR;
+          const al = wx * ax + wz * az, it = (wx - ox) * into.x + (wz - oz) * into.z;
+          a0 = Math.min(a0, al); a1 = Math.max(a1, al); i0 = Math.min(i0, it); i1 = Math.max(i1, it);
+        });
+        if (!(Math.min(i1, prof) - Math.max(i0, 0) > 0.005)) return;   // fora da faixa de profundidade
+        const mid = (a0 + a1) / 2;
+        list.__estrangeiros = list.__estrangeiros || [];
+        list.__estrangeiros.push({ id: a.id, sel: false, estrangeiro: true, i0, i1,
+          center: new THREE.Vector3(ax * mid, 0, az * mid), halfW: (a1 - a0) / 2,
+          yBottom: g.position.y, yTop: g.position.y + (Number(a.height_m) || 0) });
+      });
+    }
     const DIM_MIN_GAP_M = 0.003; // encostado (ou sobreposto) não desenha nada
     const DIM_MAX_GAP_M = 3; // sanity: não "enxerga" vizinho do outro lado de um vão vazio enorme
     const DIM_TICK_M = 0.04;
 
+    if (list.__estrangeiros) { list.__estrangeiros.forEach((x) => entries.push(x)); delete list.__estrangeiros; }
     if (!entries.some((e) => e.sel)) return;
     const dimGroup = new THREE.Group();
     dimGroup.userData.legnoLayer = 'cotas';
@@ -3046,7 +3080,8 @@ function createViewerComposition3D() {
       lastDimWalls.push({ list, ax, az, ox, oz, wallW: wallWidthMForDims, room, into: intoDim, wallIndex: wall.wallIndex, thick: (Number(wall.thicknessMm) || 150) / 1000,
         ceil: Number(wall.ceilingMm) > 0 ? Number(wall.ceilingMm) / 1000 : ((room && Number(room.ceiling_m) > 0) ? Number(room.ceiling_m) : 0),
         ceilFim: Number(wall.ceilingFimMm) > 0 ? Number(wall.ceilingFimMm) / 1000 : null });
-      if (options && options.dimensionsEnabled) buildProjectDimensionLines(list, ax, az, ox, oz, wallWidthMForDims, room, options.dimensionSlotIds || null, intoDim);
+      // (16/12) as linhas saem DEPOIS de todas as paredes e ilhas estarem no
+      // lugar — a cota precisa enxergar o módulo de OUTRA parede (canto).
 
       // Inclui a PAREDE em si (não só os módulos) na caixa delimitadora —
       // pedido do usuário (2026-07-26, Vista de Canto 3D): "a cena esta
@@ -3116,6 +3151,10 @@ function createViewerComposition3D() {
     // coordenada de MUNDO (posição/giro de cada peça), então serve igual
     // pra módulo solto no chão — só nunca era chamada pra eles.
     applyBaseboardJoins(floorList);
+    lastDimFloor = floorList;
+    if (options && options.dimensionsEnabled) {
+      lastDimWalls.forEach((w) => buildProjectDimensionLines(w.list, w.ax, w.az, w.ox, w.oz, w.wallW, w.room, options.dimensionSlotIds || null, w.into));
+    }
 
     if (!isFinite(minX)) { minX = -0.15; maxX = 0.15; minZ = 0; maxZ = 0.3; }
 
