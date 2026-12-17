@@ -731,7 +731,11 @@ const PROJECT_SNAP_3D_MM = 30;
 // chao o movel"). 250mm é maior que qualquer rodapé e menor que qualquer
 // módulo aéreo de verdade — na altura em que se arrasta um móvel de chão, ele
 // desce; um armário suspenso a 1,4m não sente nada.
-const PROJECT_FLOOR_SNAP_MM = 250;
+// 16/12 (Matt: "o ímã que puxa o móvel pro chão é muito grande — quero
+// deixar a 5 polegadas do chão na mão e é impossível. Deixa normal como os
+// outros ímãs"): 250 → 30 mm, o MESMO raio do ímã entre módulos
+// (PROJECT_SNAP_3D_MM). Continua grudando quando chega perto do piso.
+const PROJECT_FLOOR_SNAP_MM = 30;
 function snapProjectSlotToFloor(yMm) {
   return (yMm > 0 && yMm <= PROJECT_FLOOR_SNAP_MM) ? 0 : yMm;
 }

@@ -107,7 +107,7 @@
     'wall_editor.turn': 'Giro',
     'wall_editor.angle': 'Ângulo',
     'wall_editor.gap_open': 'Fecha com {{d}} {{u}} de diferença',
-    'wall_editor.gap_closed': 'Ambiente fechado — a parede {{n}} é a de fechamento',
+    'wall_editor.gap_closed': 'Ambiente fechado — mudar uma medida mantém os ângulos (a parede oposta acompanha)',
     'wall_editor.gap_far': 'Contorno aberto ({{n}} paredes)',
     'wall_editor.summary': '{{n}} parede(s) · perímetro {{m}} {{u}}',
     'wall_editor.chains': '{{c}} contorno(s)',
@@ -296,7 +296,59 @@
     for (let k = i + 1; k < c.v.length; k++) out.push(k); // fechado: v[0] fica de fora sozinho
     return out;
   }
+  // AMBIENTE FECHADO: MEDIDA NOVA NÃO MEXE EM ÂNGULO (16/12, Matt: "deixo no
+  // esquadro e muda o tamanho da parede, aí alinho o tamanho e sai do
+  // esquadro — as paredes mexem fora do controle"). Antes a parede de
+  // fechamento absorvia a diferença GIRANDO (o 90° virava 90.57°). Agora toda
+  // parede mantém a direção que tem; quem acompanha a medida nova é a parede
+  // PARALELA/oposta (no retângulo: mudou a direita, a esquerda vai junto; o
+  // fundo e a frente ficam). Matemática: menor mudança de comprimento nas
+  // outras paredes (mínimos quadrados, a de fechamento é a mais "barata")
+  // que mantém o contorno fechado com as mesmas direções. Se não tiver
+  // solução boa (parede ficaria curta demais/negativa), cai na regra antiga.
+  function setCompMantendoAngulos(c, i, comp) {
+    const n = nParedes(c);
+    if (!c.fechada || n < 3) return false;
+    const d = [], l = [];
+    for (let j = 0; j < n; j++) {
+      const a = vIni(c, j), b = vFim(c, j);
+      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      if (L < 1) return false;
+      d.push({ x: (b.x - a.x) / L, z: (b.z - a.z) / L }); l.push(L);
+    }
+    const delta = comp - l[i];
+    if (Math.abs(delta) < 1e-6) return true;
+    // A·Δ = b, com A = direções das outras paredes; peso menor = absorve mais
+    const peso = (j) => (j === n - 1 && i !== n - 1) ? 1 : 6;
+    let m00 = 0, m01 = 0, m11 = 0;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const w = 1 / peso(j);
+      m00 += w * d[j].x * d[j].x; m01 += w * d[j].x * d[j].z; m11 += w * d[j].z * d[j].z;
+    }
+    const det = m00 * m11 - m01 * m01;
+    if (Math.abs(det) < 1e-9) return false;
+    const bx = -delta * d[i].x, bz = -delta * d[i].z;
+    const yx = (m11 * bx - m01 * bz) / det, yz = (-m01 * bx + m00 * bz) / det;
+    const novo = l.slice();
+    novo[i] = comp;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      novo[j] = l[j] + (1 / peso(j)) * (d[j].x * yx + d[j].z * yz);
+      if (!(novo[j] >= MIN_COMPRIMENTO)) return false;
+    }
+    // remonta a partir do canto de partida da parede editada (ele não anda)
+    const v0 = { x: c.v[i].x, z: c.v[i].z };
+    let cur = v0;
+    for (let s2 = 0; s2 < n; s2++) {
+      const j = (i + s2) % n;
+      c.v[j] = { x: cur.x, z: cur.z };
+      cur = { x: cur.x + d[j].x * novo[j], z: cur.z + d[j].z * novo[j] };
+    }
+    return true;
+  }
   function setComp(c, i, comp) {
+    if (setCompMantendoAngulos(c, i, comp)) return;
     const a = vIni(c, i), b = vFim(c, i);
     const atual = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     const dx = (b.x - a.x) / atual, dz = (b.z - a.z) / atual;
