@@ -1915,7 +1915,7 @@ function cxCartaoEtapas(o) {
     const pi = cxProdInfo(o);
     const selo = o._s === 'done' ? cEsc(lcT('entregue')) : o._s === 'ready' ? cEsc(lcT('pronto')) : cEsc(lcT('em_prod'));
     const bar = pi.pct != null ? '<div class="lc-bar"><i style="width:' + Math.round(pi.pct * 100) + '%"></i></div>' : '';
-    const libera = !cxAdmin() ? '' : o._s === 'prod' ? cx('relpick', cT('rel_pick'), pi.embalado ? 'go' : '') : o._s === 'ready' ? cx('reldone', cT('rel_done'), 'go') : '';
+    const libera = !cxAdmin() ? '' : o._s === 'prod' ? cx('relpick', cT('rel_pick'), pi.embalado ? 'go' : '') : o._s === 'ready' && o.status !== 'delivered' ? cx('reldone', cT('rel_done'), 'go') : '';
     sec3 = '<div class="lc-sec">' + hd(3, lcT('ent'), o._s === 'done' ? 'ok' : 'on', selo, o._s === 'done' ? 'green' : 'amber')
       + '<div class="lc-kv">' + kv(lcT('embalagem'), pi.pct != null ? Math.round(pi.pct * 100) + '%' + (pi.tip ? ' · ' + cEsc(pi.tip) : '') : '—')
       + (cxAdmin() && cxLoteDe(o) ? kv(lcT('lote'), cEsc(cxLoteDe(o))) : '')
@@ -2576,7 +2576,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
   const id = cEsc(o.id);
   const mini = (cx, rot, extra, tip) => '<button type="button" class="cx-mini' + (extra || '') + '" data-cx="' + cx + '" data-id="' + id + '"' + (tip ? ' title="' + cEsc(tip) + '"' : '') + '>' + cEsc(rot) + '</button>';
   const temInv = s.invOk && !o._proj && o.status !== 'submitted' && !cxSeller();   // invoice = valores de fábrica: vendedor não abre
-  const libera = !cxAdmin() ? '' : (o._s === 'pay' ? ' ' + mini('relprod', cT('rel_prod'), ' cx-mini-go') : o._s === 'prod' ? ' ' + mini('relpick', cT('rel_pick'), cxProdInfo(o).embalado ? ' cx-mini-go' : '') : o._s === 'ready' ? ' ' + mini('reldone', cT('rel_done'), ' cx-mini-go') : '');   // 21/11: marrom só quando já está tudo embalado; antes disso fica discreto
+  const libera = !cxAdmin() ? '' : (o._s === 'pay' ? ' ' + mini('relprod', cT('rel_prod'), ' cx-mini-go') : o._s === 'prod' ? ' ' + mini('relpick', cT('rel_pick'), cxProdInfo(o).embalado ? ' cx-mini-go' : '') : o._s === 'ready' && o.status !== 'delivered' ? ' ' + mini('reldone', cT('rel_done'), ' cx-mini-go') : '');   // 21/11: marrom só quando já está tudo embalado; antes disso fica discreto
   const inv = !temInv ? '—' : (o.invoice_number ? '<span class="cx-invtx">' + cEsc(o.invoice_number) + '</span>' : '<span class="cx-invtx cx-invtx0">—</span>') + (o.qbo_invoice_id ? '<small class="cx-est" title="QuickBooks">QB</small>' : '');
   const pago = !!(o.paid_at || o.qbo_paid_at);
   const parcial = !pago && cxQbFalta(o) != null;
@@ -2591,7 +2591,8 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
         + (o.receipt_path ? mini('rcptview', ivT('rcpt_ok'), ' cx-mini-ok', odT('rcpt_sent')) : (!cxAdmin() && !cxSeller() ? mini('rcpt', ivT('rcpt')) : ''))
         + (!o.payment_link && !o.receipt_path && cxAdmin() && !cxPodePagar(o) ? '<small class="cx-est">' + cEsc(odT('no_link')) + '</small>' : '');
   const linha = '<tr class="' + (dentro ? 'cx-in' + (lin.ultimo ? ' cx-in-last' : '') : '') + (aberto ? ' cx-ord-on' : '') + '" data-cx="openorder" data-id="' + id + '">'
-    + '<td class="cx-num' + (o._proj ? ' cx-num-p' : '') + '"><span class="cx-nwrap">' + icoN + '<span>' + num + '</span></span></td>'
+    // 17/12 (Matt: "coloca o botãozinho de descer na esquerda também... mas deixa o da direita lá"): ▾ dos dois lados
+    + '<td class="cx-num' + (o._proj ? ' cx-num-p' : '') + '"><span class="cx-nwrap"><button type="button" class="cx-more cx-more-l' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button>' + icoN + '<span>' + num + '</span></span></td>'
     + '<td class="cx-store' + (cxAdmin() ? ' cx-storecell" data-cx="pickstore" data-id="' + id : '') + '" title="' + cEsc(cxStoreName(o) + (cxAdmin() ? ' — ' + cT('mv_change') : '')) + '"><b>' + cEsc(cxStoreName(o)) + '</b>' + (cxAdmin() ? ' <span class="cx-swap">⇄</span>' : '') + '</td>'
     + '<td class="cx-quem" title="' + cEsc(quemLMail || '') + '">' + cEsc(String(quemL || '—').split('@')[0]) + '</td>'
     + '<td class="cx-item" title="' + cEsc([o.po_name, o.client_name, o.room_name, o.delivery_address].filter(Boolean).join(' · ')) + '">' + (o._folder && !dentro ? '<span class="cx-fold" data-cx="folderq" data-v="' + cEsc(o._folder) + '">📁 ' + cEsc(o._folder) + '</span> ' : '') + cEsc(o.po_name || '—') + (o._proj ? ' <span class="cx-tagp">' + cEsc(cT('tag_proj')) + '</span>' : '') + (o.client_name && o.client_name !== o._folder ? ' <span class="hint">· ' + cEsc(o.client_name) + '</span>' : '') + '</td>'
@@ -2674,14 +2675,17 @@ function cxFlatTable(rows, principal) {
         ? ' <button type="button" class="cx-sendfab" data-cx="sendfab" data-id="' + cEsc(o.id) + '">' + cEsc(sfT('btn')) + '</button>' : '';
       const acao = (!soProj && !o._proj ? cxInvBtns(o) : '') + (!cxAdmin() ? '' : (o._s === 'pay' ? '<button type="button" class="secondary" data-cx="relprod" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_prod')) + '</button>'
         : o._s === 'prod' ? '<button type="button" class="secondary" data-cx="relpick" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_pick')) + '</button>'
-          : o._s === 'ready' ? '<button type="button" class="secondary" data-cx="reldone" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_done')) + '</button>' : ''));
+          : o._s === 'ready' && o.status !== 'delivered' ? '<button type="button" class="secondary" data-cx="reldone" data-id="' + cEsc(o.id) + '">' + cEsc(cT('rel_done')) + '</button>' : ''));
       const num = o._proj ? (cxPnum(o.project_number) || '—')
         : ((Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : '—') + (o.project_number ? ' <span class="cx-pref">' + cxPnum(o.project_number) + '</span>' : ''));
       const ehFab = !o._proj && Number(o.factory_number) > 0;
       const icoN = (typeof MP_ICO !== 'undefined') ? '<span class="cx-nico' + (ehFab ? ' cx-nico-f' : '') + '" title="' + (ehFab ? 'Factory order' : 'Project') + '">' + (ehFab ? MP_ICO.factory : MP_ICO.layers) + '</span>' : '';
       const ck = ''; // 21/11: sem caixinha de seleção — invoice de vários = botão na linha da PASTA
       if (enx) return cxOrdRowHtml(o, lin, num, icoN, preco, envia);
-      return '<tr' + (dentro ? ' class="cx-in' + (lin.ultimo ? ' cx-in-last' : '') + '"' : '') + ' data-cx="openorder" data-id="' + cEsc(o.id) + '">' + ck + '<td class="cx-num' + (o._proj ? ' cx-num-p' : '') + '"><span class="cx-nwrap">' + icoN + '<span>' + num + '</span></span></td>'
+      return '<tr' + (dentro ? ' class="cx-in' + (lin.ultimo ? ' cx-in-last' : '') + '"' : '') + ' data-cx="openorder" data-id="' + cEsc(o.id) + '">' + ck + '<td class="cx-num' + (o._proj ? ' cx-num-p' : '') + '"><span class="cx-nwrap">'
+        // 17/12: ▾ também na esquerda (sem data-cx: o clique sobe pra linha, que abre/fecha)
+        + (o._proj ? '<button type="button" class="cx-more cx-more-l' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : '')
+        + icoN + '<span>' + num + '</span></span></td>'
         + '<td class="cx-store' + (cxAdmin() ? ' cx-storecell" data-cx="pickstore" data-id="' + cEsc(o.id) : '') + '" title="' + cEsc(cxStoreName(o) + (cxAdmin() ? ' — ' + cT('mv_change') : '')) + '"><b>' + cEsc(cxStoreName(o)) + '</b>' + (cxAdmin() ? ' <span class="cx-swap">⇄</span>' : '') + '</td>'
         + '<td class="cx-quem" title="' + cEsc(quemMail || '') + '">' + cEsc(String(quem || '—').split('@')[0]) + '</td>'
         + '<td class="cx-item" title="' + cEsc([o.po_name, o.client_name, o.room_name, o.delivery_address].filter(Boolean).join(' · ')) + '">' + (o._folder && !dentro ? '<span class="cx-fold" data-cx="folderq" data-v="' + cEsc(o._folder) + '" title="' + cEsc(ivT('folder_tip')) + '">📁 ' + cEsc(o._folder) + '</span> ' : '') + cEsc(o.po_name || '—') + (o._proj ? ' <span class="cx-tagp">' + cEsc(cT('tag_proj')) + '</span>' : '') + (o.client_name && o.client_name !== o._folder ? ' <span class="hint">· ' + cEsc(o.client_name) + '</span>' : '') + '</td>'
@@ -3091,6 +3095,9 @@ async function cxAdminRelease(id, qual) {
     if (!confirm(pyT('pick_lock', { f: falta }))) return;
   }
   if (perdeCedo && !confirm(pyT('rel_warn', { p: cxPayTerms().e }))) return;
+  // 17/12 (Matt: "coloco marcar entregue e não atualiza"): já coletado com saldo aberto — entregue ele já está;
+  // só sai de Factory Orders quando a invoice for paga.
+  if (qual === 'done' && o.status === 'delivered') { alert({ pt: 'Este pedido já está ENTREGUE (coletado). Ele continua em Factory Orders só porque a invoice ainda tem saldo — sai sozinho quando for paga.', es: 'Este pedido ya está ENTREGADO (retirado). Sigue en Factory Orders solo porque la factura aún tiene saldo; sale solo cuando se pague.' }[cxLang()] || 'This order is already DELIVERED (picked up). It stays in Factory Orders only because the invoice still has a balance; it moves once paid.'); return; }
   if (!confirm(cT(qual === 'prod' ? 'rel_prod_q' : qual === 'done' ? 'rel_done_q' : 'rel_pick_q', { n }))) return;
   const agora = new Date().toISOString();
   // 'done' (22/11, Matt: "como faço pra mudar status do pedido de pronto pra coleta para entregue"):
@@ -4580,7 +4587,7 @@ function cxCss() {
     + '.cx-table .mp-chip{font-size:11.5px;padding:2px 9px}.cx-table .mp-chip.cx-ch-pay{background:#ece8fb;color:#5546b8}.cx-table td.cx-stcell .cx-mini{margin-left:6px}.cx-table td.cx-stcell>.mp-chip:first-child{display:inline-block;min-width:172px;box-sizing:border-box;text-align:center}.cx-table td.cx-next{white-space:nowrap}.cx-table td.cx-next .cx-mini,.cx-table td.cx-next .cx-sendfab{margin:0}'
     + '.cx-table td.cx-facts{text-align:right;white-space:nowrap}.cx-table td.cx-facts.cx-facts-l{text-align:left}'
     + '.cx-plost{padding:6px 2px 2px;white-space:normal}.cx-table .cx-mini.cx-mini-lost{border-color:#d9b3ad;color:#9a2b1e}.cx-table .cx-mini.cx-mini-lost:hover{background:#fbeeec}.cx-link.cx-link-del{color:#9a2b1e}.cx-oproj{padding:8px 4px 2px;white-space:normal}.cx-lote{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:5px;background:#2b2621;color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.02em;vertical-align:middle}'
-    + '.cx-table .cx-more{border:1px solid #cfc7ba;background:#fff;color:#3a332a;border-radius:6px;width:26px;height:24px;font-size:12px;line-height:1;cursor:pointer;padding:0}.cx-table .cx-more:hover,.cx-table .cx-more.is-on{background:#3a332a;color:#fff;border-color:#3a332a}'
+    + '.cx-table .cx-more{border:1px solid #cfc7ba;background:#fff;color:#3a332a;border-radius:6px;width:26px;height:24px;font-size:12px;line-height:1;cursor:pointer;padding:0}.cx-table .cx-more:hover,.cx-table .cx-more.is-on{background:#3a332a;color:#fff;border-color:#3a332a}.cx-table .cx-more.cx-more-l{width:20px;height:20px;font-size:10px;margin-right:6px;flex:0 0 auto;vertical-align:middle}'
     + '.cx-lmot{display:inline-block;padding:2px 9px;border-radius:999px;background:#f6e3df;color:#8a2f22;font-size:11.5px;font-weight:600}.cx-losttab .cx-lrow{cursor:pointer}.cx-more-lost{border:1px solid #cfc7ba;background:#fff;color:#3a332a;border-radius:6px;width:26px;height:24px;font-size:12px;line-height:1;cursor:pointer;padding:0;margin-left:6px;vertical-align:middle}.cx-more-lost:hover,.cx-more-lost.is-on{background:#3a332a;color:#fff;border-color:#3a332a}'
     + '.cx-table .cx-mini.cx-mini-go{background:#7a4a1e;border-color:#7a4a1e;color:#fff}.cx-table .cx-mini.cx-mini-go:hover{background:#5f3915}'
     + '.cx-table tr.cx-ord-on td{background:#faf6ee;border-bottom-color:transparent}'
