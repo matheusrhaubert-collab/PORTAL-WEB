@@ -1052,7 +1052,7 @@ function cxAjustaValores(o) {
 function cxCalcTax(o, s) {
   const net = o._n != null ? Number(o._n) : (Number(o._l) || 0);
   o._ex = false;
-  if (o.tax_amount != null) { o._tx = Number(o.tax_amount); o._it = o.invoice_total != null ? Number(o.invoice_total) : net + o._tx; o._ex = Number(o.tax_pct) === 0; return; }
+  if (o.tax_amount != null) { o._tx = Number(o.tax_amount); o._it = o.invoice_total != null ? Number(o.invoice_total) : net + o._tx; o._ex = cxIsento(o, s); return; } // 18/12: 'isento' só com tax exemption válido (tax 0 por outro motivo mostra $0.00)
   if (cxIsento(o, s)) { o._ex = true; o._tx = 0; o._it = net; return; }
   if (s.taxPct == null) { o._tx = null; o._it = net; return; }
   o._tx = Math.round(net * s.taxPct) / 100; o._it = Math.round((net + o._tx) * 100) / 100;
@@ -1117,7 +1117,7 @@ function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es:
 function cxTaxCell(o) {
   if (!o || o._proj) return '—';
   const v = o._tx;
-  if ((o.qbo_invoice_id || o.invoice_path) && o.tax_amount != null) return Number(o.tax_amount) > 0 ? cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
+  if ((o.qbo_invoice_id || o.invoice_path) && o.tax_amount != null) return Number(o.tax_amount) > 0 || !o._ex ? cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
   if (o._ex) return '<small class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(ivT('exempt')) + ' · est.</small>';
   return v != null ? '<span class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(cMoney(v)) + '</span>' : '—'; // 03/12: sem o "est." escrito (desalinhava a coluna); estimativa = cinza + dica
 }
@@ -3582,7 +3582,7 @@ async function cxInvoice(ids) {
       + '<tr><td>' + E(ivT('net')) + '</td><td class="r">' + E(cMoney(net)) + '</td></tr>'
       // desconto de pagamento (Zelle / antecipado — migration 330): linha própria, antes do tax
       + (sum('pay_discount_amount') > 0 ? '<tr><td>' + E(pyT('inv_line', { p: ped.every((o) => Number(o.pay_discount_pct) === Number(ped[0].pay_discount_pct)) ? Number(ped[0].pay_discount_pct) : '…' })) + '</td><td class="r">−' + E(cMoney(sum('pay_discount_amount'))) + '</td></tr>' : '')
-      + '<tr><td>' + E(ivT('taxl')) + (ped.every((o) => Number(o.tax_pct) === 0) ? ' (' + E(ivT('exempt')) + ')' : ped[0].tax_pct != null ? ' (' + ped[0].tax_pct + '%)' : '') + '</td><td class="r">' + E(cMoney(sum('tax_amount'))) + '</td></tr>'
+      + '<tr><td>' + E(ivT('taxl')) + (ped.every((o) => cxState.scope && cxIsento(o, cxState.scope)) ? ' (' + E(ivT('exempt')) + ')' : ped[0].tax_pct != null ? ' (' + ped[0].tax_pct + '%)' : '') + '</td><td class="r">' + E(cMoney(sum('tax_amount'))) + '</td></tr>'
       + '<tr class="g"><td>' + E(ivT('total')) + '</td><td class="r">' + E(cMoney(sum('invoice_total'))) + '</td></tr></table>'
       + (ped.some((o) => o.pay_plan === 'split') ? '<p style="margin-top:14px"><b>' + E(pyT('inv_split', { a: cMoney(Math.round(sum('invoice_total') * 50) / 100), b: cMoney(Math.round((sum('invoice_total') - Math.round(sum('invoice_total') * 50) / 100) * 100) / 100) })) + '</b></p>' : '')
       + (ped.some((o) => o.pay_method === 'wire') && (cxState.scope.payTerms || {}).wire_info ? '<p style="margin-top:16px;white-space:pre-wrap"><b>Wire:</b>\n' + E(cxState.scope.payTerms.wire_info) + '\nmemo <b>' + E(data.invoice_number) + '</b></p>' : '')
@@ -3750,7 +3750,7 @@ function cxPayPrevia(grupo, metodo, plano) {
     const bd = o.order_type === 'promob' && Number(o._l) > 0 ? Number(o._l) : n;
     const desc = Math.round(bd * (pz + pe)) / 100;
     const taxPct = o.tax_pct != null ? Number(o.tax_pct) : (cxIsento(o, s) ? 0 : Number(s.taxPct) || 0);
-    if (taxPct > 0) todosIsentos = false;
+    if (!cxIsento(o, s)) todosIsentos = false; // 18/12: 'isento' só com tax exemption válido
     lista += Number(o._l) || 0; net += n; dz += Math.round(bd * pz) / 100; de += Math.round(bd * pe) / 100; if (cedo) algumCedo = true;
     tax += Math.round((n - desc) * taxPct) / 100;
   });
