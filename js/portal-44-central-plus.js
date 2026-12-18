@@ -475,9 +475,40 @@ function cxAddCols(box, folders) {
 }
 
 // ---------- REDE / MAPA: todos os pedidos que eu enxergo ----------
+// CORRIDA COM A ATUALIZAÇÃO AUTOMÁTICA (18/12, Matt: "liberei rapidinho um atrás do outro e às vezes ele
+// volta como se não tivesse liberado"). A leitura da Central leva alguns segundos; se ela começou ANTES de
+// uma gravação (liberar, pagar, pasta…) e termina DEPOIS, trazia os dados velhos e desenhava por cima.
+// Toda gravação no banco por esta página soma cxGravSeq; leitura que viu o número mudar é descartada e refeita.
+let cxGravSeq = 0;
+function cxVigiaGravacoes() {
+  const sb = typeof supabaseClient !== 'undefined' ? supabaseClient : null;
+  if (!sb || sb.__cxVigia) return;
+  sb.__cxVigia = true;
+  const bump = () => { cxGravSeq += 1; };
+  const from0 = sb.from.bind(sb);
+  sb.from = function () {
+    const q = from0.apply(null, arguments);
+    ['update', 'insert', 'upsert', 'delete'].forEach((m) => {
+      if (typeof q[m] !== 'function') return;
+      const f = q[m].bind(q);
+      q[m] = function () { bump(); const r = f.apply(null, arguments); return r; };
+    });
+    return q;
+  };
+  // RPC que grava (as de leitura que a própria Central usa não entram, senão a leitura se descartaria sozinha)
+  const rpc0 = sb.rpc.bind(sb);
+  const LEITURA = /^(account_tree|account_team|my_account_card|my_people|admin_people|factory_|portal_order_|qbo_status|order_factory_net|account_tax_exempt_ok|can_|get_|my_promob|order_terms_parties|client_proposal_public|is_admin|eh_equipe|visible_user_ids)/;
+  sb.rpc = function (nome) { if (!LEITURA.test(String(nome || ''))) bump(); return rpc0.apply(null, arguments); };
+  if (sb.functions && typeof sb.functions.invoke === 'function') {
+    const inv0 = sb.functions.invoke.bind(sb.functions);
+    sb.functions.invoke = function () { bump(); return inv0.apply(null, arguments); };
+  }
+}
 async function cxLoadScope(force) {
   if (cxState.scopeBusy || (cxState.scope && !force)) return;
+  cxVigiaGravacoes();
   cxState.scopeBusy = true;
+  const seq0 = cxGravSeq;
   const s = { orders: [], accounts: [], team: {}, users: 0 };
   try {
     const sb = supabaseClient;
@@ -630,6 +661,8 @@ async function cxLoadScope(force) {
     s.orders = cxState.verInativos && s.old.length ? s.old : s.live;
     if (!s.old.length) cxState.verInativos = false;
     s.users = new Set(s.orders.map((o) => o.client_user_id)).size;
+    // 18/12: alguém gravou enquanto esta leitura rodava → ela está velha: descarta e lê de novo
+    if (cxGravSeq !== seq0 && cxState.scope) { cxState.scopeBusy = false; setTimeout(() => cxLoadScope(true), 400); return; }
     cxState.scope = s;
   } catch (e) { cxState.scope = { orders: [], accounts: [], team: {}, users: 0, err: (e && e.message) || String(e) }; }
   cxState.scopeBusy = false;
@@ -1237,11 +1270,11 @@ async function cxFolderReleasePick(k) {
   if (!confirm(cxColT('q', { n: lista.length, p: itens[0]._folder || '' }) + '\n' + det)) return;
   const agora = new Date().toISOString();
   const patch = { pickup_released_at: agora, pickup_released_by: cxMe() };
-  const { data, error } = await supabaseClient.from('orders').update(patch).in('id', lista.map((o) => o.id)).select('id');
+  const { data, error } = await supabaseClient.from('orders').update(patch).in('id', lista.map((o) => o.id)).is('pickup_released_at', null).select('id'); // 18/12: não regrava quem já estava liberado
   if (error) { alert(error.message); return; }
   const ok = new Set((data || []).map((r) => r.id));
   lista.forEach((o) => { if (ok.has(o.id)) { Object.assign(o, patch); o._s = cxStage(o); } });
-  if (ok.size < lista.length) alert((lista.length - ok.size) + ' pedido(s) não foram liberados (permissão).');
+  if (ok.size < lista.length) alert((lista.length - ok.size) + ' pedido(s) já estavam liberados (ou sem permissão) — não mudaram.');
   mpRender();
 }
 function cxGerTxt() { return { pt: 'Gerar invoice', es: 'Generar factura' }[cxLang()] || 'Create invoice'; }
@@ -3106,8 +3139,18 @@ async function cxAdminRelease(id, qual) {
   const patch = qual === 'prod' ? { finance_released_at: agora, finance_released_by: cxMe() }
     : qual === 'done' ? { status: 'delivered', delivered_at: agora }
       : { pickup_released_at: agora, pickup_released_by: cxMe() };
-  const { data, error } = await supabaseClient.from('orders').update(patch).eq('id', id).select('id');
-  if (error || !data || !data.length) { alert((error && error.message) || 'RLS'); return; }
+  // 18/12 (Matt: "liberei vários 2x"): só grava se ainda não estava liberado — 2º clique não troca a data
+  const colLib = qual === 'prod' ? 'finance_released_at' : qual === 'pick' ? 'pickup_released_at' : 'delivered_at';
+  let qy = supabaseClient.from('orders').update(patch).eq('id', id);
+  qy = qy.is(colLib, null);
+  const { data, error } = await qy.select('id');
+  if (error) { alert(error.message || 'RLS'); return; }
+  if (!data || !data.length) {
+    // já estava liberado (tela desatualizada) ou sem permissão: relê o pedido e mostra como está no banco
+    const r = await supabaseClient.from('orders').select('status, finance_released_at, pickup_released_at, delivered_at').eq('id', id).maybeSingle();
+    if (r.data && r.data[colLib]) { Object.assign(o, r.data); o._s = cxStage(o); mpRender(); alert({ pt: 'Este pedido já estava liberado — nada foi mudado.', es: 'Este pedido ya estaba liberado; no se cambió nada.' }[cxLang()] || 'This order was already released; nothing was changed.'); return; }
+    alert('RLS'); return;
+  }
   Object.assign(o, patch); o._s = cxStage(o);
   // produção liberada sem pagamento: refaz a conta sem o desconto de antecipado (a RPC olha finance_released_at)
   if (perdeCedo) { try { const r = await supabaseClient.rpc('order_choose_payment', { p_orders: [id], p_method: o.pay_method }); /* 2 parâmetros = plano total; só quem está no total tem pay_early */ if (!r.error) (r.data || []).forEach((row) => { if (row.id === id) { Object.assign(o, row); cxCalcTax(o, cxState.scope); } }); } catch (e2) { console.warn('[pagamento] recalcular sem antecipado', e2); } }
