@@ -3511,7 +3511,7 @@ function projectSlotHasPortaGiro(slot) {
 // Frente de gaveta (slide_out) e basculante nunca entram.
 // ==========================================================================
 function isCatalogHingedFrontRow(p) {
-  return !!p && (p.position_role === 'front' || isCanto90PortaRow(p)) && !p._doorModelSwap
+  return !!p && (p.position_role === 'front' || isCanto90PortaRow(p) || isCanto45PortaRow(p)) && !p._doorModelSwap
     && (p.opening_type === 'hinge_left' || p.opening_type === 'hinge_right');
 }
 // PORTAS DO CANTO 90° (15/12, Matt: "disponibilizar todos os modelos de porta
@@ -3521,6 +3521,27 @@ function isCatalogHingedFrontRow(p) {
 // Entram pela referência; a troca mantém posição, giro e a dobradiça de 165°.
 function isCanto90PortaRow(p) {
   return !!p && p.position_role === 'free' && !!p.is_module && /^Porta [AB] \(asa em [XZ]\)/i.test(String(p.reference || ''));
+}
+// PORTA DO CANTO 45° (18/12, Matt: "preciso porta de vidro no canto 45, dobradiça é 165, alumínio"):
+// linha 'free' girada 45° ("Porta 45°", sub-módulo "Porta Flat · Canto 45°") — mesmo caminho do canto 90:
+// a troca mantém posição e giro, e a dobradiça vira a de 165° (não a do modelo nem a de 135° do Flat).
+function isCanto45PortaRow(p) {
+  if (!p || p.position_role !== 'free' || !p.is_module) return false;
+  const nome = String(p.reference || '') + ' ' + String(p.component_reference || '') + ' ' + String(p.module_name || '');
+  return /Porta 45|Canto 45/i.test(nome) && Math.abs(((Number(p.rotation_y_deg) || 0) % 90 + 90) % 90 - 45) < 1;
+}
+// dobradiça de 165° (hinge_models), carregada uma vez; ao chegar, recalcula os módulos
+let projectDob165 = undefined;
+function projectDobradica165() {
+  if (projectDob165 !== undefined) return projectDob165;
+  projectDob165 = null;
+  try {
+    supabaseClient.from('hinge_models').select('*').ilike('name', '%165%').eq('active', true).limit(1).then((r) => {
+      projectDob165 = (r && r.data && r.data[0]) || null;
+      if (projectDob165 && typeof repriceAllProjectSlots === 'function') { try { repriceAllProjectSlots(); } catch (e) { /* ok */ } }
+    });
+  } catch (e) { /* sem cliente */ }
+  return projectDob165;
 }
 // Portas de giro do cadastro: nível de cima + dentro de peça-módulo que não
 // é ela mesma uma frente (ex.: corpo aninhado com a porta dentro).
@@ -3560,7 +3581,8 @@ function catalogDoorModelRow(orig, m, ex) {
     _doorModelSwap: m.id,
     door_model_name: m.name || null,
     reference: orig.reference || meta.name || null,
-    component_reference: orig.component_reference || orig.module_name || null,
+    // canto 45: o nome leva "dobradiça 165°" — é por ele que o 3D abre a porta em 165° (viewer3d grausDaPeca)
+    component_reference: isCanto45PortaRow(orig) ? 'Porta 45° (dobradiça 165°)' : (orig.component_reference || orig.module_name || null),
     position_role: orig.position_role,
     color_role_id: orig.color_role_id || null,
     opening_type: orig.opening_type,
@@ -3568,7 +3590,7 @@ function catalogDoorModelRow(orig, m, ex) {
     slides_per_unit: 0,
     tilt_angle_deg: 0,
     // porta B do canto 90° é girada (90° / 270° no closet Right) — o giro fica
-    rotation_y_deg: isCanto90PortaRow(orig) ? (orig.rotation_y_deg || 0) : 0,
+    rotation_y_deg: (isCanto90PortaRow(orig) || isCanto45PortaRow(orig)) ? (orig.rotation_y_deg || 0) : 0,
     width_formula: orig.width_formula,
     height_formula: orig.height_formula,
     depth_formula: orig.depth_formula,
@@ -3601,7 +3623,8 @@ function catalogDoorModelRow(orig, m, ex) {
     // ser de 165 e não de 90, e outro modelo deve trocar na estrutura"):
     // trocar o MODELO da porta não pode trazer a dobradiça de 90 do modelo —
     // fica a do módulo (Dobradiça 165, whitelist do canto).
-    own_hinge_model: /165/.test(String(orig.reference || '') + ' ' + String(orig.component_reference || '') + ' ' + String(orig.module_name || ''))
+    own_hinge_model: isCanto45PortaRow(orig) ? (projectDobradica165() || orig.own_hinge_model || hs.hinge || null)
+      : /165/.test(String(orig.reference || '') + ' ' + String(orig.component_reference || '') + ' ' + String(orig.module_name || ''))
       ? (orig.own_hinge_model || hs.hinge || null) : (hs.hinge || null),
     own_slide_model: hs.slide || null,
     own_slide_models: hs.slides || [],
@@ -3698,7 +3721,7 @@ function applySlotDoorModelToCatalogPieces(slot, pieces) {
   const usados = projectSlotModelosEmUso(slot);
   if (!usados.length) return pieces;                  // Flat / engenharia carregando
   const W = Number(slot.width_mm) || 0, H = Number(slot.height_mm) || 0, D = Number(slot.depth_mm) || 0;
-  const chaveCache = [slot.doorModelId || '', JSON.stringify(slot.doorModelPorPeca || {}), usados.map((m) => m.id).join(','), W, H, D].join('|');
+  const chaveCache = [slot.doorModelId || '', JSON.stringify(slot.doorModelPorPeca || {}), usados.map((m) => m.id).join(','), W, H, D, projectDob165 ? 'd165' : ''].join('|');
   const hit = catalogDoorSwapCache.get(pieces);
   if (hit && hit.chave === chaveCache && hit.exs.every((ex, k) => ex === doorModelExtrasCache[usados[k].child_module_id])) return hit.out;
   let cabe = null;
