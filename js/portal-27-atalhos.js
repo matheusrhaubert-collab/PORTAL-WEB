@@ -403,7 +403,7 @@ function atalhoHtmlMouse(mac) {
   const config = [atalhoGestoLinha(r.mouse_pan, 'sc.do_pan'), atalhoGestoLinha(r.mouse_rotate, 'sc.do_rotate')];
   const usaDireito = r.mouse_pan === 'right' || r.mouse_rotate === 'right';
   const linhas = mac ? config.concat([
-    [atalhoTrackpadSvg(), 'sc.mac_two_fingers', 'sc.do_pan'],
+    [atalhoTrackpadSvg(), 'sc.mac_two_fingers', 'sc.do_zoom'],
     [atalhoTrackpadSvg('pinch'), 'sc.mac_pinch', 'sc.do_zoom'],
     [atalhoTrackpadSvg(), 'sc.mac_option_two', 'sc.do_rotate'],
     [atalhoMouseSvg('left'), 'sc.mac_option_drag', 'sc.do_rotate'],
