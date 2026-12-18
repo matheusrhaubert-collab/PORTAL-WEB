@@ -80,8 +80,32 @@ PROMOBL.linhaHtml = function (o, d) {
       '<td class="pl-r">' + (o.promob_meta && o.promob_meta.xml_total != null ? UI.money(o.promob_meta.xml_total) : '—') + '</td>' +
       '<td>' + (c ? '<span class="pl-ok">' + c.pecas + ' peças</span>' : nl ? '<span class="pl-ok" title="As peças entraram direto no lote, não por esta tela">' + nl + ' peças no lote</span>' : '<span class="pl-falta">sem lista</span>') + '</td>' +
       '<td>' + (d.lote[o.id] ? UI.esc(d.lote[o.id]) : '—') + '</td>' +
+      '<td>' + PROMOBL.xmlBtn(o) + '</td>' +
       '<td>' + (nl ? '<span class="pl-hint">já está no lote</span> ' : '<button type="button" class="pl-mini pl-up" data-pl="sobe" data-id="' + UI.esc(o.id) + '">' + (c ? '↻ Trocar lista' : '⬆ Subir lista') + '</button> ') +
       (c ? '<button type="button" class="pl-mini" data-pl="limpa" data-id="' + UI.esc(o.id) + '">Apagar lista</button>' : '') + '</td></tr>';
+};
+// XML original do PROMOB que o dealer subiu no portal (bucket promob-xml, migration 404 — 18/12)
+PROMOBL.xmlBtn = function (o) {
+  const m = o.promob_meta || {};
+  if (m.xml_path) return '<button type="button" class="pl-mini" data-pl="xml" data-id="' + UI.esc(o.id) + '" title="' + UI.esc(m.file || 'XML do PROMOB') + '">⬇ XML</button>';
+  return '<span class="pl-hint" title="' + UI.esc(m.xml_error ? 'Falhou ao subir: ' + m.xml_error : 'Pedido importado antes de o portal guardar o XML (10/12)') + '">—</span>';
+};
+PROMOBL.baixaXml = async function (id, btn) {
+  const st = PROMOBL._st; const o = st && st.pedidos.find(function (x) { return x.id === id; });
+  const m = (o && o.promob_meta) || {}; if (!m.xml_path) return;
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = '…';
+  try {
+    const r = await DATA.sb().storage.from('promob-xml').download(m.xml_path);
+    if (r.error || !r.data) throw r.error || new Error('arquivo não encontrado');
+    let nome = m.file || m.xml_path.split('/').pop() || 'promob.xml';
+    if (!/\.xml$/i.test(nome)) nome += '.xml';
+    nome = PROMOBL.num(o) + ' - ' + nome;
+    const url = URL.createObjectURL(r.data);
+    const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  } catch (e) {
+    alert('Não deu pra baixar o XML: ' + (e && e.message ? e.message : e) + (/policy|not found|bucket/i.test(String(e && e.message)) ? '\n(Confira se a migration 404 foi rodada no Supabase.)' : ''));
+  } finally { btn.disabled = false; btn.textContent = txt; }
 };
 PROMOBL.atualizaLinha = function (id) {
   const st = PROMOBL._st; const o = st && st.pedidos.find(function (x) { return x.id === id; });
@@ -94,7 +118,7 @@ PROMOBL.renderResto = function (d, linhas) {
     '<div class="pl-box"><label class="pl-file">CSV do PROMOB <input type="file" id="pl-csv" accept=".csv,.xlsx,text/csv,text/plain"></label><input type="file" id="pl-csv1" accept=".csv,.xlsx,text/csv,text/plain" style="display:none"><span class="pl-hint" id="pl-arq"></span></div>' +
     '<div id="pl-grupos"></div>' +
     '<h3 class="pl-h3">Pedidos PROMOB</h3>' +
-    (d.pedidos.length ? '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Nº</th><th>Loja</th><th>Projeto / PO</th><th class="pl-r">Valor XML</th><th>Lista de peças</th><th>Lote</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
+    (d.pedidos.length ? '<div class="pl-tw"><table class="pl-t"><thead><tr><th>Nº</th><th>Loja</th><th>Projeto / PO</th><th class="pl-r">Valor XML</th><th>Lista de peças</th><th>Lote</th><th>XML</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
       : '<p class="pl-hint">Nenhum pedido PROMOB ainda. O dealer (com o PROMOB liberado em People) importa o XML na aba Orders da Central.</p>') + '</div>';
 };
 
@@ -343,6 +367,7 @@ PROMOBL.after = function (params, d) {
     const a = b.getAttribute('data-pl');
     if (a === 'grava' || a === 'soma') return PROMOBL.grava(Number(b.getAttribute('data-g')), a === 'soma');
     if (a === 'limpa') return PROMOBL.limpa(b.getAttribute('data-id'));
+    if (a === 'xml') return PROMOBL.baixaXml(b.getAttribute('data-id'), b);
     if (a === 'sobe') { const i1 = document.getElementById('pl-csv1'); i1.dataset.alvo = b.getAttribute('data-id'); i1.click(); }
   });
 };
