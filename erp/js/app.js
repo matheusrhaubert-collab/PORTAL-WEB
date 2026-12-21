@@ -109,6 +109,7 @@ APP.menu = [
   ] },
 
   { id: 'pcp', label: 'PCP', items: [
+    { hash: '#/programacao', label: 'Programação Master' },
     { hash: '#/lotes',      label: 'Lotes' },
     { hash: '#/planos',     label: 'Plano de corte' },
     /* "Gerar .ban" chegou a existir aqui como item de menu, apontando pra
@@ -269,6 +270,7 @@ APP.routes = [
   /* Lotes e Plano de Corte — migration 081, schema erp. As telas vivem em
      screens-lotes.js e são as PRIMEIRAS do módulo de produção com dado real:
      tudo aqui lê e escreve no Supabase, sem mock. */
+  { re: /^#\/programacao$/,     load: PROG.load,                           render: PROG.render,                   nav: '#/programacao', after: PROG.after },
   { re: /^#\/lotes$/,           load: LOTES_UI.listLoad,                   render: LOTES_UI.list,                 nav: '#/lotes', after: LOTES_UI.afterList },
   { re: /^#\/lotes\/novo$/,     load: LOTES_UI.novoLoad,                   render: LOTES_UI.novo,                 nav: '#/lotes', after: LOTES_UI.novoAfter },
   { re: /^#\/lotes\/([^/]+)\/plano$/, load: LOTES_UI.planNewLoad,          render: LOTES_UI.planNew,              nav: '#/lotes', after: LOTES_UI.afterPlanNew },
