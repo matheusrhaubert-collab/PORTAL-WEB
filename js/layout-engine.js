@@ -2113,6 +2113,20 @@
     return outra;
   }
 
+  // PÉ NO MESMO NÍVEL DO CONSTRUTOR (21/12, pedido 00066: base da dobradiça 114 mm acima na lateral).
+  // O layout congelado no pedido tem Y ABSOLUTO (do chão). Quando a caixa do módulo tem o pé direto na raiz
+  // (ex.: "Stretcher · Plastic feets 4 1/2"), quem monta as peças soma o pé de novo — o portal já desconta
+  // (projectLayoutRowsForSlot); o ERP (.ban) chama isto antes de toPieceRows. Devolve CÓPIA; sem pé = igual.
+  function layoutRelativoAoCorpo(geradas, legH_mm) {
+    var leg = Number(legH_mm) || 0;
+    if (!leg) return geradas || [];
+    return (geradas || []).map(function (p) {
+      var q = Object.assign({}, p, { y: (Number(p.y) || 0) - leg });
+      if (p.linha_furos && p.linha_furos.abs) q.linha_furos = Object.assign({}, p.linha_furos, { ys: p.linha_furos.ys.map(function (y) { return y - leg; }) });
+      return q;
+    });
+  }
+
   function toPieceRows(geradas, catalogo) {
     var rows = [];
     (geradas || []).forEach(function (p, i) {
@@ -2509,6 +2523,7 @@
     splitSizes: splitSizes,
     build: build,
     toPieceRows: toPieceRows,
+    layoutRelativoAoCorpo: layoutRelativoAoCorpo,
     validar: validar,
     cabeNoVao: cabeNoVao,
     // Exposta pra UI (js/portal-07-construtor.js) decidir se mostra o

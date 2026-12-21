@@ -2715,9 +2715,12 @@ function cxFlatTable(rows, principal) {
       const icoN = (typeof MP_ICO !== 'undefined') ? '<span class="cx-nico' + (ehFab ? ' cx-nico-f' : '') + '" title="' + (ehFab ? 'Factory order' : 'Project') + '">' + (ehFab ? MP_ICO.factory : MP_ICO.layers) + '</span>' : '';
       const ck = ''; // 21/11: sem caixinha de seleção — invoice de vários = botão na linha da PASTA
       if (enx) return cxOrdRowHtml(o, lin, num, icoN, preco, envia);
+      // 21/12 (Matt: "não tenho a setinha pra baixo"): PEDIDO fora da aba Factory Orders (Entregues) também abre no ▾
+      const pedAberto = !o._proj && cxOrdOpen().has(o.id);
+      const setaPed = (cls) => '<button type="button" class="cx-more' + cls + (pedAberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + cEsc(o.id) + '" title="' + cEsc(odT(pedAberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (pedAberto ? '▴' : '▾') + '</button>';
       return '<tr' + (dentro ? ' class="cx-in' + (lin.ultimo ? ' cx-in-last' : '') + '"' : '') + ' data-cx="openorder" data-id="' + cEsc(o.id) + '">' + ck + '<td class="cx-num' + (o._proj ? ' cx-num-p' : '') + '"><span class="cx-nwrap">'
         // 17/12: ▾ também na esquerda (sem data-cx: o clique sobe pra linha, que abre/fecha)
-        + (o._proj ? '<button type="button" class="cx-more cx-more-l' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : '')
+        + (o._proj ? '<button type="button" class="cx-more cx-more-l' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : setaPed(' cx-more-l'))
         + icoN + '<span>' + num + '</span></span></td>'
         + '<td class="cx-store' + (cxAdmin() ? ' cx-storecell" data-cx="pickstore" data-id="' + cEsc(o.id) : '') + '" title="' + cEsc(cxStoreName(o) + (cxAdmin() ? ' — ' + cT('mv_change') : '')) + '"><b>' + cEsc(cxStoreName(o)) + '</b>' + (cxAdmin() ? ' <span class="cx-swap">⇄</span>' : '') + '</td>'
         + '<td class="cx-quem" title="' + cEsc(quemMail || '') + '">' + cEsc(String(quem || '—').split('@')[0]) + '</td>'
@@ -2732,10 +2735,11 @@ function cxFlatTable(rows, principal) {
           // ▾ no fim da linha do PROJETO (22/11, Matt: "uma seta lá no final da linha pra baixo... assim como
           // no orders, aí a pessoa intuitivamente vai sempre buscar mais lá"). Sem data-cx próprio: o clique
           // sobe pra linha (openorder), que já abre/fecha o cartão do projeto.
-          + (o._proj ? '<button type="button" class="cx-more' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : '')
+          + (o._proj ? '<button type="button" class="cx-more' + (cxProjOpen().has(o._pid) ? ' is-on' : '') + '" title="' + cEsc(odT(cxProjOpen().has(o._pid) ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (cxProjOpen().has(o._pid) ? '▴' : '▾') + '</button>' : setaPed(''))
           + '</td></tr>'
         // 28/11: projeto aberto = cartão de etapas (antes: cartão do projeto + botão Perdido embaixo)
-        + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
+        + (o._proj && cxProjOpen().has(o._pid) ? '<tr class="cx-projexp"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '')
+        + (pedAberto ? '<tr class="cx-ordexp' + (dentro ? ' cx-in' : '') + '"><td colspan="20">' + cxCartaoEtapas(o) + '</td></tr>' : '');
     }).join('') + (rows.length ? '' : '<tr class="cx-vazio"><td colspan="20">' + cEsc(cT('net_none')) + '</td></tr>') + '</tbody>' + (!preco && cxSeller() && rows.length ? '<tfoot><tr class="cx-tot"><td colspan="' + (enx ? 8 : 4) + '">' + cEsc(cT('sum', { n: rows.length })) + '</td>' + '<td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' + '<td colspan="' + (enx ? 2 : 3) + '"></td><td></td></tr></tfoot>' : '') + (preco && rows.length ? (enx ? '<tfoot><tr class="cx-tot"><td colspan="8">' + cEsc(cT('sum', { n: rows.length })) + '</td><td class="cx-r">' + cEsc(cMoney(cxBaseSum(rows))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(rows.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td><td colspan="2" class="cx-fpay">' + cxPayTotHtml(rows) + '</td><td></td></tr></tfoot>' : cxTotalRow(rows, 4, 4, soProj)) : '') + '</table></div>' + (rows.length > max ? '<p class="hint">+' + (rows.length - max) + '…</p>' : '');
 }
 

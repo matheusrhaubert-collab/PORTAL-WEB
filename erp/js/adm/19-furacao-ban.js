@@ -100,7 +100,8 @@ document.getElementById('order-drilling-zip-btn').addEventListener('click', asyn
       let pecasDoConstrutor = [];
       if (Array.isArray(item.layout) && item.layout.length && catAgregados) {
         try {
-          pecasDoConstrutor = LayoutEngine.toPieceRows(item.layout,
+          pecasDoConstrutor = LayoutEngine.toPieceRows(LayoutEngine.layoutRelativoAoCorpo(item.layout, // pé na raiz do módulo: não somar 2x (21/12)
+            Pricing.resolveBodyDims(pieces, { W: Number(item.width_mm) || 0, H: Number(item.height_mm) || 0, D: Number(item.depth_mm) || 0 }).legH_mm),
           // MODELO DE PORTA (migration 188): porta trocada (ex.: Glass
           // Aluminium) vem com accKey sintético 'dm:...' — carrega a
           // engenharia do modelo no catálogo. Sem troca, catálogo intacto.
