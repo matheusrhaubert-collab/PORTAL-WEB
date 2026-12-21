@@ -5,6 +5,13 @@ const T={duplados:[],batch_pieces:[],cut_plans:[],cut_plan_sheets:[],cut_plan_pi
 function Q(t){ this.t=t; this.f=[]; this.op='select'; this.v=null; this.ret=false; }
 Q.prototype.select=function(){ if(this.op!=='select') this.ret=true; return this; };
 Q.prototype.eq=function(k,v){ this.f.push(r=>r[k]===v); return this; };
+Q.prototype.range=function(a,b){ this.rg=[a,b]; return this; };
+Q.prototype.in=function(k,v){ this.f.push(r=>v.includes(r[k])); return this; };
+Q.prototype.neq=function(k,v){ this.f.push(r=>r[k]!==v); return this; };
+Q.prototype.not=function(k,o,v){ this.f.push(r=>!String(r[k]).startsWith(v.replace('%',''))); return this; };
+Q.prototype.limit=function(){ return this; };
+Q.prototype.single=function(){ this.one=true; return this; };
+Q.prototype.gt=function(k,v){ this.f.push(r=>r[k]>v); return this; };
 Q.prototype.order=function(){ return this; };
 Q.prototype.insert=function(v){ this.op='insert'; this.v=v; return this; };
 Q.prototype.update=function(v){ this.op='update'; this.v=v; return this; };
@@ -15,6 +22,7 @@ Q.prototype.run=function(){ const t=T[this.t]; let rows;
   else if(this.op==='update'){ rows=t.filter(r=>this.f.every(f=>f(r))); rows.forEach(r=>Object.assign(r,this.v)); }
   else if(this.op==='delete'){ rows=t.filter(r=>this.f.every(f=>f(r))); T[this.t]=t.filter(r=>!rows.includes(r)); }
   else rows=t.filter(r=>this.f.every(f=>f(r)));
+  if(this.rg) rows=rows.slice(this.rg[0],this.rg[1]+1);
   return {data:this.one?(rows[0]||null):rows, error:null}; };
 Q.prototype.then=function(a,b){ return Promise.resolve(this.run()).then(a,b); };
 const erp={from:t=>new Q(t)};
@@ -53,6 +61,27 @@ let fal=0; const ok=(n,c,d)=>{console.log((c?' OK  ':' FAIL')+' '+n+(d!==undefin
   T.duplados.forEach(d=>{ if(d.final_piece_id==='f1'){ d.final_piece_id=null; d.plan_id=null; } });
   const r3=await D.preparar({id:'b1',code:'L0040',_pieces:[]});
   ok('órfão do estoque volta, novos apagados com as flatbords', r3.devolvidos===1 && r3.apagados===2 && T.batch_pieces.filter(p=>p.duplado_role==='blank').length===0, r3);
+  // PROMOB: só vem o par de flatbords (+20) — vira a final (21/12)
+  Object.keys(T).forEach(k=>T[k]=[]);
+  const pr=(id,mod,q)=>({id,batch_id:'b2',source:'cutting_list',order_id:'o1',module_name:mod,reference:'DOBLE PANEL 39MM 39 X 2281 X 400 WHT',description:'Enc. para duplagem · PROMOB '+id+' · lote 550',color_id:'c1',color_name:'White Tossini',comprimento_mm:2301,largura_mm:420,espessura_mm:19.5,quantity:q||1,edge_banding:0});
+  T.batch_pieces.push(pr('1','#75'),pr('2','#75'),pr('3','#80'),pr('4','#80'),pr('5','#90'),pr('6','#99',2),pr('7','#100'),pr('8','#100'),{id:'n1',batch_id:'b2',source:'cutting_list',reference:'Lateral',color_id:'c1',espessura_mm:19.5,comprimento_mm:700,largura_mm:500,quantity:1});
+  T.duplados.push({id:'e1',code:'D0900',color_id:'c1',comprimento_mm:2400,largura_mm:450,status:'estoque'});
+  T.cut_plans.push({id:'p1',batch_id:'b2',version:1,status:'salvo'}); T.cut_plan_pieces.push({id:'z',plan_id:'p1',batch_piece_id:'7'},{id:'z2',plan_id:'p1',batch_piece_id:'8'});
+  const lote=()=>({id:'b2',code:'L0052',_pieces:T.batch_pieces.map(x=>x),_plans:T.cut_plans.filter(p=>p.kind!=='duplado')});
+  ok('PROMOB entra no grupo normal da cor', L.groupPieces(lote()._pieces,[]).length===1);
+  const [a1,a2]=await Promise.all([lote()].flatMap(b=>[D.preparar(b),D.preparar(b)]));
+  ok('2 chamadas juntas = 1 preparo', a1===a2);
+  ok('3 finais: 1 do estoque, 2 a cortar; ímpar avisa', a1.promob===3&&a1.estoque===1&&a1.novos===2&&a1.avisos.length===1, a1);
+  const fs2=T.batch_pieces.filter(p=>p.duplado_role==='final');
+  ok('final 2281x400x39, 4L, do pedido, qtd 1', fs2.length===3&&fs2.every(p=>p.comprimento_mm===2281&&p.largura_mm===400&&p.espessura_mm===39&&p.edge_banding===4&&p.quantity===1&&p.order_id==='o1'), fs2[0].description);
+  const cor=L.groupPieces(T.batch_pieces,[]).find(x=>!x.duplado39);
+  ok('lista da cor: 2 pares novos + ímpar + 2 já planejadas + lateral = 8', cor.qty===8, cor.qty);
+  ok('já planejadas intactas', ['7','8'].every(i=>!T.batch_pieces.find(p=>p.id===i).duplado_role));
+  const s1=await D.gerarRefilos(lote(),true); ok('antes de cortar: refilo só do estoque', s1.n===1, s1);
+  T.batch_pieces.filter(p=>p.duplado_role==='blank').forEach((p,i)=>T.cut_plan_pieces.push({id:'w'+i,plan_id:'p1',batch_piece_id:p.id}));
+  const s2=await D.gerarRefilos(lote(),true); ok('plano salvo: refilo dos outros 2', s2.n===2&&!s2.erros.length, s2);
+  ok('1 etiqueta final por duplado, em 10/10', T.cut_plan_pieces.filter(p=>p.x_mm===10&&p.y_mm===10&&p.w_mm===2281&&p.h_mm===400).length===3);
+  const again=await D.preparar(lote()); ok('abrir de novo não muda nada', again.promob===0&&again.novos===0&&again.estoque===0&&again.ja===3, again);
   // com veio: não gira
   ok('cabe() com veio não gira', !D.cabe({comprimento_mm:600,largura_mm:1100},1000,500,true) && D.cabe({comprimento_mm:600,largura_mm:1100},1000,500,false).rot===true);
   // groupPieces separa a final

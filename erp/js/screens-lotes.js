@@ -1293,10 +1293,22 @@ LOTES_UI.apagarLote = async function (batchId) {
    #/lotes/:id/plano — gerar o plano
    ============================================================ */
 LOTES_UI.planNewLoad = async function (p) {
-  const [batch, colors, sizes, paramList] = await Promise.all([
+  let [batch, colors, sizes, paramList] = await Promise.all([
     LOTES.batch(p.id), LOTES.colors(), LOTES.sheetSizes(), LOTES.params()
   ]);
   if (!batch) return { batch: null };
+  /* DUPLADOS (21/12, Matt: "antes de enviar pra listagem procura se tem
+     duplados prontos e se tiver tira da listagem normal"): prepara ANTES de
+     montar a lista. Falhou = segue com a lista como está e avisa. */
+  let dup = null;
+  if (typeof DUPLADOS !== 'undefined' && DUPLADOS.temTrabalho(batch) && ['concluido', 'cancelado'].indexOf(batch.status) < 0) {
+    dup = { res: null, lista: [], erro: null };
+    try {
+      dup.res = await DUPLADOS.preparar(batch);
+      batch = await LOTES.batch(p.id);
+      dup.lista = await DUPLADOS.doLote(p.id);
+    } catch (e) { console.error('[duplados]', e); dup.erro = e.message || String(e); batch = await LOTES.batch(p.id); }
+  }
   const groups = LOTES.groupPieces(batch._pieces, colors);
   /* Quantos retalhos existem hoje pra cada material — mostrado ANTES de gerar,
      porque é informação que muda a decisão do operador ("tenho 4 sobras dessa
@@ -1331,15 +1343,33 @@ LOTES_UI.planNewLoad = async function (p) {
       g._planoTodo = feitas > 0 && feitas === (g.rows || []).length;
       g._planoParte = feitas > 0 && !g._planoTodo;
     });
+    /* Cor com parte já planejada: separa em "só as que faltam" (marcada) e
+       "já no plano" (desmarcada) — senão cortava a cor inteira de novo. */
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const g = groups[i];
+      if (!g._planoParte || g.duplado39) continue;
+      const parte = function (feita) {
+        const n = LOTES.groupPieces(g.rows.filter(function (r) { return !!noPlano[r.id] === feita; }), colors)[0];
+        return Object.assign(n, { offcuts: g.offcuts, _planos: g._planos, _planoTodo: feita, _planoParte: !feita, key: n.key + (feita ? '|feita' : '') });
+      };
+      groups.splice(i, 1, parte(false), parte(true));
+    }
   } catch (e) { console.warn('planos anteriores', e); }
   /* Estoque de chapa nova (21/12): null = não deu pra ler (diferente de zero). */
   const estoque = await LOTES.sheetStock().catch(function () { return null; });
-  return { batch: batch, colors: colors, sizes: sizes, paramList: paramList, groups: groups, estoque: estoque };
+  return { batch: batch, colors: colors, sizes: sizes, paramList: paramList, groups: groups, estoque: estoque, dup: dup };
 };
 
 /* ESTOQUE DE CHAPA no Gerar plano (21/12, Matt: "quero ver também os estoques
    de cada chapa onde mostra as chapas"). Mesma linha que o savePlan baixa:
    cor + tamanho. Devolve { lido, linha, qtd, min }. */
+/* Quadrado com a textura real da cor (21/12, Matt: "nesses cinzas quero a cor de
+   verdade num quadrado maior"). Sem textura = cor chapada do cadastro. */
+LOTES_UI.corQuadro = function (c, px) {
+  c = c || {};
+  return '<span style="flex:none;display:inline-block;vertical-align:middle;width:' + px + 'px;height:' + px + 'px;border-radius:7px;border:1px solid rgba(0,0,0,.18);background:' +
+    UI.esc(c.swatch_hex || '#d9d4cc') + (c.texture_url ? ' url(\'' + UI.esc(c.texture_url) + '\') center/cover' : '') + '"></span>';
+};
 LOTES_UI.chapaEstoque = function (colorId, sizeId) {
   const lista = LOTES_UI._state && LOTES_UI._state.estoque;
   if (!lista) return { lido: false, linha: null, qtd: 0, min: 0 };
@@ -1418,7 +1448,7 @@ LOTES_UI.rascTotaisHtml = function (draft) {
     return '<tr style="cursor:pointer" data-k="' + k + '" onclick="LOTES_UI.rascAbre(this.dataset.k)" title="Abrir ou fechar as chapas deste material">' +
       '<td><span data-rasc-seta="' + k + '" style="display:inline-block;width:16px;color:#7c766c">' + (LOTES_UI.rascEstaAberto(g.group.key) ? '▾' : '▸') + '</span>' +
         (g.group.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') +
-        UI.swatch(g.group.color && g.group.color.swatch_hex, g.group.color_name) + '</td>' +
+        LOTES_UI.corQuadro(g.group.color, 34) + ' <span style="margin-left:6px">' + UI.esc(g.group.color_name) + '</span></td>' +
       n(LOTES_UI.esp(g.group.espessura_mm)) +
       n(s.pieces_placed + (s.pieces_unplaced ? ' ' + UI.pill(s.pieces_unplaced + ' sem lugar', 'erp-pill-danger') : '')) +
       '<td>' + UI.esc(g.sheetSize.name) + '</td>' +
@@ -1469,12 +1499,12 @@ LOTES_UI.planNew = function (params, d) {
     const opts = sizeOptionsDe(g, def);
     return '<tr>' +
       '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada || g.barra ? '' : ' checked') + '> ' +
-        (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + (g.barra ? '<b style="color:#1f5f8a">📏 COUNTERTOP ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
+        (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + (g.barra ? '<b style="color:#1f5f8a">📏 COUNTERTOP ·</b> ' : '') + LOTES_UI.corQuadro(g.color, 46) + '<span>' + UI.esc(g.color_name) + '</span></label>' +
         (g.barra ? '<div class="erp-xs" style="color:#1f5f8a;margin-left:26px">plano especial: só corte de comprimento na barra (sem refile) — gere sozinho, num plano separado</div>' : '') +
         (g.color && g.color.is_special ? '<div style="margin-left:26px">' + LOTES_UI.especialHtml(g) + '</div>' : '') +
         (g.duplada && !g._planoTodo ? '<div class="erp-xs" style="color:#8a6d1f;margin-left:26px">peças coladas — marque só se for cortar agora (saem em chapa própria)</div>' : '') +
         (g._planoTodo ? '<div class="erp-xs" style="color:#2f6b3d;font-weight:700;margin-left:26px">✓ já no plano ' + UI.esc(g._planos.join(', ')) + '</div>'
-          : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">parte já no plano ' + UI.esc(g._planos.join(', ')) + ' — confira antes de rodar</div>' : '') + '</td>' +
+          : g._planoParte ? '<div class="erp-xs" style="color:#b45309;font-weight:700;margin-left:26px">só as peças que faltam — o resto já está no plano ' + UI.esc(g._planos.join(', ')) + '</div>' : '') + '</td>' +
       '<td class="erp-num">' + LOTES_UI.esp(g.espessura_mm) + '</td>' +
       '<td class="erp-num">' + g.qty + '</td>' +
       '<td class="erp-num">' + LOTES_UI.m2(g.area_m2) + '</td>' +
@@ -1503,14 +1533,23 @@ LOTES_UI.planNew = function (params, d) {
       ' grupo(s) sem cor ficam de fora</div><div class="erp-error-detail">Sem cor não dá pra saber a chapa. ' +
       'Volte no lote e corrija a peça, ou siga sem ela.</div></div>' : '') +
     (dup39.length ? '<div class="erp-note" style="margin:10px 0">🧱 <b>Painel 1 1/2" duplado</b>: ' +
-      dup39.reduce(function (n, g) { return n + g.qty; }, 0) + ' peça(s) final(is) ficam fora deste plano — cada uma sai no plano do refilo dela. ' +
-      'Antes de gerar, use <b>Preparar duplados</b> na tela do lote: ele busca no estoque de refugo e cria as 2 flatbords (+20 mm, sem fita) que entram aqui junto com a cor.</div>' : '') +
+      dup39.reduce(function (n, g) { return n + g.qty; }, 0) + ' peça(s) final(is) — ' +
+      (d.dup && d.dup.lista.length ? '<b>' + d.dup.lista.filter(function (x) { return x.origem === 'estoque'; }).length + '</b> com bloco pronto do estoque (não entram no corte, só refilo) e <b>' +
+        d.dup.lista.filter(function (x) { return x.origem !== 'estoque'; }).length + '</b> para cortar: as 2 flatbords de cada já estão na lista da cor. ' : '') +
+      'Ao salvar o plano sai um refilo por duplado (10 mm de cada lado) com a etiqueta final.</div>' : '') +
+    (d.dup && d.dup.erro ? '<div class="erp-error"><div class="erp-error-title">Não consegui preparar os duplados</div><div class="erp-error-detail">' + UI.esc(d.dup.erro) + '</div></div>' : '') +
+    (d.dup && d.dup.res && d.dup.res.avisos.length ? '<div class="erp-error"><div class="erp-error-title">Duplados sem par</div><div class="erp-error-detail">' + d.dup.res.avisos.map(UI.esc).join('<br>') + '</div></div>' : '') +
     LOTES_UI.paramsPanel(d.paramList) +
     UI.panel('Materiais deste lote',
       '<table class="erp-table"><thead><tr><th>Cor</th><th class="erp-num">Esp. (mm)</th><th class="erp-num">Peças</th>' +
       '<th class="erp-num">Área</th><th>Retalhos</th><th style="width:280px">Chapa nova a usar</th></tr></thead><tbody>' +
       (groupRows || '<tr><td colspan="6"><div class="erp-empty">Nenhum material utilizável neste lote.</div></td></tr>') +
       '</tbody></table>', true) +
+    (d.dup && d.dup.lista.length
+      ? UI.panel('🧱 Duplados — refilo de 10 mm e etiqueta final',
+          (d.dup.lista.some(function (x) { return x.origem === 'estoque' && !x.plan_id && x.status === 'producao'; })
+            ? '<div style="margin-bottom:8px"><button class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.refilosDoEstoque(\'' + b.id + '\', this)">Gerar agora o refilo dos que vieram do estoque</button></div>' : '') +
+          DUPLADOS.listaHtml(d.dup.lista, b)) : '') +
     '<div style="display:flex;gap:8px;margin:14px 0">' +
       '<button id="plano-gerar-btn" onclick="LOTES_UI.gerarPlano(this)">Gerar plano</button>' +
       '<a class="erp-btn erp-btn-secondary" href="#/lotes/' + b.id + '">Voltar ao lote</a>' +
@@ -1914,7 +1953,7 @@ LOTES_UI.renderDraft = function (draft) {
           // nome do material na frente (17/11, Matt: "coloca o nome da chapa
           // nessa descrição porque ainda me perco quando tem muitos")
           '<div class="erp-strong erp-small">Chapa ' + (i + 1) + ' — ' +
-            UI.swatch(null, g.group.color_name) + ' ' + UI.esc(g.group.color_name || '') +
+            LOTES_UI.corQuadro(g.group.color, 28) + ' ' + UI.esc(g.group.color_name || '') +
             ' · ' +
             (isOff ? UI.pill('retalho ' + UI.esc(sh.offcut.code), 'erp-pill-ok') : UI.esc(sh.sheet_size_name)) + stackBadge +
             ' <span class="erp-muted">' + LOTES_UI.mm(sh.width) + ' × ' + LOTES_UI.mm(sh.height) + ' mm</span></div>' +
@@ -1999,6 +2038,18 @@ LOTES_UI.usarModoEmpilhamento = function (mode) {
   document.getElementById('plano-resultado').innerHTML = LOTES_UI.renderDraft(draft);
 };
 
+/* Duplado com bloco do estoque não depende de cortar chapa. */
+LOTES_UI.refilosDoEstoque = async function (batchId, btn) {
+  if (LOTES_UI._draft && !confirm('O rascunho do plano na tela será descartado. Continuar?')) return;
+  LOTES_UI.busy(btn, true, 'Gerando…');
+  try {
+    const r = await DUPLADOS.gerarRefilos(await LOTES.batch(batchId), true);
+    if (r.erros.length) alert(r.erros.join('\n'));
+    APP.render();
+  } catch (e) { alert(e.message || String(e)); }
+  finally { LOTES_UI.busy(btn, false); }
+};
+
 LOTES_UI.salvarPlano = async function (btn) {
   const draft = LOTES_UI._draft;
   if (!draft) return;
@@ -2018,6 +2069,14 @@ LOTES_UI.salvarPlano = async function (btn) {
        guardar, eles se perderiam na navegação. São a única pista de que o
        plano consumiu material que o cadastro não tinha. */
     LOTES_UI._saveWarnings = res.estoqueAvisos || [];
+    /* refilo + etiqueta final dos duplados (21/12) — falha aqui não derruba o plano */
+    if (typeof DUPLADOS !== 'undefined' && DUPLADOS.temTrabalho(draft.batch)) {
+      try {
+        const rf = await DUPLADOS.gerarRefilos(await LOTES.batch(draft.batch.id), true);
+        if (rf.n) LOTES_UI._saveNota = { n: rf.n, lote: draft.batch.id };
+        rf.erros.forEach(function (x) { LOTES_UI._saveWarnings.push(x); });
+      } catch (e) { LOTES_UI._saveWarnings.push('Os refilos dos duplados não foram gerados (' + (e.message || e) + '). Use "Gerar planos do refilo" na tela do lote.'); }
+    }
     trava.fim();
     location.hash = '#/planos/' + res.plan.id;
   } catch (err) {
@@ -2263,9 +2322,12 @@ LOTES_UI.planBody = function (d) {
    não some vira aviso que ninguém lê. */
 LOTES_UI.renderSaveWarnings = function () {
   const w = LOTES_UI._saveWarnings;
-  if (!w || !w.length) return '';
+  const nt = LOTES_UI._saveNota;
+  LOTES_UI._saveNota = null;
+  const nota = nt ? '<div class="erp-note" style="margin-bottom:12px">🧱 <b>' + nt.n + ' refilo(s) de duplado</b> gerado(s), um por peça. As etiquetas finais estão na <a href="#/lotes/' + nt.lote + '">tela do lote</a>, no quadro dos duplados.</div>' : '';
+  if (!w || !w.length) return nota;
   LOTES_UI._saveWarnings = null;
-  return '<div class="erp-error"><div class="erp-error-title">Plano salvo — mas o estoque tem pendência</div>' +
+  return nota + '<div class="erp-error"><div class="erp-error-title">Plano salvo — mas o estoque tem pendência</div>' +
     '<div class="erp-error-detail">' + w.map(UI.esc).join('\n') + '\n\n' +
     'Ajuste em Materiais. O plano em si está salvo e íntegro.</div></div>';
 };
@@ -2348,6 +2410,17 @@ LOTES_UI.lpTodos = function (abrir) {
 };
 
 LOTES_UI.labelsLoad = async function (p) {
+  /* vários planos de uma vez (id1,id2…): etiquetas finais dos duplados */
+  if (String(p.id).indexOf(',') >= 0) {
+    const varios = [];
+    let furErro = null;
+    for (const id of String(p.id).split(',')) {
+      const d = await LOTES_UI.labelsLoad({ id: id });
+      if (d.plan) varios.push(d.plan);
+      furErro = furErro || d.furErro;
+    }
+    return { plan: varios[0] || null, varios: varios, furErro: furErro };
+  }
   const plan = await LOTES.plan(p.id);
   LOTES_UI._marcaEtiquetas(p.id);   // 382: etiquetas geradas = nome do lote trava
   /* Bolinha preta = peça vai pra furadeira (FURACAO_LOTE.marcarPecasFuradas).
@@ -2364,16 +2437,19 @@ LOTES_UI.labelsLoad = async function (p) {
 LOTES_UI.labels = function (params, d) {
   if (!d.plan) return UI.errorBox('Plano não encontrado', '');
   const plan = d.plan;
-  const sheetByPiece = {};
-  plan._sheets.forEach(function (s) { (s._pieces || []).forEach(function (p) { sheetByPiece[p.id] = s; }); });
-  const machineNo = LOTES.sheetMachineNo(plan);
+  const planos = d.varios || [plan];
+  const sheetByPiece = {}, machineNo = {};
+  planos.forEach(function (pl) {
+    pl._sheets.forEach(function (s) { (s._pieces || []).forEach(function (p) { sheetByPiece[p.id] = s; }); });
+    Object.assign(machineNo, LOTES.sheetMachineNo(pl));
+  });
 
   /* Ordem da etiqueta = ordem de saída da máquina: chapa 1 do começo ao fim,
      depois chapa 2. Assim o operador pega a etiqueta de cima e ela é da peça
      que acabou de sair. */
   // Com empilhamento as duas chapas da pilha saem intercaladas (ver
   // LOTES.piecesInOutputOrder) — mesma ordem da pasta pra máquina.
-  let ordered = LOTES.piecesInOutputOrder(plan);
+  let ordered = planos.reduce(function (l, pl) { return l.concat(LOTES.piecesInOutputOrder(pl)); }, []);
   /* Etiqueta avulsa (27/11): ?bp=<batch_piece_id> = só as unidades daquela
      linha do lote (botão 🏷 na lista de peças do lote). */
   const soBp = params && params.bp ? String(params.bp).split(',') : null;
@@ -2396,14 +2472,14 @@ LOTES_UI.labels = function (params, d) {
       UI.crumb([{ label: 'Lotes', href: '#/lotes' },
         { label: (plan._batch && plan._batch.code) || 'Lote', href: '#/lotes/' + plan.batch_id },
         { label: 'Plano v' + plan.version, href: '#/planos/' + plan.id }, { label: 'Etiquetas' }]) +
-      UI.head('Etiquetas — ' + (plan.code || '') + (soBp ? ' · avulsa' : ''),
+      UI.head('Etiquetas — ' + planos.map(function (pl) { return pl.code || ''; }).join(', ') + (soBp ? ' · avulsa' : ''),
         (soBp ? (ordered.length ? 'Só a(s) etiqueta(s) da peça escolhida. <a href="#/planos/' + plan.id + '/etiquetas">Ver todas</a>. ' : '<b>Esta peça não está no plano atual.</b> ') : '') +
         ordered.length + ' etiquetas, na ordem em que as peças saem da máquina (chapa 1 primeiro). ' +
         'Código em QR — qualquer leitor 2D ou o app do celular lê. ' +
         (d.furErro ? '<b style="color:var(--danger)">Não consegui verificar a furação — as bolinhas de furadeira NÃO aparecem nesta impressão (ver F12).</b>'
           : 'Coluna preta com F = peça vai pra furadeira (' + ordered.filter(function (p) { return p._furado; }).length + ' de ' + ordered.length + ').'),
         '<button onclick="window.print()">Imprimir</button>' +
-        '<button class="erp-btn-secondary" onclick="LOTES_UI.exportar(\'etiquetas\')">Baixar CSV</button>') +
+        (d.varios ? '' : '<button class="erp-btn-secondary" onclick="LOTES_UI.exportar(\'etiquetas\')">Baixar CSV</button>')) +
     '</div>' +
     '<div class="erp-etq-sheet-grid">' + cards + '</div>';
 };

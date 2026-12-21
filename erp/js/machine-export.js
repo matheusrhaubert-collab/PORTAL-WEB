@@ -603,22 +603,24 @@ MAQUINA_EXPORT._buildDupladoLabelOps = function (p, labelNumber, sheetIndexNo) {
   const R = function (x, y, w, h) { ops.push({ type: 'rect', x: x, y: y, w: w, h: h }); };
   const bw = 0.8;
   R(0, 0, W, bw); R(0, H - bw, W, bw); R(0, 0, bw, H); R(W - bw, 0, bw, H);
-  // faixa preta com DUPLADO bem grande
+  /* 21/12 (Matt): "DUPLADA bem grande, número do lote, ID da peça e os
+     tamanhos". A etiqueta certa do pedido só sai no refilo. */
+  const cheio = function (t, s, b, f) { while (s > 2 && larg(t, s, b, f) > W - 6) s -= 0.2; return s; };
   R(0, 0, W, 17);
-  let sD = 13; while (sD > 6 && larg('DUPLADO', sD, 900, 'Arial Black') > W - 6) sD -= 0.2;
-  T({ x: W / 2, y: 8.5 - 0.55 * sD, text: 'DUPLADO', sizeMm: sD, bold: 900, face: 'Arial Black', align: 'center', color: WHITE });
-  // número do duplado (= nome do plano do refilo)
-  const cod = String(p.duplado_code || '');
-  let sC = 12; while (sC > 5 && larg(cod, sC, true, 'Arial') > W - 6) sC -= 0.2;
-  T({ x: W / 2, y: 19.2, text: cod, sizeMm: sC, bold: true, align: 'center', color: INK });
-  // lote + chapa
-  T({ x: 2.6, y: 34.2, text: 'Lote ' + String(p._lote || ''), sizeMm: 4.2, bold: true, color: INK });
-  T({ x: W - 2.6, y: 34.6, text: 'chapa ' + (sheetIndexNo || '?'), sizeMm: 3.2, align: 'right', color: GRAY });
-  // cor + medida (pequeno, pra conferir a peça na mesa)
+  const sD = cheio('DUPLADA', 13, 900, 'Arial Black');
+  T({ x: W / 2, y: 8.5 - 0.55 * sD, text: 'DUPLADA', sizeMm: sD, bold: 900, face: 'Arial Black', align: 'center', color: WHITE });
+  // ID (= número da pasta do refilo) à esquerda, lote à direita
+  const cod = String(p.duplado_code || ''), lote = String(p._lote || '');
+  T({ x: 3, y: 18.6, text: 'ID', sizeMm: 2.6, color: GRAY });
+  T({ x: 3, y: 21.2, text: cod, sizeMm: 9.5, bold: true, color: INK });
+  T({ x: W - 3, y: 18.6, text: 'LOTE', sizeMm: 2.6, align: 'right', color: GRAY });
+  T({ x: W - 3, y: 21.2, text: lote, sizeMm: 9.5, bold: true, align: 'right', color: INK });
+  // tamanho da chapa a colar
   const dm = LOTES.dimsPeca(p);
-  const rod = String(p.color_name || '') + ' · ' + LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' · sem fita';
-  let sR = 2.8; while (sR > 1.6 && larg(rod, sR, false, 'Arial') > W - 5.2) sR -= 0.1;
-  T({ x: 2.6, y: 42.6, text: rod, sizeMm: sR, color: GRAY });
+  const med = LOTES_UI.mm(dm.c) + ' × ' + LOTES_UI.mm(dm.l) + ' mm';
+  T({ x: W / 2, y: 33, text: med, sizeMm: cheio(med, 7.5, true, 'Arial'), bold: true, align: 'center', color: INK });
+  const rod = String(p.color_name || '') + ' · sem fita · chapa ' + (sheetIndexNo || '?');
+  T({ x: W / 2, y: 43.4, text: rod, sizeMm: cheio(rod, 3.4, false, 'Arial'), align: 'center', color: GRAY });
   return ops;
 };
 

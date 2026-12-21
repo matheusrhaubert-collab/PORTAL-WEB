@@ -1090,7 +1090,7 @@ LOTES.availableOrders = async function () {
    de peças e linha separada no Gerar plano, que já vem DESMARCADA. A cor
    (color_name) não muda: etiqueta e chapa saem com a cor normal. */
 LOTES.ehDuplada = function (row) {
-  if (!row || row.source !== 'cutting_list') return false;
+  if (!row || row.source !== 'cutting_list' || row.duplado_role) return false;
   return /duplag|duplad/i.test(String(row.reference || '') + ' ' + String(row.description || ''));
 };
 
@@ -1102,7 +1102,10 @@ LOTES.groupPieces = function (pieces, colors) {
   (colors || []).forEach(function (c) { colorById[c.id] = c; });
   const map = new Map();
   (pieces || []).forEach(function (p) {
-    const dup = LOTES.ehDuplada(p);
+    /* 21/12, Matt: "corte do duplado na mesma cor pode colocar no mesmo plano,
+       são mesmo material" — a flatbord do PROMOB não tem mais grupo próprio.
+       Quem transforma o par em duplado (final + D0001) é DUPLADOS.preparar. */
+    const dup = false;
     const d39 = p.duplado_role === 'final';   // painel 1 1/2" (migration 385)
     const key = (p.color_id || 'sem-cor') + '|' + Number(p.espessura_mm) + (dup ? '|duplada' : '') + (d39 ? '|duplado39' : '');
     if (!map.has(key)) {
@@ -1418,7 +1421,7 @@ LOTES.savePlan = async function (opts) {
   const params = opts.params;
 
   const { data: last } = await erp.from('cut_plans')
-    .select('version').eq('batch_id', batchId).order('version', { ascending: false }).limit(1);
+    .select('version').eq('batch_id', batchId).gt('version', 0).order('version', { ascending: false }).limit(1);   // > 0: refilo do duplado tem versão negativa
   const version = ((last && last[0] && last[0].version) || 0) + 1;
 
   let totalSheets = 0, totalOffcutsUsed = 0, totalPieces = 0, usedArea = 0, totalArea = 0, edgeM = 0;

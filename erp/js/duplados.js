@@ -44,7 +44,19 @@ DUPLADOS.STATUS = {
 DUPLADOS.doLote = async function (batchId) {
   const r = await DUPLADOS.erp().from('duplados').select('*').eq('batch_id', batchId).order('code');
   if (r.error) throw r.error;
-  return r.data || [];
+  const lista = r.data || [];
+  /* a máquina marca o plano como cortado direto no banco (422): o bloco acompanha */
+  const pend = lista.filter(function (d) { return d.status === 'producao' && d.plan_id; });
+  if (pend.length) {
+    const pl = await DUPLADOS.erp().from('cut_plans').select('id').in('id', pend.map(function (d) { return d.plan_id; })).eq('status', 'cortado');
+    const feitos = new Set((pl.data || []).map(function (x) { return x.id; }));
+    for (const d of pend) {
+      if (!feitos.has(d.plan_id)) continue;
+      const u = await DUPLADOS.erp().from('duplados').update({ status: 'refilado', updated_at: new Date().toISOString() }).eq('id', d.id);
+      if (!u.error) d.status = 'refilado';
+    }
+  }
+  return lista;
 };
 DUPLADOS.estoque = async function () {
   const r = await DUPLADOS.erp().from('duplados').select('*').eq('status', 'estoque').order('created_at');
@@ -71,19 +83,94 @@ DUPLADOS.escolheEstoque = function (estoque, row) {
   })[0] || null;
 };
 
+/* Linhas do lote que já estão num plano de corte da cor (não conta o refilo). */
+DUPLADOS.jaNoPlano = async function (batch) {
+  const out = new Set();
+  for (const pl of (batch._plans || []).filter(function (p) { return p.status !== 'cancelado'; })) {
+    for (let de = 0; ; de += 1000) {
+      const r = await DUPLADOS.erp().from('cut_plan_pieces').select('batch_piece_id').eq('plan_id', pl.id).order('id').range(de, de + 999);
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function (x) { if (x.batch_piece_id) out.add(x.batch_piece_id); });
+      if ((r.data || []).length < 1000) break;
+    }
+  }
+  return out;
+};
+
+/* PROMOB (21/12): ele manda só as 2 flatbords, já com +20 mm ("Enc. para
+   duplagem"), e NUNCA a peça final. Aqui o par vira a peça FINAL (−20 mm,
+   espessura dobrada, 4 lados) e daí segue igual ao painel 1 1/2" do portal.
+   Par = mesmo pedido, módulo, nome, cor e medida. Linha que já está num plano
+   não mexe; quantidade ímpar fica como está e avisa. */
+DUPLADOS.converterPromob = async function (batch, noPlano) {
+  const erp = DUPLADOS.erp(), S = DUPLADOS.SOBRA_MM;
+  const out = { finais: 0, avisos: [] };
+  const grupos = {};
+  (batch._pieces || []).forEach(function (p) {
+    if (!LOTES.ehDuplada(p) || !p.color_id || noPlano.has(p.id)) return;
+    const k = [p.order_id, p.module_name, p.reference, p.color_id, p.espessura_mm, p.comprimento_mm, p.largura_mm].join('|');
+    (grupos[k] = grupos[k] || []).push(p);
+  });
+  for (const k of Object.keys(grupos)) {
+    const g = grupos[k], p = g[0];
+    const q = g.reduce(function (n, x) { return n + (Number(x.quantity) || 0); }, 0);
+    const c = Number(p.comprimento_mm) - S, l = Number(p.largura_mm) - S;
+    if (q < 2 || q % 2 || !(c > 0) || !(l > 0)) {
+      out.avisos.push((p.reference || 'Peça duplada') + ' ' + DUPLADOS.mm(p.comprimento_mm) + ' × ' + DUPLADOS.mm(p.largura_mm) + ': ' + q + ' flatbord(s), não fecha em pares — ficou como peça comum.');
+      continue;
+    }
+    const patch = {
+      duplado_role: 'final', quantity: q / 2, comprimento_mm: c, largura_mm: l,
+      espessura_mm: 2 * Number(p.espessura_mm), edge_banding: 4, edge_band_m: 0,
+      description: 'Painel 1 1/2" duplado · ' + String(p.description || '').replace(/^\s*Enc\. para duplagem\s*·?\s*/i, '')
+    };
+    const up = await erp.from('batch_pieces').update(patch).eq('id', p.id).select('id');
+    if (up.error) throw up.error;
+    if (!(up.data || []).length) throw new Error('Não consegui gravar a peça final do duplado.');
+    for (const x of g.slice(1)) {
+      const d = await erp.from('batch_pieces').delete().eq('id', x.id);
+      if (d.error) throw d.error;
+    }
+    const fora = new Set(g.slice(1).map(function (x) { return x.id; }));
+    Object.assign(p, patch);
+    batch._pieces = batch._pieces.filter(function (x) { return !fora.has(x.id); });
+    out.finais += q / 2;
+  }
+  return out;
+};
+
 /* Preparar: reserva estoque / cria duplados novos e as flatbords. Idempotente:
    unidade que já tem duplado não mexe. Duplado órfão (a peça final sumiu num
    "Recarregar peças") e ainda sem plano do refilo: o do estoque volta pro
    estoque; o novo é apagado junto com as flatbords dele. */
-DUPLADOS.preparar = async function (batch) {
+DUPLADOS._emCurso = {};
+DUPLADOS.preparar = function (batch) {
+  /* duas telas pedindo juntas (clique + redesenho) = um preparo só */
+  if (!DUPLADOS._emCurso[batch.id]) {
+    DUPLADOS._emCurso[batch.id] = DUPLADOS._preparar(batch).finally(function () { delete DUPLADOS._emCurso[batch.id]; });
+  }
+  return DUPLADOS._emCurso[batch.id];
+};
+DUPLADOS.temTrabalho = function (batch) {
+  return (batch._pieces || []).some(function (p) { return p.duplado_role || LOTES.ehDuplada(p); });
+};
+DUPLADOS._preparar = async function (batch) {
   const erp = DUPLADOS.erp();
+  const noPlano = await DUPLADOS.jaNoPlano(batch);
+  const conv = await DUPLADOS.converterPromob(batch, noPlano);
   const finais = (batch._pieces || []).filter(function (p) { return p.duplado_role === 'final'; });
-  const out = { estoque: 0, novos: 0, ja: 0, devolvidos: 0, apagados: 0 };
+  const out = { estoque: 0, novos: 0, ja: 0, devolvidos: 0, apagados: 0, promob: conv.finais, avisos: conv.avisos };
   const existentes = await DUPLADOS.doLote(batch.id);
   for (const d of existentes) {
-    if (d.final_piece_id || d.status !== 'producao' || d.plan_id) continue;
+    if (d.final_piece_id || d.status !== 'producao') continue;
+    if (d.blank_piece_id && noPlano.has(d.blank_piece_id)) continue;   // flatbords já no plano da cor
+    if (d.plan_id) {   // refilo de peça que não existe mais: só apaga se não foi cortado
+      const x0 = await erp.from('cut_plans').delete().eq('id', d.plan_id).eq('status', 'salvo').select('id');
+      if (x0.error) throw x0.error;
+      if (!(x0.data || []).length) continue;
+    }
     if (d.origem === 'estoque') {
-      const u = await erp.from('duplados').update({ status: 'estoque', batch_id: null, unidade: null, updated_at: new Date().toISOString() }).eq('id', d.id);
+      const u = await erp.from('duplados').update({ status: 'estoque', batch_id: null, unidade: null, plan_id: null, updated_at: new Date().toISOString() }).eq('id', d.id);
       if (u.error) throw u.error;
       out.devolvidos++;
     } else {
@@ -204,7 +291,10 @@ DUPLADOS.gerarRefilo = async function (dup, row, batch, params) {
   return plan;
 };
 
-DUPLADOS.gerarRefilos = async function (batch) {
+/* soProntos = só do estoque ou com as flatbords já num plano da cor (é o que o
+   Salvar plano usa — plano por partes não adianta refilo de cor não cortada). */
+DUPLADOS.gerarRefilos = async function (batch, soProntos) {
+  const noPlano = soProntos ? await DUPLADOS.jaNoPlano(batch) : null;
   const lista = await DUPLADOS.doLote(batch.id);
   const params = await DUPLADOS.paramsRefilo();
   const porId = {};
@@ -214,32 +304,45 @@ DUPLADOS.gerarRefilos = async function (batch) {
     if (d.plan_id || d.status !== 'producao' || !d.final_piece_id) continue;
     const row = porId[d.final_piece_id];
     if (!row) continue;
+    if (soProntos && d.origem !== 'estoque' && !noPlano.has(d.blank_piece_id)) continue;
     try { await DUPLADOS.gerarRefilo(d, row, batch, params); n++; } catch (e) { erros.push(e.message || String(e)); }
   }
   return { n: n, erros: erros };
 };
 
+/* PROMOB ainda não transformado: explica o que vai acontecer */
+DUPLADOS.painelPromobHtml = function (b) {
+  const n = (b._pieces || []).filter(LOTES.ehDuplada).reduce(function (s, p) { return s + (Number(p.quantity) || 0); }, 0);
+  return n ? '<div class="erp-note" style="margin:14px 0">🧱 <b>' + n + ' flatbord(s) para duplar</b> (PROMOB) estão na lista da cor. As que ainda não têm plano viram duplados ao abrir <b>Gerar plano</b>: primeiro procura no estoque, o resto sai no mesmo plano da cor, e cada um ganha o refilo com a etiqueta final.</div>' : '';
+};
+
 /* ---- painel na tela do lote ---------------------------------------- */
 DUPLADOS.painelHtml = function (b) {
   const finais = (b._pieces || []).filter(function (p) { return p.duplado_role === 'final'; });
-  if (!finais.length) return '';
+  if (!finais.length) return DUPLADOS.painelPromobHtml(b);
   const un = finais.reduce(function (s, p) { return s + (Number(p.quantity) || 0); }, 0);
   return UI.panel('🧱 Painel 1 1/2" duplado — ' + un + ' peça(s)',
-    '<div class="erp-small erp-muted" style="margin-bottom:8px">1) <b>Preparar duplados</b> antes de gerar o plano: usa o estoque de refugo (≥ final + 20 mm) e, sem estoque, cria as 2 flatbords 3/4 (+20 mm, sem fita, etiqueta DUPLADO) que entram no plano da cor. ' +
-      '2) Depois de colar: <b>Gerar planos do refilo</b> — um plano por duplado, com o mesmo número da etiqueta (D0001), refilo 10 mm, sai a peça final com a etiqueta do pedido.</div>' +
+    '<div class="erp-small erp-muted" style="margin-bottom:8px">Ao abrir <b>Gerar plano</b>, o sistema procura bloco pronto no estoque de duplados. Achou: a peça sai da lista de corte e vai direto pro refilo. Não achou: as 2 flatbords (+20 mm, sem fita, etiqueta DUPLADO) entram no plano da cor. ' +
+      'Ao <b>salvar</b> o plano sai um refilo por duplado (D0001…), 10 mm de cada lado. Ele vai pra máquina junto com o plano da cor, e a etiqueta final sai na impressora dela na hora do refilo.</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
-      '<button class="erp-btn-sm" onclick="DUPLADOS.uiPreparar(\'' + b.id + '\', this)">Preparar duplados</button>' +
+      '<button class="erp-btn-secondary erp-btn-sm" onclick="DUPLADOS.uiPreparar(\'' + b.id + '\', this)">Preparar duplados</button>' +
       '<button class="erp-btn-secondary erp-btn-sm" onclick="DUPLADOS.uiRefilos(\'' + b.id + '\', this)">Gerar planos do refilo</button>' +
+      '<button class="erp-btn-secondary erp-btn-sm" onclick="MAQ_ENVIO.enviarRefilosUI(\'' + b.id + '\', this)">Enviar refilos pra máquina ➜</button>' +
       '<a class="erp-btn erp-btn-secondary erp-btn-sm" href="#/materiais?tab=duplados">Estoque de duplados</a>' +
     '</div>' +
     '<div id="dup-lista-' + b.id + '"><span class="erp-muted erp-small">Carregando…</span></div>');
+};
+
+DUPLADOS.etiquetasBtn = function (lista) {
+  const ids = lista.filter(function (d) { return d.plan_id && d.status !== 'descartado'; }).map(function (d) { return d.plan_id; });
+  return ids.length ? '<div style="margin-bottom:8px"><a class="erp-btn erp-btn-sm" target="_blank" href="#/planos/' + ids.join(',') + '/etiquetas">🏷 Reimprimir as ' + ids.length + ' etiqueta(s) final(is)</a></div>' : '';
 };
 
 DUPLADOS.listaHtml = function (lista, b) {
   if (!lista.length) return '<span class="erp-muted erp-small">Nenhum duplado preparado ainda.</span>';
   const porId = {};
   (b._pieces || []).forEach(function (p) { porId[p.id] = p; });
-  return '<table class="erp-table"><thead><tr><th>Nº</th><th>Peça final</th><th>Cor</th><th class="erp-num">Bloco</th><th>Origem</th><th>Plano do refilo</th><th>Situação</th><th></th></tr></thead><tbody>' +
+  return DUPLADOS.etiquetasBtn(lista) + '<table class="erp-table"><thead><tr><th>Nº</th><th>Peça final</th><th>Cor</th><th class="erp-num">Bloco</th><th>Origem</th><th>Plano do refilo</th><th>Situação</th><th></th></tr></thead><tbody>' +
     lista.map(function (d) {
       const row = porId[d.final_piece_id];
       const st = DUPLADOS.STATUS[d.status] || { label: d.status, pill: 'erp-pill-neutral' };
@@ -248,7 +351,7 @@ DUPLADOS.listaHtml = function (lista, b) {
         '<td>' + UI.esc(d.color_name || '') + '</td>' +
         '<td class="erp-num">' + DUPLADOS.mm(d.comprimento_mm) + ' × ' + DUPLADOS.mm(d.largura_mm) + '</td>' +
         '<td>' + (d.origem === 'estoque' ? UI.pill('estoque', 'erp-pill-ok') : 'flatbords do lote') + '</td>' +
-        '<td>' + (d.plan_id ? '<a class="erp-mono" href="#/planos/' + d.plan_id + '">' + UI.esc(d.code) + '</a>' : '<span class="erp-muted erp-xs">—</span>') + '</td>' +
+        '<td>' + (d.plan_id ? '<a class="erp-mono" href="#/planos/' + d.plan_id + '">' + UI.esc(d.code) + '</a> <a class="erp-xs" target="_blank" href="#/planos/' + d.plan_id + '/etiquetas">🏷 etiqueta</a> <span data-maq-plan="' + d.plan_id + '"></span>' : '<span class="erp-muted erp-xs">sai ao salvar o plano</span>') + '</td>' +
         '<td>' + UI.pill(st.label, st.pill) + '</td>' +
         '<td>' + (d.status === 'producao' ? '<button class="erp-btn-secondary erp-btn-sm" title="Peça estragou depois de colada: manda o bloco pro estoque de refugo e solta a unidade (Preparar de novo cria outro)" onclick="DUPLADOS.uiRefugar(\'' + d.id + '\', \'' + b.id + '\')">Refugar</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>';
@@ -266,9 +369,9 @@ DUPLADOS.uiPreparar = async function (batchId, btn) {
   try {
     const b = await LOTES.batch(batchId);
     const r = await DUPLADOS.preparar(b);
-    LOTES_UI.toast('Duplados: ' + r.estoque + ' do estoque, ' + r.novos + ' novo(s) (2 flatbords cada)' + (r.ja ? ', ' + r.ja + ' já preparado(s)' : '') +
+    LOTES_UI.toast((r.avisos.length ? r.avisos.join(' ') + ' ' : '') + 'Duplados: ' + r.estoque + ' do estoque, ' + r.novos + ' novo(s) (2 flatbords cada)' + (r.ja ? ', ' + r.ja + ' já preparado(s)' : '') +
       (r.devolvidos ? ', ' + r.devolvidos + ' devolvido(s) ao estoque' : '') + (r.apagados ? ', ' + r.apagados + ' apagado(s)' : '') +
-      ((b._plans || []).length && r.novos ? '. ATENÇÃO: o lote já tem plano — as flatbords novas só entram num plano gerado de novo.' : '.'));
+      ((b._plans || []).length && r.novos ? '. ATENÇÃO: o lote já tem plano — as flatbords novas aparecem no Gerar plano como "só as que faltam".' : '.'));
     APP.render();
   } catch (e) { LOTES_UI.toast(LOTES.explainError ? LOTES.explainError(e) : (e.message || String(e)), true); }
   finally { LOTES_UI.busy(btn, false); }
@@ -289,6 +392,19 @@ DUPLADOS.uiRefugar = async function (dupId, batchId) {
   if (!confirm('Mandar este bloco pro estoque de refugo? A unidade fica sem duplado — "Preparar duplados" cria outro (ou usa outro do estoque).')) return;
   const loc = prompt('Onde ficou guardado? (opcional)', '') || null;
   try {
+    const at = await DUPLADOS.erp().from('duplados').select('plan_id').eq('id', dupId).maybeSingle();
+    if (at.error) throw at.error;
+    if (at.data && at.data.plan_id) {   // o refilo dele não vale mais (senão a etiqueta final sairia 2 vezes)
+      try {   // tira da fila da máquina; se ela já recebeu, a pasta fica lá
+        const jb = await DUPLADOS.erp().from('machine_jobs').select('id, folder_name, status').eq('plan_id', at.data.plan_id).in('status', ['enviado', 'na_maquina']);
+        for (const j of (jb.data || [])) {
+          if (j.status === 'enviado') await DUPLADOS.erp().from('machine_jobs').update({ status: 'cancelado', detail: 'bloco refugado' }).eq('id', j.id).eq('status', 'enviado');
+          else alert('A pasta "' + j.folder_name + '" já está na máquina. Avise o operador para não cortar esse refilo.');
+        }
+      } catch (e) { /* sem a 422 */ }
+      const x = await DUPLADOS.erp().from('cut_plans').delete().eq('id', at.data.plan_id).eq('status', 'salvo');
+      if (x.error) throw x.error;
+    }
     const r = await DUPLADOS.erp().from('duplados').update({
       status: 'estoque', origem: 'estoque', batch_id: null, final_piece_id: null, unidade: null, plan_id: null, blank_piece_id: null,
       location: loc, updated_at: new Date().toISOString()

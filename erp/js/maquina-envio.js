@@ -39,6 +39,82 @@ MAQ_ENVIO._nomePasta = function (plan) {
   return String(nome).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
 };
 
+/* REFILOS DOS DUPLADOS (21/12, Matt: "quero que a impressora imprima a etiqueta
+   final dos duplados como se fosse uma peça normal"). Quem imprime é a própria
+   seccionadora, do N.emf da pasta: então cada refilo (Duplado_D0001_…) vai pra
+   máquina junto com o plano da cor. O nome da pasta = nº escrito no bloco.
+   So os prontos: bloco do estoque ou flatbords já num plano. Já enviado, pula. */
+MAQ_ENVIO.enviarRefilos = async function (batchId, aviso) {
+  const out = { n: 0, erros: [] };
+  if (typeof DUPLADOS === 'undefined') return out;
+  const erp = LOTES.erp();
+  const batch = await LOTES.batch(batchId);
+  if (!batch || !DUPLADOS.temTrabalho(batch)) return out;
+  const g = await DUPLADOS.gerarRefilos(batch, true);
+  out.erros = g.erros.slice();
+  const noPlano = await DUPLADOS.jaNoPlano(batch);
+  const lista = (await DUPLADOS.doLote(batchId)).filter(function (d) {
+    return d.plan_id && d.status === 'producao' && (d.origem === 'estoque' || noPlano.has(d.blank_piece_id));
+  });
+  if (!lista.length) return out;
+  const ja = await erp.from('machine_jobs').select('plan_id').in('plan_id', lista.map(function (d) { return d.plan_id; })).in('status', ['enviado', 'na_maquina']);
+  if (ja.error) throw ja.error;
+  const enviados = new Set((ja.data || []).map(function (j) { return j.plan_id; }));
+  const planos = [];
+  for (const d of lista) if (!enviados.has(d.plan_id)) { const p = await LOTES.plan(d.plan_id); if (p) planos.push(p); }
+  if (!planos.length) return out;
+  /* furação de todos numa vez só (a conta é por pedido e demora) */
+  try { await FURACAO_LOTE.marcarPecasFuradas(batchId, planos.reduce(function (l, p) { return l.concat(p._pieces); }, [])); }
+  catch (e) { console.error('[maq-envio] furação dos refilos (etiquetas sem o F):', e); }
+  for (const p of planos) {
+    if (aviso) aviso('refilo ' + p.code + ' (' + (out.n + 1) + ' de ' + planos.length + ')…');
+    try { await MAQ_ENVIO._grava(p, function () {}); out.n++; }
+    catch (e) { out.erros.push(p.code + ': ' + ((e && e.message) || e)); }
+  }
+  return out;
+};
+
+MAQ_ENVIO.enviarRefilosUI = async function (batchId, btn) {
+  const trava = UI.trava('Enviando refilos pra máquina', [{ k: 'r', label: 'Refilos dos duplados', peso: 1, seg: 20 }]);
+  trava.etapa('r');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await MAQ_ENVIO.enviarRefilos(batchId, function (t) { trava.msg(t); });
+    trava.fim();
+    alert((r.n ? r.n + ' refilo(s) enviado(s) pra máquina.' : r.erros.length ? 'Nenhum refilo enviado.' : 'Nenhum refilo novo pra enviar: ou já foram, ou a cor deles ainda não tem plano salvo.') + (r.erros.length ? '\n\n' + r.erros.join('\n') : ''));
+    APP.render();
+  } catch (e) { trava.fim(); alert('Não enviou: ' + ((e && e.message) || e)); }
+  finally { if (btn) btn.disabled = false; }
+};
+
+/* Grava a pasta do plano (já lido) na fila da máquina. */
+MAQ_ENVIO._grava = async function (plan, msg) {
+  const erp = LOTES.erp();
+  let jobId = null;
+  try {
+    const files = MAQUINA_EXPORT._montarArquivos(plan);
+    const pasta = MAQ_ENVIO._nomePasta(plan);
+    try { if (typeof LOTES_UI !== 'undefined' && LOTES_UI._marcaEtiquetas) LOTES_UI._marcaEtiquetas(plan.id); } catch (e) { /* ok */ }
+    let email = null;
+    try { const u = await DATA.sb().auth.getUser(); email = u && u.data && u.data.user ? u.data.user.email : null; } catch (e) { /* ok */ }
+    const ins = await erp.from('machine_jobs').insert({ machine: 'seccionadora', plan_id: plan.id, batch_id: plan.batch_id, folder_name: pasta, n_files: files.length, sheets_total: (plan._sheets || []).length, status: 'montando', created_by_email: email }).select('id').single();
+    if (ins.error) throw ins.error;
+    jobId = ins.data.id;
+    const linhas = files.map(function (f) { return { job_id: jobId, name: f.name, data_b64: MAQ_ENVIO._b64(f.data) }; });
+    for (let i = 0; i < linhas.length; i += 60) {
+      msg('mandando arquivos ' + Math.min(i + 60, linhas.length) + ' de ' + linhas.length + '…');
+      const r = await erp.from('machine_job_files').insert(linhas.slice(i, i + 60));
+      if (r.error) throw r.error;
+    }
+    const up = await erp.from('machine_jobs').update({ status: 'enviado', sent_at: new Date().toISOString() }).eq('id', jobId);
+    if (up.error) throw up.error;
+    delete MAQ_ENVIO._cache[plan.id];
+  } catch (err) {
+    if (jobId) { try { await erp.from('machine_jobs').update({ status: 'erro', detail: String((err && err.message) || err).slice(0, 500) }).eq('id', jobId); } catch (e) { /* ok */ } }
+    throw err;
+  }
+};
+
 MAQ_ENVIO.enviar = async function (planId, btn) {
   const erp = LOTES.erp();
   // já enviado e ainda esperando? não duplica
@@ -54,9 +130,9 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
   // outro plano do MESMO lote ainda na máquina sem terminar de cortar (17/12: não cortar duas vezes)
   try {
     const pl0 = (await erp.from('cut_plans').select('batch_id, version').eq('id', planId).maybeSingle()).data;
-    if (pl0) {
+    if (pl0 && Number(pl0.version) > 0) {
       const { data: outros } = await erp.from('machine_jobs').select('folder_name, cut_status, sheets_cut, sheets_total, plan_id')
-        .eq('batch_id', pl0.batch_id).in('status', ['enviado', 'na_maquina']).neq('cut_status', 'cortado').neq('plan_id', planId);
+        .eq('batch_id', pl0.batch_id).in('status', ['enviado', 'na_maquina']).neq('cut_status', 'cortado').neq('plan_id', planId).not('folder_name', 'like', 'Duplado%');   // refilo não repete peça
       if (outros && outros.length && !confirm('ATENÇÃO: este lote já tem plano na máquina que ainda não terminou de cortar:\n\n' +
           outros.map(function (o) { return '• ' + o.folder_name + ' (' + (o.sheets_cut || 0) + ' de ' + (o.sheets_total || '?') + ' chapas cortadas)'; }).join('\n') +
           '\n\nSe as cores forem as mesmas, as peças podem ser cortadas DUAS VEZES. Cancele o envio antigo antes, se for o caso.\n\nEnviar mesmo assim?')) return;
@@ -69,9 +145,9 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
     { k: 'ler', label: 'Lendo o plano', peso: 1, seg: 3 },
     { k: 'furo', label: 'Peças que vão pra furadeira', peso: 3, seg: 15 },
     { k: 'montar', label: 'XML e etiquetas', peso: 3, seg: 10 },
-    { k: 'subir', label: 'Mandando pra máquina', peso: 3, seg: 15 }
+    { k: 'subir', label: 'Mandando pra máquina', peso: 3, seg: 15 },
+    { k: 'dup', label: 'Refilos dos duplados', peso: 1, seg: 6 }
   ]) : { etapa: function () {}, msg: function () {}, fim: function () {} };
-  let jobId = null;
   try {
     trava.etapa('ler');
     const plan = await LOTES.plan(planId);
@@ -90,29 +166,18 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
 
     trava.etapa('montar');
     await new Promise(function (r) { setTimeout(r, 60); });
-    const files = MAQUINA_EXPORT._montarArquivos(plan);
-    const pasta = MAQ_ENVIO._nomePasta(plan);
-    try { if (typeof LOTES_UI !== 'undefined' && LOTES_UI._marcaEtiquetas) LOTES_UI._marcaEtiquetas(planId); } catch (e) { /* ok */ }
-
     trava.etapa('subir');
-    let email = null;
-    try { const u = await DATA.sb().auth.getUser(); email = u && u.data && u.data.user ? u.data.user.email : null; } catch (e) { /* ok */ }
-    const ins = await erp.from('machine_jobs').insert({ machine: 'seccionadora', plan_id: planId, batch_id: plan.batch_id, folder_name: pasta, n_files: files.length, sheets_total: (plan._sheets || []).length, status: 'montando', created_by_email: email }).select('id').single();
-    if (ins.error) throw ins.error;
-    jobId = ins.data.id;
-    const linhas = files.map(function (f) { return { job_id: jobId, name: f.name, data_b64: MAQ_ENVIO._b64(f.data) }; });
-    for (let i = 0; i < linhas.length; i += 60) {
-      trava.msg('mandando arquivos ' + Math.min(i + 60, linhas.length) + ' de ' + linhas.length + '…');
-      const r = await erp.from('machine_job_files').insert(linhas.slice(i, i + 60));
-      if (r.error) throw r.error;
+    await MAQ_ENVIO._grava(plan, function (t) { trava.msg(t); });
+    if (plan.kind !== 'duplado') {
+      trava.etapa('dup');
+      let rf;
+      try { rf = await MAQ_ENVIO.enviarRefilos(plan.batch_id, function (t) { trava.msg(t); }); }
+      catch (e) { rf = { n: 0, erros: [(e && e.message) || String(e)] }; }
+      if (rf.erros.length) alert('O plano foi enviado, mas houve problema nos refilos dos duplados:\n\n' + rf.erros.join('\n') + '\n\nUse "Enviar refilos pra máquina" na tela do lote.');
     }
-    const up = await erp.from('machine_jobs').update({ status: 'enviado', sent_at: new Date().toISOString() }).eq('id', jobId);
-    if (up.error) throw up.error;
-    delete MAQ_ENVIO._cache[planId];
     MAQ_ENVIO.pinta(true);
   } catch (err) {
     console.error('[maq-envio]', err);
-    if (jobId) { try { await erp.from('machine_jobs').update({ status: 'erro', detail: String((err && err.message) || err).slice(0, 500) }).eq('id', jobId); } catch (e) { /* ok */ } }
     const msg = (err && err.message) || String(err);
     alert('Não enviou: ' + (/machine_job/.test(msg) ? 'falta rodar a migration 422 no Supabase.' : msg));
   } finally {
