@@ -190,6 +190,29 @@ PROG._prever = async function (batchId, sig) {
   return F;
 };
 
+/* Lote FINALIZADO não entra na fila (21/12, L0017): mesma regra da lista de
+   Lotes — todos os pedidos entregues/com coleta liberada, ou 100% apontado.
+   Só confere os lotes que apareceriam aqui. Falhou a leitura = lote fica. */
+PROG.tiraFinalizados = async function (S) {
+  const cand = S.lotes.filter(function (b) { return b.queue_sent_at || b.queue_pos != null || !b._planos.length; });
+  const ids = []; cand.forEach(function (b) { (b.batch_orders || []).forEach(function (o) { if (o.order_id && ids.indexOf(o.order_id) < 0) ids.push(o.order_id); }); });
+  const fim = {};
+  for (let i = 0; i < ids.length; i += 150) {
+    const r = await DATA.sb().from('orders').select('id, status, delivered_at, pickup_released_at').in('id', ids.slice(i, i + 150));
+    if (r.error) { console.warn('[programacao] pedidos', r.error); return; }
+    (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); });
+  }
+  const fora = new Set();
+  for (const b of cand) {
+    const os = (b.batch_orders || []).map(function (o) { return o.order_id; }).filter(Boolean);
+    if (os.length && os.every(function (id) { return fim[id]; })) { fora.add(b.id); continue; }
+    const pc = (b.batch_pieces || []).reduce(function (n, p) { return n + (Number(p.quantity) || 0); }, 0);
+    const c = await PROG.erp().from('piece_scans').select('id', { count: 'exact', head: true }).eq('batch_id', b.id);
+    if (pc > 0 && !c.error && c.count >= pc) fora.add(b.id);
+  }
+  S.lotes = S.lotes.filter(function (b) { return !fora.has(b.id); });
+};
+
 /* ---- DADOS DA TELA -------------------------------------------------------- */
 PROG.load = async function () {
   const erp = PROG.erp();
@@ -208,6 +231,7 @@ PROG.load = async function () {
   (q[4] || []).forEach(function (s) { S.size[s.id] = s; });
   (q[5].data || []).forEach(function (i) { S.item[i.item_key] = i; });
   S.lotes.forEach(function (b) { b._planos = (b.cut_plans || []).filter(function (p) { return p.kind !== 'duplado' && p.status !== 'cancelado'; }); });
+  await PROG.tiraFinalizados(S);
   const pids = S.lotes.filter(function (b) { return b.queue_sent_at || b.queue_pos != null; }).reduce(function (l, b) { return l.concat(b._planos.map(function (p) { return p.id; })); }, []);
   if (pids.length) {
     const j = await erp.from('machine_jobs').select('id, plan_id, status, cut_status, sheets_cut, sheets_total, created_at').in('plan_id', pids).neq('status', 'cancelado').order('created_at', { ascending: false });
