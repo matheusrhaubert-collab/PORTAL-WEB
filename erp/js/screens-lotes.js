@@ -1332,13 +1332,122 @@ LOTES_UI.planNewLoad = async function (p) {
       g._planoParte = feitas > 0 && !g._planoTodo;
     });
   } catch (e) { console.warn('planos anteriores', e); }
-  return { batch: batch, colors: colors, sizes: sizes, paramList: paramList, groups: groups };
+  /* Estoque de chapa nova (21/12): null = não deu pra ler (diferente de zero). */
+  const estoque = await LOTES.sheetStock().catch(function () { return null; });
+  return { batch: batch, colors: colors, sizes: sizes, paramList: paramList, groups: groups, estoque: estoque };
+};
+
+/* ESTOQUE DE CHAPA no Gerar plano (21/12, Matt: "quero ver também os estoques
+   de cada chapa onde mostra as chapas"). Mesma linha que o savePlan baixa:
+   cor + tamanho. Devolve { lido, linha, qtd, min }. */
+LOTES_UI.chapaEstoque = function (colorId, sizeId) {
+  const lista = LOTES_UI._state && LOTES_UI._state.estoque;
+  if (!lista) return { lido: false, linha: null, qtd: 0, min: 0 };
+  const l = lista.find(function (x) { return x.color_id === colorId && x.sheet_size_id === sizeId; }) || null;
+  return { lido: true, linha: l, qtd: l ? Number(l.quantity) || 0 : 0, min: l ? Number(l.min_quantity) || 0 : 0 };
+};
+
+/* Uso do rascunho por cor + tamanho: dupladas e normais da mesma cor saem do
+   MESMO estoque, então o "fica" conta as duas juntas. */
+LOTES_UI.rascEstoque = function (draft, g) {
+  const cor = g.group.color_id, tam = g.sheetSize && g.sheetSize.id;
+  const e = LOTES_UI.chapaEstoque(cor, tam);
+  e.usa = draft.groups.reduce(function (n, x) {
+    return n + (x.group.color_id === cor && x.sheetSize && x.sheetSize.id === tam ? x.result.summary.sheets_new : 0);
+  }, 0);
+  e.fica = e.qtd - e.usa;
+  e.falta = !!e.linha && e.usa > 0 && e.fica < 0;
+  return e;
+};
+LOTES_UI.rascFicaHtml = function (e) {
+  if (!e.lido) return '<span class="erp-muted">—</span>';
+  if (e.falta) return UI.pill('faltam ' + (-e.fica), 'erp-pill-danger');
+  if (!e.linha) return '<span class="erp-muted">—</span>';
+  return '<b' + (e.fica <= e.min ? ' style="color:#b45309" title="No mínimo ou abaixo (mínimo ' + e.min + ')"' : '') + '>' + e.fica + '</b>';
+};
+LOTES_UI.rascEstoqueTxt = function (e) {
+  if (!e.lido) return 'estoque não lido';
+  if (!e.linha) return 'sem estoque cadastrado';
+  return 'em estoque: <b>' + e.qtd + '</b> · ' + (e.falta ? LOTES_UI.rascFicaHtml(e) : 'fica ' + LOTES_UI.rascFicaHtml(e));
+};
+
+/* Rascunho: só os totais por material × abrir as chapas (21/12). O modo fica
+   lembrado no navegador; o material aberto à mão vale até gerar de novo. */
+LOTES_UI._rascAberto = {};
+LOTES_UI.rascTudo = function () {
+  try { return localStorage.getItem('erp_rascunho_ver') === 'tudo'; } catch (e) { return false; }
+};
+LOTES_UI.rascEstaAberto = function (k) {
+  return LOTES_UI._rascAberto[k] != null ? LOTES_UI._rascAberto[k] : LOTES_UI.rascTudo();
+};
+LOTES_UI.rascAplica = function () {
+  document.querySelectorAll('#plano-resultado [data-rasc-mat]').forEach(function (el) {
+    el.style.display = LOTES_UI.rascEstaAberto(el.dataset.rascMat) ? '' : 'none';
+  });
+  document.querySelectorAll('#plano-resultado [data-rasc-seta]').forEach(function (el) {
+    el.textContent = LOTES_UI.rascEstaAberto(el.dataset.rascSeta) ? '▾' : '▸';
+  });
+};
+LOTES_UI.rascVer = function (tudo) {
+  LOTES_UI._rascAberto = {};
+  try { localStorage.setItem('erp_rascunho_ver', tudo ? 'tudo' : 'totais'); } catch (e) { /* ok */ }
+  /* navegador sem localStorage: marca um por um */
+  if (LOTES_UI._draft) LOTES_UI._draft.groups.forEach(function (g) { LOTES_UI._rascAberto[g.group.key] = !!tudo; });
+  LOTES_UI.rascAplica();
+};
+LOTES_UI.rascAbre = function (k) {
+  const abrir = !LOTES_UI.rascEstaAberto(k);
+  LOTES_UI._rascAberto[k] = abrir;
+  LOTES_UI.rascAplica();
+  if (!abrir) return;
+  const el = Array.prototype.find.call(document.querySelectorAll('#plano-resultado [data-rasc-mat]'), function (x) { return x.dataset.rascMat === k; });
+  if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+LOTES_UI.rascTotaisHtml = function (draft) {
+  const n = function (v) { return '<td class="erp-num">' + v + '</td>'; };
+  const t = { pecas: 0, novas: 0, planos: 0, viradas: 0, usados: 0, gerados: 0, area: 0, used: 0, sobra: 0 };
+  const rows = draft.groups.map(function (g) {
+    const s = g.result.summary;
+    const planos = s.sheets_new + s.offcuts_used - (s.stacks || 0);
+    const e = LOTES_UI.rascEstoque(draft, g);
+    t.pecas += s.pieces_placed; t.novas += s.sheets_new; t.planos += planos; t.viradas += s.turns || 0;
+    t.usados += s.offcuts_used; t.gerados += s.offcuts_generated;
+    t.area += s.total_area_mm2; t.used += s.used_area_mm2; t.sobra += s.offcut_area_mm2 || 0;
+    const k = UI.esc(g.group.key);
+    return '<tr style="cursor:pointer" data-k="' + k + '" onclick="LOTES_UI.rascAbre(this.dataset.k)" title="Abrir ou fechar as chapas deste material">' +
+      '<td><span data-rasc-seta="' + k + '" style="display:inline-block;width:16px;color:#7c766c">' + (LOTES_UI.rascEstaAberto(g.group.key) ? '▾' : '▸') + '</span>' +
+        (g.group.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') +
+        UI.swatch(g.group.color && g.group.color.swatch_hex, g.group.color_name) + '</td>' +
+      n(LOTES_UI.esp(g.group.espessura_mm)) +
+      n(s.pieces_placed + (s.pieces_unplaced ? ' ' + UI.pill(s.pieces_unplaced + ' sem lugar', 'erp-pill-danger') : '')) +
+      '<td>' + UI.esc(g.sheetSize.name) + '</td>' +
+      n('<b>' + s.sheets_new + '</b>') +
+      n(!e.lido ? '<span class="erp-muted">—</span>' : e.linha ? e.qtd : '<span class="erp-muted erp-xs">sem cadastro</span>') +
+      n(LOTES_UI.rascFicaHtml(e)) +
+      n(s.offcuts_used) + n(planos) + n(s.turns || 0) +
+      n(LOTES_UI.pct((s.waste_net_pct || 0) * 100)) + n(s.offcuts_generated) + '</tr>';
+  }).join('');
+  const perda = t.area > 0 ? Math.max(0, (t.area - t.used - t.sobra) / t.area) * 100 : 0;
+  return UI.panel('Totais por material',
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 18px 12px">' +
+      '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.rascVer(false)">Só os totais</button>' +
+      '<button type="button" class="erp-btn-secondary erp-btn-sm" onclick="LOTES_UI.rascVer(true)">Mostrar todas as chapas</button>' +
+      '<span class="erp-muted erp-small">Clique num material para ver só as chapas dele.</span></div>' +
+    '<div style="overflow-x:auto"><table class="erp-table"><thead><tr><th>Material</th><th class="erp-num">Esp. (mm)</th><th class="erp-num">Peças</th>' +
+      '<th>Chapa</th><th class="erp-num">Chapas novas</th><th class="erp-num">Em estoque</th><th class="erp-num">Fica</th>' +
+      '<th class="erp-num">Retalhos usados</th><th class="erp-num">Planos de corte</th><th class="erp-num">Viradas</th>' +
+      '<th class="erp-num">Perda real</th><th class="erp-num">Retalhos gerados</th></tr></thead><tbody>' + rows + '</tbody>' +
+      (draft.groups.length > 1
+        ? '<tfoot><tr style="font-weight:700;border-top:2px solid #d9d4c8"><td>Total</td><td></td>' + n(t.pecas) + '<td></td>' + n(t.novas) + '<td></td><td></td>' +
+          n(t.usados) + n(t.planos) + n(t.viradas) + n(LOTES_UI.pct(perda)) + n(t.gerados) + '</tr></tfoot>' : '') +
+    '</table></div>', true);
 };
 
 LOTES_UI.planNew = function (params, d) {
   if (!d.batch) return UI.errorBox('Lote não encontrado', '');
   const b = d.batch;
-  LOTES_UI._state = { batch: b, groups: d.groups, sizes: d.sizes, paramList: d.paramList };
+  LOTES_UI._state = { batch: b, groups: d.groups, sizes: d.sizes, paramList: d.paramList, estoque: d.estoque };
   LOTES_UI._draft = null;
 
   /* Painel 1 1/2" duplado (385): a peça FINAL não entra no nesting — sai no
@@ -1346,13 +1455,18 @@ LOTES_UI.planNew = function (params, d) {
      (source manual, duplado_role 'blank') entram normal no grupo da cor. */
   const usable = d.groups.filter(function (g) { return g.color_id && !g.duplado39; });
   const dup39 = d.groups.filter(function (g) { return g.duplado39; });
-  const sizeOptions = d.sizes.map(function (s) {
-    return '<option value="' + s.id + '">' + UI.esc(s.name) + ' — ' + LOTES_UI.mm(s.width_mm) + ' × ' + LOTES_UI.mm(s.height_mm) + ' mm</option>';
-  }).join('');
+  /* cada tamanho com o estoque DAQUELA cor (21/12) */
+  const sizeOptionsDe = function (g, def) {
+    return d.sizes.map(function (s) {
+      const e = LOTES_UI.chapaEstoque(g.color_id, s.id);
+      return '<option value="' + s.id + '"' + (s.id === def ? ' selected' : '') + '>' + UI.esc(s.name) + ' — ' + LOTES_UI.mm(s.width_mm) + ' × ' + LOTES_UI.mm(s.height_mm) + ' mm' +
+        (e.linha ? ' · ' + e.qtd + ' em estoque' : '') + '</option>';
+    }).join('');
+  };
 
   const groupRows = usable.map(function (g) {
     const def = g.color && g.color.default_sheet_size_id ? g.color.default_sheet_size_id : '';
-    const opts = sizeOptions.replace('value="' + def + '"', 'value="' + def + '" selected');
+    const opts = sizeOptionsDe(g, def);
     return '<tr>' +
       '<td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="plano-grupo" value="' + g.key + '"' + (g._planoTodo || g.duplada || g.barra ? '' : ' checked') + '> ' +
         (g.duplada ? '<b style="color:#8a6d1f">🧩 DUPLADAS ·</b> ' : '') + (g.barra ? '<b style="color:#1f5f8a">📏 COUNTERTOP ·</b> ' : '') + UI.swatch(g.color && g.color.swatch_hex, g.color_name) + '</label>' +
@@ -1368,7 +1482,13 @@ LOTES_UI.planNew = function (params, d) {
         ? UI.pill(g.offcuts.length + ' no estoque', 'erp-pill-ok')
         : '<span class="erp-muted erp-xs">nenhum</span>') + '</td>' +
       '<td><select class="plano-chapa" data-key="' + g.key + '">' +
-        (sizeOptions ? opts : '<option value="">(cadastre tamanhos de chapa no admin)</option>') + '</select>' +
+        (opts ? opts : '<option value="">(cadastre tamanhos de chapa no admin)</option>') + '</select>' +
+        (function () {
+          const tem = d.sizes.filter(function (s) { return LOTES_UI.chapaEstoque(g.color_id, s.id).linha; });
+          return '<div class="erp-xs erp-muted">' + (!d.estoque ? 'estoque não lido'
+            : tem.length ? 'Estoque: ' + tem.map(function (s) { return UI.esc(s.name) + ' <b>' + LOTES_UI.chapaEstoque(g.color_id, s.id).qtd + '</b>'; }).join(' · ')
+            : 'sem estoque cadastrado para esta cor') + '</div>';
+        })() +
         (def ? '' : '<div class="erp-xs erp-muted">esta cor não tem chapa padrão — escolha na mão</div>') + '</td>' +
       '</tr>';
   }).join('');
@@ -1596,6 +1716,9 @@ LOTES_UI.gerarPlano = async function (btn) {
   const out = [];
   const warnings = [];
   try {
+    /* saldo de agora, não o de quando a tela abriu */
+    st.estoque = await LOTES.sheetStock().catch(function () { return st.estoque; });
+    LOTES_UI._rascAberto = {};
     for (let i = 0; i < groups.length; i++) {
       const g = groups[i];
       trava.etapa('g' + i, 'Otimizando ' + g.color_name + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm…');
@@ -1803,9 +1926,11 @@ LOTES_UI.renderDraft = function (draft) {
         NESTING.sheetSVG(sh, draft.params, { refWidth: refW }) +
         '</div></div>';
     }).join('');
-    return UI.panel(UI.esc(g.group.color_name) + ' · ' + LOTES_UI.esp(g.group.espessura_mm) + ' mm',
+    const est = LOTES_UI.rascEstoque(draft, g);
+    return '<div data-rasc-mat="' + UI.esc(g.group.key) + '"' + (LOTES_UI.rascEstaAberto(g.group.key) ? '' : ' style="display:none"') + '>' +
+      UI.panel(UI.esc(g.group.color_name) + ' · ' + LOTES_UI.esp(g.group.espessura_mm) + ' mm',
       '<div class="erp-grid erp-grid-4" style="margin-bottom:14px">' +
-        UI.kpi('Chapas novas', g.result.summary.sheets_new, UI.esc(g.sheetSize.name)) +
+        UI.kpi('Chapas novas', g.result.summary.sheets_new, UI.esc(g.sheetSize.name) + '<br>' + LOTES_UI.rascEstoqueTxt(est)) +
         UI.kpi('Planos de corte', (g.result.summary.sheets_new + g.result.summary.offcuts_used - (g.result.summary.stacks || 0)),
           (g.result.summary.stacks ? g.result.summary.stacks + ' pilha(s) de 2' : 'sem pilha') +
           (g.compare ? ' · outros modos: ' + LOTES_UI.STACK_MODES.filter(function (m) { return m !== (draft.params.stack_mode || 'material'); })
@@ -1833,7 +1958,7 @@ LOTES_UI.renderDraft = function (draft) {
           }).join('') +
         '</div>';
       })() +
-      sheetsHtml);
+      sheetsHtml) + '</div>';
   }).join('');
 
   return '<h2 style="margin:20px 0 10px;font-size:15px">Rascunho do plano</h2>' +
@@ -1857,7 +1982,7 @@ LOTES_UI.renderDraft = function (draft) {
     '<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">' +
       '<button onclick="LOTES_UI.salvarPlano(this)">Salvar plano (dá baixa nos retalhos)</button>' +
       '<button class="erp-btn-secondary" onclick="document.getElementById(\'plano-resultado\').innerHTML=\'\';LOTES_UI._draft=null">Descartar rascunho</button>' +
-    '</div>' + blocks;
+    '</div>' + LOTES_UI.rascTotaisHtml(draft) + blocks;
 };
 
 /* Troca o rascunho pro outro modo de empilhamento (cartões acima) sem
