@@ -1920,7 +1920,7 @@ NESTING.sheetSVG = function (sheet, params, opts) {
   const tl = _t.tl * scale, tt = _t.tt * scale, tr = _t.tr * scale, tb = _t.tb * scale;
 
   let svg = '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" ' +
-    'style="background:#fbfbf9;border:2px solid #2b2b2b;max-width:100%;display:block">';
+    'style="box-sizing:content-box;background:#fbfbf9;border:2px solid #2b2b2b;max-width:calc(100% - 4px);display:block">';
 
   /* Refile */
   if (tl || tt || tr || tb) {

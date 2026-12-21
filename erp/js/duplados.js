@@ -244,6 +244,17 @@ DUPLADOS.paramsRefilo = async function () {
   });
 };
 
+/* Desenho do refilo no formato das chapas (NESTING.sheetSVG / SIMCORTE), antes
+   de existir plano: mesma conta do gerarRefilo (peça em 10/10 dentro do bloco). */
+DUPLADOS.chapaRefilo = function (dup, row) {
+  const c = Number(row.comprimento_mm), l = Number(row.largura_mm);
+  const enc = DUPLADOS.cabe(dup, c, l, !!row.has_grain);
+  if (!enc) return null;
+  const R = DUPLADOS.REFILO_MM, W = Number(dup.comprimento_mm), H = Number(dup.largura_mm);
+  return { source: 'duplado', width: W, height: H, offcuts: [], usedPct: (c * l) / (W * H),
+    placed: [{ x: R, y: R, w: enc.rot ? l : c, h: enc.rot ? c : l, rotated: !!enc.rot, piece: { label: row.reference || '', grain: !!row.has_grain } }] };
+};
+
 DUPLADOS.gerarRefilo = async function (dup, row, batch, params) {
   const erp = DUPLADOS.erp();
   const c = Number(row.comprimento_mm), l = Number(row.largura_mm);

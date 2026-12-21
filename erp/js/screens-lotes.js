@@ -1307,6 +1307,7 @@ LOTES_UI.planNewLoad = async function (p) {
       dup.res = await DUPLADOS.preparar(batch);
       batch = await LOTES.batch(p.id);
       dup.lista = await DUPLADOS.doLote(p.id);
+      dup.params = await DUPLADOS.paramsRefilo();
     } catch (e) { console.error('[duplados]', e); dup.erro = e.message || String(e); batch = await LOTES.batch(p.id); }
   }
   const groups = LOTES.groupPieces(batch._pieces, colors);
@@ -1423,6 +1424,7 @@ LOTES_UI.rascVer = function (tudo) {
   try { localStorage.setItem('erp_rascunho_ver', tudo ? 'tudo' : 'totais'); } catch (e) { /* ok */ }
   /* navegador sem localStorage: marca um por um */
   if (LOTES_UI._draft) LOTES_UI._draft.groups.forEach(function (g) { LOTES_UI._rascAberto[g.group.key] = !!tudo; });
+  LOTES_UI.rascRefilos().forEach(function (g) { LOTES_UI._rascAberto[g.key] = !!tudo; });
   LOTES_UI.rascAplica();
 };
 LOTES_UI.rascAbre = function (k) {
@@ -1434,7 +1436,54 @@ LOTES_UI.rascAbre = function (k) {
   if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
-LOTES_UI.rascTotaisHtml = function (draft) {
+/* REFILOS DOS DUPLADOS no rascunho (21/12, Matt: "quero ver o plano de corte só
+   dos refilos do duplado, igual como se fosse chapa, porém escrito duplados").
+   Um grupo por cor; cada bloco colado = uma chapa. Fora do Total: não gastam
+   chapa nova e as peças já contam como as 2 chapas a colar. */
+LOTES_UI.rascRefilos = function () {
+  const st = LOTES_UI._state, dup = st && st.dup;
+  if (!dup || !dup.params || !(dup.lista || []).length) return [];
+  const porId = {}, map = {};
+  ((st.batch && st.batch._pieces) || []).forEach(function (p) { porId[p.id] = p; });
+  dup.lista.forEach(function (x) {
+    const row = porId[x.final_piece_id];
+    const sh = row && x.status === 'producao' ? DUPLADOS.chapaRefilo(x, row) : null;
+    if (!sh) return;
+    const k = 'refilo|' + x.color_id;
+    const irma = (st.groups || []).find(function (g) { return g.color_id === x.color_id; });
+    (map[k] = map[k] || { key: k, color_name: x.color_name || row.color_name || '', color: irma && irma.color, espessura_mm: row.espessura_mm, itens: [] }).itens.push({ d: x, row: row, sh: sh });
+  });
+  return Object.keys(map).map(function (k) {
+    const g = map[k];
+    g.viradas = 0;
+    g.itens.forEach(function (it) { try { g.viradas += (SIMCORTE.passos(it.sh, dup.params).passos.slice(-1)[0] || {}).viradas || 0; } catch (e) { /* sem simulador */ } });
+    return g;
+  });
+};
+LOTES_UI.rascRefilosHtml = function (grupos) {
+  const params = LOTES_UI._state && LOTES_UI._state.dup && LOTES_UI._state.dup.params;
+  return grupos.map(function (g) {
+    const refW = Math.max(2750, g.itens.reduce(function (m, it) { return Math.max(m, it.sh.width); }, 0));
+    return '<div data-rasc-mat="' + UI.esc(g.key) + '"' + (LOTES_UI.rascEstaAberto(g.key) ? '' : ' style="display:none"') + '>' +
+      UI.panel('🧱 Duplados · ' + g.color_name + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm',
+        '<div class="erp-small erp-muted" style="margin:-4px 0 14px">Refilo depois de colar: 10 mm de cada lado. Um plano por bloco, com o mesmo número da etiqueta DUPLADA. A etiqueta final sai na máquina nesse corte.</div>' +
+        g.itens.map(function (it) {
+          const idx = (typeof SIMCORTE !== 'undefined') ? SIMCORTE.registrar(it.sh, params, 'Duplado ' + it.d.code + ' — ' + g.color_name) : -1;
+          return '<div style="margin-bottom:18px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">' +
+              '<div class="erp-strong erp-small">Duplado ' + UI.esc(it.d.code) + ' — ' + LOTES_UI.corQuadro(g.color, 28) + ' ' + UI.esc(g.color_name) + ' · ' +
+                (it.d.origem === 'estoque' ? UI.pill('bloco do estoque', 'erp-pill-ok') : '2 chapas coladas') +
+                ' <span class="erp-muted">' + LOTES_UI.mm(it.sh.width) + ' × ' + LOTES_UI.mm(it.sh.height) + ' × ' + LOTES_UI.esp(g.espessura_mm) + ' mm</span></div>' +
+              '<div class="erp-small erp-muted">1 peça · final ' + LOTES_UI.mm(it.row.comprimento_mm) + ' × ' + LOTES_UI.mm(it.row.largura_mm) + ' · aproveitamento ' + LOTES_UI.pct(it.sh.usedPct * 100) +
+                (idx >= 0 ? ' <button type="button" class="erp-btn-secondary erp-btn-sm" onclick="SIMCORTE.abrir(' + idx + ')" title="Mostra o corte passo a passo, na ordem da máquina">▶ Simular corte</button>' : '') + '</div>' +
+            '</div>' +
+            '<div' + (idx >= 0 ? ' style="cursor:pointer" title="Clique para simular o corte" onclick="SIMCORTE.clique(event, ' + idx + ')"' : '') + '>' +
+              NESTING.sheetSVG(it.sh, params, { refWidth: refW }) + '</div></div>';
+        }).join('')) + '</div>';
+  }).join('');
+};
+
+LOTES_UI.rascTotaisHtml = function (draft, refilos) {
   const n = function (v) { return '<td class="erp-num">' + v + '</td>'; };
   const t = { pecas: 0, novas: 0, planos: 0, viradas: 0, usados: 0, gerados: 0, area: 0, used: 0, sobra: 0 };
   const rows = draft.groups.map(function (g) {
@@ -1468,16 +1517,23 @@ LOTES_UI.rascTotaisHtml = function (draft) {
       '<th>Chapa</th><th class="erp-num">Chapas novas</th><th class="erp-num">Em estoque</th><th class="erp-num">Fica</th>' +
       '<th class="erp-num">Retalhos usados</th><th class="erp-num">Planos de corte</th><th class="erp-num">Viradas</th>' +
       '<th class="erp-num">Perda real</th><th class="erp-num">Retalhos gerados</th></tr></thead><tbody>' + rows + '</tbody>' +
-      (draft.groups.length > 1
-        ? '<tfoot><tr style="font-weight:700;border-top:2px solid #d9d4c8"><td>Total</td><td></td>' + n(t.pecas) + '<td></td>' + n(t.novas) + '<td></td><td></td>' +
-          n(t.usados) + n(t.planos) + n(t.viradas) + n(LOTES_UI.pct(perda)) + n(t.gerados) + '</tr></tfoot>' : '') +
+      '<tfoot>' + (draft.groups.length > 1
+        ? '<tr style="font-weight:700;border-top:2px solid #d9d4c8"><td>Total</td><td></td>' + n(t.pecas) + '<td></td>' + n(t.novas) + '<td></td><td></td>' +
+          n(t.usados) + n(t.planos) + n(t.viradas) + n(LOTES_UI.pct(perda)) + n(t.gerados) + '</tr>' : '') +
+        (refilos || []).map(function (g) {
+          const k = UI.esc(g.key), traco = n('<span class="erp-muted">—</span>');
+          return '<tr style="cursor:pointer;background:#fffdf5" data-k="' + k + '" onclick="LOTES_UI.rascAbre(this.dataset.k)" title="Abrir ou fechar os refilos. Não entram no Total: não gastam chapa nova.">' +
+            '<td><span data-rasc-seta="' + k + '" style="display:inline-block;width:16px;color:#7c766c">' + (LOTES_UI.rascEstaAberto(g.key) ? '▾' : '▸') + '</span>' +
+              LOTES_UI.corQuadro(g.color, 34) + ' <span style="margin-left:6px"><b style="color:#8a6d1f">DUPLADOS</b> · ' + UI.esc(g.color_name) + '</span></td>' +
+            n(LOTES_UI.esp(g.espessura_mm)) + n(g.itens.length) + '<td>refilo 10 mm</td>' + traco + traco + traco + traco + n(g.itens.length) + n(g.viradas || '—') + traco + traco + '</tr>';
+        }).join('') + '</tfoot>' +
     '</table></div>', true);
 };
 
 LOTES_UI.planNew = function (params, d) {
   if (!d.batch) return UI.errorBox('Lote não encontrado', '');
   const b = d.batch;
-  LOTES_UI._state = { batch: b, groups: d.groups, sizes: d.sizes, paramList: d.paramList, estoque: d.estoque };
+  LOTES_UI._state = { batch: b, groups: d.groups, sizes: d.sizes, paramList: d.paramList, estoque: d.estoque, dup: d.dup };
   LOTES_UI._draft = null;
 
   /* Painel 1 1/2" duplado (385): a peça FINAL não entra no nesting — sai no
@@ -2000,6 +2056,7 @@ LOTES_UI.renderDraft = function (draft) {
       sheetsHtml) + '</div>';
   }).join('');
 
+  const refilos = LOTES_UI.rascRefilos();
   return '<h2 style="margin:20px 0 10px;font-size:15px">Rascunho do plano</h2>' +
     (draft.warnings.length
       ? '<div class="erp-error"><div class="erp-error-title">Atenção</div><div class="erp-error-detail">' +
@@ -2021,7 +2078,7 @@ LOTES_UI.renderDraft = function (draft) {
     '<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">' +
       '<button onclick="LOTES_UI.salvarPlano(this)">Salvar plano (dá baixa nos retalhos)</button>' +
       '<button class="erp-btn-secondary" onclick="document.getElementById(\'plano-resultado\').innerHTML=\'\';LOTES_UI._draft=null">Descartar rascunho</button>' +
-    '</div>' + LOTES_UI.rascTotaisHtml(draft) + blocks;
+    '</div>' + LOTES_UI.rascTotaisHtml(draft, refilos) + blocks + LOTES_UI.rascRefilosHtml(refilos);
 };
 
 /* Troca o rascunho pro outro modo de empilhamento (cartões acima) sem
