@@ -315,6 +315,7 @@ PROG.css = function () {
     '.pm-lot{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px 12px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#fff;margin-bottom:10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}' +
     '.pm-lot.first{border:2px solid #3d3d3d}.pm-lot.drag{cursor:grabbing;box-shadow:0 12px 30px rgba(0,0,0,.25);position:relative;z-index:9}.pm-lot .num{font-size:22px;font-weight:700;color:var(--muted);text-align:center}.pm-lot.first .num{color:var(--text)}' +
     '.pm-lot b.c{font-size:18px}.pm-ups{display:flex;gap:4px}.pm-ups button{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}.pm-lot a,.pm-maq a,.pm-it a{color:inherit}.pm-mats{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px}.pm-mat{display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:8px;padding:4px 9px 4px 4px;font-size:13px}.pm-mat.f{border-color:var(--danger);color:var(--danger)}' +
+    '.pm-falta,.pm-falta:hover,.pm-falta:focus{background:#fbe3e1!important;color:var(--danger)!important;border:1px solid #f0b9b3;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700;cursor:pointer}.pm-flist{grid-column:2/-1;border:1px solid #f0b9b3;border-radius:10px;background:#fdf4f3;padding:4px 10px}.pm-flist>div{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px}.pm-flist>div+div{border-top:1px solid #f3d6d2}.pm-flist b{margin-left:auto;color:var(--danger)}' +
     '.pm-act{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.pm-box{border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden;margin-bottom:18px}.pm-cat{padding:8px 14px;font-weight:700;background:#f1efea;display:flex;justify-content:space-between}' +
     '.pm-it{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,.62fr)) minmax(0,.95fr) 108px;gap:8px;padding:8px 14px;border-top:1px solid var(--border);align-items:center}.pm-it>span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.pm-it.h{font-size:12px;color:var(--muted);border:0}.pm-it .nm{display:flex;gap:9px;align-items:center}.pm-it small{display:block;font-size:12px;color:var(--muted);font-weight:400}.pm-it .buy{font-size:15px;font-weight:700}' +
     '.pm-it.e{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,.7fr) 108px}.pm-it button.st{background:none;border:0;border-bottom:1px dashed #9a9388;border-radius:0;color:inherit;padding:2px 0;font:inherit;cursor:pointer}' +
@@ -385,11 +386,15 @@ PROG.desenha = function () {
         '<button class="erp-btn-secondary" data-tira="' + b.id + '" title="Tirar da fila (o lote continua em Lotes)">✕</button></div>' +
       '<div class="pm-mats">' + mats + '</div><div class="pm-act">' +
         (b._erroPrev ? UI.pill('previsão falhou: ' + b._erroPrev.slice(0, 90), 'erp-pill-danger') : !vale ? UI.pill('calculando a previsão…', 'erp-pill-warn')
-          : nf ? UI.pill('falta comprar ' + nf + (nf > 1 ? ' itens' : ' item'), 'erp-pill-danger') : UI.pill('material completo', 'erp-pill-ok')) +
+          : nf ? '<button class="pm-falta" data-falta="' + b.id + '" title="Ver o que falta">falta comprar ' + nf + (nf > 1 ? ' itens' : ' item') + ' ' + (PROG._faltaAb && PROG._faltaAb[b.id] ? '▴' : '▾') + '</button>' : UI.pill('material completo', 'erp-pill-ok')) +
         (espF ? UI.pill(espF + ' compra(s) especial(is)', 'erp-pill-warn') : '') +
         (f && f.semXml && f.semXml.length ? '<button class="erp-btn-secondary erp-btn-sm" data-xml="' + b.id + '" title="' + E(f.semXml.map(function (x) { return x.nome; }).join(', ')) + '">Ferragens não contadas: anexar ' + f.semXml.length + ' XML</button>' : '') +
         (f && f.avisos && f.avisos.length ? '<span class="erp-xs" style="color:var(--danger)">' + f.avisos.map(E).join(' · ') + '</span>' : '') +
-        (i ? '' : '<button style="margin-left:auto" data-envia="' + b.id + '">Enviar para a máquina</button>') + '</div></div>';
+        (i ? '' : '<button style="margin-left:auto" data-envia="' + b.id + '">Enviar para a máquina</button>') + '</div>' +
+      (nf && vale && PROG._faltaAb && PROG._faltaAb[b.id] ? '<div class="pm-flist">' + Object.keys(fl).map(function (k) {
+        const it = c.item[k] || { nome: k, un: '' }, q = fl[k], rolos = it.rolo ? Math.ceil(q / it.rolo - 1e-6) : 0;
+        return '<div>' + (it.cor ? LOTES_UI.corQuadro(it.cor, 22) : '') + '<span>' + E(it.nome) + '</span><b>faltam ' + (rolos ? PROG.unidade(rolos, 'rolo') + ' (' + n(q) + ' m)' : PROG.unidade(q, it.un)) + '</b></div>';
+      }).join('') + '</div>' : '') + '</div>';
   }).join('') || '<div class="erp-empty">Nenhum lote na fila. Feche um lote e ele entra aqui.</div>';
   const fora = S.lotes.filter(function (b) { return S.fila.indexOf(b) < 0 && !b.queue_sent_at; });
   const so = PROG.soComprar();
@@ -570,7 +575,8 @@ document.addEventListener('click', function (e) {
     const i = S.fila.findIndex(function (x) { return x.id === d.mv; }), j = i + Number(d.d);
     if (i < 0 || j < 0 || j >= S.fila.length || PROG._ocup) return;
     S.fila.splice(j, 0, S.fila.splice(i, 1)[0]); PROG.desenha(); PROG.faz(PROG.gravaOrdem);
-  } else if (d.envia) PROG.enviar(d.envia);
+  } else if (d.falta) { PROG._faltaAb = PROG._faltaAb || {}; PROG._faltaAb[d.falta] = !PROG._faltaAb[d.falta]; PROG.desenha(); }
+  else if (d.envia) PROG.enviar(d.envia);
   else if (d.tira) { if (confirm('Tirar este lote da fila? Ele continua em Lotes e pode voltar depois.')) PROG.faz(function () { return PROG.muda(d.tira, { queue_out: true }); }); }
   else if (d.volta) PROG.faz(function () { return PROG.muda(d.volta, { queue_sent_at: null, queue_out: false, queue_pos: 0 }); });
   else if (d.xml) PROG.anexaXml(d.xml);
