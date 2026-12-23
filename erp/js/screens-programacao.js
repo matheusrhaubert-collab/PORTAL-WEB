@@ -111,6 +111,25 @@ PROG.prever = function (batchId, sig) {
   if (!PROG._prev[batchId]) PROG._prev[batchId] = PROG._prever(batchId, sig).finally(function () { delete PROG._prev[batchId]; });
   return PROG._prev[batchId];
 };
+/* peças que faltam planejar + as 2 flatbords de duplado do Studio ainda não
+   preparado. Só LÊ. `estoque` = duplados prontos (a conferência desconta). */
+PROG._aPlanejar = async function (batch, noPlano, estoque) {
+  const pecas = batch._pieces.filter(function (p) { return !noPlano.has(p.id) && p.duplado_role !== 'final'; });
+  const finais = batch._pieces.filter(function (p) { return p.duplado_role === 'final'; });
+  if (finais.length) {
+    const dups = await DUPLADOS.doLote(batch.id);
+    finais.forEach(function (p) {
+      let falta = (Number(p.quantity) || 1) - dups.filter(function (d) { return d.final_piece_id === p.id && d.status !== 'descartado'; }).length;
+      while (falta > 0 && estoque) {
+        const st = DUPLADOS.escolheEstoque(estoque, p); if (!st) break;
+        estoque.splice(estoque.indexOf(st), 1); falta--;
+      }
+      if (falta > 0) pecas.push(Object.assign({}, p, { duplado_role: 'blank', quantity: 2 * falta, comprimento_mm: Number(p.comprimento_mm) + DUPLADOS.SOBRA_MM,
+        largura_mm: Number(p.largura_mm) + DUPLADOS.SOBRA_MM, espessura_mm: Number(p.espessura_mm) / 2, edge_banding: 0, edge_band_m: 0 }));
+    });
+  }
+  return pecas;
+};
 PROG._prever = async function (batchId, sig) {
   const erp = PROG.erp(), sb = DATA.sb();
   if (!sig) {
@@ -129,17 +148,8 @@ PROG._prever = async function (batchId, sig) {
   const par = Object.assign(PROG.params(plist, batch.params_id), { use_offcuts: false });
   F.pecas = batch._pieces.filter(function (p) { return p.duplado_role !== 'blank'; }).reduce(function (n, p) { return n + (Number(p.quantity) || 0); }, 0);
 
-  // peças que faltam planejar + as 2 flatbords de duplado do Studio ainda não preparado
-  const pecas = batch._pieces.filter(function (p) { return !noPlano.has(p.id) && p.duplado_role !== 'final'; });
+  const pecas = await PROG._aPlanejar(batch, noPlano, null);
   const finais = batch._pieces.filter(function (p) { return p.duplado_role === 'final'; });
-  if (finais.length) {
-    const dups = await DUPLADOS.doLote(batchId);
-    finais.forEach(function (p) {
-      const falta = (Number(p.quantity) || 1) - dups.filter(function (d) { return d.final_piece_id === p.id && d.status !== 'descartado'; }).length;
-      if (falta > 0) pecas.push(Object.assign({}, p, { duplado_role: 'blank', quantity: 2 * falta, comprimento_mm: Number(p.comprimento_mm) + DUPLADOS.SOBRA_MM,
-        largura_mm: Number(p.largura_mm) + DUPLADOS.SOBRA_MM, espessura_mm: Number(p.espessura_mm) / 2, edge_banding: 0, edge_band_m: 0 }));
-    });
-  }
   for (const g of LOTES.groupPieces(pecas, cores)) {
     if (!g.color_id) { F.avisos.push(g.qty + ' peça(s) sem cor'); continue; }
     if (g.edge_m > 0) F.fitas.push({ color_id: g.color_id, nome: g.color_name, q: Math.round(g.edge_m * 10) / 10 });
@@ -340,6 +350,7 @@ PROG.css = function () {
     '.pm-lot.first{border:2px solid #3d3d3d}.pm-lot.drag{cursor:grabbing;box-shadow:0 12px 30px rgba(0,0,0,.25);position:relative;z-index:9}.pm-lot .num{font-size:22px;font-weight:700;color:var(--muted);text-align:center}.pm-lot.first .num{color:var(--text)}' +
     '.pm-lot b.c{font-size:18px}.pm-ups{display:flex;gap:4px}.pm-ups button{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}.pm-lot a,.pm-maq a,.pm-it a{color:inherit}.pm-mats{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px}.pm-mat{display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:8px;padding:4px 9px 4px 4px;font-size:13px}.pm-mat.f{border-color:var(--danger);color:var(--danger)}' +
     '.pm-falta,.pm-falta:hover,.pm-falta:focus{background:#fbe3e1!important;color:var(--danger)!important;border:1px solid #f0b9b3;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700;cursor:pointer}.pm-flist{grid-column:2/-1;border:1px solid #f0b9b3;border-radius:10px;background:#fdf4f3;padding:4px 10px}.pm-flist>div{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px}.pm-flist>div+div{border-top:1px solid #f3d6d2}.pm-flist b{margin-left:auto;color:var(--danger)}' +
+    '.pm-ir{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}.pm-conf{grid-column:2/-1;border:1px solid var(--border);border-radius:10px;background:#faf9f6;padding:10px 12px;cursor:default}.pm-conf .t{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px}.pm-conf table{width:100%;border-collapse:collapse;font-size:13px}.pm-conf th{font-weight:400;color:var(--muted);text-align:right;padding:3px 6px}.pm-conf td{text-align:right;padding:4px 6px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}.pm-conf th:first-child,.pm-conf td:first-child{text-align:left}.pm-conf td:first-child>*{vertical-align:middle}.pm-conf .r td{border-top:0;padding:0 6px 6px;font-size:12px;color:var(--muted)}.pm-conf summary{cursor:pointer}.pm-conf .f{color:var(--danger)}.pm-conf .ok{color:var(--ok)}' +
     '.pm-act{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.pm-box{border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden;margin-bottom:18px}.pm-cat{padding:8px 14px;font-weight:700;background:#f1efea;display:flex;justify-content:space-between}' +
     '.pm-it{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,.62fr)) minmax(0,.95fr) 108px;gap:8px;padding:8px 14px;border-top:1px solid var(--border);align-items:center}.pm-it>span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.pm-it.h{font-size:12px;color:var(--muted);border:0}.pm-it .nm{display:flex;gap:9px;align-items:center}.pm-it small{display:block;font-size:12px;color:var(--muted);font-weight:400}.pm-it .buy{font-size:15px;font-weight:700}' +
     '.pm-it.e{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,.7fr) 108px}.pm-it button.st{background:none;border:0;border-bottom:1px dashed #9a9388;border-radius:0;color:inherit;padding:2px 0;font:inherit;cursor:pointer}' +
@@ -414,7 +425,8 @@ PROG.desenha = function () {
         (espF ? UI.pill(espF + ' compra(s) especial(is)', 'erp-pill-warn') : '') +
         (f && f.semXml && f.semXml.length ? '<button class="erp-btn-secondary erp-btn-sm" data-xml="' + b.id + '" title="' + E(f.semXml.map(function (x) { return x.nome; }).join(', ')) + '">Ferragens não contadas: anexar ' + f.semXml.length + ' XML</button>' : '') +
         (f && f.avisos && f.avisos.length ? '<span class="erp-xs" style="color:var(--danger)">' + f.avisos.map(E).join(' · ') + '</span>' : '') +
-        (i ? '' : '<button style="margin-left:auto" data-envia="' + b.id + '">Enviar para a máquina</button>') + '</div>' +
+        (i ? '' : '<span class="pm-ir"><button class="erp-btn-secondary" data-confere="' + b.id + '" title="Roda o plano com os retalhos só para conferir as chapas. Não salva nada.">Plano de corte</button><button data-envia="' + b.id + '">Enviar para a máquina</button></span>') + '</div>' +
+      (i ? '' : PROG.confHtml(b)) +
       (nf && vale && PROG._faltaAb && PROG._faltaAb[b.id] ? '<div class="pm-flist">' + Object.keys(fl).map(function (k) {
         const it = c.item[k] || { nome: k, un: '' }, q = fl[k], rolos = it.rolo ? Math.ceil(q / it.rolo - 1e-6) : 0;
         return '<div>' + (it.cor ? LOTES_UI.corQuadro(it.cor, 22) : '') + '<span>' + E(it.nome) + '</span><b>faltam ' + (rolos ? PROG.unidade(rolos, 'rolo') + ' (' + n(q) + ' m)' : PROG.unidade(q, it.un)) + '</b></div>';
@@ -508,6 +520,70 @@ PROG.anexaXml = function (batchId) {
   const o = r && pend[Number(r) - 1]; if (o) vai(o);
 };
 
+/* CONFERIR AS CHAPAS (23/12, Matt: "seria bom antes de enviar rodar o plano pra
+   conferir essas chapas... faz o plano final mas não salva nada nem guarda nenhuma
+   informação, só confere se o número de chapas cai com os retalhos ou não. Só pode
+   funcionar pro primeiro da fila"). Mesmos parâmetros, retalhos e chapa do ENVIAR,
+   só que SÓ LÊ (não chama planNewLoad, que prepara duplados e grava). O resultado
+   vive na tela (PROG._conf) e some ao recarregar, trocar o 1º da fila ou mudar o lote. */
+PROG.confDe = function (b) {
+  const c = PROG._conf;
+  return c && b && PROG.S.fila[0] === b && c.id === b.id && c.sig === PROG.sig(b) && Date.now() - c.t < 30 * 60000 ? c : null;
+};
+PROG.conferir = async function (batchId) {
+  if (PROG._ocup) return;
+  const b = PROG.S.fila[0]; if (!b || b.id !== batchId) return;
+  PROG._ocup = true; PROG._conf = null;
+  const trava = UI.trava('Conferindo as chapas do ' + b.code, [{ k: 'ler', label: 'Lendo o lote e os retalhos', peso: 1, seg: 5 }, { k: 'nest', label: 'Plano de corte com os retalhos', peso: 5, seg: 40 }]);
+  try {
+    trava.etapa('ler');
+    const erp = PROG.erp(), sig = PROG.sig(b);
+    const [batch, cores, sizes, plist, est, dupEst] = await Promise.all([LOTES.batch(batchId), LOTES.colors(), LOTES.sheetSizes(), LOTES.params(),
+      erp.from('sheet_stock').select('color_id, sheet_size_id, quantity'), DUPLADOS.estoque()]);
+    if (est.error) throw est.error;
+    const par = PROG.params(plist, batch.params_id), avisos = [], linhas = [];
+    const gs = LOTES.groupPieces(await PROG._aPlanejar(batch, await DUPLADOS.jaNoPlano(batch), dupEst.slice()), cores);
+    if (!par.use_offcuts) avisos.push('os parâmetros deste lote estão com "usar retalhos" desligado');
+    trava.etapa('nest');
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      trava.msg((g.color_name || 'sem cor') + ' (' + (i + 1) + ' de ' + gs.length + ')…'); trava.parcial(i / gs.length);
+      const size = sizes.find(function (x) { return g.color && x.id === g.color.default_sheet_size_id; });
+      if (!g.color_id) { avisos.push(g.qty + ' peça(s) sem cor: o envio vai parar'); continue; }
+      if (g.barra) { avisos.push(g.color_name + ': countertop sai em plano separado, o envio vai parar'); continue; }
+      if (!size) { avisos.push(g.color_name + ': cor sem chapa padrão, o envio vai parar'); continue; }
+      const ps = LOTES.expandForNesting(g.rows), cabem = ps.filter(function (p) { return NESTING.pieceFitsSheet(p, size.width_mm, size.height_mm, par); });
+      if (cabem.length < ps.length) avisos.push(g.color_name + ': ' + (ps.length - cabem.length) + ' peça(s) maior(es) que a chapa, o envio vai parar');
+      if (!cabem.length) continue;
+      const ret = par.use_offcuts ? (await LOTES.availableOffcutsFor(g.color_id, g.espessura_mm, par.offcut_priority)).map(function (o) { return { id: o.id, code: o.code, w: Number(o.width_mm), h: Number(o.height_mm), location: o.location }; }) : [];
+      const res = await LOTES_UI.nestRun({ pieces: cabem, offcutBins: ret, newSheet: { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) }, params: par });
+      if (res.summary.pieces_unplaced) avisos.push(g.color_name + ': ' + res.summary.pieces_unplaced + ' peça(s) sem lugar no plano, o envio vai parar');
+      linhas.push({ color_id: g.color_id, size_id: size.id, nome: g.color_name, novas: res.summary.sheets_new,
+        ret: res.sheets.filter(function (x) { return x.source === 'retalho'; }).map(function (x) { return x.offcut; }) });
+    }
+    // a mesma cor pode vir em mais de um grupo (espessura): soma pra comparar com o estoque
+    const usa = {}; linhas.forEach(function (l) { const k = l.color_id + '|' + l.size_id; usa[k] = (usa[k] || 0) + l.novas; });
+    linhas.forEach(function (l) {
+      const e = (est.data || []).find(function (x) { return x.color_id === l.color_id && x.sheet_size_id === l.size_id; });
+      l.tem = e ? Number(e.quantity) || 0 : 0; l.falta = Math.max(0, usa[l.color_id + '|' + l.size_id] - Math.max(0, l.tem));
+    });
+    PROG._conf = { id: b.id, sig: sig, t: Date.now(), linhas: linhas, avisos: avisos };
+  } catch (e) { console.error('[programacao] conferir', e); alert('Não consegui conferir: ' + ((e && e.message) || e)); }
+  finally { trava.fim(); PROG._ocup = false; if (PROG.naTela()) PROG.desenha(); }
+};
+PROG.confHtml = function (b) {
+  const c = PROG.confDe(b); if (!c) return '';
+  const E = UI.esc, falta = c.linhas.filter(function (l) { return l.falta > 0; }), prev = (b.forecast && b.forecast.chapas) || [];
+  return '<div class="pm-conf"><div class="t">' + (falta.length ? UI.pill('mesmo com os retalhos, falta chapa', 'erp-pill-danger') : UI.pill('com os retalhos, tem chapa para tudo', 'erp-pill-ok')) +
+      '<span class="erp-muted erp-xs">conferido às ' + new Date(c.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ', nada foi salvo</span></div>' +
+    '<table><thead><tr><th>Cor</th><th>Previsão</th><th>Com retalhos</th><th>Estoque</th><th></th></tr></thead><tbody>' + c.linhas.map(function (l) {
+      const p = prev.find(function (x) { return x.color_id === l.color_id && x.size_id === l.size_id; });
+      return '<tr><td>' + LOTES_UI.corQuadro(PROG.S.cor[l.color_id], 22) + ' ' + E(l.nome) + '</td><td>' + (p ? p.q : '—') + '</td><td><b>' + l.novas + '</b></td><td>' + PROG.n(l.tem) + '</td><td>' +
+        (l.falta > 0 ? '<b class="f">' + (l.falta > 1 ? 'faltam ' : 'falta ') + PROG.n(l.falta) + '</b>' : '<span class="ok">ok</span>') + '</td></tr>' +
+        (l.ret.length ? '<tr class="r"><td colspan="5"><details><summary>' + l.ret.length + ' retalho(s) usado(s)</summary>' + l.ret.map(function (o) { return E(o.code) + ' ' + Math.round(o.w) + ' × ' + Math.round(o.h) + (o.location ? ' (' + E(o.location) + ')' : ''); }).join(', ') + '</details></td></tr>' : '');
+    }).join('') + '</tbody></table>' + (c.avisos.length ? '<div class="f erp-xs">' + c.avisos.map(E).join('<br>') + '</div>' : '') + '</div>';
+};
+
 /* ENVIAR: prepara duplados → otimiza com retalhos → salva (baixa) → refilos →
    manda pra seccionadora. Falta de chapa só avisa (Matt: "dando um OK libera
    mesmo com falta, pra não parar a fábrica"); a falta fica negativa no estoque
@@ -518,7 +594,8 @@ PROG.enviar = async function (batchId) {
   const S = PROG.S, b = S.fila[0];
   if (!b || b.id !== batchId) return;
   if (!b.forecast || b.forecast_sig !== PROG.sig(b)) { alert('A previsão deste lote ainda está sendo calculada. Espere terminar.'); return; }
-  const sem = (b.forecast.chapas || []).map(function (c) { const l = S.chapa.find(function (x) { return x.color_id === c.color_id && x.sheet_size_id === c.size_id; }), t = l ? Number(l.quantity) || 0 : 0; return t < c.q ? '• ' + c.nome + ': precisa de ' + c.q + ', tem ' + t : null; }).filter(Boolean);
+  const conf = PROG.confDe(b);   // conferiu agora há pouco: vale o número com os retalhos
+  const sem = (conf ? conf.linhas.map(function (l) { return { color_id: l.color_id, size_id: l.size_id, nome: l.nome, q: l.novas }; }) : b.forecast.chapas || []).map(function (c) { const l = S.chapa.find(function (x) { return x.color_id === c.color_id && x.sheet_size_id === c.size_id; }), t = l ? Number(l.quantity) || 0 : 0; return t < c.q ? '• ' + c.nome + ': precisa de ' + c.q + ', tem ' + t : null; }).filter(Boolean);
   if (!confirm('Enviar o ' + b.code + ' ' + (b.name || '') + ' para a máquina?\n\n' + (sem.length ? 'ATENÇÃO, FALTA CHAPA:\n' + sem.join('\n') + '\n\nDando OK o lote é liberado mesmo assim. O que falta continua na lista de compras.\n\n' : 'Tem chapa para o lote todo.\n\n') +
       'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque, manda o corte para a seccionadora e os .ban para a furadeira.')) return;
   PROG._ocup = true;
@@ -587,6 +664,7 @@ document.addEventListener('click', function (e) {
     if (i < 0 || j < 0 || j >= S.fila.length || PROG._ocup) return;
     S.fila.splice(j, 0, S.fila.splice(i, 1)[0]); PROG.desenha(); PROG.faz(PROG.gravaOrdem);
   } else if (d.falta) { PROG._faltaAb = PROG._faltaAb || {}; PROG._faltaAb[d.falta] = !PROG._faltaAb[d.falta]; PROG.desenha(); }
+  else if (d.confere) PROG.conferir(d.confere);
   else if (d.envia) PROG.enviar(d.envia);
   else if (d.tira) { if (confirm('Tirar este lote da fila? Ele continua em Lotes e pode voltar depois.')) PROG.faz(function () { return PROG.muda(d.tira, { queue_out: true }); }); }
   else if (d.volta) PROG.faz(function () { return PROG.muda(d.volta, { queue_sent_at: null, queue_out: false, queue_pos: 0 }); });
@@ -606,7 +684,7 @@ document.addEventListener('click', function (e) {
 /* arrastar o bloco (mouse e toque) */
 document.addEventListener('pointerdown', function (e) {
   const el = e.target.closest && e.target.closest('#prog-fila .pm-lot');
-  if (!el || e.button || PROG._ocup || e.target.closest('button')) return;
+  if (!el || e.button || PROG._ocup || e.target.closest('button, summary, .pm-conf')) return;
   PROG._g = { el: el, y: e.clientY, on: false };
 });
 document.addEventListener('pointermove', function (e) {
