@@ -625,14 +625,14 @@ LOTES_UI.novo = function (params, d) {
     UI.panel('Pedidos disponíveis',
       '<div class="erp-toolbar"><span class="erp-muted erp-small">' +
         'Só aparece pedido <span class="erp-strong">liberado pelo financeiro</span>. ' +
-        'Faltando algum? Ele está na fila da <a href="#/financeiro">Liberação Financeira</a> — ou o cliente ainda não aprovou, ' +
+        'Faltando algum? Ele está na fila da ' + (DATA.isAdmin ? '<a href="#/financeiro">Liberação Financeira</a>' : 'Liberação Financeira') + ' — ou o cliente ainda não aprovou, ' +
         'e aí ainda é orçamento. Pedido que já está em outro lote não aparece aqui: a mesma peça não se corta duas vezes' +
         (emLote ? ' (' + emLote + ' liberado(s) já em lote).' : '.') +
         '</span></div>' +
       (d.orders.length ? '' : '<div class="erp-empty"><div class="erp-strong">' +
         (emLote ? 'Todos os pedidos liberados já estão em lote.' : 'Nenhum pedido liberado.') + '</div>' +
         '<div class="erp-muted erp-small" style="margin:8px 0 14px">O lote começa pelo financeiro: sem liberação, não há o que cortar.</div>' +
-        '<a class="erp-btn" href="#/financeiro">Abrir Liberação Financeira</a></div>') +
+        (DATA.isAdmin ? '<a class="erp-btn" href="#/financeiro">Abrir Liberação Financeira</a>' : '') + '</div>') +
       UI.table([
         { key: 'pick', label: '', width: '36px' },
         { key: 'order', label: 'Pedido' },

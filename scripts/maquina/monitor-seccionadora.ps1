@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-17.2 gerencia-planos'
+$VERSAO = '2026-12-23.1 envio-varios-arquivos'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -407,7 +407,10 @@ $script:sqliteOk = $null
 function Rpc([string]$fn, $corpo, [int]$tempo) {
   if (-not $tempo) { $tempo = 20 }
   $json = $corpo | ConvertTo-Json -Depth 6 -Compress
-  return Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/' + $fn) -Headers @{ apikey = $SB_KEY } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $tempo
+  # 23/12: guarda e SO DEPOIS devolve. No PowerShell 5.1 o Invoke-RestMethod entrega a lista
+  # inteira como UM item; @(Rpc ...) virava 1 'arquivo' com os 16 base64 colados (erro FromBase64String).
+  $resp = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/' + $fn) -Headers @{ apikey = $SB_KEY } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $tempo
+  return $resp
 }
 # baixa os arquivos do envio e grava a pasta (temporaria -> nome final). Devolve quantos gravou.
 function GravaPasta([string]$jobId, [string]$final) {

@@ -124,6 +124,12 @@ APP.menu = [
   ] }
 ];
 
+/* 23/12 (Matt: "pode bloquear o financeiro de ambos" — Vitor e Eduardo): telas
+   que a equipe da produção NÃO abre; só quem é administrador (is_admin). Some
+   do menu e, pelo endereço direto, mostra o aviso sem buscar dado nenhum. */
+APP.SO_ADMIN = ['#/financeiro'];
+APP.podeAbrir = function (hash) { return DATA.isAdmin === true || APP.SO_ADMIN.indexOf(hash) < 0; };
+
 /* Dado um hash de menu, devolve o grupo dono dele. Uma rota diz a que item
    pertence (campo `nav`); daí sai a área a destacar em cima. */
 APP.groupOf = function (hash) {
@@ -432,6 +438,13 @@ APP.render = async function () {
     return;
   }
 
+  if (!APP.podeAbrir(matched.nav)) {
+    main.innerHTML = '<div class="erp-empty"><div class="erp-strong">Tela só do administrador</div>' +
+      '<div style="margin-top:10px"><a class="erp-btn erp-btn-secondary" href="#/">Voltar ao painel</a></div></div>';
+    APP.renderNav(null);
+    return;
+  }
+
   if (id) parsed.params.id = id;
   APP.renderNav(matched.nav);
   APP._last = location.hash;
@@ -498,7 +511,7 @@ APP.renderNav = function (active) {
     return;
   }
   sub.hidden = false;
-  sub.innerHTML = '<div class="erp-subnav-inner">' + group.items.map(function (it) {
+  sub.innerHTML = '<div class="erp-subnav-inner">' + group.items.filter(function (it) { return APP.podeAbrir(it.hash); }).map(function (it) {
     return '<a href="' + it.hash + '" class="' + (it.hash === active ? 'active' : '') + '">' + UI.esc(it.label) + '</a>';
   }).join('') + '</div>';
 };
