@@ -54,12 +54,14 @@ CEL.finInvoices = async function () {
   const r = await DATA.sb().rpc('app_financeiro_invoices');
   if (r.error) return CEL.finErro('invoices', r.error);
   if (CEL.tela !== 'financeiro' || CEL.finAba !== 'invoices') return;
-  CEL.finDados = r.data || []; CEL.finFiltro = CEL.finFiltro || 'aberto';
+  CEL.finDados = (r.data || []).filter(function (i) { return CEL.FIN_TESTE.indexOf(String(i.invoice || '')) < 0; }); CEL.finFiltro = CEL.finFiltro || 'aberto';
   const el = CEL.$('fin-corpo'); if (!el) return;
   el.innerHTML = '<div id="fin-z"></div><div id="fin-tot"></div><div class="cel-form"><input id="fin-q" placeholder="Buscar loja, invoice, pasta…" value="' + CEL.esc(CEL.finQ || '') + '" oninput="CEL.finQ=this.value;CEL.finLista()"></div>' +
     '<div class="cel-chips" id="fin-f"></div><div id="fin-lista"></div>';
   CEL.finLista(); CEL.finZelle();
 };
+// invoice de teste (Matt, 22/12): não aparece em aberto nem soma; a lista é a mesma do portal-44 (CX_INV_TESTE)
+CEL.FIN_TESTE = ['INV-000005'];
 CEL.finSit = function (i) { const s = Number(i.total) - Number(i.pago); return s < 0.01 ? 'pago' : Number(i.pago) > 0.009 ? 'parcial' : 'nada'; };
 CEL.finLista = function () {
   const el = CEL.$('fin-lista'); if (!el) return;

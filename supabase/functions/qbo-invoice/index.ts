@@ -111,6 +111,7 @@ async function gravaTax(orders: any[], taxTotal: number) {
 async function criaInvoice(conn: any, customerId: string, email: string | null, linhas: any[], orders: any[], due?: string, nota?: string): Promise<any> {
   const inv: any = {
     CustomerRef: { value: customerId }, AutoDocNumber: true, Line: linhas,
+    ApplyTaxAfterDiscount: true,   // 22/12 (Matt): tax sobre o valor de venda JÁ COM o desconto
     AllowOnlineCreditCardPayment: true, AllowOnlineACHPayment: true,
     PrivateNote: `${nota ? nota + " — " : ""}Legno portal — ${orders.map(numPedido).join(", ")}`.slice(0, 3900),
   };
@@ -122,6 +123,12 @@ async function criaInvoice(conn: any, customerId: string, email: string | null, 
     if (!/AutoDocNumber|DocNumber/i.test((e as Error).message || "")) throw e;
     delete inv.AutoDocNumber;
     r = await qbo(conn, "POST", "invoice", inv);
+  }
+  // 22/12 (invoices 864, 876 e 881): o QuickBooks às vezes CRIA a invoice sem calcular o tax e só calcula
+  // quando ela é regravada. Veio zero = regrava as mesmas linhas uma vez. Cliente isento continua zero.
+  if (taxDe(r.Invoice) === 0) {
+    try { return await trocaLinhas(conn, r.Invoice, linhas); }
+    catch (e) { console.error("[qbo-invoice] tax zerado", r.Invoice && r.Invoice.DocNumber, (e as Error).message); }
   }
   return r.Invoice;
 }
@@ -138,7 +145,7 @@ async function poeMemo50(conn: any, inv: any, split: boolean): Promise<any> {
   return r && r.Invoice ? r.Invoice : inv;
 }
 async function trocaLinhas(conn: any, inv: any, linhas: any[], due?: string): Promise<any> {
-  const body: any = { Id: String(inv.Id), SyncToken: String(inv.SyncToken), sparse: true, Line: linhas };
+  const body: any = { Id: String(inv.Id), SyncToken: String(inv.SyncToken), sparse: true, Line: linhas, ApplyTaxAfterDiscount: true };
   if (due) body.DueDate = due;
   const r = await qbo(conn, "POST", "invoice", body);
   return r && r.Invoice ? r.Invoice : inv;

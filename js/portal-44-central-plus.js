@@ -176,7 +176,12 @@ function cxStatusHtml0(o) {
 // orders e o saldo devedor baixou, mesmo sem pagar"): pedido entregue/coletado COM invoice e ainda com
 // saldo continua em Factory Orders (etapa 'ready'); só vai pra Delivered depois de pago. Pedido antigo
 // sem invoice nenhuma segue como antes.
+// INVOICE DE TESTE (22/12, Matt: "essa de 16 mil da Legno Home foi teste, esquece ela, deixa como está,
+// só não mostra como pendente"): não conta como saldo em aberto em lugar nenhum. O pedido não muda.
+const CX_INV_TESTE = ['INV-000005'];
+function cxInvTeste(o) { return !!o && CX_INV_TESTE.indexOf(String(o.invoice_number || '')) >= 0; }
 function cxSaldoAberto(o) {
+  if (cxInvTeste(o)) return false;
   if (!o || o._proj || o.paid_at || o.qbo_paid_at) return false;
   if (!(o.invoice_number || o.qbo_invoice_id || o.invoice_path)) return false;
   const tot = o._it != null ? Number(o._it) : (o.invoice_total != null ? Number(o.invoice_total) : null);
@@ -2465,6 +2470,7 @@ function cxFolderPayHtml(k, ped) {
   const tot = Math.round(ped.reduce((t, o) => t + (Number(o._it) || 0), 0) * 100) / 100;
   const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
   const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
+  if (ped.every(cxInvTeste)) return '<div class="cx-fpw"><span class="cx-fpv" style="color:#888">' + cEsc({ pt: 'Teste', es: 'Prueba' }[cxLang()] || 'Test') + '</span></div>';
   const kk = cEsc(k);
   // 03/12 (Matt: "alinha, deixa tudo sempre alinhado"): grade fixa — Pago | Saldo | botão, iguais em todas as pastas
   let h = saldo <= 0.005
@@ -2504,7 +2510,7 @@ function cxFolderProdHtml(ped) {
 // somatório de Pago / Saldo no rodapé (03/12, Matt: "somatório aqui") — só pedidos com invoice
 function cxPayTotHtml(rows) {
   if (cxSeller()) return '';
-  const com = (rows || []).filter((o) => !o._proj && (o.invoice_number || o.qbo_invoice_id));
+  const com = (rows || []).filter((o) => !o._proj && (o.invoice_number || o.qbo_invoice_id) && !cxInvTeste(o));
   if (!com.length) return '';
   const tot = com.reduce((t, o) => t + (Number(o._it) || 0), 0);
   const pago = Math.round(com.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
