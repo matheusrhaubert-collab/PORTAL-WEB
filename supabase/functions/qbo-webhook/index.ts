@@ -18,7 +18,7 @@
 // pago = paid_at preenchido; LIBERAR A PRODUÇÃO continua sendo da fábrica.
 // Responde 200 na hora e trabalha depois (a Intuit espera poucos segundos).
 
-import { dbGet, dbRpc, getConnection, hmacSha256, qbo, sameString, syncInvoices, toB64 } from "../_shared/qbo.ts";
+import { dbGet, dbRpc, getConnection, hmacSha256, qbo, qboQuery, qboStr, sameString, syncInvoices, toB64 } from "../_shared/qbo.ts";
 
 const VERIFIER = Deno.env.get("QBO_WEBHOOK_VERIFIER") || "";
 
@@ -72,33 +72,61 @@ async function processa(eventos: Evento[]) {
   for (const id of lista) {
     if (!conhecidas.has(id)) continue;
     try {
-      const r = await qbo(conn, "GET", `invoice/${id}`);
-      const inv = r && r.Invoice;
-      if (inv) await dbRpc("qbo_apply_payment", { p_invoice_id: id, p_balance: Number(inv.Balance) || 0 });
+      await syncInvoices(conn, [id]);   // 23/12: total, tax e pago, igual à conferência
     } catch (err) { console.error("[qbo-webhook] invoice", id, (err as Error).message); }
   }
 }
 
 // CONFERÊNCIA AUTOMÁTICA (10/12, migration 401): o banco (pg_cron) chama aqui a
 // cada 10 minutos com o header x-legno-cron = chave de public.qbo_cron_key.
-// Relê no QuickBooks o saldo de toda invoice do portal ainda não paga — MENOS pedido com
-// pagamento lançado à mão (Matt, 10/12: "quando eu lanço manual não olhe o QuickBooks") — e dá baixa
+// Relê no QuickBooks toda invoice do portal ainda não paga + as que mudaram lá nos últimos 3 dias
+// (23/12, 428: o portal é um ESPELHO, não existe mais pagamento lançado à mão) e dá baixa
 // (qbo_apply_payment) — o gatilho da 379 marca 50% pago e libera a produção.
 // Não depende do aviso da Intuit nem de alguém estar com a Central aberta.
+// Invoice feita à mão no QuickBooks e só com o número no portal: liga sozinha quando não há dúvida
+// (um só documento com esse número, mesmo total e, se a loja tem cliente no QuickBooks, o mesmo cliente).
+export async function ligaPeloNumero(conn: any): Promise<number> {
+  let n = 0;
+  try {
+    const soltos = await dbGet("orders?qbo_invoice_id=is.null&invoice_number=not.is.null&select=id,invoice_number,invoice_total,account_id&limit=1000");
+    const por = new Map<string, any[]>();
+    soltos.forEach((o: any) => { const k = String(o.invoice_number).trim(); if (/^[0-9]+$/.test(k)) por.set(k, [...(por.get(k) || []), o]); });
+    for (const [num, peds] of por) {
+      const r = await qboQuery(conn, `select * from Invoice where DocNumber = '${qboStr(num)}'`);
+      const l = (r && r.Invoice) || [];
+      if (l.length !== 1) continue;
+      const inv = l[0], soma = peds.reduce((t: number, o: any) => t + (Number(o.invoice_total) || 0), 0);
+      if (!(Number(inv.TotalAmt) > 0) || Math.abs(soma - Number(inv.TotalAmt)) > 0.02) continue;
+      const contas = Array.from(new Set(peds.map((o: any) => o.account_id).filter(Boolean)));
+      const acc = contas.length ? await dbGet(`accounts?id=in.(${contas.join(",")})&select=qbo_customer_id`) : [];
+      if (acc.some((a: any) => a.qbo_customer_id && String(a.qbo_customer_id) !== String(inv.CustomerRef && inv.CustomerRef.value))) continue;
+      const ja = await dbGet(`orders?qbo_invoice_id=eq.${inv.Id}&select=id&limit=1`);
+      if (ja.length) continue;
+      await dbRpc("qbo_apply_invoice", { p_orders: peds.map((o: any) => o.id), p_invoice_id: String(inv.Id), p_doc: inv.DocNumber || null, p_link: null, p_balance: Number(inv.Balance) || 0 });
+      n++;
+    }
+  } catch (e) { console.error("[qbo-webhook] ligar pelo número", (e as Error).message); }
+  return n;
+}
 async function conferencia(): Promise<{ invoices: number; updated: number }> {
   const conn = await getConnection();
   if (!conn || !conn.realm_id || !conn.refresh_token) throw new Error("QuickBooks não conectado");
-  const abertos = await dbGet("orders?qbo_paid_at=is.null&paid_at=is.null&and=(or(amount_paid.is.null,amount_paid.lte.0),or(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null))&select=qbo_invoice_id,qbo_balance_invoice_id,qbo_balance,pay_deposit_at&limit=500");
-  const ids = new Set<string>();
-  abertos.forEach((o: any) => {
-    // entrada do 50/50 já paga: só falta a invoice do saldo
-    if (o.qbo_invoice_id && !(o.qbo_balance_invoice_id && o.pay_deposit_at)) ids.add(String(o.qbo_invoice_id));
-    if (o.qbo_balance_invoice_id) ids.add(String(o.qbo_balance_invoice_id));
+  await ligaPeloNumero(conn);
+  const daqui = await dbGet("orders?or=(qbo_invoice_id.not.is.null,qbo_balance_invoice_id.not.is.null)&select=qbo_invoice_id,qbo_balance_invoice_id,qbo_balance,qbo_paid_at,pay_deposit_at&limit=5000");
+  const ids = new Set<string>(), todas = new Set<string>(), antes = new Map<string, number>();
+  daqui.forEach((o: any) => {
+    for (const x of [o.qbo_invoice_id, o.qbo_balance_invoice_id]) if (x) todas.add(String(x));
+    if (o.qbo_invoice_id) antes.set(String(o.qbo_invoice_id), Number(o.qbo_balance));
+    if (!o.qbo_paid_at) for (const x of [o.qbo_invoice_id, o.qbo_balance_invoice_id]) if (x) ids.add(String(x));
   });
+  // já paga aqui, mas alguém mexeu lá (pagamento apagado, valor mudado)
+  try {
+    const desde = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 19) + "Z";
+    const r = await qboQuery(conn, `select Id from Invoice where MetaData.LastUpdatedTime >= '${desde}' maxresults 1000`);
+    for (const i of (r && r.Invoice) || []) if (todas.has(String(i.Id))) ids.add(String(i.Id));
+  } catch (e) { console.error("[qbo-webhook] mudadas", (e as Error).message); }
   const lista = Array.from(ids).filter((x) => /^[0-9]+$/.test(x));
-  const antes = new Map<string, number>();
-  abertos.forEach((o: any) => { if (o.qbo_invoice_id) antes.set(String(o.qbo_invoice_id), Number(o.qbo_balance)); });
-  const feitos = await syncInvoices(conn, lista);
+  const feitos = await syncInvoices(conn, lista, true);
   const mudou = feitos.filter((f: any) => !antes.has(f.invoice_id) || antes.get(f.invoice_id) !== Number(f.balance)).length;
   return { invoices: lista.length, updated: mudou };
 }

@@ -64,7 +64,7 @@ async function renderOrdersList() {
       <td>${dateStr}</td>
       <td style="white-space:nowrap;">
         <button type="button" class="secondary order-view-cutlist-btn" style="margin-top:0;">Ver peças</button>
-        ${order.status === 'approved' ? '<button type="button" class="secondary order-mark-paid-btn" style="margin-top:0;">Marcar pago</button>' : ''}
+        ${'' /* "Marcar pago" saiu (23/12, 428): pagamento só pelo QuickBooks */}
         ${order.status === 'paid' ? '<button type="button" class="secondary order-mark-delivered-btn" style="margin-top:0;">Marcar entregue</button>' : ''}
       </td>
     `;

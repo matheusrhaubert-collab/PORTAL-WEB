@@ -209,33 +209,38 @@ export async function qboReceivePayment(conn: any, customerId: string, itens: { 
 // TAX DO QUICKBOOKS NO PEDIDO (10/12): invoice 868 com tax $0 no QuickBooks aparecia no portal com o
 // tax ESTIMADO (7%) e a diferença virava "Pago $463,27". Toda conferência grava em cada pedido da
 // invoice (invoice única, não 50/50) o tax do QuickBooks repartido pelo valor e o total = valor + tax.
-// Pedido com pagamento lançado à mão não é tocado (Matt: "quando eu lanço manual não olhe o QuickBooks").
+// 23/12 (428, ESPELHO): o total também é o do QuickBooks (TotalAmt), repartido pelo valor de cada pedido.
 const r2s = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 async function acertaTaxDaInvoice(inv: any): Promise<void> {
   try {
     const peds = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(String(inv.Id))}&qbo_balance_invoice_id=is.null&select=id,price_net_total,pay_plan,pay_discount_amount,amount_paid,tax_amount,invoice_total&order=id`);
-    if (!peds.length || peds.some((o: any) => Number(o.amount_paid) > 0)) return;
+    if (!peds.length) return;
     const tax = r2s(Number(inv.TxnTaxDetail && inv.TxnTaxDetail.TotalTax) || 0);
     const bases = peds.map((o: any) => r2s((Number(o.price_net_total) || 0) - (Number(o.pay_discount_amount) || 0)));
     const soma = bases.reduce((t: number, b: number) => t + b, 0);
-    let resto = tax;
+    const total = r2s(Number(inv.TotalAmt) || 0);
+    let resto = tax, restoT = total;
     for (let i = 0; i < peds.length; i++) {
       const t = i === peds.length - 1 ? r2s(resto) : (soma > 0 ? r2s(tax * bases[i] / soma) : 0);
       resto = r2s(resto - t);
-      const tot = r2s(bases[i] + t);
+      const tot = i === peds.length - 1 ? r2s(restoT) : (soma > 0 ? r2s(total * bases[i] / soma) : 0);
+      restoT = r2s(restoT - tot);
       if (peds[i].tax_amount != null && Number(peds[i].tax_amount) === t && Number(peds[i].invoice_total) === tot) continue;
       await dbRpc("qbo_set_order_tax", { p_order: peds[i].id, p_tax: t, p_total: tot });
     }
   } catch (e) { console.error("[qbo] tax da invoice", inv && inv.Id, (e as Error).message); }
 }
 // Relê as invoices e dá baixa no portal (mesma RPC do webhook).
-export async function syncInvoices(conn: any, ids: string[]): Promise<any[]> {
+export async function syncInvoices(conn: any, ids: string[], tolera = false): Promise<any[]> {
   const out: any[] = [];
   for (const id of Array.from(new Set(ids.filter(Boolean)))) {
-    const inv = await qboInvoice(conn, id);
+    let inv: any = null;
+    // na rotina, uma invoice com problema (apagada no QuickBooks) não pode parar as outras
+    try { inv = await qboInvoice(conn, id); } catch (e) { if (!tolera) throw e; console.error("[qbo] invoice", id, (e as Error).message); }
     if (!inv) continue;
+    if (!(Number(inv.TotalAmt) > 0)) { console.error("[qbo] invoice", id, "anulada/zerada no QuickBooks: não mexe no pedido"); continue; }
+    await acertaTaxDaInvoice(inv);   // total e tax primeiro: o pago é total − saldo
     await dbRpc("qbo_apply_payment", { p_invoice_id: String(inv.Id), p_balance: Number(inv.Balance) || 0 });
-    await acertaTaxDaInvoice(inv);
     out.push({ invoice_id: String(inv.Id), doc_number: inv.DocNumber || null, balance: Number(inv.Balance) || 0, total: Number(inv.TotalAmt) || 0 });
   }
   return out;

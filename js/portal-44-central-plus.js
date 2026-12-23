@@ -2440,9 +2440,9 @@ function cxPagSelo(o) {
 }
 // PAGAMENTO NA LINHA DA PASTA (03/12): pago e saldo da invoice + botão de pagar / registrar.
 // 10/12 (pasta ADRIANA, invoice 859 com 3 pedidos: "coloquei 50% e agora mostra zerada").
-// REGRA (Matt, 10/12): "quando eu lanço manual não olhe o QuickBooks; só olhar as invoices
-// pagas pelo QuickBooks". Pedido com pagamento lançado à mão (amount_paid > 0) = vale só o
-// lançado. Sem lançamento à mão = vale o QuickBooks. qbo_balance é o saldo da INVOICE INTEIRA
+// REGRA (Matt, 23/12, migration 428): "proibir do portal ter um controle paralelo ao QuickBooks, ele deve
+// ser um espelho". Invoice ligada ao QuickBooks = vale SÓ o QuickBooks; ninguém registra pagamento aqui
+// (o banco recusa). Substitui a regra de 10/12. qbo_balance é o saldo da INVOICE INTEIRA
 // (igual em cada pedido dela): o pago é soma dos pedidos da invoice − saldo (uma vez),
 // repartido pelo valor de cada pedido (antes tirava o saldo de cada pedido e dava $0).
 function cxGrupoInvoice(o) {
@@ -2463,8 +2463,9 @@ function cxQbFalta(o) {
 }
 function cxPagoDe(o) {
   const it = Number(o._it) || 0;
-  if (o.paid_at || o.qbo_paid_at) return it;
-  if (Number(o.amount_paid) > 0) return Math.min(it, Number(o.amount_paid));   // lançado à mão: não olha o QuickBooks
+  // fora do QuickBooks (pedido antigo, invoice sem ligação): o que já estava gravado
+  if (!o.qbo_invoice_id) return o.paid_at || o.qbo_paid_at ? it : Math.min(it, Math.max(0, Number(o.amount_paid) || 0));
+  if (o.qbo_balance == null) return o.qbo_paid_at ? it : 0;
   if (o.qbo_invoice_id && o.qbo_balance != null) {
     if (o.qbo_balance_invoice_id) {
       // 11/12 (invoice 870, "Pago $1.864,47" sem nada pago): no 50/50 qbo_balance é só o que falta da
@@ -2501,17 +2502,17 @@ function cxFolderPayHtml(k, ped) {
   const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
   const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
   if (ped.every(cxInvTeste)) return '<div class="cx-fpw"><span class="cx-fpv" style="color:#888">' + cEsc({ pt: 'Teste', es: 'Prueba' }[cxLang()] || 'Test') + '</span></div>';
-  const kk = cEsc(k);
   // 03/12 (Matt: "alinha, deixa tudo sempre alinhado"): grade fixa — Pago | Saldo | botão, iguais em todas as pastas
   let h = saldo <= 0.005
     ? '<span class="cx-fpv cx-fpall"><span class="cx-pg cx-pg-ok">' + cEsc(fpT('all')) + '</span></span>'
     : '<span class="cx-fpv">' + cEsc(fpT('paid')) + ' <b>' + cEsc(cMoney(pago)) + '</b></span><span class="cx-fpv cx-fpd">' + cEsc(fpT('due')) + ' <b>' + cEsc(cMoney(saldo)) + '</b></span>';
   const o0 = ped[0];
   if (saldo > 0.005) {
-    if (cxAdmin()) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="fpreg" data-k="' + kk + '">' + cEsc(fpT('reg')) + '</button>';
+    // "Registrar pagamento" saiu (23/12, 428). Admin: só avisa quando a invoice não está ligada ao QuickBooks
+    if (cxAdmin()) h += ped.every((o) => o.qbo_invoice_id) ? '' : ' <span class="hint" style="font-size:11px" title="' + cEsc({ pt: 'Esta invoice não está ligada ao QuickBooks: o pagamento não se atualiza sozinho', es: 'Esta factura no está vinculada a QuickBooks: el pago no se actualiza solo' }[cxLang()] || 'This invoice is not linked to QuickBooks: payments do not update by themselves') + '">⚠ ' + cEsc({ pt: 'fora do QuickBooks', es: 'fuera de QuickBooks' }[cxLang()] || 'not in QuickBooks') + '</span>';
     else if (cxPodePagar(o0)) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="payopen" data-id="' + cEsc(o0.id) + '">' + cEsc(fpT('pay')) + '</button>';
     else { const lk = (ped.find((o) => o.payment_link) || {}).payment_link; if (lk) h += ' <button type="button" class="cx-mini cx-mini-pay" data-cx="paylink" data-id="' + cEsc((ped.find((o) => o.payment_link) || o0).id) + '">' + cEsc(fpT('pay')) + '</button>'; }
-  } else if (cxAdmin()) h += ' <button type="button" class="cx-mini" data-cx="fpreg" data-k="' + kk + '" title="' + cEsc(fpT('reg')) + '" style="color:#555">✎</button>';
+  }
   const prod = tot > 0 && pago >= tot * 0.5 - 0.005 ? cxFolderProdHtml(ped) : ''; // 03/12: prazo corre com 50% pago (entrada)
   return prod ? '<div class="cx-fpflex"><div class="cx-fpw">' + h + '</div>' + prod + '</div>' : '<div class="cx-fpw">' + h + '</div>';
 }
@@ -2551,6 +2552,7 @@ function cxPayTotHtml(rows) {
 // Ligar: true (a função qbo-invoice já tem a ação pay_to).
 const CX_QB_PAY_TO = false;
 function cxFolderPayReg(k) {
+  return alert({ pt: 'O pagamento vem do QuickBooks. Lance lá, ou confirme o Zelle no Financeiro do celular.', es: 'El pago viene de QuickBooks. Regístrelo allí.' }[cxLang()] || 'Payments come from QuickBooks. Record it there.');
   const s = cxState.scope; if (!s || !cxAdmin()) return;
   const ped = cxFolderOrders(k).map((o) => s.orders.find((x) => x.id === o.id)).filter(Boolean);
   if (!ped.length) return;
@@ -3919,8 +3921,7 @@ function cxPayRender() {
     + (!pago && escolhido && st.metodo === 'link' ? '<div class="py-how">' + (link ? (grupo.some((x) => x.qbo_balance_invoice_id) ? '<button type="button" class="py-go" data-py="openlink"' + (o.pay_deposit_at ? ' disabled' : '') + '>' + E(pyT('open_dep')) + (o.pay_deposit_at ? ' ✓' : '') + '</button> <button type="button" class="py-go" data-py="openbal">' + E(pyT('open_bal')) + '</button>' : '<button type="button" class="py-go" data-py="openlink">' + E(pyT('open_link')) + '</button>') : '<div class="error">' + E(pyT('link_none')) + '</div>') + '</div>' : '')
     + (grupo.some((x) => x.qbo_invoice_id) ? '<p class="hint" style="color:#2f6b3a">' + E(pyT('qbo_warn')) + '</p>' : '')
     + '<div class="py-foot"><button type="button" class="secondary" data-py="inv">' + E(pyT('see_inv')) + '</button>'
-    + (cxAdmin() ? (planoGravado === 'split' && o.pay_method && !pago ? '<button type="button" class="secondary" data-py="' + (entradaPaga ? 'undep' : 'dep') + '">' + E(pyT(entradaPaga ? 'undep' : 'dep')) + '</button>' : '')
-      + '<button type="button" class="secondary" data-py="' + (pago ? 'unmark' : 'markpaid') + '">' + E(pyT(pago ? 'unmark' : 'mark_paid')) + '</button>'
+    + (cxAdmin() ? ''   // "Marcar como pago" e "entrada paga" saíram (23/12, 428): pagamento só pelo QuickBooks
       + (!pago && o.pay_method ? '<button type="button" class="secondary" data-py="clear">' + E(pyT('clear')) + '</button>' : '')
       + '<button type="button" class="secondary" data-py="terms">' + E(pyT('terms')) + '</button>'
       + '<button type="button" class="secondary" data-py="wireinfo">' + E(pyT('wire_edit')) + '</button>' : '')
@@ -3975,6 +3976,7 @@ async function cxPayClick(a, b) {
   if (!cxAdmin()) return;
   if (a === 'clear') { if (!confirm(pyT('clear_q'))) return; return roda(async () => { await cxPayEscolher(grupo, 'none', 'full'); st.metodo = 'zelle'; st.plano = 'full'; }); }
   if (a === 'markpaid' || a === 'unmark' || a === 'dep' || a === 'undep') {
+    return cxFolderPayReg();   // 23/12 (428)
     const liga = a === 'markpaid' || a === 'dep'; const col = a === 'dep' || a === 'undep' ? 'pay_deposit_at' : 'paid_at';
     if (!confirm(pyT(a === 'markpaid' ? 'mark_q' : a === 'unmark' ? 'unmark_q' : a === 'dep' ? 'dep_q' : 'undep_q', { n: no }))) return;
     return roda(async () => {

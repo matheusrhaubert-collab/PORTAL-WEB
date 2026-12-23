@@ -320,6 +320,8 @@ Deno.serve(async (req: Request) => {
     // QuickBooks só a DIFERENÇA entre esse alvo e o que o QuickBooks já tem pago — rodar 2 vezes não
     // lança 2 vezes. Nunca tira pagamento do QuickBooks: se lá tem mais pago que no portal, só avisa.
     if (acao === "pay_to") {
+      // 23/12 (428): não existe mais pagamento digitado no portal; o caminho é só QuickBooks → portal
+      return json(410, { error: "O portal é um espelho do QuickBooks: lance o pagamento lá." });
       if (!quem.ok) return json(403, { error: "Só o administrador." });
       const invIds = Array.from(new Set(orders.flatMap((o) => [o.qbo_invoice_id, o.qbo_balance_invoice_id]).filter(Boolean))) as string[];
       if (!invIds.length) return json(200, { ok: true, nothing: true, reason: "sem invoice no QuickBooks" });
