@@ -742,6 +742,11 @@ LOTES_UI.criarLote = async function (btn) {
   }
   LOTES_UI.busy(btn, true, 'Explodindo as peças…');
   try {
+    /* 23/12, lote automático (433): a tela pode estar aberta há minutos e o sistema já ter
+       posto o pedido num lote. Confere na hora, senão a mesma peça é cortada duas vezes. */
+    const ja = await LOTES.erp().from('batch_orders').select('order_id, batches(code)').in('order_id', ids);
+    if (ja.error) throw ja.error;
+    if ((ja.data || []).length) throw new Error('Pedido que já entrou em lote (' + Array.from(new Set(ja.data.map(function (x) { return (x.batches && x.batches.code) || '?'; }))).join(', ') + '). Recarregue a tela e escolha de novo.');
     const batch = await LOTES.createBatch({
       name: document.getElementById('lote-nome').value.trim() || null,
       target_date: document.getElementById('lote-meta').value || null,
