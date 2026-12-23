@@ -875,6 +875,7 @@ LOTES.batch = async function (id) {
    fica vazio (dá pra recarregar as peças pela tela do lote). Sem transação
    porque PostgREST não expõe uma; o preço disso é esse. */
 LOTES.createBatch = async function (opts) {
+  if (!String((opts && opts.name) || '').trim()) throw new Error('Coloque o nome do lote antes de fechar.');   // 23/12: nome obrigatório
   const erp = LOTES.erp();
   const user = DATA.user;
   const { data: batch, error } = await erp.from('batches').insert({

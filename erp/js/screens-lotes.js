@@ -433,8 +433,9 @@ LOTES_UI.llNomeEdita = async function (id, btn) {
   const novo = prompt('Nome do lote (pode mudar até gerar as etiquetas):', atual);
   if (novo === null) return;
   const nome = novo.trim().slice(0, 120);
+  if (!nome) { alert('O lote precisa ter um nome.'); return; }
   if (nome === atual) return;
-  const { error } = await LOTES.erp().from('batches').update({ name: nome || null }).eq('id', id);
+  const { error } = await LOTES.erp().from('batches').update({ name: nome }).eq('id', id);
   if (error) { alert(error.message); return; }
   if (el) {
     el.setAttribute('title', nome);
@@ -615,7 +616,7 @@ LOTES_UI.novo = function (params, d) {
     '<div id="lotes-toast" style="display:none"></div>' +
     UI.panel('Identificação',
       '<div class="erp-grid erp-grid-3">' +
-        '<label class="erp-field"><span>Nome (opcional)</span><input type="text" id="lote-nome" placeholder="Ex.: Branco TX 18mm — semana 33"></label>' +
+        '<label class="erp-field"><span>Nome do lote (obrigatório)</span><input type="text" id="lote-nome" maxlength="120" oninput="this.style.borderColor=\'\'" placeholder="Ex.: Branco TX 18mm — semana 33"></label>' +
         '<label class="erp-field"><span>Data meta</span><input type="date" id="lote-meta"></label>' +
         '<label class="erp-field"><span>Parâmetro de corte sugerido</span><select id="lote-params">' +
           (paramOptions || '<option value="">(nenhum perfil cadastrado)</option>') + '</select></label>' +
@@ -729,6 +730,15 @@ LOTES_UI.novoResumo = function () {
 LOTES_UI.criarLote = async function (btn) {
   const ids = Array.prototype.slice.call(document.querySelectorAll('.lote-order-pick:checked')).map(function (c) { return c.value; });
   if (!ids.length) { LOTES_UI.toast('Escolha pelo menos um pedido.', true); return; }
+  // NOME OBRIGATÓRIO (23/12, Matt): lote sem nome não fecha
+  const campoNome = document.getElementById('lote-nome');
+  if (!campoNome.value.trim()) {
+    LOTES_UI.toast('Coloque o nome do lote antes de fechar.', true);
+    campoNome.style.borderColor = '#b91c1c';
+    campoNome.scrollIntoView({ block: 'center' });
+    campoNome.focus({ preventScroll: true });
+    return;
+  }
   LOTES_UI.busy(btn, true, 'Explodindo as peças…');
   try {
     const batch = await LOTES.createBatch({
