@@ -5,7 +5,7 @@ self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim(
 self.addEventListener('push', function (e) {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { /* sem corpo */ }
   e.waitUntil(self.registration.showNotification(d.titulo || 'Fábrica', {
-    body: d.texto || '', tag: d.tag || 'aviso', icon: '../assets/icon-192.png', vibrate: [200, 100, 200], data: { tela: d.tipo === 'lote' ? 'programacao' : 'financeiro' },
+    body: d.texto || '', tag: d.tag || 'aviso', icon: '../assets/icon-192.png', vibrate: [200, 100, 200], data: { tela: d.tipo === 'lote' ? 'programacao' : d.tipo === 'lead' ? 'leads' : 'financeiro' },
   }));
 });
 self.addEventListener('notificationclick', function (e) {

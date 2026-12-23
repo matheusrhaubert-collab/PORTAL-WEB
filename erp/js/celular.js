@@ -45,6 +45,7 @@ CEL.boot = async function () {
       '<button class="cel-go gray" style="width:100%;margin:16px 0" onclick="CEL.sair()">Sair</button></div>');
   }
   if (location.hash === '#financeiro' && DATA.isAdmin) { history.replaceState(null, '', location.pathname); return CEL.telaFinanceiro('avisos'); }
+  if (location.hash === '#leads' && DATA.isAdmin) { history.replaceState(null, '', location.pathname); return CEL.telaLeads(); }
   if (location.hash === '#programacao') { history.replaceState(null, '', location.pathname); return CEL.telaProgramacao(); }
   CEL.home();
 };
@@ -1195,10 +1196,11 @@ CEL.telaLeads = async function (filtro) {
   if (!DATA.isAdmin) return CEL.home();
   CEL.tela = 'leads'; CEL._religa = null; CEL.ldFiltro = filtro || CEL.ldFiltro || 'abertos';
   const chip = function (k, l) { return '<button class="cel-chip' + (CEL.ldFiltro === k ? ' on' : '') + '" onclick="CEL.telaLeads(\'' + k + '\')">' + l + '</button>'; };
-  CEL.render(CEL.topo('Leads do site') +
+  CEL.render(CEL.topo('Leads do site') + '<div id="fin-sino"></div>' +
     '<div style="display:flex;gap:6px;margin:0 14px 6px;flex-wrap:wrap">' + chip('abertos', 'Em aberto') + chip('novo', 'Sem resposta') + chip('todos', 'Todos') + '</div>' +
     '<div id="ld-lista"><div class="cel-msg">Carregando…</div></div>' +
     '<button class="cel-link" onclick="CEL.telaLeads()">↻ atualizar</button>');
+  CEL.sinoBarra();
   let q = DATA.sb().from('site_leads').select('*').order('created_at', { ascending: false }).limit(200);
   if (CEL.ldFiltro === 'abertos') q = q.in('status', ['novo', 'contatado', 'orcamento']);
   else if (CEL.ldFiltro === 'novo') q = q.eq('status', 'novo');
@@ -1234,3 +1236,5 @@ CEL.ldStatus = async function (i, st) {
   if (error) { alert('Não salvou: ' + error.message); return; }
   CEL.telaLeads();
 };
+/* sininho de lead novo (23/12, migration 435): tocar no aviso abre esta tela */
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data === 'leads' && DATA.isAdmin) CEL.telaLeads('abertos'); });
