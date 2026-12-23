@@ -159,10 +159,12 @@ function cxColetadoHtml(n, tot, classe) {
 }
 function cxStatusHtml(o) {
   const L = cxLang();
+  const nc = o && o.no_charge_type ? ' <span class="mp-chip" style="background:#ece7f5;color:#4b3a78" title="' + cEsc(ncT('tip')) + '">' + cEsc(ncT(o.no_charge_type)) + '</span>' : '';
   // coletado mas com saldo (03/12): continua em Factory Orders com o selo certo
   let h = cxColetadoDevendo(o) ? cxColetadoHtml(1, 1) : o && o.status === 'delivered' && o._s === 'ready'
     ? '<span class="mp-chip pr-ready" title="' + cEsc({ pt: 'Coletado, mas a invoice ainda tem saldo', es: 'Retirado, pero la factura aún tiene saldo' }[L] || 'Picked up, but the invoice still has a balance') + '">' + cEsc({ pt: 'Coletado · saldo aberto', es: 'Retirado · saldo pendiente' }[L] || 'Picked up · balance due') + '</span>'
     : cxStatusHtml0(o);
+  h += nc;
   // COLETA com fotos/rubrica/PDF (migration 383, app do celular)
   const pk = o && cxState.scope && cxState.scope.pickups && cxState.scope.pickups[o.id];
   if (pk) h += ' <button type="button" class="cx-pkbtn" data-pickup="' + cEsc(pk.id) + '" title="' + cEsc(({ pt: 'Coleta: fotos, rubrica e PDF', es: 'Retiro: fotos, firma y PDF' }[L] || 'Pickup: photos, signature and PDF')) + '">📷</button>';
@@ -1020,6 +1022,12 @@ async function cxLoadPricing(s, descConta) {
       }
     } catch (e) { /* 330 não rodou */ }
   }
+  // SEM COBRANÇA (430): mostruário / assistência / protótipo. Sem a 430, ncOk = false e o menu não aparece.
+  s.ncOk = false;
+  try {
+    const rn = await sb.from('orders').select('id, no_charge_type, no_charge_at').not('no_charge_type', 'is', null).limit(5000);
+    if (!rn.error) { s.ncOk = true; const nm = {}; (rn.data || []).forEach((r) => { nm[r.id] = r; }); s.orders.forEach((o) => { if (nm[o.id]) Object.assign(o, nm[o.id]); }); }
+  } catch (e) { /* 430 não rodou */ }
   s.orders.forEach((o) => { if (!o._proj) cxCalcTax(o, s); });
   // QUICKBOOKS (migration 318): s.qbo = undefined (318 não rodou) | null (não é
   // admin) | { connected, environment, company_name, … }. As colunas qbo_* dos
@@ -1124,6 +1132,64 @@ function cxBase(o) {
   if (o._it != null) return Number(o._it) - (Number(o._tx) || 0);
   return o._n != null ? Number(o._n) : null;
 }
+// ---------- PEDIDO SEM COBRANÇA (23/12, migration 430) ----------
+// Matt: "mostruário, assistência ou protótipo, ambos zeram a cobrança, e entra como liberado automático.
+// isso só administrador mesmo!". Grava só pela RPC admin_set_no_charge. O valor de fábrica (_n) fica: é o custo.
+const NC_TXT = {
+  pt: { showroom: 'Mostruário', service: 'Assistência', prototype: 'Protótipo', tip: 'sem cobrança', menu: 'Sem cobrança…', menu_on: 'Sem cobrança: {t}…', t: 'Pedido sem cobrança', sub: 'Zera a cobrança e libera a produção na hora. A coleta libera sozinha quando tudo estiver apontado.', apr: 'Este pedido está aguardando aprovação: ele também vai ser aprovado agora.', off: 'Voltar a cobrar', save: 'Confirmar', cancel: 'Cancelar', pick: 'Escolha o tipo.', off_ok: 'O pedido voltou a cobrar, mas continua liberado: já entrou em lote ou já saiu da fábrica.', foot: 'Pedidos sem cobrança', rt: 'Sem cobrança por mês', rs: 'Valor de fábrica dos pedidos que não foram cobrados.', mes: 'Mês', tot: 'Total', none: 'Nenhum pedido sem cobrança ainda.', close: 'Fechar' },
+  en: { showroom: 'Showroom', service: 'Service', prototype: 'Prototype', tip: 'no charge', menu: 'No charge…', menu_on: 'No charge: {t}…', t: 'No-charge order', sub: 'Sets the charge to zero and releases production now. Pickup is released once everything is scanned.', apr: 'This order is waiting approval: it will also be approved now.', off: 'Charge again', save: 'Confirm', cancel: 'Cancel', pick: 'Choose the type.', off_ok: 'The order is charged again but stays released: it is already in a batch or has left the factory.', foot: 'No-charge orders', rt: 'No-charge by month', rs: 'Factory value of orders that were not charged.', mes: 'Month', tot: 'Total', none: 'No no-charge orders yet.', close: 'Close' },
+  es: { showroom: 'Muestrario', service: 'Asistencia', prototype: 'Prototipo', tip: 'sin cobro', menu: 'Sin cobro…', menu_on: 'Sin cobro: {t}…', t: 'Pedido sin cobro', sub: 'Pone el cobro en cero y libera la producción ahora. El retiro se libera solo cuando todo esté escaneado.', apr: 'Este pedido espera aprobación: también se aprobará ahora.', off: 'Volver a cobrar', save: 'Confirmar', cancel: 'Cancelar', pick: 'Elija el tipo.', off_ok: 'El pedido vuelve a cobrarse, pero sigue liberado: ya entró en lote o ya salió.', foot: 'Pedidos sin cobro', rt: 'Sin cobro por mes', rs: 'Valor de fábrica de los pedidos que no se cobraron.', mes: 'Mes', tot: 'Total', none: 'Aún no hay pedidos sin cobro.', close: 'Cerrar' }
+};
+const NC_TIPOS = ['service', 'showroom', 'prototype'];
+function ncT(k) { return (NC_TXT[cxLang()] || NC_TXT.en)[k] || k; }
+function cxNcPode(o) { const s = cxState.scope || {}; return !!(s.ncOk && cxAdmin() && o && !o._proj && !cxInvTeste(o) && !(o.invoice_number || o.qbo_invoice_id || o.invoice_path || o.paid_at || o.qbo_paid_at || o.pay_deposit_at)); }
+function cxNcJanela(html) {
+  document.getElementById('cx-nc')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'cx-nc';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:12px';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(440px,94vw);max-height:90vh;overflow:auto;box-sizing:border-box;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">' + html + '</div>';
+  document.body.appendChild(ov);
+  return ov;
+}
+function cxSemCobranca(id) {
+  const s = cxState.scope; const o = s && s.orders.find((x) => x.id === id);
+  if (!o || !cxNcPode(o)) return;
+  const n = Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : '';
+  const branco = 'color:#333;background:#fff;border:1px solid #ccc', verde = 'color:#fff;background:#2f6f4f;border-color:#2f6f4f';
+  const ov = cxNcJanela('<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(ncT('t')) + '</h3><div style="margin-bottom:10px"><b>' + cEsc(n) + '</b> ' + cEsc(o.po_name || '') + '</div>'
+    + '<div style="color:#777;font-size:12px;margin-bottom:12px">' + cEsc(ncT('sub')) + (o.status === 'submitted' ? '<br><b style="color:#8a5a00">' + cEsc(ncT('apr')) + '</b>' : '') + '</div>'
+    + NC_TIPOS.map((t) => '<label style="display:flex;gap:8px;align-items:center;padding:10px;border:1px solid #ddd;border-radius:8px;margin-bottom:8px;cursor:pointer"><input type="radio" name="cx-nc-t" value="' + t + '"' + (o.no_charge_type === t ? ' checked' : '') + ' style="width:auto;margin:0"> ' + cEsc(ncT(t)) + '</label>').join('')
+    + '<div data-e style="color:#b3261e;font-size:12px;min-height:18px"></div><div style="display:flex;gap:8px;margin-top:6px">'
+    + (o.no_charge_type ? '<button type="button" data-off class="cx-mini" style="' + branco + ';color:#b3261e">' + cEsc(ncT('off')) + '</button>' : '')
+    + '<span style="flex:1"></span><button type="button" data-c class="cx-mini" style="' + branco + '">' + cEsc(ncT('cancel')) + '</button><button type="button" data-s class="cx-mini" style="' + verde + '">' + cEsc(ncT('save')) + '</button></div>');
+  const err = ov.querySelector('[data-e]');
+  const grava = async (tipo) => {
+    ov.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    const { data, error } = await supabaseClient.rpc('admin_set_no_charge', { p_order: id, p_type: tipo });
+    if (error) { ov.querySelectorAll('button').forEach((b) => { b.disabled = false; }); err.textContent = error.message; return; }
+    ov.remove();
+    if (!tipo && data && data.finance_released_at) alert(ncT('off_ok'));
+    cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
+  };
+  ov.querySelector('[data-c]').onclick = () => ov.remove();
+  ov.querySelector('[data-s]').onclick = () => { const r = ov.querySelector('input[name="cx-nc-t"]:checked'); if (!r) { err.textContent = ncT('pick'); return; } if (r.value === o.no_charge_type) return ov.remove(); grava(r.value); };
+  const off = ov.querySelector('[data-off]'); if (off) off.onclick = () => grava(null);
+}
+// quanto custou por mês (valor de fábrica), pela data em que foi marcado
+function cxNcResumo() {
+  const s = cxState.scope; if (!s || !cxAdmin()) return;
+  const vis = new Set(), l = [].concat(s.live || [], s.orders || [], s.old || []).filter((o) => o && !o._proj && o.no_charge_type && !vis.has(o.id) && vis.add(o.id));
+  const m = {};
+  l.forEach((o) => { const d = new Date(o.no_charge_at || o.approved_at || Date.now()); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); const g = m[k] = m[k] || { q: 0 }; g[o.no_charge_type] = (g[o.no_charge_type] || 0) + (Number(o._n) || 0); g.q++; });
+  const loc = { pt: 'pt-BR', es: 'es' }[cxLang()] || 'en-US', c = 'padding:7px 4px;border-bottom:1px solid #eee;text-align:right;', e = 'text-align:left';
+  const ov = cxNcJanela('<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(ncT('rt')) + '</h3><div style="color:#777;font-size:12px;margin-bottom:12px">' + cEsc(ncT('rs')) + '</div>'
+    + (l.length ? '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="font-size:12px;color:#777"><th style="' + c + e + '">' + cEsc(ncT('mes')) + '</th>' + NC_TIPOS.map((t) => '<th style="' + c + '">' + cEsc(ncT(t)) + '</th>').join('') + '<th style="' + c + '">' + cEsc(ncT('tot')) + '</th></tr>'
+      + Object.keys(m).sort().reverse().map((k) => '<tr><td style="' + c + e + '">' + cEsc(new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 1).toLocaleDateString(loc, { month: 'short', year: 'numeric' })) + ' (' + m[k].q + ')</td>' + NC_TIPOS.map((t) => '<td style="' + c + '">' + (m[k][t] ? cEsc(cMoney(m[k][t])) : '—') + '</td>').join('') + '<td style="' + c + 'font-weight:700">' + cEsc(cMoney(NC_TIPOS.reduce((x, t) => x + (m[k][t] || 0), 0))) + '</td></tr>').join('') + '</table>'
+      : '<div style="color:#777">' + cEsc(ncT('none')) + '</div>')
+    + '<div style="text-align:right;margin-top:14px"><button type="button" data-c class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(ncT('close')) + '</button></div>');
+  ov.querySelector('[data-c]').onclick = () => ov.remove();
+}
 // ---------- VENDA DIRETA DA LOJA DA FÁBRICA (23/12, migration 429) ----------
 // Matt: a Legno manda a invoice direto pro cliente da loja de Clermont, com o preço de VENDA; "o spread
 // fica todo da loja"; "outras revendas isso não funciona, é bem específico da Legno Home". Só as lojas de
@@ -1221,6 +1287,10 @@ function cxDescNotaHtml(list) {
   const ped = (list || []).filter((o) => o && !o._proj);
   if (!ped.length) return '';
   const lg = cxLang();
+  if (ped.some((o) => o.no_charge_type)) {   // 430: mostra o que custou; os outros da pasta seguem a conta normal
+    const gr = ped.filter((o) => o.no_charge_type), outros = ped.filter((o) => !o.no_charge_type);
+    return (outros.length ? cxDescNotaHtml(outros) : '') + (cxSeller() ? '' : '<div class="cx-dnote">' + cEsc(ncT('tip')) + '<br>' + cEsc(vdT('n_fab') + ' ' + cMoney(gr.reduce((t, o) => t + (Number(o._n) || 0), 0))) + '</div>');
+  }
   if (ped.every((o) => o.sale_net_total != null)) return cxNotaDireta(ped);
   const L = { pt: { tab: 'tabela', fab: 'fábrica', ant: 'antec.', tot: 'desc. total', sem: 'sem desc. pagto' },
               es: { tab: 'tabla', fab: 'fábrica', ant: 'antic.', tot: 'desc. total', sem: 'sin desc. pago' },
@@ -1372,6 +1442,7 @@ function cxColT(k, v) {
   return t;
 }
 function cxPagoTotal(o) {
+  if (o.no_charge_type) return true;   // 430: não tem o que pagar
   if (o.paid_at || o.qbo_paid_at) return true;
   const it = Number(o._it) || 0;
   return it > 0 && cxPagoDe(o) >= it - 0.005;
@@ -1433,7 +1504,7 @@ async function cxGerarInvoicePasta(k) {
   // venda direta (429): cliente e preço de venda ANTES de aprovar; cancelou = nada muda
   let direto = null;
   if (pend.some(cxEhDireta)) {
-    direto = await cxVendaDireta((s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.includes(o))));
+    direto = await cxVendaDireta((s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && !o.no_charge_type && (o.status !== 'submitted' || pend.includes(o))));
     if (!direto) return;
   }
   if (pend.length) {
@@ -1462,14 +1533,14 @@ async function cxGerarInvoicePasta(k) {
       Object.assign(o, data[0]);
     }
   }
-  const ids = (s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
+  const ids = (s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && !o.no_charge_type && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
   ids.forEach((id) => { const o = s.orders.find((x) => x.id === id); const p = pend.find((x) => x.id === id); if (o && p) Object.assign(o, { status: p.status, account_id: p.account_id, price_net_total: p.price_net_total, delivery_address: p.delivery_address }); });
   cxState.qbConfirmado = true; cxState.qbDireto = direto;
   try { await cxQbAction('qbgroup', ids); } finally { cxState.qbConfirmado = false; cxState.qbDireto = null; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }
 }
 function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const s0 = cxState.scope || {};
-  const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted');
+  const ped = soProj || !s0.invOk ? [] : itens.filter((o) => !o._proj && o.status !== 'submitted' && !o.no_charge_type);   // 430: sem cobrança fica fora da invoice
   const fb = (a, rot, ok) => '<button type="button" class="cx-mini' + (ok ? ' cx-mini-ok' : '') + '" data-cx="' + a + '" data-k="' + cEsc(k) + '" title="' + cEsc(ivT('folder_tip', { n: ped.length })) + '">' + cEsc(rot) + ' (' + ped.length + ')</button>';
   // 03/12 (Matt: "no lugar do QB, Gerar invoice; depois a invoice fica ali; um botão só do admin pra invoice manual/trocar"):
   //   tem invoice em todos → "Invoice 853 ✓" (abre o PDF / a invoice); sem invoice → admin vê "Gerar invoice"
@@ -2041,7 +2112,7 @@ function cxCartaoEtapas(o) {
       const ca = (a) => 'data-cx="' + a + '" data-id="' + id + '"';
       const grp2 = (tit, h) => h ? '<div class="lcm-g">' + (tit ? '<div class="lcm-h">' + cEsc(tit) + '</div>' : '') + h + '</div>' : '';
       const GT = { pt: ['Pagamento', 'Invoice', 'Pedido'], en: ['Payment', 'Invoice', 'Order'], es: ['Pago', 'Factura', 'Pedido'] }[cxLang()] || ['Payment', 'Invoice', 'Order'];
-      const temInv2 = sOk.invOk && o.status !== 'submitted' && !cxSeller();
+      const temInv2 = sOk.invOk && o.status !== 'submitted' && !cxSeller() && !o.no_charge_type;
       const pago2 = !!(o.paid_at || o.qbo_paid_at);
       let gPag = '', gInv = '', gPed = '';
       if (temInv2) {
@@ -2055,6 +2126,7 @@ function cxCartaoEtapas(o) {
         if ((cxAdmin() || o.client_user_id === cxMe()) && !(o.paid_at || o.qbo_paid_at || o.pay_deposit_at)) gInv += it2('folder', (typeof I18n !== 'undefined' ? I18n.t('fav.folder_btn') : 'Folder'), 'data-cx="ofolder" data-id="' + id + '"');
       }
       gPed += it2('eye', odT('open'), ca('openorder'));
+      if (cxNcPode(o)) gPed += it2('check', o.no_charge_type ? ncT('menu_on').replace('{t}', ncT(o.no_charge_type)) : ncT('menu'), ca('nocharge'), '', o.no_charge_type ? '#2f6b3a' : undefined);
       if (cxPodeVoltar(o)) gPed += it2('rename', (typeof I18n !== 'undefined' ? I18n.t('my_orders.back_to_project') : 'Back to project'), ca('backproj'));
       const gDel = cxPodeExcluir(o) ? it2('trash', odT('del_btn'), ca('delorder'), 'is-danger', '#a3352b') : '';
       const acoesPed = grp2(GT[0], gPag) + grp2(GT[1], gInv) + grp2(GT[2], gPed) + grp2('', gDel);
@@ -3268,7 +3340,8 @@ async function cxAdminRelease(id, qual) {
   if (qual === 'prod' && o.pay_plan === 'split' && !o.pay_deposit_at && !o.paid_at && !o.qbo_paid_at && !confirm(pyT('rel_dep_q'))) return;
   // 03/12 (Matt: "só libera coleta depois dos 2 pagos"): coleta só com tudo pago; a fábrica pode forçar
   if (qual === 'pick' && cxFaltaColeta(o) && (o.paid_at || o.qbo_paid_at) && !confirm(cxColT('q', { n: 1, p: o._folder || '' }) + '\n• ' + n + ' — ' + cxFaltaColeta(o))) return;
-  if (qual === 'pick' && !(o.paid_at || o.qbo_paid_at)) {
+  if (qual === 'pick' && o.no_charge_type && cxFaltaColeta(o) && !confirm(cxColT('q', { n: 1, p: o._folder || '' }) + '\n• ' + n + ' — ' + cxFaltaColeta(o))) return;
+  if (qual === 'pick' && !o.no_charge_type && !(o.paid_at || o.qbo_paid_at)) {
     const falta = o.qbo_balance_invoice_id ? (o.pay_deposit_at ? cMoney(Number(o.qbo_balance_due) || 0) : cMoney((Number(o.qbo_balance) || 0) + (Number(o.qbo_balance_due) || 0))) : cMoney(o.qbo_balance != null ? Number(o.qbo_balance) : (Number(o._it) || 0));
     if (!confirm(pyT('pick_lock', { f: falta }))) return;
   }
@@ -3499,7 +3572,7 @@ Object.assign(IV_TXT.es, { need_folder: 'La factura se hace por carpeta. ¿En qu
 function ivT(k, v) { const L = IV_TXT[cxLang()] || IV_TXT.en; let t = L[k] != null ? L[k] : (IV_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x]); }); return t; }
 function cxInvBtns(o) {
   const s = cxState.scope || {};
-  if (!s.invOk || o.status === 'submitted') return '';
+  if (o.no_charge_type || !s.invOk || o.status === 'submitted') return '';
   const b = (cx, rot, extra) => '<button type="button" class="cx-mini' + (extra || '') + '" data-cx="' + cx + '" data-id="' + cEsc(o.id) + '">' + cEsc(rot) + '</button>';
   return '<span class="cx-ivb">' + b('inv', ivT('inv'))
     + (cxPodePagar(o) && !o.paid_at ? b('payopen', pyT('btn'), ' cx-mini-pay') : o.payment_link ? b('paylink', ivT('pay'), ' cx-mini-pay') : '') + (cxAdmin() ? b('setlink', o.payment_link ? '✎ Link' : ivT('link')) : '')
@@ -3545,7 +3618,8 @@ function cxQbFoot() {
   const s = cxState.scope;
   if (!s || !cxAdmin()) return '';
   // 05/12: dados de pagamento da fábrica (Zelle / wire) também aqui, sem precisar abrir um pedido
-  const pcfg = s.payOk ? '<button type="button" class="cx-link" data-cx="paycfg">' + cEsc(pcfgT().tit + ' (Zelle / wire)') + '</button>' : '';
+  const pcfg = (s.payOk ? '<button type="button" class="cx-link" data-cx="paycfg">' + cEsc(pcfgT().tit + ' (Zelle / wire)') + '</button>' : '')
+    + (s.ncOk ? '<button type="button" class="cx-link" data-cx="nclist">' + cEsc(ncT('foot')) + '</button>' : '');
   if (s.qbo === undefined || !s.qbo) return pcfg; // em todas as abas (21/11: Matt não achou na aba All)
   return pcfg + (s.qbo.connected
     ? '<button type="button" class="cx-link" data-cx="qbconn">' + cEsc(qbT('conn_ok', { c: s.qbo.company_name || '—', e: s.qbo.environment || '' })) + '</button>'
@@ -4257,6 +4331,8 @@ document.addEventListener('click', (e) => {
     if (typeof mpRender === 'function') mpRender();
     return;
   }
+  if (a === 'nocharge') return cxSemCobranca(b.getAttribute('data-id'));
+  if (a === 'nclist') return cxNcResumo();
   if (a === 'release') return cxRelease(b.getAttribute('data-id'));
   if (a === 'lost' || a === 'reopen') {
     const ids = (b.getAttribute('data-ids') || '').split(',').filter(Boolean);
@@ -4346,14 +4422,14 @@ document.addEventListener('click', (e) => {
   if (a === 'finvman') {
     e.stopPropagation(); e.preventDefault();
     const sc = cxState.scope; if (!sc || !cxAdmin()) return;
-    const ped = cxFolderOrders(b.getAttribute('data-k')).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
+    const ped = cxFolderOrders(b.getAttribute('data-k')).filter((o) => !o.no_charge_type).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
     return ped.length ? cxInvoiceManual(ped, true) : undefined;
   }
   if (a === 'paycfg') { e.stopPropagation(); e.preventDefault(); return cxPayCfgOpen(); }
   if (a === 'flinkinv') {
     e.stopPropagation(); e.preventDefault();
     const sc = cxState.scope; if (!sc || !cxAdmin()) return;
-    const ped = cxFolderOrders(b.getAttribute('data-k')).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
+    const ped = cxFolderOrders(b.getAttribute('data-k')).filter((o) => !o.no_charge_type).map((o) => sc.orders.find((x) => x.id === o.id)).filter(Boolean);
     const base = ped.find((o) => o.invoice_number || o.qbo_invoice_id); const sem = ped.filter((o) => !o.invoice_number && !o.qbo_invoice_id);
     if (!base || !sem.length) return;
     const n0 = base.invoice_number || base.qbo_doc_number || base.qbo_invoice_id;
@@ -4377,7 +4453,7 @@ document.addEventListener('click', (e) => {
   }
   if (a === 'finv' || a === 'fqb') {
     e.stopPropagation(); e.preventDefault();
-    const ids = cxFolderOrders(b.getAttribute('data-k')).map((o) => o.id);
+    const ids = cxFolderOrders(b.getAttribute('data-k')).filter((o) => !o.no_charge_type).map((o) => o.id);
     if (!ids.length) return;
     return a === 'finv' ? cxInvoice(ids) : cxQbAction('qbgroup', ids);
   }

@@ -426,6 +426,8 @@ Deno.serve(async (req: Request) => {
       try { await dbRpc("qbo_set_invoice_creator", { p_orders: lista, p_user: quem.userId }); } catch (_e) { /* sem a 403 */ }
     };
     if (orders.some((o) => !["approved", "paid", "delivered"].includes(o.status))) return json(400, { error: "A invoice só sai de pedido já aprovado." });
+    // 23/12 (430): mostruário / assistência / protótipo não tem cobrança. Sem a 430 a consulta falha e segue.
+    try { if ((await dbGet(`orders?id=in.(${ids.join(",")})&no_charge_type=not.is.null&select=id`)).length) return json(400, { error: "Tem pedido marcado como sem cobrança (mostruário, assistência ou protótipo). Ele não entra em invoice." }); } catch (_e) { /* sem a 430 */ }
     const lojas = Array.from(new Set(orders.map((o) => o.account_id || "")));
     if (lojas.length !== 1 || !lojas[0]) return json(400, { error: "Os pedidos precisam estar na mesma loja (e nenhum sem loja)." });
     // 03/12 (Matt: "pra gerar invoice tem que estar na pasta"): todos na MESMA pasta (a do pedido, 367, ou a do projeto)
