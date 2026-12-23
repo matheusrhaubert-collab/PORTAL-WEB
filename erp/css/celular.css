@@ -77,3 +77,14 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 .rc-av{padding:0 12px 10px;font-size:14px;color:#ffd58a}.rc-av:empty{display:none}.rc-av .ruim{color:#ffb3ab}
 .rc-ver{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);overflow:auto;padding:14px;text-align:center}.rc-ver img{max-width:100%;border-radius:10px;margin-bottom:10px}
 .rc-gr{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 6px;font-weight:700;color:#d9c9a8}.rc-gr button{background:none;border:0;color:#d9c9a8;font-size:15px;text-decoration:underline;padding:10px 4px}
+
+/* Programação (23/12) */
+.c-pg{background:#54622b;position:relative}
+.pg-h{font-size:18px;margin:16px 16px 0}.pg-h small{font-size:14px;font-weight:400;opacity:.7;margin-left:6px}
+.pg-serra{background:#24384a}.pg-lote{display:flex;gap:12px}.pg-prox{border:2px solid #f4f1ea}
+.pg-num{flex:none;width:30px;font-size:26px;font-weight:700;opacity:.6;text-align:center}.pg-prox .pg-num{opacity:1}.pg-c{flex:1;min-width:0}
+.pg-nm{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.pg-novo{display:inline-block;background:#8fd6ae;color:#1f1d1a;border-radius:6px;font-size:13px;padding:2px 7px;vertical-align:4px}
+.pg-bar{height:10px;border-radius:5px;background:#12202c;overflow:hidden;margin-top:12px}.pg-bar i{display:block;height:100%;background:#8fd6ae}
+.pg-mats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pg-mats:empty{display:none}
+.pg-mat{background:rgba(255,255,255,.09);border-radius:9px;padding:6px 10px 6px 6px;font-size:15px}.pg-mat b{margin-left:3px}

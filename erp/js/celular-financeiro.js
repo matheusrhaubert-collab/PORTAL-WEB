@@ -27,7 +27,7 @@ CEL.finFuncao = async function (corpo) {
 CEL.finBadge = async function () {
   try {
     const desde = CEL.finVisto() || new Date(Date.now() - 86400000).toISOString();
-    const r = await DATA.sb().from('app_avisos').select('id', { count: 'exact', head: true }).gt('created_at', desde);
+    const r = await DATA.sb().from('app_avisos').select('id', { count: 'exact', head: true }).neq('tipo', 'lote').gt('created_at', desde);
     const b = CEL.$('fin-badge'); if (b && r.count) { b.textContent = r.count; b.style.display = ''; }
   } catch (e) { /* sem a migration 426: só não mostra o número */ }
 };
@@ -102,7 +102,7 @@ CEL.finAbre = async function (n) {
 };
 CEL.finAvisos = async function () {
   const visto = CEL.finVisto();
-  const r = await DATA.sb().from('app_avisos').select('id, created_at, tipo, titulo, texto').order('created_at', { ascending: false }).limit(60);
+  const r = await DATA.sb().from('app_avisos').select('id, created_at, tipo, titulo, texto').neq('tipo', 'lote').order('created_at', { ascending: false }).limit(60);
   if (r.error) return CEL.finErro('avisos', r.error);
   if (CEL.tela !== 'financeiro' || CEL.finAba !== 'avisos') return;
   const l = r.data || []; const IC = { pedido: '📦', pagamento: '💵', zelle: '🏦' };

@@ -16,7 +16,7 @@
 // confere que nenhuma outra invoice do cliente mudou. O portal se atualiza LENDO o
 // QuickBooks (syncInvoices), nunca gravando o pago por conta própria.
 
-import { SERVICE, SUPABASE_URL, callerAdmin, corsHeaders, dbGet, dbInsert, dbPatch, dbRpc, getConnection, json, qbo, qboInvoice, qboQuery, qboStr, r2q, sameString, syncInvoices } from "../_shared/qbo.ts";
+import { ANON, SERVICE, SUPABASE_URL, callerAdmin, corsHeaders, dbGet, dbInsert, dbPatch, dbRpc, getConnection, json, qbo, qboInvoice, qboQuery, qboStr, r2q, sameString, syncInvoices } from "../_shared/qbo.ts";
 import { manda, novaChaveVapid } from "./webpush.ts";
 
 async function config(): Promise<any> {
@@ -44,6 +44,14 @@ async function toca(subs: any[], dados: unknown): Promise<number> {
     } catch (e) { console.error("[app-financeiro] push", (e as Error).message); }
   }));
   return ok;
+}
+
+// equipe da fábrica (admin ou conta do ERP): só liga e testa o sininho (migration 434)
+async function callerEquipe(req: Request): Promise<boolean> {
+  const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!jwt) return false;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/eh_equipe`, { method: "POST", headers: { apikey: ANON, Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" }, body: "{}" });
+  return r.ok && await r.json() === true;
 }
 
 async function pagamentos(qboId: string, numero: string) {
@@ -290,9 +298,11 @@ Deno.serve(async (req: Request) => {
       const c = await config();
       if (!sameString(req.headers.get("x-legno-cron") || "", String(c.cron_key))) return json(401, { error: "chave" });
       const subs = await dbRpc("app_push_alvos", {});
-      if (!subs || !subs.length) return json(200, { ok: true, avisos: 0 });
+      let equipe = subs || [];   // lote novo vai pra equipe toda; pagamento, Zelle e pedido SÓ pro administrador
+      try { equipe = await dbRpc("app_push_alvos_equipe", {}) || equipe; } catch (e) { console.error("[app-financeiro] falta a 434", (e as Error).message); }
+      if (!(subs || []).length && !equipe.length) return json(200, { ok: true, avisos: 0 });
       const avisos = await dbRpc("app_avisos_pega", {});
-      for (const a of avisos || []) await toca(subs, { titulo: a.titulo, texto: a.texto || "", tag: "aviso-" + a.id, tipo: a.tipo });
+      for (const a of avisos || []) await toca(a.tipo === "lote" ? equipe : (subs || []), { titulo: a.titulo, texto: a.texto || "", tag: "aviso-" + a.id, tipo: a.tipo });
       return json(200, { ok: true, avisos: (avisos || []).length });
     }
 
@@ -306,12 +316,12 @@ Deno.serve(async (req: Request) => {
     }
 
     const quem = await callerAdmin(req);
-    if (!quem.ok) return json(403, { error: "Só o administrador." });
+    if (!quem.ok && !(["chave", "teste"].includes(acao) && quem.userId && await callerEquipe(req))) return json(403, { error: "Só o administrador." });
     if (acao === "chave") return json(200, { ok: true, chave: (await vapid()).publica });
     if (acao === "teste") {
       const subs = await dbGet(`app_push_subs?endpoint=eq.${encodeURIComponent(String(body.endpoint || ""))}&user_id=eq.${quem.userId}&select=*`);
       if (!subs.length) return json(400, { error: "Este celular ainda não ligou o sininho." });
-      const n = await toca(subs, { titulo: "Sininho ligado", texto: "Você vai receber aqui pagamento e pedido novo.", tag: "teste", tipo: "teste" });
+      const n = await toca(subs, { titulo: "Sininho ligado", texto: quem.ok ? "Você vai receber aqui pagamento, pedido e lote novo." : "Você vai receber aqui cada lote novo.", tag: "teste", tipo: "teste" });
       return json(200, { ok: n > 0, enviados: n });
     }
     if (acao === "pagamentos") return json(200, await pagamentos(String(body.qbo_id || ""), String(body.invoice || "").trim()));

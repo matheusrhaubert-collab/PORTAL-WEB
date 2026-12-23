@@ -45,6 +45,7 @@ CEL.boot = async function () {
       '<button class="cel-go gray" style="width:100%;margin:16px 0" onclick="CEL.sair()">Sair</button></div>');
   }
   if (location.hash === '#financeiro' && DATA.isAdmin) { history.replaceState(null, '', location.pathname); return CEL.telaFinanceiro('avisos'); }
+  if (location.hash === '#programacao') { history.replaceState(null, '', location.pathname); return CEL.telaProgramacao(); }
   CEL.home();
 };
 
@@ -61,7 +62,11 @@ CEL.entrar = async function (btn) {
   try { await DATA.signIn(CEL.$('lg-e').value.trim(), CEL.$('lg-s').value); CEL.boot(); }
   catch (e) { CEL.login('Não entrou: ' + (e.message || e)); }
 };
-CEL.sair = async function () { await DATA.signOut(); CEL.login(); };
+/* sair desliga o sininho deste celular: senão quem entrar depois recebe os avisos do outro (23/12) */
+CEL.sair = async function () {
+  try { const s = await CEL.sinoSub(); if (s) { await DATA.sb().from('app_push_subs').delete().eq('endpoint', s.endpoint); await s.unsubscribe(); } } catch (e) { /* sai do mesmo jeito */ }
+  await DATA.signOut(); CEL.login();
+};
 
 CEL.home = function () {
   CEL.tela = 'home'; CEL._religa = null;
@@ -74,11 +79,13 @@ CEL.home = function () {
       '<button class="cel-big c-bp" onclick="CEL.telaBuscar()"><span>⌕</span>Buscar no projeto</button>' +
       '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
       '<button class="cel-big c-rc" onclick="CEL.telaRecebimento()"><span>📦</span>Recebimento</button>' +
+      '<button class="cel-big c-pg" onclick="CEL.telaProgramacao()"><span>☰</span>Programação<b id="pg-badge" class="cel-badge" style="display:none"></b></button>' +
       (DATA.isAdmin ? '<button class="cel-big c-fin" onclick="CEL.telaFinanceiro()"><span>💵</span>Financeiro<b id="fin-badge" class="cel-badge" style="display:none"></b></button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-dia" onclick="CEL.telaDia()"><span>📊</span>Acompanhamento</button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-ld" onclick="CEL.telaLeads()"><span>🔔</span>Leads<b id="ld-badge" class="cel-badge" style="display:none"></b></button>' : '') +
     '</div>');
   if (DATA.isAdmin) { CEL.leadsBadge(); CEL.finBadge(); }
+  CEL.pgBadge();
 };
 
 /* ---------------- Câmera / leitor ---------------- */
