@@ -3,7 +3,7 @@
 # D:\Nc65\Desktop\FURACOES\furacao_L00xx (23/12). Nao comanda a maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-23.1 recebe-ban'
+$VERSAO = '2026-12-23.2 recebe-ban-amostra-furo'
 $ErrorActionPreference = 'SilentlyContinue'
 trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
@@ -607,6 +607,58 @@ function RecebeBan {
   }
 }
 
+# ---------- AMOSTRA DO FURO (23/12): onde o NcStudio anota a peca que terminou ----------
+# Matt: "ao furar cada peca, ja de um apontamento de peca furada". Os arquivos abaixo mudam
+# a cada peca, mas nunca vimos o conteudo. SO LE e copia (gzip + base64, evento 'furo_amostra'),
+# com teto por arquivo; atingiu o teto, para de vez. Depois disso entra a versao que aponta.
+$PF_SIX = 'C:\Program Files\Weihong\NcStudio\MatrixControl\SixSideDrill'
+$AMOSTRAS = @(
+  @{ f = (Join-Path $PF_SIX 'TaskList1.tsk');       max = 60; seg = 3;    cauda = 0 },
+  @{ f = (Join-Path $PF_SIX 'PanelList1_V13.tsk');  max = 40; seg = 3;    cauda = 0 },
+  @{ f = (Join-Path $PF_SIX 'MultiTaskManage.ini'); max = 3;  seg = 60;   cauda = 0 },
+  @{ f = 'D:\Weihong\SQLiteDB\ProcessStatistic.db3';           max = 3;  seg = 1200; cauda = 0 },
+  @{ f = 'D:\Weihong\SQLiteDB\ProcessStatistic.db3-wal';       max = 3;  seg = 1200; cauda = 0 },
+  @{ f = 'D:\Weihong\NcStudio\ActiveConfig\ncstudio.log';      max = 8;  seg = 300;  cauda = 61440 }
+)
+function AmostraFuro {
+  foreach ($a in $AMOSTRAS) {
+    $k = 'am_' + (Split-Path $a.f -Leaf)
+    try {
+      if ([int]$mem[$k + '_n'] -ge $a.max -or -not (Test-Path $a.f)) { continue }
+      $fi = Get-Item $a.f -Force -ErrorAction Stop
+      $sig = [string]$fi.Length + '@' + $fi.LastWriteTime.ToString('o')
+      if ($mem[$k] -eq $sig) { continue }
+      $ult = [datetime]::MinValue; if ($mem[$k + '_em']) { try { $ult = [datetime]::Parse($mem[$k + '_em'], $inv) } catch {} }
+      if (((Agora) - $ult).TotalSeconds -lt $a.seg) { continue }
+      if ($fi.Length -gt 12MB -and -not $a.cauda) { continue }
+      $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+      $fs = [IO.File]::Open($a.f, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+      try {
+        $tam = [int]$fs.Length
+        if ($a.cauda -and $fs.Length -gt $a.cauda) { $tam = [int]$a.cauda; [void]$fs.Seek(-$tam, [IO.SeekOrigin]::End) }
+        $buf = New-Object byte[] $tam; $li = 0
+        while ($li -lt $tam) { $q = $fs.Read($buf, $li, $tam - $li); if ($q -le 0) { break }; $li += $q }
+      } finally { $fs.Close() }
+      $ms = New-Object IO.MemoryStream
+      $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress, $true)
+      $gz.Write($buf, 0, $li); $gz.Close()
+      $b64 = [Convert]::ToBase64String($ms.ToArray())
+      $mem[$k] = $sig; $mem[$k + '_em'] = (Agora).ToString('o'); $mem[$k + '_n'] = [int]$mem[$k + '_n'] + 1
+      if ($b64.Length -gt 3000000) { Evento 'furo_amostra' ('grande|' + $a.f + '|' + $b64.Length); continue }
+      $tot = [int][Math]::Ceiling($b64.Length / 1300); $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+      # tudo de uma vez nos arquivos: linha por linha (Evento) demoraria com o banco de 5 MB
+      $qd = Ts (Agora); $sb = New-Object Text.StringBuilder
+      for ($i = 0; $i -lt $tot; $i++) {
+        [void]$sb.Append($qd + ';furo_amostra;' + $id + '|' + ($i + 1) + '/' + $tot + '|' + $a.f + '|' + $sig + '|' + $b64.Substring($i * 1300, [Math]::Min(1300, $b64.Length - $i * 1300)) + "`r`n")
+      }
+      [IO.File]::AppendAllText($filaFile, $sb.ToString(), (New-Object Text.UTF8Encoding $false))
+      $script:novosFila += $tot
+    } catch {
+      if ($script:erros.Count -lt 20) { [void]$script:erros.Add('amostra ' + $k + ': ' + $_) }
+    }
+  }
+}
+
 # ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
 $inicio = Agora
 $proxLento = $inicio
@@ -615,6 +667,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   $antes = $script:novosFila
   LeImpressao
   RecebeBan
+  AmostraFuro
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }
