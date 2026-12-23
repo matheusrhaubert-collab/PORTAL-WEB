@@ -4037,6 +4037,39 @@ function createViewerComposition3D() {
     });
     return melhor;
   }
+  // O módulo de DENTRO que a pessoa está VENDO sob o ponteiro (23/12, Matt:
+  // "se tiver uma outra atrás dela acaba pegando a de trás"). Usa a geometria
+  // real de todos os módulos: só responde se a superfície mais perto da câmera
+  // é de um módulo que está dentro de outro. Empate de até 3 mm (faces no
+  // mesmo plano) = vence o de dentro.
+  const DENTRO_EMPATE_M = 0.003;
+  function pickInnerVisibleAt(clientX, clientY) {
+    if (!renderer || !camera || !_raycaster || !currentGroups.length) return null;
+    _raycaster.setFromCamera(ndcFromClient(clientX, clientY), camera);
+    const hits = _raycaster.intersectObjects(currentGroups, true).filter((h) => {
+      const o = h.object;
+      if (!o || !o.isMesh || (o.userData && o.userData.isHitboxProxy)) return false;
+      if (o.material && o.material.visible === false) return false;
+      return isEffectivelyVisible(o);
+    });
+    if (!hits.length) return null;
+    const vol = (c) => { const s = c.box.getSize(new THREE.Vector3()); return s.x * s.y * s.z; };
+    const limite = hits[0].distance + DENTRO_EMPATE_M;
+    for (let i = 0; i < hits.length && hits[i].distance <= limite; i++) {
+      let g = hits[i].object;
+      while (g && !(g.userData && g.userData.slotId != null)) g = g.parent;
+      const cx = g && caixaDeClique(g);
+      if (!cx) continue;
+      const dentro = currentGroups.some((f) => {
+        if (f === g || !f.userData || f.userData.slotId == null || f.userData.slotId === g.userData.slotId) return false;
+        if (!isEffectivelyVisible(f)) return false;
+        const cf = caixaDeClique(f);
+        return !!cf && vol(cf) > vol(cx) && estaDentro(cx, cf);
+      });
+      if (dentro) return { slotId: g.userData.slotId, wallIndex: g.userData.wallIndex, group: g, point: hits[i].point.clone() };
+    }
+    return null;
+  }
   function pickAssemblyAtSticky(clientX, clientY, preferredWallIndex, stickySlotId, slopPx) {
     const direct = pickAssemblyAt(clientX, clientY, preferredWallIndex);
     if (stickySlotId != null && direct && direct.slotId !== stickySlotId) {
@@ -5339,7 +5372,7 @@ function createViewerComposition3D() {
     // areDrawersOpen() antes de reconstruir cada assembly (generateComposition3D),
     // pra um módulo novo/recolorido nascer já no estado atual em vez de
     // sempre fechado.
-    toggleDoors, toggleDrawers, areDoorsOpen, areDrawersOpen, countOpenables, pickInnerAssemblyAt,
+    toggleDoors, toggleDrawers, areDoorsOpen, areDrawersOpen, countOpenables, pickInnerAssemblyAt, pickInnerVisibleAt,
     // Organizadores de gaveta (06/12, só leitura): as gavetas que a cena montou
     // (peças que deslizam), com o grupo 3D de cada uma — ver portal-73-organizadores.js.
     listDrawerGroups: () => currentOpenables.filter((op) => op.kind === 'slide' && op.group).map((op) => ({ slotId: op.slotId, group: op.group })),

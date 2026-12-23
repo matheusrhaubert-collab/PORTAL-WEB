@@ -1499,8 +1499,14 @@ function attachProject3DEditDrag() {
     // ---------- PEÇA JÁ SELECIONADA: arrastar a peça MOVE ela ----------
     // (duplo clique na peça, 2026-10-02 — ver portal-06c). Clicar em outra
     // peça/módulo solta a peça e segue o fluxo normal.
+    // Módulo de DENTRO na frente do que foi clicado (23/12): ele vence a peça
+    // do módulo de fora que está atrás (ver pickInnerVisibleAt).
+    const dentroNaFrente = () => {
+      const d = ViewerProjectEdit.pickInnerVisibleAt ? ViewerProjectEdit.pickInnerVisibleAt(ev.clientX, ev.clientY) : null;
+      return (d && d.slotId !== slot.id && projectSlots.some((s) => s.id === d.slotId)) ? d.slotId : null;
+    };
     if (typeof projectSelectedPiece !== 'undefined' && projectSelectedPiece) {
-      const pegou = (projectSelectedPiece.slotId === slot.id && ViewerProjectEdit.pickPieceAt)
+      const pegou = (projectSelectedPiece.slotId === slot.id && ViewerProjectEdit.pickPieceAt && dentroNaFrente() == null)
         ? ViewerProjectEdit.pickPieceAt(ev.clientX, ev.clientY, slot.id) : null;
       if (pegou && pegou.pieceId === projectSelectedPiece.pieceId) {
         ev.preventDefault();
@@ -1525,6 +1531,8 @@ function attachProject3DEditDrag() {
       lastModuleTap = null;
       clearHold3DTimer();
       projectDrag3DState = null;
+      const idDentro = dentroNaFrente();
+      if (idDentro != null) { selectProjectSlot(idDentro); return; }
       selectProjectSlot(slot.id);
       const peca = ViewerProjectEdit.pickPieceAt ? ViewerProjectEdit.pickPieceAt(ev.clientX, ev.clientY, slot.id) : null;
       if (peca && typeof selectProjectPiece === 'function') selectProjectPiece(slot.id, peca.pieceId, peca.reference, peca.info);
