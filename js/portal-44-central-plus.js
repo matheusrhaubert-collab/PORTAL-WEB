@@ -147,10 +147,20 @@ function cxProdInfo(o) {
 function cxLoteDe(o) { const t = ((cxState.scope || {}).track || {})[o.id]; return (t && t.batch_code) || ''; }
 // 22/11 (Matt: "deixa o lote só quando abrir a tela pra baixo"): o nº do lote
 // NÃO vai mais ao lado do status — fica só na linha "Lote" do ▾.
+// COLETADO SEM PAGAR (23/12, Matt: "um aviso bem grande... COLETADO, em caixa alta e vermelho, pra saber que
+// o pagamento está pendente mesmo"). Só a FÁBRICA vê o vermelho; o dealer continua com "Coletado · saldo aberto".
+function cxColetadoDevendo(o) { return !!o && !o._proj && o.status === 'delivered' && o._s === 'ready' && !cxInvTeste(o); }
+function cxColetadoHtml(n, tot, classe) {
+  const L = cxLang();
+  const rot = { pt: 'COLETADO', es: 'RETIRADO' }[L] || 'PICKED UP';
+  const tip = { pt: 'Já saiu da fábrica e o pagamento está pendente', es: 'Ya salió de la fábrica y el pago está pendiente' }[L] || 'Left the factory with payment pending';
+  return '<span class="' + (classe || '') + '" title="' + cEsc(tip) + '" style="display:inline-block;color:#d00000;font-size:20px;line-height:1.1;font-weight:800;letter-spacing:.5px;white-space:nowrap;vertical-align:middle;background:none;border:0;padding:0;max-width:none;overflow:visible">'
+    + cEsc(rot) + (tot > n ? ' <span style="font-size:13px">' + n + '/' + tot + '</span>' : '') + '</span>';
+}
 function cxStatusHtml(o) {
   const L = cxLang();
   // coletado mas com saldo (03/12): continua em Factory Orders com o selo certo
-  let h = o && o.status === 'delivered' && o._s === 'ready'
+  let h = cxAdmin() && cxColetadoDevendo(o) ? cxColetadoHtml(1, 1) : o && o.status === 'delivered' && o._s === 'ready'
     ? '<span class="mp-chip pr-ready" title="' + cEsc({ pt: 'Coletado, mas a invoice ainda tem saldo', es: 'Retirado, pero la factura aún tiene saldo' }[L] || 'Picked up, but the invoice still has a balance') + '">' + cEsc({ pt: 'Coletado · saldo aberto', es: 'Retirado · saldo pendiente' }[L] || 'Picked up · balance due') + '</span>'
     : cxStatusHtml0(o);
   // COLETA com fotos/rubrica/PDF (migration 383, app do celular)
@@ -1201,6 +1211,14 @@ function cxFolderOrders(k) { return cxNetRows().filter((o) => cxFolderKey(o) ===
 // pedidos da pasta que já estão em lote (mesma fonte da barra de cada linha,
 // s.pieces). Pedido em lote com 0 apontadas entra no total.
 function cxFolderPackHtml(itens) {
+  // coletado devendo (23/12): antes de olhar as peças — pasta sem lote também tem que avisar
+  if (cxAdmin()) {
+    const reais = itens.filter((o) => !o._proj), dev = reais.filter(cxColetadoDevendo);
+    if (dev.length) {
+      const resto = reais.filter((o) => o.status !== 'delivered');
+      return ' ' + cxColetadoHtml(reais.length - resto.length, reais.length, 'cx-fpack') + (resto.length ? cxFolderPackHtml(resto) : '');
+    }
+  }
   const pcs = (cxState.scope || {}).pieces || {};
   let tot = 0, fei = 0;
   itens.forEach((o) => {
