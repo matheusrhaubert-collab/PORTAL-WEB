@@ -1144,6 +1144,7 @@ LOTES_UI.detail = function (params, d) {
         : '<a class="erp-btn" href="#/lotes/' + b.id + '/plano">Gerar plano de corte</a>')) +
     '<div id="lotes-toast" style="display:none"></div>' +
     faixaPlano +
+    '<div data-furados-b="' + b.id + '"></div>' +
     LOTES_UI.faixaVolumes(b, d.volumes, d.volumesErro, params && params.cfg === 'volumes') +
     '<div class="erp-grid erp-grid-4" style="margin-bottom:18px">' +
       UI.kpi('Status', UI.pill(st.label, st.pill), (b.batch_orders || b._orders || []).length + ' pedidos') +

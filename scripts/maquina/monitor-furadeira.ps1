@@ -3,7 +3,7 @@
 # D:\Nc65\Desktop\FURACOES\furacao_L00xx (23/12). Nao comanda a maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-23.2 recebe-ban-amostra-furo'
+$VERSAO = '2026-12-23.3 peca-furada'
 $ErrorActionPreference = 'SilentlyContinue'
 trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
@@ -607,56 +607,88 @@ function RecebeBan {
   }
 }
 
-# ---------- AMOSTRA DO FURO (23/12): onde o NcStudio anota a peca que terminou ----------
-# Matt: "ao furar cada peca, ja de um apontamento de peca furada". Os arquivos abaixo mudam
-# a cada peca, mas nunca vimos o conteudo. SO LE e copia (gzip + base64, evento 'furo_amostra'),
-# com teto por arquivo; atingiu o teto, para de vez. Depois disso entra a versao que aponta.
-$PF_SIX = 'C:\Program Files\Weihong\NcStudio\MatrixControl\SixSideDrill'
-$AMOSTRAS = @(
-  @{ f = (Join-Path $PF_SIX 'TaskList1.tsk');       max = 60; seg = 3;    cauda = 0 },
-  @{ f = (Join-Path $PF_SIX 'PanelList1_V13.tsk');  max = 40; seg = 3;    cauda = 0 },
-  @{ f = (Join-Path $PF_SIX 'MultiTaskManage.ini'); max = 3;  seg = 60;   cauda = 0 },
-  @{ f = 'D:\Weihong\SQLiteDB\ProcessStatistic.db3';           max = 3;  seg = 1200; cauda = 0 },
-  @{ f = 'D:\Weihong\SQLiteDB\ProcessStatistic.db3-wal';       max = 3;  seg = 1200; cauda = 0 },
-  @{ f = 'D:\Weihong\NcStudio\ActiveConfig\ncstudio.log';      max = 8;  seg = 300;  cauda = 61440 }
-)
-function AmostraFuro {
-  foreach ($a in $AMOSTRAS) {
-    $k = 'am_' + (Split-Path $a.f -Leaf)
-    try {
-      if ([int]$mem[$k + '_n'] -ge $a.max -or -not (Test-Path $a.f)) { continue }
-      $fi = Get-Item $a.f -Force -ErrorAction Stop
-      $sig = [string]$fi.Length + '@' + $fi.LastWriteTime.ToString('o')
-      if ($mem[$k] -eq $sig) { continue }
-      $ult = [datetime]::MinValue; if ($mem[$k + '_em']) { try { $ult = [datetime]::Parse($mem[$k + '_em'], $inv) } catch {} }
-      if (((Agora) - $ult).TotalSeconds -lt $a.seg) { continue }
-      if ($fi.Length -gt 12MB -and -not $a.cauda) { continue }
-      $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
-      $fs = [IO.File]::Open($a.f, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
-      try {
-        $tam = [int]$fs.Length
-        if ($a.cauda -and $fs.Length -gt $a.cauda) { $tam = [int]$a.cauda; [void]$fs.Seek(-$tam, [IO.SeekOrigin]::End) }
-        $buf = New-Object byte[] $tam; $li = 0
-        while ($li -lt $tam) { $q = $fs.Read($buf, $li, $tam - $li); if ($q -le 0) { break }; $li += $q }
-      } finally { $fs.Close() }
-      $ms = New-Object IO.MemoryStream
-      $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress, $true)
-      $gz.Write($buf, 0, $li); $gz.Close()
-      $b64 = [Convert]::ToBase64String($ms.ToArray())
-      $mem[$k] = $sig; $mem[$k + '_em'] = (Agora).ToString('o'); $mem[$k + '_n'] = [int]$mem[$k + '_n'] + 1
-      if ($b64.Length -gt 3000000) { Evento 'furo_amostra' ('grande|' + $a.f + '|' + $b64.Length); continue }
-      $tot = [int][Math]::Ceiling($b64.Length / 1300); $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
-      # tudo de uma vez nos arquivos: linha por linha (Evento) demoraria com o banco de 5 MB
-      $qd = Ts (Agora); $sb = New-Object Text.StringBuilder
-      for ($i = 0; $i -lt $tot; $i++) {
-        [void]$sb.Append($qd + ';furo_amostra;' + $id + '|' + ($i + 1) + '/' + $tot + '|' + $a.f + '|' + $sig + '|' + $b64.Substring($i * 1300, [Math]::Min(1300, $b64.Length - $i * 1300)) + "`r`n")
-      }
-      [IO.File]::AppendAllText($filaFile, $sb.ToString(), (New-Object Text.UTF8Encoding $false))
-      $script:novosFila += $tot
-    } catch {
-      if ($script:erros.Count -lt 20) { [void]$script:erros.Add('amostra ' + $k + ': ' + $_) }
-    }
+# ---------- PECA FURADA (23/12): D:\Weihong\SQLiteDB\ProcessStatistic.db3 ----------
+# O NcStudio acrescenta 1 linha em ProcessData ~2 s depois de cada peca (BarCode = PC-xxxxxx,
+# Status Done | Machining exception = parou no meio, StartTime, EndTime, HoleCount). Evento
+# 'furo' = codigo|status|inicio|fim|furos. Le so as ULTIMAS paginas do arquivo (formato SQLite,
+# leitura compartilhada, sem biblioteca e sem copiar os 5 MB). Nunca escreve nele.
+$FURO_DB = 'D:\Weihong\SQLiteDB\ProcessStatistic.db3'
+$FURO_HISTORICO = 1500   # linhas antigas na 1a leitura
+function U16($b, [int]$o) { return ([int]$b[$o] * 256 + [int]$b[$o + 1]) }
+function U32($b, [int]$o) { return ([long]$b[$o] * 16777216 + [long]$b[$o + 1] * 65536 + [long]$b[$o + 2] * 256 + [long]$b[$o + 3]) }
+function VarInt($b, [int]$o) {   # devolve valor, proxima posicao
+  $v = [long]0
+  for ($i = 0; $i -lt 8; $i++) { $x = [int]$b[$o + $i]; $v = $v * 128 + ($x -band 127); if ($x -lt 128) { return @($v, ($o + $i + 1)) } }
+  return @(($v * 256 + [int]$b[$o + 8]), ($o + 9))
+}
+function LePagina([long]$n) {
+  $buf = New-Object byte[] $script:fuPs
+  [void]$script:fuFs.Seek(($n - 1) * $script:fuPs, [IO.SeekOrigin]::Begin)
+  $li = 0; while ($li -lt $buf.Length) { $q = $script:fuFs.Read($buf, $li, $buf.Length - $li); if ($q -le 0) { throw 'arquivo cortado' }; $li += $q }
+  return , $buf
+}
+function LinhaDb($b, [int]$o) {   # celula de folha -> id + colunas (texto/numero), sem paginas de sobra
+  $r = VarInt $b $o; $tam = $r[0]; $r = VarInt $b $r[1]; $id = $r[0]; $ini = $r[1]
+  if ($tam -gt ($script:fuPs - 35)) { return $null }
+  $r = VarInt $b $ini; $fimH = $ini + $r[0]; $h = $r[1]; $d = $fimH; $cols = New-Object System.Collections.ArrayList
+  while ($h -lt $fimH) {
+    $r = VarInt $b $h; $t = $r[0]; $h = $r[1]; $n = 0; $v = $null
+    if ($t -ge 13 -and ($t % 2) -eq 1) { $n = [int](($t - 13) / 2); $v = [Text.Encoding]::UTF8.GetString($b, $d, $n) }
+    elseif ($t -ge 12) { $n = [int](($t - 12) / 2) }
+    elseif ($t -ge 1 -and $t -le 6) { $n = @(0, 1, 2, 3, 4, 6, 8)[$t]; $v = [long]0; for ($i = 0; $i -lt $n; $i++) { $v = $v * 256 + [int]$b[$d + $i] } }
+    elseif ($t -eq 7) { $n = 8 } elseif ($t -eq 8) { $v = 0 } elseif ($t -eq 9) { $v = 1 }
+    [void]$cols.Add($v); $d += $n
   }
+  return @{ id = $id; c = $cols }
+}
+# anda a arvore da direita pra esquerda juntando linhas com id > $desde (ate $max)
+function JuntaLinhas([long]$pg, [long]$desde, [int]$max, $saida, [int]$nivel) {
+  if ($nivel -gt 12) { throw 'arvore funda demais' }
+  $b = LePagina $pg; $tipo = [int]$b[0]; $n = U16 $b 3
+  if ($tipo -eq 13) {
+    for ($i = $n - 1; $i -ge 0; $i--) {
+      $l = LinhaDb $b (U16 $b (8 + 2 * $i)); if (-not $l) { continue }
+      if ($l.id -le $desde -or $saida.Count -ge $max) { return $false }
+      [void]$saida.Add($l)
+    }
+    return $true
+  }
+  if ($tipo -ne 5) { throw ('pagina estranha ' + $tipo) }
+  if (-not (JuntaLinhas (U32 $b 8) $desde $max $saida ($nivel + 1))) { return $false }
+  for ($i = $n - 1; $i -ge 0; $i--) { if (-not (JuntaLinhas (U32 $b (U16 $b (12 + 2 * $i))) $desde $max $saida ($nivel + 1))) { return $false } }
+  return $true
+}
+function PecasFuradas {
+  if (-not (Test-Path $FURO_DB)) { return }
+  $fi = Get-Item $FURO_DB -Force; $sig = [string]$fi.Length + '@' + $fi.LastWriteTime.ToString('o')
+  if ($mem['furo_sig'] -eq $sig) { return }
+  if (((Agora) - $fi.LastWriteTime).TotalMilliseconds -lt 700) { return }   # deixa o NcStudio terminar de gravar
+  try {
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $script:fuFs = [IO.File]::Open($FURO_DB, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    try {
+      $script:fuPs = 512; $cab = LePagina 1
+      if ([Text.Encoding]::ASCII.GetString($cab, 0, 15) -ne 'SQLite format 3') { throw 'nao e SQLite' }
+      $script:fuPs = U16 $cab 16; if ($script:fuPs -eq 1) { $script:fuPs = 65536 }
+      if (([int]$cab[56] * 0 + (U32 $cab 56)) -ne 1) { throw 'texto do banco nao e UTF-8' }
+      $p1 = LePagina 1; $raiz = 0
+      if ([int]$p1[100] -ne 13) { throw 'indice do banco mudou de formato' }
+      for ($i = 0; $i -lt (U16 $p1 103); $i++) { $l = LinhaDb $p1 (U16 $p1 (108 + 2 * $i)); if ($l -and $l.c[0] -eq 'table' -and $l.c[1] -eq 'ProcessData') { $raiz = [long]$l.c[3] } }
+      if (-not $raiz) { throw 'tabela ProcessData nao achada' }
+      $ult = [long]0; if ($mem['furo_ult']) { $ult = [long]$mem['furo_ult'] }
+      $linhas = New-Object System.Collections.ArrayList
+      [void](JuntaLinhas $raiz $ult $(if ($ult) { 5000 } else { $FURO_HISTORICO }) $linhas 0)
+    } finally { $script:fuFs.Close() }
+    for ($i = $linhas.Count - 1; $i -ge 0; $i--) {
+      $c = $linhas[$i].c   # 0 ID, 1 BarCode, 2 Status, 3 Name, 4-6 medidas, 7 StartTime, 8 EndTime, 9 Recent, 10 HoleCount
+      if (-not $c[8]) { break }   # ainda sem fim: volta nela na proxima
+      $fim = [datetime]::Parse($c[8], $inv); $st = [string]$c[2]
+      if ($st -eq [string][char]0x5DF2 + [char]0x5B8C + [char]0x6210) { $st = 'Done' }
+      Evento 'furo' ((([string]$c[1]) -replace '\|', ' ').Trim() + '|' + $st + '|' + $c[7] + '|' + $c[8] + '|' + $c[10]) (Ts $fim)
+      $mem['furo_ult'] = $linhas[$i].id
+    }
+    $mem['furo_sig'] = $sig
+  } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('furadas: ' + $_) } }
 }
 
 # ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
@@ -667,7 +699,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   $antes = $script:novosFila
   LeImpressao
   RecebeBan
-  AmostraFuro
+  PecasFuradas
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }

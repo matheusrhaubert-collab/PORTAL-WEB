@@ -708,3 +708,76 @@ MAQD.after = function (params, x) {
     }, 30000);
   }
 };
+
+/* ============================================================
+   VIGIA DO CORTE (23/12, Matt: "achei que já estava fazendo sozinho, pode fazer
+   isso" / "não acesso o sistema nas máquinas"). Roda por trás em QUALQUER tela do
+   ERP e no app do celular, de 2 em 2 min: lê as passadas da serra dos últimos 3
+   dias, confirma chapa e retalhos (confirmaRetalhos, mesma regra de sempre) e, no
+   plano enviado direto, conta as chapas e fecha o plano quando TODAS estão
+   confirmadas (o gatilho da 384 libera o resto dos retalhos). Falta 1 chapa sem
+   certeza = não fecha: "Marcar como cortado" continua valendo.
+   Não usa o CutNum do Work.db: lote inteiro cortado aparece lá com tudo 0.
+   ============================================================ */
+(function () {
+  // duas leituras ao mesmo tempo dividiam MAQD._usadas e uma tirava chapa da outra
+  const casa = MAQD.casaComPlano; let fila = Promise.resolve();
+  MAQD.casaComPlano = function (chapas) {
+    const p = fila.then(function () { return casa.call(MAQD, chapas); });
+    fila = p.catch(function () { /* a próxima segue */ });
+    return p;
+  };
+})();
+MAQD.fechaPlanos = async function () {
+  const erp = LOTES.erp();
+  const r = await erp.from('machine_jobs').select('id, plan_id, cut_status, sheets_cut, cut_started_at').eq('machine', MAQD.MAQ).eq('status', 'na_maquina').neq('cut_status', 'cortado').limit(60);
+  if (r.error) throw r.error;
+  const jobs = (r.data || []).filter(function (j) { return j.plan_id; });
+  for (const j of jobs) {
+    const s = await erp.from('cut_plan_sheets').select('id, cut_at').eq('plan_id', j.plan_id).limit(1000);
+    if (s.error) throw s.error;
+    const tot = (s.data || []).length, n = (s.data || []).filter(function (x) { return x.cut_at; }).length;
+    if (!tot || !n || (n < tot && n === Number(j.sheets_cut))) continue;
+    const agora = new Date().toISOString(), fim = n === tot;
+    if (fim) {
+      const u = await erp.from('cut_plans').update({ status: 'cortado' }).eq('id', j.plan_id).eq('status', 'salvo');
+      if (u.error) throw u.error;
+    }
+    const up = await erp.from('machine_jobs').update(Object.assign({ sheets_cut: n, sheets_total: tot, cut_status: fim ? 'cortado' : 'cortando', cut_started_at: j.cut_started_at || agora }, fim ? { cut_done_at: agora } : {}))
+      .eq('id', j.id).neq('cut_status', 'cortado').select('id');   // duas telas abertas: só uma grava o fim
+    if (up.error) throw up.error;
+    if (fim && (up.data || []).length) await erp.from('machine_job_events').insert({ job_id: j.id, tipo: 'cortado', detalhe: tot + ' chapa(s), conferidas pelas etiquetas' });
+  }
+};
+MAQD.vigia = async function () {
+  if (MAQD._vigiando || typeof DATA === 'undefined' || !DATA.user || !DATA.isEquipe) return;
+  MAQD._vigiando = true;
+  try {
+    const erp = LOTES.erp();
+    const u = await erp.from('machine_events').select('id').eq('machine', MAQD.MAQ).in('tipo', ['contador', 'etiqueta']).order('id', { ascending: false }).limit(1);
+    const ult = u.data && u.data[0] ? u.data[0].id : null;
+    if (ult && ult !== MAQD._vigiaUlt) {
+      const desde = new Date(); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - 3);
+      const tipos = ['etiqueta', 'contador', 'plano', 'plano_atual', 'corte_manual', 'alarme'];
+      const evs = await MAQD._todas(function () {
+        return erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ).in('tipo', tipos).gte('event_at', desde.toISOString())
+          .order('event_at', { ascending: true }).order('id', { ascending: true });
+      });
+      let antes = [];
+      for (const t of ['plano', 'plano_atual']) {
+        const a = await erp.from('machine_events').select('id, event_at, tipo, detalhe').eq('machine', MAQD.MAQ).eq('tipo', t).lt('event_at', desde.toISOString()).order('event_at', { ascending: false }).limit(1);
+        antes = antes.concat(a.data || []);
+      }
+      antes.sort(function (x, y) { return x.event_at < y.event_at ? -1 : 1; });
+      const d = MAQD.calcula(antes.concat(evs));
+      await MAQD.casaComPlano(d.chapas);
+      MAQD.confirmaRetalhos(d.chapas);
+      MAQD._vigiaUlt = ult;
+      await new Promise(function (r) { setTimeout(r, 2500); });   // a confirmação acima não devolve promessa
+    }
+    await MAQD.fechaPlanos();
+  } catch (e) { console.warn('[maquina-dia] vigia', e); }
+  finally { MAQD._vigiando = false; }
+};
+setTimeout(MAQD.vigia, 20000);
+setInterval(MAQD.vigia, 120000);

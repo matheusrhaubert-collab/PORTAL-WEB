@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-23.1 envio-varios-arquivos'
+$VERSAO = '2026-12-23.2 corte-pelas-etiquetas'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -457,10 +457,11 @@ function RecebePastas {
 }
 
 # ---------- GERENCIAMENTO DOS PLANOS (17/12, 2a parte) ----------
-# Le o Work.db do PanelSaw (tabela Work_Log: 1 linha por XML importado, CutNum = cortes
-# de cada chapa, 0|1|1|2...). Pra cada envio que esta na maquina:
-#  - andamento: chapas cortadas / total -> 'cortando' / 'cortado'
-#  - chapa cortada 2 vezes -> alerta (tela da maquina + ERP)
+# Le o Work.db do PanelSaw (tabela Work_Log: 1 linha por XML importado). 23/12: o CutNum
+# NAO serve pra contar chapa (L0030 e L0032 inteiros cortados = tudo 0). Quem conta e fecha
+# o plano e o ERP, pelas etiquetas (MAQD.vigia); daqui vai so 'cortando' quando abriram, e as
+# linhas que mudam vao pro banco (evento 'worklog') pra um dia entender o CutNum.
+# Pra cada envio que esta na maquina:
 #  - pasta apagada antes de cortar tudo -> grava de novo
 #  - cortado 100% -> move pra CUTTING\_cortados\JA CORTADO - <pasta>
 #  - plano ja cortado aberto de novo no PanelSaw -> alerta
@@ -470,7 +471,10 @@ function CopiaCompart([string]$src, [string]$dst) {
   try { $o = [IO.File]::Create($dst); try { $i.CopyTo($o) } finally { $o.Close() } } finally { $i.Close() }
 }
 function LeWorkLog {
-  $dst = Join-Path $dados 'wl'
+  # pasta nova a cada leitura: o SQLite segura a copia anterior aberta (dava "being used by another process")
+  $raizWl = Join-Path $dados 'wl'
+  $dst = Join-Path $raizWl ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+  Get-ChildItem $raizWl -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force -Path $dst | Out-Null
   foreach ($x in 'Work.db', 'Work.db-wal', 'Work.db-shm') {
     $src = Join-Path $ps ('Temp\' + $x); $d = Join-Path $dst $x
@@ -490,7 +494,7 @@ function LeWorkLog {
     $r = $cmd.ExecuteReader()
     while ($r.Read()) { [void]$rows.Add([pscustomobject]@{ f = [string]$r.GetValue(0); c = [string]$r.GetValue(1); t = [string]$r.GetValue(2) }) }
     $r.Close()
-  } finally { $cn.Close() }
+  } finally { if ($r) { $r.Dispose() }; if ($cmd) { $cmd.Dispose() }; $cn.Close(); $cn.Dispose(); [GC]::Collect(); [GC]::WaitForPendingFinalizers() }
   return $rows
 }
 function AvisaTela([string]$t) {
@@ -503,17 +507,22 @@ function Acompanha {
   if ($jobs.Count -eq 0 -or -not $jobs[0]) { return }
   $rows = $null
   try { $rows = LeWorkLog } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('worklog: ' + $_) } }
+  if ($rows) {
+    foreach ($w in @($rows | Sort-Object t | Select-Object -Last 30)) {
+      $kw = 'wl_' + $w.f
+      if ($mem[$kw] -ne $w.c) { $mem[$kw] = $w.c; Evento 'worklog' ((($w.f -split '\\') | Select-Object -Last 2) -join '\' | ForEach-Object { $_ + ' | ' + $w.c + ' | ' + $w.t }) }
+    }
+  }
   foreach ($j in $jobs) {
     if (-not $j -or -not $j.id) { continue }
     $id = [string]$j.id
     $final = [string]$j.path
     $nome = if ($final) { Split-Path $final -Leaf } else { [string]$j.folder }
     $total = 0; [void][int]::TryParse([string]$j.total, [ref]$total)
-    $recutAntes = 0; [void][int]::TryParse([string]$j.recut, [ref]$recutAntes)
     $estado = [string]$j.status
     $pastaEst = [string]$j.folder_state
     $evs = New-Object System.Collections.ArrayList
-    $cut = 0; $recut = 0; $viu = $false; $reab = ''
+    $viu = $false; $reab = ''
     if ($rows) {
       foreach ($w in $rows) {
         $pasta = Split-Path (Split-Path $w.f -Parent) -Leaf
@@ -521,16 +530,10 @@ function Acompanha {
         if ($base -ne $nome) { continue }
         $viu = $true
         if ($pasta -ne $base -or $w.f -like '*\_cortados\*') { $reab = $w.t; continue }   # aberto da pasta de cortados
-        if ($w.f -like '*-Processing') { continue }
-        foreach ($v in ($w.c -split '\|')) { $n = 0; if ([int]::TryParse($v, [ref]$n)) { if ($n -ge 1) { $cut++ }; if ($n -ge 2) { $recut++ } } }
       }
     }
-    $novo = if ($total -gt 0 -and $cut -ge $total) { 'cortado' } elseif ($cut -gt 0 -or $viu) { 'cortando' } else { 'nao_iniciado' }
-    if ($estado -eq 'cortado') { $novo = 'cortado' }   # cortado nao volta atras
-    if ($recut -gt $recutAntes) {
-      [void]$evs.Add(@{ tipo = 'corte_repetido'; alerta = $true; det = [string]($recut - $recutAntes) + ' chapa(s) cortada(s) mais de uma vez em ' + $nome })
-      AvisaTela ('ATENCAO: chapa cortada DUAS VEZES no plano ' + $nome + '. Confira antes de continuar.')
-    }
+    $novo = $estado; if (-not $novo) { $novo = 'nao_iniciado' }
+    if ($novo -eq 'nao_iniciado' -and $viu) { $novo = 'cortando' }   # 'cortado' so vem do ERP
     if ($reab -and $mem['reab_' + $id] -ne $reab) {
       $mem['reab_' + $id] = $reab
       [void]$evs.Add(@{ tipo = 'reaberto_cortado'; alerta = $true; det = 'plano ja cortado aberto de novo no PanelSaw (' + $reab + ')' })
@@ -556,10 +559,10 @@ function Acompanha {
         $pastaEst = 'arquivada'
       }
     } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('pasta ' + $nome + ': ' + $_) } }
-    $sig = $novo + '|' + $cut + '|' + $recut + '|' + $pastaEst
+    $sig = $novo + '|' + $pastaEst
     if ($evs.Count -eq 0 -and $mem['acomp_' + $id] -eq $sig) { continue }
     try {
-      [void](Rpc 'machine_job_progress' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $id; p = @{ cut = $cut; recut = $recut; status = $novo; folder_state = $pastaEst }; p_events = @($evs) })
+      [void](Rpc 'machine_job_progress' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $id; p = @{ status = $novo; folder_state = $pastaEst }; p_events = @($evs) })
       $mem['acomp_' + $id] = $sig
     } catch { if ($script:erros.Count -lt 20) { [void]$script:erros.Add('progresso: ' + $_) } }
   }
