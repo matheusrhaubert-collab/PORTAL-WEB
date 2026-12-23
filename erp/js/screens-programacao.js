@@ -520,7 +520,7 @@ PROG.enviar = async function (batchId) {
   if (!b.forecast || b.forecast_sig !== PROG.sig(b)) { alert('A previsão deste lote ainda está sendo calculada. Espere terminar.'); return; }
   const sem = (b.forecast.chapas || []).map(function (c) { const l = S.chapa.find(function (x) { return x.color_id === c.color_id && x.sheet_size_id === c.size_id; }), t = l ? Number(l.quantity) || 0 : 0; return t < c.q ? '• ' + c.nome + ': precisa de ' + c.q + ', tem ' + t : null; }).filter(Boolean);
   if (!confirm('Enviar o ' + b.code + ' ' + (b.name || '') + ' para a máquina?\n\n' + (sem.length ? 'ATENÇÃO, FALTA CHAPA:\n' + sem.join('\n') + '\n\nDando OK o lote é liberado mesmo assim. O que falta continua na lista de compras.\n\n' : 'Tem chapa para o lote todo.\n\n') +
-      'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque e manda para a seccionadora.')) return;
+      'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque, manda o corte para a seccionadora e os .ban para a furadeira.')) return;
   PROG._ocup = true;
   let trava = UI.trava('Enviando ' + b.code + ' para a máquina', [{ k: 'ler', label: 'Lendo o lote e os duplados', peso: 1, seg: 6 }, { k: 'nest', label: 'Plano de corte definitivo', peso: 5, seg: 40 }, { k: 'salva', label: 'Salvando e dando baixa', peso: 2, seg: 25 }]);
   let salvo = false;
@@ -556,9 +556,12 @@ PROG.enviar = async function (batchId) {
     trava.fim(); trava = null;
     if (!planos.length) throw new Error('Este lote não tem plano para enviar.');
     let ja = await jobs();
-    for (const p of planos) if (!ja.has(p.id)) await MAQ_ENVIO.enviar(p.id, null);
+    for (const p of planos) if (!ja.has(p.id)) await MAQ_ENVIO.enviar(p.id, null, { semFuracao: true });
     ja = await jobs();
-    if (planos.every(function (p) { return ja.has(p.id); })) await PROG.muda(b.id, { queue_sent_at: new Date().toISOString() });
+    if (planos.every(function (p) { return ja.has(p.id); })) {
+      await PROG.muda(b.id, { queue_sent_at: new Date().toISOString() });
+      await MAQ_ENVIO.enviarFuracaoUI(b.id, null, true);   // 23/12: os .ban vão junto, uma vez só pelo lote todo
+    }
     else alert('O plano do ' + b.code + ' foi salvo, mas não chegou à fila da máquina. O lote continua no topo: clique em Enviar de novo.');
   } catch (e) {
     console.error('[programacao] enviar', e);

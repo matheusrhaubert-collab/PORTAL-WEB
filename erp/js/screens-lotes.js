@@ -523,6 +523,7 @@ LOTES_UI.list = function (params, d) {
            do mesmo lote. */
         '<button type="button" class="erp-btn erp-btn-secondary erp-btn-sm" ' +
           'onclick="FURACAO_LOTE.gerar(\'' + b.id + '\', this)">Furação (.ban)</button>' +
+        (last && typeof MAQ_ENVIO !== 'undefined' ? '<span>' + MAQ_ENVIO.botaoFuradeira(b.id, true) + '</span>' : '') +
         '<a class="erp-btn erp-btn-ghost erp-btn-sm" href="#/lotes/' + b.id + '/furacao">Ver furação</a>' +
         /* Volumes + pallet (27/09): a faixa fica dentro do lote; ?cfg=volumes
            abre já com "Configurar pallet e regras" expandido. */
@@ -1128,6 +1129,7 @@ LOTES_UI.detail = function (params, d) {
          tirar o .ban antes mesmo de otimizar o corte. */
       '<button type="button" class="erp-btn erp-btn-secondary" ' +
         'onclick="FURACAO_LOTE.gerar(\'' + b.id + '\', this)">Furação (.ban)</button> ' +
+      (hasPlan && typeof MAQ_ENVIO !== 'undefined' ? '<span>' + MAQ_ENVIO.botaoFuradeira(b.id, false) + '</span> ' : '') +
       /* Lote cortado ANTES da migration 160 (espessura por cor, plywood 18):
          as peças já existem com a medida antiga (base W-39), só a furação
          precisa acompanhar a espessura real. Ver FURACAO_LOTE.

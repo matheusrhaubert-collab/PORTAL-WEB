@@ -1,8 +1,9 @@
 # Monitor da FURADEIRA - Legno. Rodado pelo vigia (C:\LegnoMonitor\vigia.ps1).
-# So LE (arquivos, processos, registro de impressao). Nao mexe na maquina.
+# LE arquivos, processos e registro de impressao, e GRAVA os .ban que o ERP manda em
+# D:\Nc65\Desktop\FURACOES\furacao_L00xx (23/12). Nao comanda a maquina.
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 30 s olha o PC e manda
 # pro banco. Versoes novas chegam sozinhas (migration 369, maquina 'furadeira').
-$VERSAO = '2026-12-07.4 ncstudio-e'
+$VERSAO = '2026-12-23.1 recebe-ban'
 $ErrorActionPreference = 'SilentlyContinue'
 trap { try { Add-Content -Path 'C:\LegnoMonitor\dados\fila.csv' -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff') + ';erro;' + (("$_ @ " + $_.InvocationInfo.ScriptLineNumber) -replace '[\r\n;]+', ' ')) -Encoding UTF8 } catch {}; continue }
 $base  = 'C:\LegnoMonitor'
@@ -82,7 +83,7 @@ function LeImpressao {
 #    pastas com .ban e na area de trabalho; trecho do fim dos arquivos de texto
 #    (log, txt, ini, xml, csv) pra ver o formato; .ban aberto (ultimo acesso, se
 #    o Windows registrar).
-# Nada aqui escreve fora de C:\LegnoMonitor nem fala com a maquina.
+# A descoberta nao escreve fora de C:\LegnoMonitor nem fala com a maquina.
 $script:estadoExtra = [ordered]@{}
 $TEXTO_EXT = @('.log', '.txt', '.ini', '.xml', '.csv', '.json', '.cfg', '.dat', '.lst', '.his', '.rep')
 $IGNORA_RUIDO = '(?i)(Sunlogin|ToDesk|Huorong|HipsDaemon|HipsTray|PopBlock|usysdiag|KMSpico|Service_KMS|WifiAutoInstall|DismHost|wmiadap)'
@@ -537,6 +538,75 @@ function Envia($estado) {
   }
 }
 
+# ---------- RECEBE OS .BAN DO ERP (23/12, fila da migration 422 com machine = furadeira) ----------
+# Mesma pasta que o operador ja usa. Reenvio ATUALIZA a pasta: arquivo igual fica, diferente
+# e trocado (o antigo vai pra C:\LegnoMonitor\ban_antigos), SEM-CODIGO velho sai pra la tambem.
+# Nada mais da pasta e apagado.
+$DESK_BAN = 'D:\Nc65\Desktop'
+$DESTINO_BAN = Join-Path $DESK_BAN 'FURACOES'
+$ANTIGOS_BAN = Join-Path $base 'ban_antigos'
+$script:proxBan = Get-Date
+function Rpc([string]$fn, $corpo, [int]$tempo) {
+  if (-not $tempo) { $tempo = 20 }
+  $json = $corpo | ConvertTo-Json -Depth 6 -Compress
+  # guarda e SO DEPOIS devolve: no PowerShell 5.1 a lista viria como UM item so
+  $resp = Invoke-RestMethod -Method Post -Uri ($SB_URL + '/rest/v1/rpc/' + $fn) -Headers @{ apikey = $SB_KEY } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec $tempo -ErrorAction Stop
+  return $resp
+}
+# conteudo sem a hora de geracao (muda a cada calculo, os furos nao)
+function SemHora($by) { return ([Text.Encoding]::UTF8.GetString([byte[]]$by) -replace 'Time="[^"]*"', '') }
+function GravaBan([string]$jobId, [string]$pasta) {
+  if ($pasta -notmatch '^furacao_[A-Za-z0-9_-]+$') { throw ('nome de pasta estranho: ' + $pasta) }
+  if (-not (Test-Path $DESK_BAN)) { throw ('nao achei ' + $DESK_BAN) }
+  $arqs = @(Rpc 'machine_job_files_get' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $jobId } 120)
+  if ($arqs.Count -eq 0 -or -not $arqs[0]) { throw 'envio sem arquivos' }
+  # confere tudo ANTES de tocar na pasta
+  $nov = @{}
+  foreach ($a in $arqs) {
+    $fn = [string]$a.name
+    if ($fn -notmatch '^[A-Za-z0-9_-]+\.ban$') { throw ('arquivo estranho: ' + $fn) }
+    $by = [Convert]::FromBase64String([string]$a.b64)
+    if ($by.Length -lt 20) { throw ('arquivo vazio: ' + $fn) }
+    $nov[$fn] = $by
+  }
+  $final = Join-Path $DESTINO_BAN $pasta
+  $guarda = Join-Path $ANTIGOS_BAN ($pasta + '\' + (Agora).ToString('yyyyMMdd_HHmmss'))
+  New-Item -ItemType Directory -Force -Path $final -ErrorAction Stop | Out-Null
+  foreach ($v in @(Get-ChildItem $final -File -Filter 'SEM-CODIGO_*.ban')) {
+    if (-not $nov.ContainsKey($v.Name)) { New-Item -ItemType Directory -Force -Path $guarda | Out-Null; Move-Item $v.FullName (Join-Path $guarda $v.Name) -Force -ErrorAction Stop }
+  }
+  $novos = 0; $troc = 0; $iguais = @{}
+  foreach ($fn in @($nov.Keys)) {
+    $d = Join-Path $final $fn
+    if (Test-Path $d) {
+      if ((SemHora ([IO.File]::ReadAllBytes($d))) -ceq (SemHora $nov[$fn])) { $iguais[$fn] = 1; continue }
+      New-Item -ItemType Directory -Force -Path $guarda | Out-Null
+      Copy-Item $d (Join-Path $guarda $fn) -Force -ErrorAction Stop
+      $troc++
+    } else { $novos++ }
+    [IO.File]::WriteAllBytes($d, $nov[$fn])
+  }
+  foreach ($fn in @($nov.Keys)) { if ($iguais[$fn]) { continue }; if ((Get-Item (Join-Path $final $fn) -ErrorAction Stop).Length -ne $nov[$fn].Length) { throw ('gravou errado: ' + $fn) } }
+  return ([string]$nov.Count + ' .ban (' + $novos + ' novos, ' + $troc + ' trocados)')
+}
+function RecebeBan {
+  if ((Agora) -lt $script:proxBan) { return }
+  $script:proxBan = (Agora).AddSeconds(10)
+  try { $pend = Rpc 'machine_jobs_pending' @{ p_machine = $MAQ; p_key = $MAQ_KEY } } catch { return }
+  foreach ($j in @($pend)) {
+    if (-not $j -or -not $j.id) { continue }
+    $ok = $false; $det = ''; $final = Join-Path $DESTINO_BAN ([string]$j.folder)
+    try {
+      $det = GravaBan ([string]$j.id) ([string]$j.folder); $ok = $true
+      Evento 'pasta' ('recebeu ' + $j.folder + ': ' + $det)
+    } catch {
+      $det = 'monitor: ' + $_
+      if ($script:erros.Count -lt 20) { [void]$script:erros.Add('ban: ' + $_) }
+    }
+    try { [void](Rpc 'machine_job_done' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $j.id; p_ok = $ok; p_path = $final; p_detail = $det }) } catch {}
+  }
+}
+
 # ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
 $inicio = Agora
 $proxLento = $inicio
@@ -544,6 +614,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   $t0 = Agora
   $antes = $script:novosFila
   LeImpressao
+  RecebeBan
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }

@@ -74,6 +74,159 @@ MAQ_ENVIO.enviarRefilos = async function (batchId, aviso) {
   return out;
 };
 
+/* ============================================================
+   FURADEIRA (23/12, Matt: "ao clicar em enviar pra máquina o plano de corte,
+   enviar pra máquina de furação os .ban, tanto manualmente em PCP quanto no
+   envio direto"). Mesma fila da 422 com machine = 'furadeira' (plan_id vazio:
+   a furação é do LOTE). O monitor da furadeira grava em
+   D:\\Nc65\\Desktop\\FURACOES\\furacao_L00xx, a MESMA pasta que o operador já usa.
+   Diferença do ZIP: usa as etiquetas de TODOS os planos do lote (um plano por
+   cor e os refilos dos duplados), não só do plano mais novo.
+   ============================================================ */
+MAQ_ENVIO._pecasDoLote = async function (batchId) {
+  const erp = LOTES.erp();
+  const pr = await erp.from('cut_plans').select('id, version').eq('batch_id', batchId);
+  if (pr.error) throw pr.error;
+  const todos = pr.data || [];
+  const ord = todos.filter(function (p) { return p.version > 0; }).sort(function (a, b) { return b.version - a.version; })
+    .concat(todos.filter(function (p) { return !(p.version > 0); }));   // refilos por último
+  const visto = {}, out = [];
+  for (const p of ord) {
+    const deste = [];
+    for (let de = 0; ; de += 1000) {
+      const r = await erp.from('cut_plan_pieces').select('id, piece_code, reference, w_mm, h_mm, espessura_mm, order_item_ids, module_name, batch_piece_id')
+        .eq('plan_id', p.id).order('piece_code').range(de, de + 999);
+      if (r.error) throw r.error;
+      deste.push.apply(deste, r.data || []);
+      if (!r.data || r.data.length < 1000) break;
+    }
+    deste.forEach(function (x) { if (!x.batch_piece_id || !visto[x.batch_piece_id]) out.push(x); });   // peça em 2 planos: vale a etiqueta do mais novo
+    deste.forEach(function (x) { if (x.batch_piece_id) visto[x.batch_piece_id] = true; });
+  }
+  return { planos: ord.length, pecas: out, visto: visto };
+};
+
+MAQ_ENVIO.arquivosFuracao = async function (batchId) {
+  const erp = LOTES.erp();
+  const dp = await MAQ_ENVIO._pecasDoLote(batchId);
+  if (!dp.planos) throw new Error('Salve o plano de corte antes: o .ban leva o código da etiqueta, que nasce no plano.');
+  let doLote = [];
+  for (let de = 0; ; de += 1000) {
+    const bp = await erp.from('batch_pieces').select('*').eq('batch_id', batchId).order('id').range(de, de + 999);
+    if (bp.error) throw bp.error;
+    doLote = doLote.concat(bp.data || []);
+    if (!bp.data || bp.data.length < 1000) break;
+  }
+  // cor ainda sem plano: as peças dela não têm etiqueta, vão no próximo envio
+  const faltaPlano = doLote.some(function (p) { return !dp.visto[p.id] && p.duplado_role !== 'final' && p.duplado_role !== 'blank'; });
+  const col = await FURACAO_LOTE.coletar(batchId, null, { pedidosDasPecas: true });
+  let files = [], sem = [];
+  if (!col.vazio) {
+    const r = FURACAO_LOTE._arquivosPorPeca(col.itens, col.config, dp.pecas);
+    files = r.files; sem = r.semCodigo;
+    if (col.derivado || faltaPlano) files = files.filter(function (f) { return !!f.piece_code; });
+    if (col.derivado) sem = [];
+  }
+  const prom = typeof PROMOBBAN !== 'undefined' ? await (delete PROMOBBAN._cache[batchId], PROMOBBAN.paraLote(batchId)) : null;
+  const vai = {};
+  files.forEach(function (f) { vai[f.filename] = f.content; });
+  if (prom) prom.files.forEach(function (f) { vai[f.filename] = f.content; });
+  let code = col.lote && col.lote.code;
+  if (!code) { const b = await erp.from('batches').select('code').eq('id', batchId).maybeSingle(); code = b.data && b.data.code; }
+  return { code: code || batchId, sem: sem, faltaPlano: faltaPlano,
+    files: Object.keys(vai).sort().map(function (n) { return { name: n, data: vai[n] }; }) };
+};
+
+/* Manda os .ban do lote pra furadeira. Reenviar atualiza a mesma pasta. */
+MAQ_ENVIO.enviarFuracao = async function (batchId, msg) {
+  const erp = LOTES.erp(), diz = msg || function () {};
+  diz('calculando a furação…');
+  const a = await MAQ_ENVIO.arquivosFuracao(batchId);
+  const out = { n: a.files.length, aviso: '' };
+  if (a.sem.length) {
+    out.aviso = a.faltaPlano
+      ? a.sem.length + ' peça(s) com furo ainda sem etiqueta (tem cor sem plano salvo). Vão junto quando o plano dessa cor for enviado.'
+      : a.sem.length + ' peça(s) com furo não acharam a etiqueta e foram como SEM-CODIGO: o leitor não encontra, tem que abrir pelo nome.\n• ' + a.sem.slice(0, 8).join('\n• ');
+  }
+  if (!a.files.length) return out;
+  let email = null;
+  try { const u = await DATA.sb().auth.getUser(); email = u.data && u.data.user ? u.data.user.email : null; } catch (e) { /* ok */ }
+  const antigos = await erp.from('machine_jobs').select('id, status').eq('machine', 'furadeira').eq('batch_id', batchId);
+  if (antigos.error) throw antigos.error;
+  const pasta = 'furacao_' + String(a.code).replace(/[^a-zA-Z0-9_-]+/g, '_');   // = nome do ZIP
+  const ins = await erp.from('machine_jobs').insert({ machine: 'furadeira', plan_id: null, batch_id: batchId, folder_name: pasta, n_files: a.files.length, status: 'montando', created_by_email: email }).select('id').single();
+  if (ins.error) throw ins.error;
+  const jobId = ins.data.id;
+  try {
+    const linhas = a.files.map(function (f) { return { job_id: jobId, name: f.name, data_b64: MAQ_ENVIO._b64(f.data) }; });
+    for (let i = 0; i < linhas.length; i += 60) {
+      diz('furação: mandando ' + Math.min(i + 60, linhas.length) + ' de ' + linhas.length + '…');
+      const r = await erp.from('machine_job_files').insert(linhas.slice(i, i + 60));
+      if (r.error) throw r.error;
+    }
+    const up = await erp.from('machine_jobs').update({ status: 'enviado', sent_at: new Date().toISOString() }).eq('id', jobId);
+    if (up.error) throw up.error;
+  } catch (err) {
+    try { await erp.from('machine_jobs').update({ status: 'erro', detail: String((err && err.message) || err).slice(0, 500) }).eq('id', jobId); } catch (e) { /* ok */ }
+    throw err;
+  }
+  // envio anterior que ela ainda não pegou perde o lugar pro novo; arquivos velhos saem do banco
+  const ids = (antigos.data || []).map(function (j) { return j.id; });
+  if (ids.length) {
+    try {
+      await erp.from('machine_jobs').update({ status: 'cancelado', detail: 'trocado por um envio mais novo' }).in('id', ids).in('status', ['montando', 'enviado']);
+      await erp.from('machine_job_files').delete().in('job_id', ids);
+    } catch (e) { /* só limpeza */ }
+  }
+  return out;
+};
+
+MAQ_ENVIO.enviarFuracaoUI = async function (batchId, btn, calado) {
+  const trava = UI.trava('Enviando furação pra furadeira', [{ k: 'b', label: 'Arquivos .ban do lote', peso: 1, seg: 20 }]);
+  trava.etapa('b');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await MAQ_ENVIO.enviarFuracao(batchId, function (t) { trava.msg(t); });
+    trava.fim();
+    if (!calado || r.aviso) alert((r.n ? r.n + ' arquivo(s) .ban na fila da furadeira.' : 'Nenhum .ban pra enviar neste lote.') + (r.aviso ? '\n\n' + r.aviso : ''));
+  } catch (e) {
+    console.error('[maq-envio] furadeira', e);
+    trava.fim(); alert('A furação NÃO foi pra furadeira: ' + ((e && e.message) || e) + '\n\nUse "Enviar pra furadeira" na tela do lote, ou baixe pelo botão Furação (.ban).');
+  } finally { if (btn) btn.disabled = false; }
+  MAQ_ENVIO.pintaFuradeira();
+};
+
+MAQ_ENVIO.botaoFuradeira = function (batchId, pequeno) {
+  return '<button type="button" class="erp-btn erp-btn-secondary' + (pequeno ? ' erp-btn-sm' : '') + '" onclick="MAQ_ENVIO.enviarFuracaoUI(&quot;' + batchId + '&quot;, this)" title="Manda os .ban deste lote direto pro PC da furadeira (pasta FURACOES)">Enviar pra furadeira ➜</button> ' +
+    '<span data-fur-batch="' + batchId + '"></span>';
+};
+MAQ_ENVIO.seloFuradeira = function (j) {
+  if (!j) return '';
+  const esc = UI.esc;
+  if (j.status === 'na_maquina') return '<span class="erp-pill erp-pill-ok" title="' + esc((j.dest_path || '') + ' · ' + j.n_files + ' arquivos') + '">✓ Na furadeira ' + esc(MAQ_ENVIO._dt(j.delivered_at)) + '</span>';
+  if (j.status === 'erro') return '<span class="erp-pill erp-pill-danger" title="' + esc(j.detail || '') + '">Furadeira: erro — ' + esc((j.detail || '').slice(0, 80)) + '</span>';
+  const min = j.sent_at ? (Date.now() - new Date(j.sent_at).getTime()) / 60000 : 0;
+  return '<span class="erp-pill erp-pill-warn" title="' + esc(j.folder_name) + '">Furação enviada · aguardando a furadeira' + (min > 3 ? ' (' + MAQ_ENVIO._espera(min) + ' — o PC dela está ligado?)' : '') + '</span>';
+};
+MAQ_ENVIO.pintaFuradeira = async function () {
+  const els = Array.prototype.slice.call(document.querySelectorAll('[data-fur-batch]'));
+  if (!els.length) return;
+  const ids = Array.from(new Set(els.map(function (e) { return e.getAttribute('data-fur-batch'); }).filter(Boolean)));
+  try {
+    const ult = {};
+    for (let i = 0; i < ids.length; i += 80) {
+      const r = await LOTES.erp().from('machine_jobs').select('batch_id, status, folder_name, dest_path, detail, n_files, sent_at, delivered_at, created_at')
+        .eq('machine', 'furadeira').in('batch_id', ids.slice(i, i + 80)).neq('status', 'cancelado').order('created_at', { ascending: false });
+      if (r.error) return;
+      (r.data || []).forEach(function (j) { if (!ult[j.batch_id]) ult[j.batch_id] = j; });
+    }
+    els.forEach(function (e) { const h = MAQ_ENVIO.seloFuradeira(ult[e.getAttribute('data-fur-batch')]); if (e.innerHTML !== h) e.innerHTML = h; });
+  } catch (e) { /* sem a 422 */ }
+};
+setInterval(function () { if (!document.hidden && document.querySelector('[data-fur-batch]')) MAQ_ENVIO.pintaFuradeira(); }, 8000);
+document.addEventListener('DOMContentLoaded', function () { setTimeout(MAQ_ENVIO.pintaFuradeira, 1800); });
+window.addEventListener('hashchange', function () { setTimeout(MAQ_ENVIO.pintaFuradeira, 1000); });
+
 MAQ_ENVIO.enviarRefilosUI = async function (batchId, btn) {
   const trava = UI.trava('Enviando refilos pra máquina', [{ k: 'r', label: 'Refilos dos duplados', peso: 1, seg: 20 }]);
   trava.etapa('r');
@@ -81,6 +234,7 @@ MAQ_ENVIO.enviarRefilosUI = async function (batchId, btn) {
   try {
     const r = await MAQ_ENVIO.enviarRefilos(batchId, function (t) { trava.msg(t); });
     trava.fim();
+    if (r.n) await MAQ_ENVIO.enviarFuracaoUI(batchId, null, true);   // a peça final do duplado só tem etiqueta agora
     alert((r.n ? r.n + ' refilo(s) enviado(s) pra máquina.' : r.erros.length ? 'Nenhum refilo enviado.' : 'Nenhum refilo novo pra enviar: ou já foram, ou a cor deles ainda não tem plano salvo.') + (r.erros.length ? '\n\n' + r.erros.join('\n') : ''));
     APP.render();
   } catch (e) { trava.fim(); alert('Não enviou: ' + ((e && e.message) || e)); }
@@ -115,7 +269,8 @@ MAQ_ENVIO._grava = async function (plan, msg) {
   }
 };
 
-MAQ_ENVIO.enviar = async function (planId, btn) {
+/* opts.semFuracao: quem chama manda a furação uma vez só no fim (Programação Master). */
+MAQ_ENVIO.enviar = async function (planId, btn, opts) {
   const erp = LOTES.erp();
   // já enviado e ainda esperando? não duplica
   try {
@@ -132,7 +287,7 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
     const pl0 = (await erp.from('cut_plans').select('batch_id, version').eq('id', planId).maybeSingle()).data;
     if (pl0 && Number(pl0.version) > 0) {
       const { data: outros } = await erp.from('machine_jobs').select('folder_name, cut_status, sheets_cut, sheets_total, plan_id')
-        .eq('batch_id', pl0.batch_id).in('status', ['enviado', 'na_maquina']).neq('cut_status', 'cortado').neq('plan_id', planId).not('folder_name', 'like', 'Duplado%');   // refilo não repete peça
+        .eq('machine', 'seccionadora').eq('batch_id', pl0.batch_id).in('status', ['enviado', 'na_maquina']).neq('cut_status', 'cortado').neq('plan_id', planId).not('folder_name', 'like', 'Duplado%');   // refilo não repete peça
       if (outros && outros.length && !confirm('ATENÇÃO: este lote já tem plano na máquina que ainda não terminou de cortar:\n\n' +
           outros.map(function (o) { return '• ' + o.folder_name + ' (' + (o.sheets_cut || 0) + ' de ' + (o.sheets_total || '?') + ' chapas cortadas)'; }).join('\n') +
           '\n\nSe as cores forem as mesmas, as peças podem ser cortadas DUAS VEZES. Cancele o envio antigo antes, se for o caso.\n\nEnviar mesmo assim?')) return;
@@ -141,12 +296,21 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
 
   const texto = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+  /* A bolinha F da etiqueta e os .ban saem da MESMA leitura dos pedidos, que é a
+     parte demorada: durante este envio ela é feita uma vez só por lote. */
+  const coletar = FURACAO_LOTE.coletar, lidos = {};
+  FURACAO_LOTE.coletar = function (bid, avisar, o) {
+    if (!o || !o.pedidosDasPecas || o.medidasComoCortadas) return coletar.apply(FURACAO_LOTE, arguments);
+    if (!lidos[bid]) { lidos[bid] = coletar.apply(FURACAO_LOTE, arguments); lidos[bid].catch(function () { delete lidos[bid]; }); }
+    return lidos[bid];
+  };
   const trava = (typeof UI !== 'undefined' && UI.trava) ? UI.trava('Enviando pra máquina', [
     { k: 'ler', label: 'Lendo o plano', peso: 1, seg: 3 },
     { k: 'furo', label: 'Peças que vão pra furadeira', peso: 3, seg: 15 },
     { k: 'montar', label: 'XML e etiquetas', peso: 3, seg: 10 },
     { k: 'subir', label: 'Mandando pra máquina', peso: 3, seg: 15 },
-    { k: 'dup', label: 'Refilos dos duplados', peso: 1, seg: 6 }
+    { k: 'dup', label: 'Refilos dos duplados', peso: 1, seg: 6 },
+    { k: 'ban', label: 'Furação pra furadeira', peso: 2, seg: 15 }
   ]) : { etapa: function () {}, msg: function () {}, fim: function () {} };
   try {
     trava.etapa('ler');
@@ -174,6 +338,18 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
       try { rf = await MAQ_ENVIO.enviarRefilos(plan.batch_id, function (t) { trava.msg(t); }); }
       catch (e) { rf = { n: 0, erros: [(e && e.message) || String(e)] }; }
       if (rf.erros.length) alert('O plano foi enviado, mas houve problema nos refilos dos duplados:\n\n' + rf.erros.join('\n') + '\n\nUse "Enviar refilos pra máquina" na tela do lote.');
+      if (!(opts && opts.semFuracao)) {
+        // o plano já foi: erro aqui só avisa
+        trava.etapa('ban');
+        try {
+          const fu = await MAQ_ENVIO.enviarFuracao(plan.batch_id, function (t) { trava.msg(t); });
+          if (fu.aviso) alert('Plano e furação enviados. Atenção na furação:\n\n' + fu.aviso);
+        } catch (e) {
+          console.error('[maq-envio] furadeira', e);
+          alert('O plano de corte foi enviado, mas a FURAÇÃO NÃO: ' + ((e && e.message) || e) + '\n\nUse "Enviar pra furadeira" na tela do lote.');
+        }
+        MAQ_ENVIO.pintaFuradeira();
+      }
     }
     MAQ_ENVIO.pinta(true);
   } catch (err) {
@@ -181,6 +357,7 @@ MAQ_ENVIO.enviar = async function (planId, btn) {
     const msg = (err && err.message) || String(err);
     alert('Não enviou: ' + (/machine_job/.test(msg) ? 'falta rodar a migration 422 no Supabase.' : msg));
   } finally {
+    FURACAO_LOTE.coletar = coletar;
     trava.fim();
     if (btn) { btn.disabled = false; btn.textContent = texto; }
   }
@@ -259,24 +436,24 @@ MAQ_ENVIO.botao = function (planId, pequeno) {
 
 /* PUBLICAR O MONITOR NOVO (admin): a versão em scripts/maquina/ sobe com o
    subir.bat; quando ela é mais nova que a do banco, publica (migration 369) e
-   o vigia da seccionadora instala em até 5 min. Só data (AAAA-MM-DD.N) decide. */
-MAQ_ENVIO.publicaMonitor = async function () {
+   o vigia da máquina (seccionadora e furadeira) instala em até 5 min. Só data (AAAA-MM-DD.N) decide. */
+MAQ_ENVIO.publicaMonitor = async function (maq) {
   try {
     const sb = DATA.sb();
-    const r = await fetch('../scripts/maquina/monitor-seccionadora.ps1?t=' + Date.now(), { cache: 'no-store' });
+    const r = await fetch('../scripts/maquina/monitor-' + maq + '.ps1?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) return;
     const txt = await r.text();
     const m = txt.match(/\$VERSAO\s*=\s*'([^']+)'/);
     if (!m) return;
     const chave = function (v) { const x = String(v || '').match(/^(\d{4}-\d{2}-\d{2})\.(\d+)/); return x ? x[1] + '.' + String(x[2]).padStart(4, '0') : ''; };
-    const { data } = await sb.schema('erp').from('machine_software').select('version').eq('machine', 'seccionadora').eq('active', true).order('created_at', { ascending: false }).limit(1);
+    const { data } = await sb.schema('erp').from('machine_software').select('version').eq('machine', maq).eq('active', true).order('created_at', { ascending: false }).limit(1);
     const atual = data && data[0] ? data[0].version : '';
     if (chave(m[1]) <= chave(atual)) return;
-    const p = await sb.rpc('admin_publish_machine_software', { p_machine: 'seccionadora', p_script: txt, p_notes: 'publicado pelo ERP (enviar pra maquina)' });
-    if (!p.error) console.info('[maq-envio] monitor da seccionadora publicado:', m[1], '(antes', atual + ')');
+    const p = await sb.rpc('admin_publish_machine_software', { p_machine: maq, p_script: txt, p_notes: 'publicado pelo ERP (enviar pra maquina)' });
+    if (!p.error) console.info('[maq-envio] monitor da ' + maq + ' publicado:', m[1], '(antes', atual + ')');
   } catch (e) { /* não é admin / sem rede: tenta na próxima */ }
 };
-setTimeout(MAQ_ENVIO.publicaMonitor, 8000);
+setTimeout(async function () { await MAQ_ENVIO.publicaMonitor('seccionadora'); await MAQ_ENVIO.publicaMonitor('furadeira'); }, 8000);
 
 /* ============================================================
    GERENCIAMENTO (17/12, 2ª parte) — painel "Planos na máquina" no topo de
@@ -289,7 +466,7 @@ MAQ_ENVIO.carregaPainel = async function () {
     const desde = new Date(Date.now() - 14 * 86400000).toISOString();
     const { data, error } = await erp.from('machine_jobs')
       .select('id, plan_id, batch_id, folder_name, status, cut_status, sheets_cut, sheets_total, recut_n, alerts_n, alerts_seen_at, folder_state, sent_at, delivered_at, cut_started_at, cut_done_at, created_by_email, detail')
-      .neq('status', 'cancelado').or('cut_status.neq.cortado,cut_done_at.gte.' + desde).order('created_at', { ascending: false }).limit(80);
+      .eq('machine', 'seccionadora').neq('status', 'cancelado').or('cut_status.neq.cortado,cut_done_at.gte.' + desde).order('created_at', { ascending: false }).limit(80);
     if (error) return null;
     const jobs = data || [];
     const ids = jobs.map(function (j) { return j.id; });
@@ -323,7 +500,7 @@ MAQ_ENVIO.painelHtml = function (jobs) {
     }).join('');
     return '<tr' + (alertas.length && !j.alerts_seen_at ? ' style="background:#fff3f1"' : '') + '>' +
       '<td><a href="#/planos/' + j.plan_id + '"><b>' + esc(j.folder_name) + '</b></a><div class="erp-xs erp-muted">' + esc(j._lote) + (j.created_by_email ? ' · enviado por ' + esc(j.created_by_email.split('@')[0]) : '') + '</div></td>' +
-      '<td>' + MAQ_ENVIO.selo(j) + barra + '</td>' +
+      '<td>' + MAQ_ENVIO.selo(j) + barra + (j.batch_id && !/^Duplado/.test(j.folder_name) ? '<div style="margin-top:5px"><span data-fur-batch="' + j.batch_id + '"></span></div>' : '') + '</td>' +
       '<td class="erp-xs">' + (j.sent_at ? 'enviado ' + esc(MAQ_ENVIO._dt(j.sent_at)) : '') + (j.delivered_at ? '<br>recebido ' + esc(MAQ_ENVIO._dt(j.delivered_at)) : '') + (j.cut_started_at ? '<br>início corte ' + esc(MAQ_ENVIO._dt(j.cut_started_at)) : '') + (j.cut_done_at ? '<br>fim corte ' + esc(MAQ_ENVIO._dt(j.cut_done_at)) : '') + '</td>' +
       '<td>' + (hist || '<span class="erp-xs erp-muted">—</span>') +
         (alertas.length && !j.alerts_seen_at ? '<button class="erp-btn-ghost erp-btn-sm" onclick="MAQ_ENVIO.visto(&quot;' + j.id + '&quot;, this)">✓ visto</button>' : '') + '</td>' +
@@ -358,6 +535,7 @@ MAQ_ENVIO._tickPainel = async function (forca) {
   const novo = MAQ_ENVIO.painelHtml(jobs);
   if (el) { if (novo) el.outerHTML = novo; else el.remove(); }
   else if (novo && window.APP && APP.render) APP.render();
+  MAQ_ENVIO.pintaFuradeira();
 };
 setInterval(MAQ_ENVIO._tickPainel, 15000);
 
