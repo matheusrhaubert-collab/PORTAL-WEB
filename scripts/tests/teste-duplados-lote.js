@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm');
 const U=require('path').join(__dirname,'..','..')+'/'; // node scripts/tests/teste-duplados-lote.js (painel 1 1/2" duplado, migration 385)
 // banco falso
-const T={duplados:[],batch_pieces:[],cut_plans:[],cut_plan_sheets:[],cut_plan_pieces:[]}; let seq=0, dseq=0;
+const T={duplados:[],batch_pieces:[],cut_plans:[],cut_plan_sheets:[],cut_plan_pieces:[], machine_jobs:[]}; let seq=0, dseq=0;
 function Q(t){ this.t=t; this.f=[]; this.op='select'; this.v=null; this.ret=false; }
 Q.prototype.select=function(){ if(this.op!=='select') this.ret=true; return this; };
 Q.prototype.eq=function(k,v){ this.f.push(r=>r[k]===v); return this; };
@@ -18,7 +18,7 @@ Q.prototype.update=function(v){ this.op='update'; this.v=v; return this; };
 Q.prototype.delete=function(){ this.op='delete'; return this; };
 Q.prototype.maybeSingle=function(){ this.one=true; return this; };
 Q.prototype.run=function(){ const t=T[this.t]; let rows;
-  if(this.op==='insert'){ const arr=[].concat(this.v).map(x=>{const r=Object.assign({id:'id'+(++seq)},x); if(this.t==='duplados'&&!r.code) r.code='D'+String(++dseq).padStart(4,'0'); t.push(r); return r;}); rows=arr; }
+  if(this.op==='insert'){ const arr=[].concat(this.v).map(x=>{const r=Object.assign({id:'id'+(++seq)},x); if(this.t==='duplados'&&!r.code) r.code='D'+String(++dseq).padStart(4,'0'); if(this.t==='cut_plans'&&!r.status) r.status='salvo'; t.push(r); return r;}); rows=arr; }
   else if(this.op==='update'){ rows=t.filter(r=>this.f.every(f=>f(r))); rows.forEach(r=>Object.assign(r,this.v)); }
   else if(this.op==='delete'){ rows=t.filter(r=>this.f.every(f=>f(r))); T[this.t]=t.filter(r=>!rows.includes(r)); }
   else rows=t.filter(r=>this.f.every(f=>f(r)));
@@ -51,12 +51,21 @@ let fal=0; const ok=(n,c,d)=>{console.log((c?' OK  ':' FAIL')+' '+n+(d!==undefin
   ok('rodar de novo não duplica', r.novos===0 && r.estoque===0 && r.ja===3, r);
   batch._pieces=batch._pieces.concat(blanks);
   const rf=await D.gerarRefilos(batch);
-  ok('3 planos do refilo', rf.n===3 && !rf.erros.length, rf);
-  const pls=T.cut_plans; ok('código = nº do duplado, kind duplado, versão negativa', pls.every(p=>p.kind==='duplado'&&/^D\d{4}$/.test(p.code)&&p.version<0), pls.map(p=>[p.code,p.version]));
+  ok('3 refilos num plano só (mesma cor)', rf.n===3 && rf.planos===1 && T.cut_plans.length===1 && !rf.erros.length, rf);
+  ok('os 3 blocos apontam pro mesmo plano, chapas 1 a 3', T.duplados.filter(d=>d.plan_id===T.cut_plans[0].id).length===3 && (await D.doLote('b1')).map(d=>d._chapa).sort().join()==='1,2,3' && T.cut_plans[0].total_pieces===3);
+  const pls=T.cut_plans; ok('kind duplado, versão negativa', pls.every(p=>p.kind==='duplado'&&!p.duplado_id&&p.version<0), pls.map(p=>[p.code,p.version]));
   ok('refilo 10 mm nos 4 lados no params', pls.every(p=>p.params_snapshot.trim_left_mm===10&&p.params_snapshot.trim_bottom_mm===10&&p.params_snapshot.kerf_mm===4));
-  const pc=T.cut_plan_pieces; ok('1 peça por plano, a final, 4L, em 10/10', pc.length===3&&pc.every(p=>p.batch_piece_id==='f1'&&p.edge_banding===4&&p.x_mm===10&&p.y_mm===10&&p.w_mm===1000&&p.h_mm===500));
+  const pc=T.cut_plan_pieces; ok('1 peça por bloco, a final, 4L, em 10/10', pc.length===3&&pc.every(p=>p.batch_piece_id==='f1'&&p.edge_banding===4&&p.x_mm===10&&p.y_mm===10&&p.w_mm===1000&&p.h_mm===500));
   const sh=T.cut_plan_sheets; ok('chapa = bloco (estoque 1030x530, novos 1020x520)', sh.some(s=>s.width_mm===1030&&s.height_mm===530) && sh.filter(s=>s.width_mm===1020&&s.height_mm===520).length===2 && sh.every(s=>s.source==='duplado'));
   const rf2=await D.gerarRefilos(batch); ok('gerar de novo não repete', rf2.n===0);
+  // tirar um bloco só (refugo): os outros ficam
+  const alvo=T.duplados.find(d=>d.code==='D0001'), pid=alvo.plan_id;
+  ok('tira 1 bloco, ficam 2 no plano', await D.tiraDoRefilo(alvo) && !alvo.plan_id && T.cut_plan_sheets.filter(s=>s.plan_id===pid).length===2 && T.cut_plan_pieces.length===2);
+  let r5=await D.gerarRefilos(batch); ok('ainda não enviado: volta pro MESMO plano', r5.n===1 && T.cut_plans.length===1 && T.cut_plans[0].total_pieces===3 && new Set(T.cut_plan_sheets.map(s=>s.index_no)).size===3);
+  await D.tiraDoRefilo(alvo); T.machine_jobs.push({id:'j1',plan_id:pid,status:'na_maquina'});
+  r5=await D.gerarRefilos(batch); ok('já na máquina: plano novo, versão que não repete', r5.n===1 && T.cut_plans.length===2 && new Set(T.cut_plans.map(p=>p.version)).size===2);
+  { const o={id:'f9',batch_id:'b1',duplado_role:'final',color_id:'c2',color_name:'Grey',comprimento_mm:700,largura_mm:300,espessura_mm:39,quantity:1}, b9={id:'b9',code:'L9',_plans:[],_pieces:[o,Object.assign({},o,{id:'f8',color_id:'c3',color_name:'Oak'})]};
+    await D.preparar(b9); const x=await D.gerarRefilos(b9); ok('2 cores = 2 planos', x.n===2 && x.planos===2, x); ['duplados','batch_pieces','cut_plans'].forEach(t=>T[t]=T[t].filter(r=>r.batch_id!=='b9')); }
   // reload: peça final some -> órfãos
   T.duplados.forEach(d=>{ if(d.final_piece_id==='f1'){ d.final_piece_id=null; d.plan_id=null; } });
   const r3=await D.preparar({id:'b1',code:'L0040',_pieces:[]});

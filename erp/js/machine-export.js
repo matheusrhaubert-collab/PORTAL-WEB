@@ -609,7 +609,7 @@ MAQUINA_EXPORT._buildDupladoLabelOps = function (p, labelNumber, sheetIndexNo) {
   R(0, 0, W, 17);
   const sD = cheio('DUPLADA', 13, 900, 'Arial Black');
   T({ x: W / 2, y: 8.5 - 0.55 * sD, text: 'DUPLADA', sizeMm: sD, bold: 900, face: 'Arial Black', align: 'center', color: WHITE });
-  // ID (= número da pasta do refilo) à esquerda, lote à direita
+  // ID do bloco à esquerda, lote à direita
   const cod = String(p.duplado_code || ''), lote = String(p._lote || '');
   T({ x: 3, y: 18.6, text: 'ID', sizeMm: 2.6, color: GRAY });
   T({ x: 3, y: 21.2, text: cod, sizeMm: 9.5, bold: true, color: INK });
@@ -952,7 +952,8 @@ MAQUINA_EXPORT._montarArquivos = function (plan) {
 
 MAQUINA_EXPORT._nomePasta = function (plan) {
   const codeBatch = (plan._batch && plan._batch.code) || plan.batch_id;
-  // plano do refilo do painel 1 1/2" (385): a pasta leva o número do duplado
+  // refilo do painel 1 1/2" (385): uma pasta por cor (23/12); plano antigo = um por duplado
+  if (plan.kind === 'duplado' && !plan.duplado_id) return sanitizeFilePart('Duplados_Lote_' + codeBatch);
   if (plan.kind === 'duplado') return sanitizeFilePart('Duplado_' + (plan.code || '') + '_Lote_' + codeBatch);
   return sanitizeFilePart('Lote_' + codeBatch + '_v' + plan.version);
 };

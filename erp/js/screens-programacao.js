@@ -597,7 +597,7 @@ PROG.enviar = async function (batchId) {
   const conf = PROG.confDe(b);   // conferiu agora há pouco: vale o número com os retalhos
   const sem = (conf ? conf.linhas.map(function (l) { return { color_id: l.color_id, size_id: l.size_id, nome: l.nome, q: l.novas }; }) : b.forecast.chapas || []).map(function (c) { const l = S.chapa.find(function (x) { return x.color_id === c.color_id && x.sheet_size_id === c.size_id; }), t = l ? Number(l.quantity) || 0 : 0; return t < c.q ? '• ' + c.nome + ': precisa de ' + c.q + ', tem ' + t : null; }).filter(Boolean);
   if (!confirm('Enviar o ' + b.code + ' ' + (b.name || '') + ' para a máquina?\n\n' + (sem.length ? 'ATENÇÃO, FALTA CHAPA:\n' + sem.join('\n') + '\n\nDando OK o lote é liberado mesmo assim. O que falta continua na lista de compras.\n\n' : 'Tem chapa para o lote todo.\n\n') +
-      'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque, manda o corte para a seccionadora e os .ban para a furadeira.')) return;
+      'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque, manda o corte para a seccionadora, os .ban para a furadeira e as folhas de separação para a impressora.')) return;
   PROG._ocup = true;
   let trava = UI.trava('Enviando ' + b.code + ' para a máquina', [{ k: 'ler', label: 'Lendo o lote e os duplados', peso: 1, seg: 6 }, { k: 'nest', label: 'Plano de corte definitivo', peso: 5, seg: 40 }, { k: 'salva', label: 'Salvando e dando baixa', peso: 2, seg: 25 }]);
   let salvo = false;
@@ -638,6 +638,10 @@ PROG.enviar = async function (batchId) {
     if (planos.every(function (p) { return ja.has(p.id); })) {
       await PROG.muda(b.id, { queue_sent_at: new Date().toISOString() });
       await MAQ_ENVIO.enviarFuracaoUI(b.id, null, true);   // 23/12: os .ban vão junto, uma vez só pelo lote todo
+      if (typeof FOLHAS !== 'undefined') {   // 23/12: folhas de separação na fila da impressora
+        const tf = UI.trava('Folhas do ' + b.code + ' para a impressora', [{ k: 'f', label: 'Montando as folhas', peso: 1, seg: 20 }]);
+        try { tf.etapa('f'); await FOLHAS.doEnvio(b.id, function (t) { tf.msg(t); }); } finally { tf.fim(); }
+      }
     }
     else alert('O plano do ' + b.code + ' foi salvo, mas não chegou à fila da máquina. O lote continua no topo: clique em Enviar de novo.');
   } catch (e) {

@@ -41,8 +41,9 @@ MAQ_ENVIO._nomePasta = function (plan) {
 
 /* REFILOS DOS DUPLADOS (21/12, Matt: "quero que a impressora imprima a etiqueta
    final dos duplados como se fosse uma peça normal"). Quem imprime é a própria
-   seccionadora, do N.emf da pasta: então cada refilo (Duplado_D0001_…) vai pra
-   máquina junto com o plano da cor. O nome da pasta = nº escrito no bloco.
+   seccionadora, do N.emf da pasta: então os refilos vão pra máquina junto com o
+   plano da cor. 23/12: UMA pasta por cor (Duplados_Lote_L0051 - Cashemere), cada
+   bloco = uma chapa.
    So os prontos: bloco do estoque ou flatbords já num plano. Já enviado, pula. */
 MAQ_ENVIO.enviarRefilos = async function (batchId, aviso) {
   const out = { n: 0, erros: [] };
@@ -57,17 +58,18 @@ MAQ_ENVIO.enviarRefilos = async function (batchId, aviso) {
     return d.plan_id && d.status === 'producao' && (d.origem === 'estoque' || noPlano.has(d.blank_piece_id));
   });
   if (!lista.length) return out;
-  const ja = await erp.from('machine_jobs').select('plan_id').in('plan_id', lista.map(function (d) { return d.plan_id; })).in('status', ['enviado', 'na_maquina']);
+  const ids = Array.from(new Set(lista.map(function (d) { return d.plan_id; })));
+  const ja = await erp.from('machine_jobs').select('plan_id').in('plan_id', ids).in('status', ['enviado', 'na_maquina']);
   if (ja.error) throw ja.error;
   const enviados = new Set((ja.data || []).map(function (j) { return j.plan_id; }));
   const planos = [];
-  for (const d of lista) if (!enviados.has(d.plan_id)) { const p = await LOTES.plan(d.plan_id); if (p) planos.push(p); }
+  for (const id of ids) if (!enviados.has(id)) { const p = await LOTES.plan(id); if (p) planos.push(p); }
   if (!planos.length) return out;
   /* furação de todos numa vez só (a conta é por pedido e demora) */
   try { await FURACAO_LOTE.marcarPecasFuradas(batchId, planos.reduce(function (l, p) { return l.concat(p._pieces); }, [])); }
   catch (e) { console.error('[maq-envio] furação dos refilos (etiquetas sem o F):', e); }
   for (const p of planos) {
-    if (aviso) aviso('refilo ' + p.code + ' (' + (out.n + 1) + ' de ' + planos.length + ')…');
+    if (aviso) aviso('duplados ' + ((p._sheets[0] || {}).color_name || p.code) + ' (' + (out.n + 1) + ' de ' + planos.length + ')…');
     try { await MAQ_ENVIO._grava(p, function () {}); out.n++; }
     catch (e) { out.erros.push(p.code + ': ' + ((e && e.message) || e)); }
   }
@@ -235,7 +237,7 @@ MAQ_ENVIO.enviarRefilosUI = async function (batchId, btn) {
     const r = await MAQ_ENVIO.enviarRefilos(batchId, function (t) { trava.msg(t); });
     trava.fim();
     if (r.n) await MAQ_ENVIO.enviarFuracaoUI(batchId, null, true);   // a peça final do duplado só tem etiqueta agora
-    alert((r.n ? r.n + ' refilo(s) enviado(s) pra máquina.' : r.erros.length ? 'Nenhum refilo enviado.' : 'Nenhum refilo novo pra enviar: ou já foram, ou a cor deles ainda não tem plano salvo.') + (r.erros.length ? '\n\n' + r.erros.join('\n') : ''));
+    alert((r.n ? r.n + ' pasta(s) de duplados enviada(s) pra máquina, uma por cor.' : r.erros.length ? 'Nenhum refilo enviado.' : 'Nenhum refilo novo pra enviar: ou já foram, ou a cor deles ainda não tem plano salvo.') + (r.erros.length ? '\n\n' + r.erros.join('\n') : ''));
     APP.render();
   } catch (e) { trava.fim(); alert('Não enviou: ' + ((e && e.message) || e)); }
   finally { if (btn) btn.disabled = false; }
@@ -310,7 +312,8 @@ MAQ_ENVIO.enviar = async function (planId, btn, opts) {
     { k: 'montar', label: 'XML e etiquetas', peso: 3, seg: 10 },
     { k: 'subir', label: 'Mandando pra máquina', peso: 3, seg: 15 },
     { k: 'dup', label: 'Refilos dos duplados', peso: 1, seg: 6 },
-    { k: 'ban', label: 'Furação pra furadeira', peso: 2, seg: 15 }
+    { k: 'ban', label: 'Furação pra furadeira', peso: 2, seg: 15 },
+    { k: 'folha', label: 'Folhas pra impressora', peso: 1, seg: 12 }
   ]) : { etapa: function () {}, msg: function () {}, fim: function () {} };
   try {
     trava.etapa('ler');
@@ -349,6 +352,8 @@ MAQ_ENVIO.enviar = async function (planId, btn, opts) {
           alert('O plano de corte foi enviado, mas a FURAÇÃO NÃO: ' + ((e && e.message) || e) + '\n\nUse "Enviar pra furadeira" na tela do lote.');
         }
         MAQ_ENVIO.pintaFuradeira();
+        // 23/12: folhas de separação na fila da impressora (na Programação Master saem no fim, uma vez só)
+        if (typeof FOLHAS !== 'undefined') { trava.etapa('folha'); await FOLHAS.doEnvio(plan.batch_id, function (t) { trava.msg(t); }); FOLHAS.pinta(); }
       }
     }
     MAQ_ENVIO.pinta(true);

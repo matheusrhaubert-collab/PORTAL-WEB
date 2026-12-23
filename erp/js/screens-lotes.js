@@ -1145,6 +1145,7 @@ LOTES_UI.detail = function (params, d) {
     '<div id="lotes-toast" style="display:none"></div>' +
     faixaPlano +
     '<div data-furados-b="' + b.id + '"></div>' +
+    '<div data-folhas-b="' + b.id + '"></div>' +   // 23/12: folhas na impressora
     LOTES_UI.faixaVolumes(b, d.volumes, d.volumesErro, params && params.cfg === 'volumes') +
     '<div class="erp-grid erp-grid-4" style="margin-bottom:18px">' +
       UI.kpi('Status', UI.pill(st.label, st.pill), (b.batch_orders || b._orders || []).length + ' pedidos') +
@@ -1479,7 +1480,7 @@ LOTES_UI.rascRefilosHtml = function (grupos) {
     const refW = Math.max(2750, g.itens.reduce(function (m, it) { return Math.max(m, it.sh.width); }, 0));
     return '<div data-rasc-mat="' + UI.esc(g.key) + '"' + (LOTES_UI.rascEstaAberto(g.key) ? '' : ' style="display:none"') + '>' +
       UI.panel('🧱 Duplados · ' + g.color_name + ' · ' + LOTES_UI.esp(g.espessura_mm) + ' mm',
-        '<div class="erp-small erp-muted" style="margin:-4px 0 14px">Refilo depois de colar: 10 mm de cada lado. Um plano por bloco, com o mesmo número da etiqueta DUPLADA. A etiqueta final sai na máquina nesse corte.</div>' +
+        '<div class="erp-small erp-muted" style="margin:-4px 0 14px">Refilo depois de colar: 10 mm de cada lado. Todos os blocos da cor vão numa pasta só, um por chapa. A etiqueta final sai na máquina nesse corte.</div>' +
         g.itens.map(function (it) {
           const idx = (typeof SIMCORTE !== 'undefined') ? SIMCORTE.registrar(it.sh, params, 'Duplado ' + it.d.code + ' — ' + g.color_name) : -1;
           return '<div style="margin-bottom:18px">' +
@@ -1605,7 +1606,7 @@ LOTES_UI.planNew = function (params, d) {
       dup39.reduce(function (n, g) { return n + g.qty; }, 0) + ' peça(s) final(is) — ' +
       (d.dup && d.dup.lista.length ? '<b>' + d.dup.lista.filter(function (x) { return x.origem === 'estoque'; }).length + '</b> com bloco pronto do estoque (não entram no corte, só refilo) e <b>' +
         d.dup.lista.filter(function (x) { return x.origem !== 'estoque'; }).length + '</b> para cortar: as 2 flatbords de cada já estão na lista da cor. ' : '') +
-      'Ao salvar o plano sai um refilo por duplado (10 mm de cada lado) com a etiqueta final.</div>' : '') +
+      'Ao salvar o plano sai o refilo (10 mm de cada lado, uma pasta por cor) com a etiqueta final de cada um.</div>' : '') +
     (d.dup && d.dup.erro ? '<div class="erp-error"><div class="erp-error-title">Não consegui preparar os duplados</div><div class="erp-error-detail">' + UI.esc(d.dup.erro) + '</div></div>' : '') +
     (d.dup && d.dup.res && d.dup.res.avisos.length ? '<div class="erp-error"><div class="erp-error-title">Duplados sem par</div><div class="erp-error-detail">' + d.dup.res.avisos.map(UI.esc).join('<br>') + '</div></div>' : '') +
     LOTES_UI.paramsPanel(d.paramList) +
@@ -2394,7 +2395,7 @@ LOTES_UI.renderSaveWarnings = function () {
   const w = LOTES_UI._saveWarnings;
   const nt = LOTES_UI._saveNota;
   LOTES_UI._saveNota = null;
-  const nota = nt ? '<div class="erp-note" style="margin-bottom:12px">🧱 <b>' + nt.n + ' refilo(s) de duplado</b> gerado(s), um por peça. As etiquetas finais estão na <a href="#/lotes/' + nt.lote + '">tela do lote</a>, no quadro dos duplados.</div>' : '';
+  const nota = nt ? '<div class="erp-note" style="margin-bottom:12px">🧱 <b>' + nt.n + ' refilo(s) de duplado</b> gerado(s), numa pasta por cor. As etiquetas finais estão na <a href="#/lotes/' + nt.lote + '">tela do lote</a>, no quadro dos duplados.</div>' : '';
   if (!w || !w.length) return nota;
   LOTES_UI._saveWarnings = null;
   return nota + '<div class="erp-error"><div class="erp-error-title">Plano salvo — mas o estoque tem pendência</div>' +

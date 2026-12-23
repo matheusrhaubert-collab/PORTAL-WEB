@@ -3,7 +3,7 @@
 # Roda ~2 min e sai (o vigia abre de novo na hora). A cada 2 s olha impressora e
 # contadores e manda pro banco NA HORA o que mudou; a cada 30 s manda o estado completo.
 # Esta versao chega sozinha pela migration 369 (admin_publish_machine_software).
-$VERSAO = '2026-12-23.2 corte-pelas-etiquetas'
+$VERSAO = '2026-12-23.4 impressora'
 $ErrorActionPreference = 'SilentlyContinue'
 $base  = 'C:\LegnoMonitor'
 $dados = Join-Path $base 'dados'
@@ -344,6 +344,7 @@ function Lento {
     contadores           = $script:contadores
     plano_atual          = $script:planoAtual
     maquina              = $script:maquina
+    impressora           = $script:imp
     copias_em            = $ult
     erros                = @($script:erros)
   }
@@ -568,6 +569,168 @@ function Acompanha {
   }
 }
 
+# <IMPRESSORA>
+# ---------- IMPRESSORA DE FOLHAS (23/12): HP LaserJet na rede, fala IPP direto (sem driver) ----------
+$IMP_IP   = '192.168.99.15'
+function IppAttr([int]$tag, [string]$nome, [byte[]]$val) {
+  $ms = New-Object IO.MemoryStream
+  $n = [Text.Encoding]::ASCII.GetBytes($nome)
+  $ms.WriteByte($tag); $ms.WriteByte($n.Length -shr 8); $ms.WriteByte($n.Length -band 255); $ms.Write($n, 0, $n.Length)
+  $ms.WriteByte($val.Length -shr 8); $ms.WriteByte($val.Length -band 255); $ms.Write($val, 0, $val.Length)
+  return ,$ms.ToArray()
+}
+function IppTxt([int]$tag, [string]$nome, [string]$v) { return ,(IppAttr $tag $nome ([Text.Encoding]::UTF8.GetBytes($v))) }
+# devolve @{ status; a = tabela atributo -> lista de valores }
+function Ipp([string]$ip, [int]$op, $extra, [byte[]]$doc, [int]$tempoMs) {
+  $ErrorActionPreference = 'Stop'
+  $ms = New-Object IO.MemoryStream
+  $cab = [byte[]](2, 0, 0, $op, 0, 0, 0, 1, 1); $ms.Write($cab, 0, $cab.Length)
+  $partes = @()
+  $partes += ,(IppTxt 0x47 'attributes-charset' 'utf-8')
+  $partes += ,(IppTxt 0x48 'attributes-natural-language' 'en')
+  $partes += ,(IppTxt 0x45 'printer-uri' ('ipp://' + $ip + ':631/ipp/print'))
+  foreach ($p in @($extra)) { if ($p) { $partes += ,([byte[]]$p) } }
+  foreach ($p in $partes) { $ms.Write($p, 0, $p.Length) }
+  $ms.WriteByte(3)
+  $rq = [Net.HttpWebRequest][Net.WebRequest]::Create('http://' + $ip + ':631/ipp/print')
+  $rq.Method = 'POST'; $rq.ContentType = 'application/ipp'; $rq.Timeout = $tempoMs; $rq.ReadWriteTimeout = $tempoMs
+  $rq.ServicePoint.Expect100Continue = $false; $rq.KeepAlive = $false; $rq.Proxy = $null
+  $cb = $ms.ToArray(); $tam = $cb.Length; if ($doc) { $tam += $doc.Length }
+  $rq.ContentLength = $tam
+  $s = $rq.GetRequestStream(); $s.Write($cb, 0, $cb.Length); if ($doc) { $s.Write($doc, 0, $doc.Length) }; $s.Close()
+  $rs = $rq.GetResponse(); $o = New-Object IO.MemoryStream
+  try { $rs.GetResponseStream().CopyTo($o) } finally { $rs.Close() }
+  $b = $o.ToArray()
+  $a = @{}; $i = 8; $ult = ''
+  while ($i -lt $b.Length) {
+    $t = $b[$i]; $i++
+    if ($t -eq 3) { break }
+    if ($t -lt 16) { continue }
+    $ln = $b[$i] * 256 + $b[$i + 1]; $i += 2
+    if ($ln -gt 0) { $ult = [Text.Encoding]::ASCII.GetString($b, $i, $ln); $i += $ln }
+    $lv = $b[$i] * 256 + $b[$i + 1]; $i += 2
+    $v = ''
+    if ($t -eq 0x21 -or $t -eq 0x23) { $v = '' + (([int64]$b[$i] * 16777216) + ([int64]$b[$i + 1] * 65536) + ([int64]$b[$i + 2] * 256) + $b[$i + 3]) }
+    elseif ($t -eq 0x22) { $v = '' + $b[$i] }
+    elseif ($t -eq 0x32) { $v = '' + (($b[$i + 2] * 256) + $b[$i + 3]) + 'x' + (($b[$i + 6] * 256) + $b[$i + 7]) }
+    elseif ($t -ge 0x40) { $v = [Text.Encoding]::UTF8.GetString($b, $i, $lv) }
+    $i += $lv
+    if (-not $ult) { continue }
+    if (-not $a.ContainsKey($ult)) { $a[$ult] = New-Object Collections.ArrayList }
+    if ($v -ne '') { [void]$a[$ult].Add($v) }
+  }
+  return @{ status = ($b[2] * 256 + $b[3]); a = $a }
+}
+# A fila mora no banco (migration 432). Uma folha por vez: so vira 'impresso' quando a
+# IMPRESSORA diz que terminou; se ela desligar no meio, a folha volta pra fila.
+$script:proxImp = Get-Date
+$script:proxImpEstado = Get-Date
+$script:imp = $null
+function ImpLigada([string]$ip) {
+  $c = New-Object Net.Sockets.TcpClient
+  try { $r = $c.BeginConnect($ip, 631, $null, $null); if (-not $r.AsyncWaitHandle.WaitOne(1200)) { return $false }; $c.EndConnect($r); return $true } catch { return $false } finally { $c.Close() }
+}
+# procura a impressora na rede pelo uuid (WS-Discovery): o roteador pode dar outro IP quando ela liga
+$script:proxImpAcha = Get-Date
+function ImpAcha([string]$uuid) {
+  $ips = @(); $udp = $null
+  try {
+    $udp = New-Object Net.Sockets.UdpClient 0
+    $m = '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:wsd="http://schemas.xmlsoap.org/ws/2005/04/discovery"><soap:Header><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action><wsa:MessageID>urn:uuid:' + [Guid]::NewGuid() + '</wsa:MessageID></soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>'
+    $b = [Text.Encoding]::UTF8.GetBytes($m)
+    [void]$udp.Send($b, $b.Length, (New-Object Net.IPEndPoint ([Net.IPAddress]::Parse('239.255.255.250')), 3702))
+    $fim = (Agora).AddSeconds(3); $udp.Client.ReceiveTimeout = 1000
+    while ((Agora) -lt $fim) {
+      $de = New-Object Net.IPEndPoint ([Net.IPAddress]::Any), 0
+      try { $t = [Text.Encoding]::UTF8.GetString($udp.Receive([ref]$de)) } catch { continue }
+      if ($t -like ('*' + $uuid + '*')) { $ips += $de.Address.ToString(); break }
+    }
+  } catch {} finally { if ($udp) { $udp.Close() } }
+  if ($ips.Count -gt 0) { return [string]$ips[0] }
+  return ''
+}
+function ImpInt([string]$nome, [int]$v) { return ,(IppAttr 0x21 $nome ([byte[]]@((($v -shr 24) -band 255), (($v -shr 16) -band 255), (($v -shr 8) -band 255), ($v -band 255)))) }
+function ImpRelata([string]$id, [string]$st, $n, [string]$det) {
+  try { [void](Rpc 'print_job_report' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_job = $id; p_status = $st; p_ipp = $n; p_detail = $det }) } catch {}
+}
+function PassoImpressora {
+  if ((Agora) -lt $script:proxImp) { return }
+  $script:proxImp = (Agora).AddSeconds(12)
+  try { $q = Rpc 'print_queue_check' @{ p_machine = $MAQ; p_key = $MAQ_KEY } 10 } catch { $script:proxImp = (Agora).AddSeconds(60); return }   # sem rede / sem a 432
+  if (-not $q -or -not $q.ip) { $script:imp = $null; $script:proxImp = (Agora).AddSeconds(60); return }
+  $ip = [string]$q.ip; $ab = $q.aberto; $n = [int]$q.n
+  if ($n -eq 0 -and -not $ab -and $script:imp -and (Agora) -lt $script:proxImpEstado) { return }
+  $script:proxImpEstado = (Agora).AddSeconds(60)
+  $s = [ordered]@{ ligada = $false; ip = $ip; na_fila = $n }
+  $lig = ImpLigada $ip
+  if (-not $lig -and $q.uuid -and (Agora) -ge $script:proxImpAcha) {
+    $script:proxImpAcha = (Agora).AddSeconds(90)
+    $novo = ImpAcha ([string]$q.uuid)
+    if ($novo -and $novo -ne $ip) {
+      Evento 'impressora' ('mudou de endereco: ' + $ip + ' -> ' + $novo)
+      try { [void](Rpc 'print_printer_ip' @{ p_machine = $MAQ; p_key = $MAQ_KEY; p_uuid = [string]$q.uuid; p_ip = $novo }) } catch {}
+      $ip = $novo; $s['ip'] = $novo; $lig = ImpLigada $ip
+    }
+  }
+  if (-not $lig) {
+    if ($ab) { $mem['imp_caiu'] = [string]$ab.id }
+    if ($mem['imp_ligada'] -ne '0') { $mem['imp_ligada'] = '0'; Evento 'impressora' 'desligada' }
+    $script:imp = $s; $script:proxImp = (Agora).AddSeconds(20); return
+  }
+  $r = Ipp $ip 11 $null $null 8000
+  $s['modelo'] = @($r.a['printer-make-and-model']) -join ' '
+  if ($q.uuid -and ((@($r.a['printer-uuid']) -join ' ') -notlike ('*' + $q.uuid + '*'))) { $s['problema'] = 'outra impressora nesse endereco'; $script:imp = $s; return }
+  $s['ligada'] = $true
+  if ($mem['imp_ligada'] -ne '1') { $mem['imp_ligada'] = '1'; Evento 'impressora' ('ligada: ' + $s['modelo']) }
+  $rz = @($r.a['printer-state-reasons']) -join ','
+  $pb = @()
+  if ($rz -match 'media-(empty|needed)') { $pb += 'sem papel' }
+  if ($rz -match 'media-jam') { $pb += 'papel preso' }
+  if ($rz -match '(cover|door|interlock)-open') { $pb += 'tampa aberta' }
+  if ($rz -match '(toner|marker-supply)-(empty|missing)') { $pb += 'sem toner' }
+  if ($pb.Count -gt 0) { $s['problema'] = $pb -join ', ' }
+  $script:imp = $s
+  if ($ab) {
+    $id = [string]$ab.id
+    if (-not $ab.ipp) { if ([int]$ab.seg -gt 180) { ImpRelata $id 'fila' $null 'envio nao confirmado' }; return }
+    $x = @(); $x += ,(ImpInt 'job-id' ([int]$ab.ipp))
+    $j = Ipp $ip 9 $x $null 8000
+    $st = 0; if ($j.a['job-state']) { $st = [int]@($j.a['job-state'])[0] }
+    if ($st -eq 9) { ImpRelata $id 'impresso' $null '' }
+    elseif ($st -eq 7 -or $st -eq 8) { ImpRelata $id 'fila' $null ('a impressora cancelou: ' + (@($j.a['job-state-reasons']) -join ',')) }
+    elseif ($st -eq 0 -and $j.status -eq 1030) {
+      # a impressora nao lembra mais dessa folha: se ela nao desligou no meio, ja saiu
+      if ($mem['imp_caiu'] -eq $id) { ImpRelata $id 'fila' $null 'a impressora desligou no meio' } else { ImpRelata $id 'impresso' $null '' }
+    } else { $script:proxImp = (Agora).AddSeconds(5); return }
+    $mem['imp_caiu'] = ''
+    $script:proxImp = Agora
+    return
+  }
+  if ($n -eq 0) { return }
+  if ($pb.Count -gt 0) { return }
+  $t = Rpc 'print_job_take' @{ p_machine = $MAQ; p_key = $MAQ_KEY } 60
+  if (-not $t -or -not $t.id) { return }
+  $id = [string]$t.id
+  try {
+    $gz = New-Object IO.MemoryStream (,[Convert]::FromBase64String([string]$t.b64))
+    $un = New-Object IO.Compression.GzipStream ($gz, [IO.Compression.CompressionMode]::Decompress)
+    $o = New-Object IO.MemoryStream; $un.CopyTo($o); $un.Close()
+    $x = @()
+    $x += ,(IppTxt 0x42 'requesting-user-name' 'ERP')
+    $x += ,(IppTxt 0x42 'job-name' ([string]$t.title -replace '[^\x20-\x7e]', '?'))
+    $x += ,(IppTxt 0x49 'document-format' ([string]$t.format))
+    $x += ,([byte[]](@(2) + (IppTxt 0x44 'sides' 'one-sided')))
+    $j = Ipp $ip 2 $x $o.ToArray() 60000
+    if ($j.status -ge 256 -or -not $j.a['job-id']) { throw ('a impressora recusou, codigo ' + $j.status + ' ' + (@($j.a['status-message']) -join ' ')) }
+    $num = [int]@($j.a['job-id'])[0]
+    $mem['imp_caiu'] = ''
+    ImpRelata $id 'aceito' $num ''
+    Evento 'impressora' ('folha enviada: ' + $t.title + ' (' + $num + ')')
+    $script:proxImp = (Agora).AddSeconds(5)
+  } catch { ImpRelata $id 'fila' $null ('' + $_); Evento 'impressora' ('folha nao foi: ' + $t.title + ' - ' + $_) }
+}
+# </IMPRESSORA>
+
 # ---------- laco: rapido a cada 2 s, lento a cada 30 s, sai em ~2 min ----------
 $inicio = Agora
 $proxLento = $inicio
@@ -579,6 +742,7 @@ while (((Agora) - $inicio).TotalSeconds -lt $DURACAO_S) {
   try { LeMaquina } catch { [void]$script:erros.Add('maquina: ' + $_) }
   try { RecebePastas } catch { [void]$script:erros.Add('pasta: ' + $_) }
   try { Acompanha } catch { [void]$script:erros.Add('acompanha: ' + $_) }
+  try { PassoImpressora } catch { [void]$script:erros.Add('impressora: ' + $_) }
   $estado = $null
   if ($t0 -ge $proxLento) { $estado = Lento; $proxLento = $t0.AddSeconds($LENTO_S) }
   if ($estado -or $script:novosFila -gt $antes -or ((Test-Path $filaFile) -and $script:envio -like 'ERRO*' -and $estado)) { Envia $estado }
