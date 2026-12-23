@@ -213,10 +213,10 @@ export async function qboReceivePayment(conn: any, customerId: string, itens: { 
 const r2s = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 async function acertaTaxDaInvoice(inv: any): Promise<void> {
   try {
-    const peds = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(String(inv.Id))}&qbo_balance_invoice_id=is.null&select=id,price_net_total,pay_plan,pay_discount_amount,amount_paid,tax_amount,invoice_total&order=id`);
+    const peds = await dbGet(`orders?qbo_invoice_id=eq.${encodeURIComponent(String(inv.Id))}&qbo_balance_invoice_id=is.null&select=id,price_net_total,sale_net_total,pay_plan,pay_discount_amount,amount_paid,tax_amount,invoice_total&order=id`);
     if (!peds.length) return;
     const tax = r2s(Number(inv.TxnTaxDetail && inv.TxnTaxDetail.TotalTax) || 0);
-    const bases = peds.map((o: any) => r2s((Number(o.price_net_total) || 0) - (Number(o.pay_discount_amount) || 0)));
+    const bases = peds.map((o: any) => r2s((Number(o.sale_net_total ?? o.price_net_total) || 0) - (Number(o.pay_discount_amount) || 0)));
     const soma = bases.reduce((t: number, b: number) => t + b, 0);
     const total = r2s(Number(inv.TotalAmt) || 0);
     let resto = tax, restoT = total;

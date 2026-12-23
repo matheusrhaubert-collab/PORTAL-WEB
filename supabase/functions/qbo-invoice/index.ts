@@ -14,6 +14,9 @@
 //
 // Regras (Matt, 02–03/12):
 //  * Numeração = a do QuickBooks (AutoDocNumber). Cliente = a LOJA (accounts.qbo_customer_id).
+//  * VENDA DIRETA (23/12, migration 429): só a loja de Clermont (account_direct_sale). A invoice sai pro
+//    cliente final escolhido na tela (body.direct = { customer_id, sales: { pedido: valor } }), pelo preço
+//    de VENDA (orders.sale_net_total); price_net_total segue sendo o de fábrica. Só o administrador gera.
 //  * Uma invoice por PASTA. Pedido novo numa pasta com invoice NÃO paga entra nela; paga → invoice nova.
 //  * Plano TOTAL: 1 invoice, com a linha "Payment discount" (Zelle/wire e/ou antecipado).
 //  * Plano 50/50: 2 invoices — entrada (vence hoje) e saldo (vence em 15 dias). Sem desconto.
@@ -30,7 +33,7 @@ const r2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const numPedido = (o: any) => (Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, "0") : String(o.id).slice(0, 8));
 const hoje = (mais = 0) => { const d = new Date(Date.now() + mais * 86400000); return d.toISOString().slice(0, 10); };
 const PRAZO_SALDO_DIAS = 15;
-const COLS = "id,factory_number,po_name,client_name,account_id,client_user_id,status,source_project_id,price_list_total,price_net_total,tax_pct,tax_amount,invoice_total,invoice_number,qbo_invoice_id,qbo_balance_invoice_id,payment_link,pay_plan,pay_method,pay_discount_amount,pay_deposit_at,paid_at,qbo_paid_at,finance_released_at,amount_paid";
+const COLS = "id,factory_number,po_name,client_name,account_id,client_user_id,status,source_project_id,price_list_total,price_net_total,sale_net_total,invoice_customer_id,invoice_customer_name,tax_pct,tax_amount,invoice_total,invoice_number,qbo_invoice_id,qbo_balance_invoice_id,payment_link,pay_plan,pay_method,pay_discount_amount,pay_deposit_at,paid_at,qbo_paid_at,finance_released_at,amount_paid";
 
 async function emailDoDono(userId: string | null): Promise<string | null> {
   if (!userId) return null;
@@ -64,6 +67,7 @@ async function itemCabinets(conn: any): Promise<string> {
 // líquido de fábrica de cada pedido: o congelado no pedido; pedido antigo sem a foto → order_factory_net (331)
 async function calculaLiquidos(orders: any[]) {
   for (const o of orders) {
+    if (o.sale_net_total != null) { o._liq = Number(o.sale_net_total); continue; }   // venda direta (429)
     if (o.price_net_total != null) { o._liq = Number(o.price_net_total); continue; }
     let v: number | null = null;
     try { const r = await dbRpc("order_factory_net", { p_order: o.id }); v = r == null ? null : Number(r); } catch (_e) { v = null; }
@@ -151,6 +155,27 @@ async function trocaLinhas(conn: any, inv: any, linhas: any[], due?: string): Pr
   return r && r.Invoice ? r.Invoice : inv;
 }
 
+// VENDA DIRETA (429): a loja está na lista? Confere o que veio da tela e grava no pedido antes da invoice.
+async function lojaDireta(accountId: string): Promise<boolean> {
+  return (await dbGet(`account_direct_sale?account_id=eq.${accountId}&select=account_id`)).length > 0;
+}
+async function gravaVendaDireta(conn: any, orders: any[], direct: any, clienteDaInvoice: string | null): Promise<void> {
+  const falta = orders.filter((o) => o.sale_net_total == null || !o.invoice_customer_id);
+  if (!direct) {
+    if (falta.length) throw new Error("Venda direta: escolha o cliente e confira o preço de venda antes de gerar a invoice.");
+    return;
+  }
+  const cid = String(direct.customer_id || "").replace(/[^0-9]/g, "");
+  if (!cid) throw new Error("Escolha o cliente do QuickBooks que recebe a invoice.");
+  if (clienteDaInvoice && clienteDaInvoice !== cid) throw new Error("A invoice desta pasta é de outro cliente do QuickBooks.");
+  const vendas = orders.map((o) => r2(Number(direct.sales && direct.sales[o.id])));
+  if (vendas.some((v) => !(v > 0))) throw new Error("Confira o preço de venda de cada pedido.");
+  const r = await qbo(conn, "GET", `customer/${cid}`);
+  if (!r || !r.Customer || r.Customer.Active === false) throw new Error("Cliente não encontrado no QuickBooks.");
+  const nome = String(r.Customer.DisplayName || "");
+  await dbRpc("qbo_set_direct_sale", { p_orders: orders.map((o) => o.id), p_sales: vendas, p_customer: cid, p_name: nome });
+  orders.forEach((o, i) => { o.sale_net_total = vendas[i]; o.invoice_customer_id = cid; o.invoice_customer_name = nome; });
+}
 // Deixa as invoices do QuickBooks do jeito da forma de pagamento escolhida (total ou 50/50) e com TODOS
 // os pedidos do grupo. `principal` = invoice que o grupo já tem (ou null pra criar).
 async function refazGrupo(conn: any, orders: any[], principalId: string | null) {
@@ -158,8 +183,19 @@ async function refazGrupo(conn: any, orders: any[], principalId: string | null) 
   const lojaId = orders[0].account_id;
   const acc = (await dbGet(`accounts?id=eq.${lojaId}&select=id,trade_name,legal_name,billing_email,phone,billing_line1,billing_line2,billing_city,billing_state,billing_zip,billing_country,qbo_customer_id`))[0];
   if (!acc) throw new Error("Loja do pedido não encontrada.");
-  const email = (acc.billing_email && String(acc.billing_email).trim()) || await emailDoDono(orders[0].client_user_id);
-  const customerId = await clienteDaLoja(conn, acc, email);
+  let email: string | null, customerId: string;
+  const direta = orders.some((o) => o.sale_net_total != null);
+  if (direta) {
+    // invoice pro cliente final: o e-mail é o do cadastro dele no QuickBooks, nunca o da loja
+    const cids = Array.from(new Set(orders.map((o) => o.invoice_customer_id || "")));
+    if (cids.length !== 1 || !cids[0] || orders.some((o) => o.sale_net_total == null)) throw new Error("Venda direta: falta o cliente ou o preço de venda de algum pedido.");
+    customerId = cids[0];
+    const cr = await qbo(conn, "GET", `customer/${customerId}`);
+    email = (cr && cr.Customer && cr.Customer.PrimaryEmailAddr && cr.Customer.PrimaryEmailAddr.Address) || null;
+  } else {
+    email = (acc.billing_email && String(acc.billing_email).trim()) || await emailDoDono(orders[0].client_user_id);
+    customerId = await clienteDaLoja(conn, acc, email);
+  }
   const itemId = await itemCabinets(conn);
   const ids = orders.map((o) => o.id);
   const split = ehSplit(orders);
@@ -190,7 +226,7 @@ async function refazGrupo(conn: any, orders: any[], principalId: string | null) 
     balance_invoice_id: bal ? String(bal.Id) : null, balance_doc_number: bal ? bal.DocNumber || null : null, balance_link: balLink,
     total: r2((Number(pri.TotalAmt) || 0) + (bal ? Number(bal.TotalAmt) || 0 : 0)), tax: r2(taxDe(pri) + (bal ? taxDe(bal) : 0)),
     balance: Number(pri.Balance) || 0, expected: esperado, email,
-    link_warning: priLink ? null : (email ? "O QuickBooks não devolveu link de pagamento (confira se o QuickBooks Payments está ativo)." : "Sem e-mail na loja: o QuickBooks não gera o link de pagamento."),
+    link_warning: priLink ? null : (email ? "O QuickBooks não devolveu link de pagamento (confira se o QuickBooks Payments está ativo)." : (direta ? "O cliente está sem e-mail no QuickBooks: ele não gera o link de pagamento." : "Sem e-mail na loja: o QuickBooks não gera o link de pagamento.")),
   };
 }
 
@@ -359,9 +395,15 @@ Deno.serve(async (req: Request) => {
         if (o.qbo_invoice_id) invs.add(o.qbo_invoice_id);
         if (o.qbo_balance_invoice_id) invs.add(o.qbo_balance_invoice_id);
       }
+      // 23/12: com o espelho (428) o pago parcial só existe no QuickBooks. Tem qualquer valor pago lá = não anula.
+      const comPago = new Set<string>();
+      for (const id of Array.from(invs)) {
+        const iq = await qboInvoice(conn, id);
+        if (iq && r2(Number(iq.TotalAmt) || 0) - r2(Number(iq.Balance) || 0) > 0.005) { comPago.add(id); invs.delete(id); out.push({ invoice: id, skip: "tem pagamento no QuickBooks" }); }
+      }
       for (const id of invs) { try { await qboVoidInvoice(conn, id); } catch (e) { out.push({ invoice: id, error: (e as Error).message }); } }
       for (const o of orders) {
-        if (temPagamento(o) || o.finance_released_at) continue;
+        if (temPagamento(o) || o.finance_released_at || comPago.has(o.qbo_invoice_id) || comPago.has(o.qbo_balance_invoice_id)) continue;
         const r = await dbRpc("qbo_drop_unpaid_order", { p_order: o.id });
         out.push({ id: o.id, result: r });
       }
@@ -397,6 +439,9 @@ Deno.serve(async (req: Request) => {
       if (pastas.has("")) return json(400, { error: "Coloque os pedidos numa pasta antes de gerar a invoice (a invoice é feita por pasta)." });
       if (pastas.size > 1) return json(400, { error: "Os pedidos estão em pastas diferentes. A invoice é feita por pasta." });
     }
+    const direta = await lojaDireta(lojas[0]);
+    if (direta && !quem.ok) return json(403, { error: "Nesta loja a invoice vai direto pro cliente final: quem gera é a fábrica." });
+    if (!direta && body.direct) return json(400, { error: "Venda direta só na loja da fábrica." });
     const jaTem = Array.from(new Set(orders.map((o) => o.qbo_invoice_id).filter(Boolean))) as string[];
     if (jaTem.length > 1) return json(400, { error: "Esses pedidos já estão em invoices diferentes no QuickBooks." });
     if (jaTem.length === 1) {
@@ -413,16 +458,19 @@ Deno.serve(async (req: Request) => {
       }
       if (grupo.some(temPagamento)) {
         // a da pasta já tem pagamento: os novos saem numa invoice nova só deles
+        if (direta) await gravaVendaDireta(conn, novos, body.direct, null);
         const r = await refazGrupo(conn, novos, null);
         await marca(novos.map((o: any) => o.id));
         return json(200, { ok: true, new_invoice_for_new_orders: true, ...r });
       }
+      if (direta) await gravaVendaDireta(conn, novos, body.direct, (grupo.find((o: any) => o.invoice_customer_id) || {}).invoice_customer_id || null);
       const todos = [...grupo, ...novos];
       // os novos herdam a forma de pagamento escolhida pro grupo (o desconto vem de order_choose_payment)
       const r = await refazGrupo(conn, todos, jaTem[0]);
       await marca(novos.map((o: any) => o.id));
       return json(200, { ok: true, added: novos.length, ...r });
     }
+    if (direta) await gravaVendaDireta(conn, orders, body.direct, null);
     const r = await refazGrupo(conn, orders, null);
     await marca(orders.map((o: any) => o.id));
     return json(200, { ok: true, ...r });

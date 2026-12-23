@@ -1034,6 +1034,13 @@ async function cxLoadPricing(s, descConta) {
       if (error) break;
       (data || []).forEach((r) => { Object.assign(porId[r.id], r); });
     }
+    // 23/12 (429): VENDA DIRETA — loja da fábrica (Clermont). Sem a 429: segue sem.
+    for (let i = 0; i < ids.length; i += 150) {
+      const r429 = await sb.from('orders').select('id, sale_net_total, invoice_customer_id, invoice_customer_name').in('id', ids.slice(i, i + 150));
+      if (r429.error) break;
+      (r429.data || []).forEach((r) => { if (porId[r.id]) Object.assign(porId[r.id], r); });
+    }
+    if (cxAdmin()) { const rd = await sb.from('account_direct_sale').select('account_id'); s.direta = new Set(rd.error ? [] : (rd.data || []).map((r) => r.account_id)); }
     // 03/12 (migration 373): 50/50 com 2 invoices — saldo, link do saldo, datas. Sem a 373: segue sem.
     for (let i = 0; i < ids.length; i += 150) {
       const r373 = await sb.from('orders').select('id, qbo_balance_invoice_id, qbo_balance_doc_number, qbo_balance_link, qbo_balance_due, qbo_invoice_date, bank_confirmation').in('id', ids.slice(i, i + 150));
@@ -1063,6 +1070,8 @@ async function cxCongelaValores(lista) {
 }
 function cxAjustaValores(o) {
   if (!cxAdmin() || !o || o._proj) return;
+  // venda direta (429): aqui gravaria a venda por cima do preço de fábrica. O valor é o da invoice, no QuickBooks
+  if (o.sale_net_total != null) return alert({ pt: 'Venda direta: o valor é o da invoice no QuickBooks. Mude lá e o portal acompanha.', es: 'Venta directa: el valor es el de la factura en QuickBooks. Cámbielo allí y el portal lo sigue.' }[cxLang()] || 'Direct sale: the amount is the QuickBooks invoice. Change it there and the portal follows.');
   document.getElementById('cx-ordval')?.remove();
   const L = { pt: ['Ajustar valores do pedido', 'Valor base', 'Tax', 'Total da invoice', 'Salvar', 'Cancelar', 'Os valores ficam congelados; só o administrador muda por aqui.'], es: ['Ajustar valores del pedido', 'Valor base', 'Impuesto', 'Total de la factura', 'Guardar', 'Cancelar', 'Los valores quedan congelados; solo el administrador los cambia aquí.'] }[cxLang()] || ['Adjust order values', 'Base amount', 'Tax', 'Invoice total', 'Save', 'Cancel', 'Values are frozen; only an admin can change them here.'];
   const base0 = cxBase(o), tax0 = Number(o._tx) || 0;
@@ -1115,6 +1124,93 @@ function cxBase(o) {
   if (o._it != null) return Number(o._it) - (Number(o._tx) || 0);
   return o._n != null ? Number(o._n) : null;
 }
+// ---------- VENDA DIRETA DA LOJA DA FÁBRICA (23/12, migration 429) ----------
+// Matt: a Legno manda a invoice direto pro cliente da loja de Clermont, com o preço de VENDA; "o spread
+// fica todo da loja"; "outras revendas isso não funciona, é bem específico da Legno Home". Só as lojas de
+// account_direct_sale. orders.sale_net_total = venda sem tax; price_net_total segue sendo o de fábrica.
+const VD_TXT = {
+  pt: { t: 'Invoice direto pro cliente', sub: 'A Legno fatura o cliente final. O spread fica todo da loja.', cli: 'Cliente no QuickBooks', busca: 'Digite pra buscar', load: 'Buscando os clientes no QuickBooks…', none: 'Nenhum cliente com esse nome. Crie no QuickBooks e clique em ↻.', ped: 'Pedido', fab: 'Fábrica', venda: 'Venda sem tax', spread: 'Spread da loja', tot: 'Total', tax: 'O tax é calculado pelo QuickBooks em cima da venda.', go: 'Gerar invoice', cancel: 'Cancelar', e_cli: 'Escolha o cliente.', e_val: 'Confira o preço de venda de cada pedido.', low: 'A venda está abaixo do preço de fábrica. Gerar mesmo assim?', nomail: 'sem e-mail', n_fab: 'fábrica', n_loja: 'loja', n_disc: 'desc. pagto', nota: 'direto pro cliente' },
+  en: { t: 'Invoice straight to the client', sub: 'Legno bills the end client. The whole spread belongs to the store.', cli: 'QuickBooks customer', busca: 'Type to search', load: 'Loading QuickBooks customers…', none: 'No customer with that name. Create it in QuickBooks and click ↻.', ped: 'Order', fab: 'Factory', venda: 'Sale before tax', spread: 'Store spread', tot: 'Total', tax: 'QuickBooks calculates the tax on the sale price.', go: 'Create invoice', cancel: 'Cancel', e_cli: 'Choose the customer.', e_val: 'Check the sale price of each order.', low: 'The sale is below the factory price. Create it anyway?', nomail: 'no e-mail', n_fab: 'factory', n_loja: 'store', n_disc: 'pay disc.', nota: 'direct to client' },
+  es: { t: 'Factura directa al cliente', sub: 'Legno factura al cliente final. Todo el spread queda para la tienda.', cli: 'Cliente en QuickBooks', busca: 'Escriba para buscar', load: 'Buscando los clientes en QuickBooks…', none: 'Ningún cliente con ese nombre. Créelo en QuickBooks y haga clic en ↻.', ped: 'Pedido', fab: 'Fábrica', venda: 'Venta sin impuesto', spread: 'Spread de la tienda', tot: 'Total', tax: 'QuickBooks calcula el impuesto sobre la venta.', go: 'Generar factura', cancel: 'Cancelar', e_cli: 'Elija el cliente.', e_val: 'Revise el precio de venta de cada pedido.', low: 'La venta está por debajo del precio de fábrica. ¿Generar igual?', nomail: 'sin e-mail', n_fab: 'fábrica', n_loja: 'tienda', n_disc: 'desc. pago', nota: 'directo al cliente' }
+};
+function vdT(k) { return (VD_TXT[cxLang()] || VD_TXT.en)[k] || k; }
+function cxEhDireta(o) { const s = cxState.scope || {}; return !!(o && !o._proj && s.direta && s.direta.has(o.account_id)); }
+// o que fica pra loja: venda − desconto de pagamento − preço de fábrica
+function cxSpread(o) { return Math.round(((Number(o.sale_net_total) || 0) - (Number(o.pay_discount_amount) || 0) - (Number(o.price_net_total != null ? o.price_net_total : o._n) || 0)) * 100) / 100; }
+function cxNotaDireta(ped) {
+  const fab = ped.reduce((t, o) => t + (Number(o.price_net_total != null ? o.price_net_total : o._n) || 0), 0);
+  const desc = ped.reduce((t, o) => t + (Number(o.pay_discount_amount) || 0), 0);
+  const sp = ped.reduce((t, o) => t + cxSpread(o), 0);
+  const cli = [...new Set(ped.map((o) => o.invoice_customer_name).filter(Boolean))].join(', ');
+  const l = [vdT('nota'), vdT('n_fab') + ' ' + cMoney(fab)];
+  if (desc > 0.004) l.push(vdT('n_disc') + ' −' + cMoney(desc));
+  return '<div class="cx-dnote" title="' + cEsc(cli) + '">' + l.map(cEsc).join('<br>') + '<br><b style="color:' + (sp < 0 ? '#b3261e' : '#2f6f4f') + '">' + cEsc(vdT('n_loja') + ' ' + cMoney(sp)) + '</b></div>';
+}
+// janela: cliente do QuickBooks + preço de venda de cada pedido. Promise<{customer_id, sales}|null>
+function cxVendaDireta(ped) {
+  return new Promise((resolve) => {
+    document.getElementById('cx-vd')?.remove();
+    const novos = ped.filter((o) => !o.qbo_invoice_id);
+    const jaCli = (ped.find((o) => o.qbo_invoice_id && o.invoice_customer_id) || {}).invoice_customer_id || null;
+    let lista = [], sel = null;
+    const ov = document.createElement('div');
+    ov.id = 'cx-vd';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:12px';
+    const cel = 'padding:7px 6px;border-bottom:1px solid #eee;';
+    ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:20px 22px;width:min(620px,96vw);max-height:92vh;overflow:auto;box-sizing:border-box;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222">'
+      + '<h3 style="margin:0 0 4px;font-size:17px">' + cEsc(vdT('t')) + '</h3><div style="color:#777;font-size:12px;margin-bottom:14px">' + cEsc(vdT('sub')) + '</div>'
+      + '<label for="cx-vd-q" style="display:block;font-weight:600;margin-bottom:4px">' + cEsc(vdT('cli')) + '</label>'
+      + '<div style="display:flex;gap:6px"><input id="cx-vd-q" type="text" autocomplete="off" placeholder="' + cEsc(vdT('busca')) + '" style="flex:1;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px"><button type="button" id="cx-vd-r" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc" title="QuickBooks">↻</button></div>'
+      + '<div id="cx-vd-l" style="border:1px solid #eee;border-radius:6px;margin:6px 0 14px;height:150px;overflow:auto"></div>'
+      + '<table style="width:100%;border-collapse:collapse"><thead><tr style="font-size:12px;color:#777;text-align:right"><th style="' + cel + 'text-align:left">' + cEsc(vdT('ped')) + '</th><th style="' + cel + '">' + cEsc(vdT('fab')) + '</th><th style="' + cel + '">' + cEsc(vdT('venda')) + '</th><th style="' + cel + '">' + cEsc(vdT('spread')) + '</th></tr></thead><tbody>'
+      + novos.map((o) => '<tr style="text-align:right"><td style="' + cel + 'text-align:left"><b>' + cEsc(o.factory_number != null ? String(o.factory_number).padStart(5, '0') : '') + '</b> ' + cEsc(o.po_name || o._pname || '') + '</td><td style="' + cel + '">' + cEsc(cMoney(Number(o._n) || 0)) + '</td>'
+        + '<td style="' + cel + '"><input type="number" step="0.01" min="0" data-vd="' + cEsc(o.id) + '" value="' + (Number(o.sale_net_total != null ? o.sale_net_total : o._v) || 0).toFixed(2) + '" style="width:112px;box-sizing:border-box;padding:6px;border:1px solid #ccc;border-radius:6px;text-align:right"></td><td style="' + cel + '" data-vds="' + cEsc(o.id) + '"></td></tr>').join('')
+      + '</tbody><tfoot><tr style="text-align:right;font-weight:700"><td style="' + cel + 'text-align:left">' + cEsc(vdT('tot')) + '</td><td style="' + cel + '" id="cx-vd-tf"></td><td style="' + cel + '" id="cx-vd-tv"></td><td style="' + cel + '" id="cx-vd-ts"></td></tr></tfoot></table>'
+      + '<div style="color:#777;font-size:12px;margin-top:8px">' + cEsc(vdT('tax')) + '</div><div id="cx-vd-e" style="color:#b3261e;font-size:12px;min-height:18px;margin-top:4px"></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button type="button" id="cx-vd-c" class="cx-mini" style="color:#333;background:#fff;border:1px solid #ccc">' + cEsc(vdT('cancel')) + '</button><button type="button" id="cx-vd-s" class="cx-mini" style="color:#fff;background:#2f6f4f;border-color:#2f6f4f">' + cEsc(vdT('go')) + '</button></div></div>';
+    document.body.appendChild(ov);
+    const $ = (id) => document.getElementById(id);
+    const val = (o) => Math.round((Number(ov.querySelector('[data-vd="' + o.id + '"]').value) || 0) * 100) / 100;
+    const conta = () => {
+      let f = 0, v = 0;
+      novos.forEach((o) => { const n = Number(o._n) || 0, x = val(o); f += n; v += x; const c = ov.querySelector('[data-vds="' + o.id + '"]'); c.textContent = cMoney(Math.round((x - n) * 100) / 100); c.style.color = x < n ? '#b3261e' : '#2f6f4f'; });
+      $('cx-vd-tf').textContent = cMoney(f); $('cx-vd-tv').textContent = cMoney(v); $('cx-vd-ts').textContent = cMoney(Math.round((v - f) * 100) / 100);
+      return { f, v };
+    };
+    const desenha = () => {
+      const q = $('cx-vd-q').value.trim().toLowerCase();
+      const l = lista.filter((c) => (jaCli ? c.id === String(jaCli) : sel && sel.name.toLowerCase() === q) || (!jaCli && (!q || (c.name + ' ' + (c.company || '') + ' ' + (c.email || '')).toLowerCase().includes(q)))).slice(0, 80);
+      $('cx-vd-l').innerHTML = l.length ? l.map((c) => '<div role="button" tabindex="0" data-c="' + cEsc(c.id) + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid #f3f3f3' + (sel && sel.id === c.id ? ';background:#e5f1ea;font-weight:600' : '') + '">' + (sel && sel.id === c.id ? '✓ ' : '') + cEsc(c.name) + ' <small style="color:#888;font-weight:400">' + cEsc(c.email || vdT('nomail')) + '</small></div>').join('')
+        : '<div style="padding:10px;color:#777">' + cEsc(vdT('none')) + '</div>';
+    };
+    const carrega = async (forca) => {
+      $('cx-vd-l').innerHTML = '<div style="padding:10px;color:#777">' + cEsc(vdT('load')) + '</div>';
+      try {
+        if (forca || !cxState.qbClientes) cxState.qbClientes = (await cxQbCall('qbo-invoice', { action: 'customers' })).customers || [];
+        if (!document.body.contains(ov)) return;
+        lista = cxState.qbClientes;
+        if (jaCli) sel = lista.find((c) => c.id === String(jaCli)) || null;
+        desenha();
+      } catch (e) { if (document.body.contains(ov)) { $('cx-vd-l').innerHTML = ''; $('cx-vd-e').textContent = (e && e.message) || String(e); } }
+    };
+    const escolhe = (el) => { const d = el && el.closest('[data-c]'); if (!d) return; sel = lista.find((c) => c.id === d.dataset.c) || null; $('cx-vd-e').textContent = ''; desenha(); };
+    $('cx-vd-l').onclick = (e) => escolhe(e.target);
+    $('cx-vd-l').onkeydown = (e) => { if (e.key === 'Enter') escolhe(e.target); };
+    $('cx-vd-q').oninput = () => { if (!jaCli) sel = null; desenha(); };
+    $('cx-vd-r').onclick = () => carrega(true);
+    ov.querySelectorAll('[data-vd]').forEach((i) => { i.oninput = conta; });
+    const fim = (v) => { ov.remove(); resolve(v); };
+    $('cx-vd-c').onclick = () => fim(null);
+    $('cx-vd-s').onclick = () => {
+      if (!sel) { $('cx-vd-e').textContent = vdT('e_cli'); return; }
+      if (novos.some((o) => !(val(o) > 0))) { $('cx-vd-e').textContent = vdT('e_val'); return; }
+      if (novos.some((o) => val(o) < (Number(o._n) || 0) - 0.004) && !confirm(vdT('low'))) return;
+      const sales = {}; novos.forEach((o) => { sales[o.id] = val(o); });
+      fim({ customer_id: sel.id, customer_name: sel.name, sales });
+    };
+    conta(); carrega(false);
+  });
+}
 // DESCONTO DE PAGAMENTO À VISTA (10/12, Matt: "uma obs dizendo o valor original e o valor já com
 // desconto escolhido pelo cliente, pra eu consultar se o cliente já adicionou os descontos ou não").
 // Embaixo do Valor base: "orig. $6.618,22 · −6% Zelle + antecipado" quando o cliente escolheu;
@@ -1125,6 +1221,7 @@ function cxDescNotaHtml(list) {
   const ped = (list || []).filter((o) => o && !o._proj);
   if (!ped.length) return '';
   const lg = cxLang();
+  if (ped.every((o) => o.sale_net_total != null)) return cxNotaDireta(ped);
   const L = { pt: { tab: 'tabela', fab: 'fábrica', ant: 'antec.', tot: 'desc. total', sem: 'sem desc. pagto' },
               es: { tab: 'tabla', fab: 'fábrica', ant: 'antic.', tot: 'desc. total', sem: 'sin desc. pago' },
               en: { tab: 'list', fab: 'factory', ant: 'prepaid', tot: 'total disc.', sem: 'no pay disc.' } }[lg] || null;
@@ -1333,6 +1430,12 @@ async function cxGerarInvoicePasta(k) {
   const L = cxLang();
   const tx = (o) => o[L] || o.en;
   const pend = cxPendentesDaPasta(k).map((o) => s.orders.find((x) => x.id === o.id) || o);
+  // venda direta (429): cliente e preço de venda ANTES de aprovar; cancelou = nada muda
+  let direto = null;
+  if (pend.some(cxEhDireta)) {
+    direto = await cxVendaDireta((s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.includes(o))));
+    if (!direto) return;
+  }
   if (pend.length) {
     // endereço de entrega é obrigatório pra aprovar: pergunta UMA vez pros que não têm
     let addr = '';
@@ -1361,8 +1464,8 @@ async function cxGerarInvoicePasta(k) {
   }
   const ids = (s.orders || []).filter((o) => cxFolderKey(o) === k && !o._proj && (o.status !== 'submitted' || pend.some((p) => p.id === o.id))).map((o) => o.id);
   ids.forEach((id) => { const o = s.orders.find((x) => x.id === id); const p = pend.find((x) => x.id === id); if (o && p) Object.assign(o, { status: p.status, account_id: p.account_id, price_net_total: p.price_net_total, delivery_address: p.delivery_address }); });
-  cxState.qbConfirmado = true;
-  try { await cxQbAction('qbgroup', ids); } finally { cxState.qbConfirmado = false; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }
+  cxState.qbConfirmado = true; cxState.qbDireto = direto;
+  try { await cxQbAction('qbgroup', ids); } finally { cxState.qbConfirmado = false; cxState.qbDireto = null; cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }
 }
 function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   const s0 = cxState.scope || {};
@@ -3500,9 +3603,16 @@ async function cxQbAction(a, b) {
       if (st.error) throw st.error;
       ((st.data && st.data.orders) || []).forEach((r) => { const o = s.orders.find((x) => x.id === r.id); if (o) { Object.assign(o, r, { invoice_number: st.data.invoice_number }); cxCalcTax(o, s); } });
     }
+    // venda direta (429): a janela do cliente e do preço de venda já é a confirmação
+    let direto = null;
+    if (ped.some(cxEhDireta) && !ped.every((o) => o.qbo_invoice_id)) {
+      direto = cxState.qbDireto || await cxVendaDireta(ped);
+      if (!direto) return;
+    }
     const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : (CX_INVOICE_MANUAL ? o._n : o._it)) || 0), 0);
-    if (!cxState.qbConfirmado && !ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
-    const r = await cxQbCall('qbo-invoice', { order_ids: ped.map((o) => o.id) });
+    if (!direto && !cxState.qbConfirmado && !ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
+    const r = await cxQbCall('qbo-invoice', Object.assign({ order_ids: ped.map((o) => o.id) }, direto ? { direct: { customer_id: direto.customer_id, sales: direto.sales } } : {}));
+    if (direto) setTimeout(() => { cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }, 0);   // relê venda, tax e total
     ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
     cxSel().clear();
     mpRender();
@@ -3832,7 +3942,7 @@ function cxPayPrevia(grupo, metodo, plano) {
     const n = cxPayNet(o); const cedo = !o.finance_released_at;
     const pz = metodo === 'zelle' || metodo === 'wire' ? T.z : 0; const pe = plano === 'full' ? T.e : 0; // 22/11: vale sempre no plano total (antes: só com a produção não liberada)
     // 10/12 (Matt): PROMOB = desconto de pagamento sobre o valor de TABELA (XML), não sobre o líquido com os 3%
-    const bd = o.order_type === 'promob' && Number(o._l) > 0 ? Number(o._l) : n;
+    const bd = o.sale_net_total == null && o.order_type === 'promob' && Number(o._l) > 0 ? Number(o._l) : n;
     const desc = Math.round(bd * (pz + pe)) / 100;
     const taxPct = o.tax_pct != null ? Number(o.tax_pct) : (cxIsento(o, s) ? 0 : Number(s.taxPct) || 0);
     if (!cxIsento(o, s)) todosIsentos = false; // 18/12: 'isento' só com tax exemption válido

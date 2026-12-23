@@ -116,23 +116,37 @@ async function contexto(body: any) {
   if (!/^[0-9a-f-]{36}$/i.test(String(body.deposit_id || ""))) throw new Error("Depósito inválido.");
   const dep = (await dbGet(`bank_deposits?id=eq.${body.deposit_id}&select=*`))[0];
   if (!dep) throw new Error("Depósito não encontrado.");
-  const contaId = body.account_id || dep.account_id;
+  // venda direta (429): "loja:cliente" = invoice da loja da fábrica no nome do cliente final
+  const [contaId, cliDireto] = String(body.account_id || dep.account_id || "").split(":");
   if (contaId && !/^[0-9a-f-]{36}$/i.test(String(contaId))) throw new Error("Loja inválida.");
   const conta = contaId ? (await dbGet(`accounts?id=eq.${contaId}&select=id,trade_name,legal_name,qbo_customer_id,qbo_customer_name`))[0] : null;
+  if (conta && cliDireto) {
+    const c = (await clientesDiretos(contaId)).find((x) => x.cliente === cliDireto);
+    if (!c) throw new Error("Cliente inválido.");
+    conta.qbo_customer_id = c.cliente; conta.qbo_customer_name = c.nome; conta.direto = true;
+  }
   return { dep, conta };
+}
+// clientes finais que já receberam invoice direta da fábrica (loja de Clermont)
+async function clientesDiretos(conta?: string): Promise<{ id: string; cliente: string; nome: string }[]> {
+  const l = await dbGet(`orders?invoice_customer_id=not.is.null${conta ? `&account_id=eq.${conta}` : ""}&select=account_id,invoice_customer_id,invoice_customer_name&limit=2000`);
+  const m = new Map<string, { id: string; cliente: string; nome: string }>();
+  for (const o of l) m.set(`${o.account_id}:${o.invoice_customer_id}`, { id: `${o.account_id}:${o.invoice_customer_id}`, cliente: String(o.invoice_customer_id), nome: String(o.invoice_customer_name || o.invoice_customer_id) });
+  return Array.from(m.values()).sort((a, b) => a.nome.localeCompare(b.nome));
 }
 const pendente = (d: any) => d.status === "suggested" || d.status === "unmatched";
 
 async function abrir(body: any) {
   const { dep, conta } = await contexto(body);
   if (!pendente(dep)) return { ok: false, motivo: "Este Zelle já foi resolvido." };
-  const lojas = async () => (await dbGet("accounts?qbo_customer_id=not.is.null&select=id,trade_name,legal_name&order=trade_name")).map((a: any) => ({ id: a.id, nome: a.trade_name || a.legal_name }));
+  const lojas = async () => [...(await dbGet("accounts?qbo_customer_id=not.is.null&select=id,trade_name,legal_name&order=trade_name")).map((a: any) => ({ id: a.id, nome: a.trade_name || a.legal_name })), ...(await clientesDiretos()).map((c) => ({ id: c.id, nome: c.nome }))];
   if (!conta) return { ok: true, escolher_loja: await lojas() };
+  if (!conta.qbo_customer_id) { const d = await clientesDiretos(conta.id); if (d.length) return { ok: true, escolher_loja: d.map((c) => ({ id: c.id, nome: c.nome })) }; }
   if (!conta.qbo_customer_id) return { ok: false, motivo: `A loja ${conta.trade_name || conta.legal_name} não está ligada a um cliente do QuickBooks. Ligue em My company › People.` };
   const conn = await getConnection();
   if (!conn || !conn.refresh_token) return { ok: false, motivo: "QuickBooks não está conectado no portal." };
   const invoices = await abertas(conn, conta.qbo_customer_id);
-  return { ok: true, loja: conta.trade_name || conta.legal_name, account_id: conta.id, cliente: conta.qbo_customer_name, invoices, sugestao: sugere(Number(dep.amount), invoices) };
+  return { ok: true, loja: conta.direto ? conta.qbo_customer_name : conta.trade_name || conta.legal_name, account_id: conta.direto ? `${conta.id}:${conta.qbo_customer_id}` : conta.id, cliente: conta.qbo_customer_name, invoices, sugestao: sugere(Number(dep.amount), invoices) };
 }
 
 // ESPELHO POR INVOICE (22/12, Matt: "o portal deve ser um espelho do QuickBooks"). O pago digitado à
