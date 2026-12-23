@@ -148,7 +148,7 @@ function cxLoteDe(o) { const t = ((cxState.scope || {}).track || {})[o.id]; retu
 // 22/11 (Matt: "deixa o lote só quando abrir a tela pra baixo"): o nº do lote
 // NÃO vai mais ao lado do status — fica só na linha "Lote" do ▾.
 // COLETADO SEM PAGAR (23/12, Matt: "um aviso bem grande... COLETADO, em caixa alta e vermelho, pra saber que
-// o pagamento está pendente mesmo"). Só a FÁBRICA vê o vermelho; o dealer continua com "Coletado · saldo aberto".
+// o pagamento está pendente mesmo"). Todos veem, dealer também (Matt, 23/12).
 function cxColetadoDevendo(o) { return !!o && !o._proj && o.status === 'delivered' && o._s === 'ready' && !cxInvTeste(o); }
 function cxColetadoHtml(n, tot, classe) {
   const L = cxLang();
@@ -160,7 +160,7 @@ function cxColetadoHtml(n, tot, classe) {
 function cxStatusHtml(o) {
   const L = cxLang();
   // coletado mas com saldo (03/12): continua em Factory Orders com o selo certo
-  let h = cxAdmin() && cxColetadoDevendo(o) ? cxColetadoHtml(1, 1) : o && o.status === 'delivered' && o._s === 'ready'
+  let h = cxColetadoDevendo(o) ? cxColetadoHtml(1, 1) : o && o.status === 'delivered' && o._s === 'ready'
     ? '<span class="mp-chip pr-ready" title="' + cEsc({ pt: 'Coletado, mas a invoice ainda tem saldo', es: 'Retirado, pero la factura aún tiene saldo' }[L] || 'Picked up, but the invoice still has a balance') + '">' + cEsc({ pt: 'Coletado · saldo aberto', es: 'Retirado · saldo pendiente' }[L] || 'Picked up · balance due') + '</span>'
     : cxStatusHtml0(o);
   // COLETA com fotos/rubrica/PDF (migration 383, app do celular)
@@ -1212,7 +1212,7 @@ function cxFolderOrders(k) { return cxNetRows().filter((o) => cxFolderKey(o) ===
 // s.pieces). Pedido em lote com 0 apontadas entra no total.
 function cxFolderPackHtml(itens) {
   // coletado devendo (23/12): antes de olhar as peças — pasta sem lote também tem que avisar
-  if (cxAdmin()) {
+  {
     const reais = itens.filter((o) => !o._proj), dev = reais.filter(cxColetadoDevendo);
     if (dev.length) {
       const resto = reais.filter((o) => o.status !== 'delivered');
