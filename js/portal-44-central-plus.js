@@ -1210,6 +1210,18 @@ function cxFolderOrders(k) { return cxNetRows().filter((o) => cxFolderKey(o) ===
 // ver o andamento do projeto todo"): peças apontadas / peças de TODOS os
 // pedidos da pasta que já estão em lote (mesma fonte da barra de cada linha,
 // s.pieces). Pedido em lote com 0 apontadas entra no total.
+// ABRIR A PASTA ABRE OS PEDIDOS DELA; fechar recolhe tudo (23/12, Matt). Dá pra recolher um pedido só no ▴.
+// O grupo "sem pasta" não abre as fichas: pode ter dezenas de pedidos soltos.
+function cxPastaPedidos(k, abrir) {
+  const ab = cxOrdOpen();
+  if (!abrir) { ((cxState.scope || {}).orders || []).forEach((o) => { if (!o._proj && cxFolderKey(o) === k) ab.delete(o.id); }); cxNetRows().forEach((o) => { if (!o._proj && cxFolderKey(o) === k) ab.delete(o.id); }); return; }
+  if (cxSemPasta(k)) return;
+  cxNetRows().forEach((o) => {
+    if (o._proj || cxFolderKey(o) !== k) return;
+    ab.add(o.id);
+    if (o.source_project_id) cxProjCardLoad(o.source_project_id);
+  });
+}
 function cxFolderPackHtml(itens) {
   // coletado devendo (23/12): antes de olhar as peças — pasta sem lote também tem que avisar
   {
@@ -1969,7 +1981,7 @@ function cxCartaoEtapas(o) {
     sec3 = '<div class="lc-sec lc-off">' + hd(3, lcT('ent'), '', '') + '<div class="lc-vazio">' + cEsc(ehProj ? lcT('ent_vazio') : lcT('ent_espera')) + '</div></div>';
   } else {
     const pi = cxProdInfo(o);
-    const selo = o._s === 'done' ? cEsc(lcT('entregue')) : o._s === 'ready' ? cEsc(lcT('pronto')) : cEsc(lcT('em_prod'));
+    const selo = cxColetadoDevendo(o) ? cxColetadoHtml(1, 1).replace('font-size:20px', 'font-size:13px') : o._s === 'done' ? cEsc(lcT('entregue')) : o._s === 'ready' ? cEsc(lcT('pronto')) : cEsc(lcT('em_prod'));
     const bar = pi.pct != null ? '<div class="lc-bar"><i style="width:' + Math.round(pi.pct * 100) + '%"></i></div>' : '';
     const libera = !cxAdmin() ? '' : o._s === 'prod' ? cx('relpick', cT('rel_pick'), pi.embalado ? 'go' : '') : o._s === 'ready' && o.status !== 'delivered' ? cx('reldone', cT('rel_done'), 'go') : '';
     sec3 = '<div class="lc-sec">' + hd(3, lcT('ent'), o._s === 'done' ? 'ok' : 'on', selo, o._s === 'done' ? 'green' : 'amber')
@@ -4274,13 +4286,14 @@ document.addEventListener('click', (e) => {
     const fc = cxFolderClosed();
     const ks = Array.from(new Set(cxNetRows().map(cxFolderKey).filter(Boolean)));
     const fechar = ks.some((k) => !fc.has(k));
-    ks.forEach((k) => { if (fechar) fc.add(k); else fc.delete(k); });
+    // abrir TODAS mostra só as linhas (abrir a ficha de todos os pedidos deixaria a tela pesada); fechar recolhe tudo
+    ks.forEach((k) => { if (fechar) { fc.add(k); cxPastaPedidos(k, false); } else fc.delete(k); });
     cxState.fmenu = null;
     return mpRender();
   }
   if (a === 'ftoggle') {
     const k = b.getAttribute('data-k'); const fc = cxFolderClosed();
-    if (fc.has(k)) fc.delete(k); else fc.add(k);
+    if (fc.has(k)) { fc.delete(k); cxPastaPedidos(k, true); } else { fc.add(k); cxPastaPedidos(k, false); }
     cxState.fmenu = null;
     return mpRender();
   }
