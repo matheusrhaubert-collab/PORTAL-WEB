@@ -1404,6 +1404,18 @@ function attachProject3DEditDrag() {
     // caiu alguns milímetros fora dele — ver pickAssemblyAtSticky. No mouse
     // não se aplica (ponteiro é preciso; passar sticky ali atrapalharia quem
     // quer selecionar o vizinho de propósito).
+    // COMPONENTE selecionado + X / Y / Z apertado (23/12): o arraste move ESSE
+    // componente, clicando onde for. Antes, com o fundo atrás das prateleiras,
+    // o clique caía na prateleira, soltava o fundo e arrastava o módulo.
+    if (window.projectEixoTravado && typeof projectSelectedPiece !== 'undefined' && projectSelectedPiece
+      && projectSlots.some((s) => s.id === projectSelectedPiece.slotId)) {
+      ev.preventDefault();
+      clearHold3DTimer();
+      projectDrag3DState = null;
+      lastModuleTap = null;
+      startProjectPieceDrag(ev, domEl, 'move', null);
+      return;
+    }
     const stickySlop = (ev.pointerType === 'touch') ? PROJECT_STICKY_PICK_PX : 0;
     let hit = ViewerProjectEdit.pickAssemblyAtSticky(
       ev.clientX, ev.clientY, projectActiveWallIndex, selectedProjectSlotId, stickySlop
@@ -1423,7 +1435,7 @@ function attachProject3DEditDrag() {
       // e arrastando clicado abra uma janela (vermelha) e pegue tudo que
       // esta dentro dessa janela"). Sem Shift, cai no comportamento de
       // sempre (comentário abaixo).
-      if (ev.shiftKey) {
+      if (ev.shiftKey && !window.projectEixoTravado) {
         ev.preventDefault();
         try { domEl.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ }
         projectMarqueeState = {
@@ -1538,7 +1550,8 @@ function attachProject3DEditDrag() {
     // pra o conjunto girar como um bloco só. Membro de parede vira ilha
     // (mesma regra do giro avulso); se algum não pode girar (aéreo
     // pendurado), o grupo não gira.
-    if (ev.shiftKey) {
+    // (X / Y / Z + Shift = mover no eixo com precisão, não gira — 23/12)
+    if (ev.shiftKey && !window.projectEixoTravado) {
       let gIds = (typeof projectActiveGroupSelectionIds === 'function') ? projectActiveGroupSelectionIds(slot) : null;
       if ((!gIds || gIds.size < 2) && slot.group_id) {
         gIds = new Set(projectSlots.filter((s) => s.group_id === slot.group_id).map((s) => s.id));
@@ -1590,7 +1603,7 @@ function attachProject3DEditDrag() {
         }
       }
     }
-    if (ev.shiftKey && projectSlotCanRotate(slot)) {
+    if (ev.shiftKey && !window.projectEixoTravado && projectSlotCanRotate(slot)) {
       const anguloInicial = isFloorSlot(slot)
         ? Number(slot.floor_rotation_deg || 0)
         : detachProjectSlotFromWallForRotation(slot, hit.group);
@@ -1973,6 +1986,12 @@ function attachProject3DEditDrag() {
       return;
     }
 
+    // X / Y / Z + Shift = ponteiro lento (23/12, ver projectPonteiroPreciso, portal-57)
+    if (typeof projectPonteiroPreciso === 'function') {
+      ev = projectPonteiroPreciso(state, ev, state.startClientX, state.startClientY);
+      state.ultX = ev.clientX; state.ultY = ev.clientY;
+    }
+
     // ---------- Arraste DENTRO da face de um módulo-alvo (RODADA 3) ----------
     // Módulo anexado (attached_to_slot_id) é 'floor' por baixo (por isso
     // cai em state.onFloor também), mas o plano de arraste dele é a FACE do
@@ -2053,6 +2072,12 @@ function attachProject3DEditDrag() {
 
     const alongMm = ((hitPoint.x - wallGeo.originX) * wallGeo.alongDirX + (hitPoint.z - wallGeo.originZ) * wallGeo.alongDirZ) * 1000;
     const heightMm = hitPoint.y * 1000;
+    if (state.reancora) {   // ligou/desligou o modo preciso: segue de onde está
+      state.reancora = false;
+      state.grabOffsetXMm = alongMm - Number(slot.x_mm || 0);
+      state.grabOffsetYMm = heightMm - Number(slot.floor_height_mm || 0);
+    }
+    const preciso = typeof projectEixoPreciso === 'function' && projectEixoPreciso();
     let xMm = alongMm - state.grabOffsetXMm;
     let yMm = clamp(heightMm - state.grabOffsetYMm, 0, projectSlotMaxFloorHeightMm(slot.height_mm, slot.module, slot));
 
@@ -2083,7 +2108,7 @@ function attachProject3DEditDrag() {
     yMm = snapProjectSlotAxis(yMm, Number(slot.height_mm || 0), false, snapOthers, PROJECT_SNAP_3D_MM);
     // Chão por último: ele ganha de um ímã de módulo que tenha deixado a peça
     // a poucos milímetros do piso (ver PROJECT_FLOOR_SNAP_MM).
-    yMm = snapProjectSlotToFloor(yMm);
+    if (!preciso) yMm = snapProjectSlotToFloor(yMm);
 
     // CLAMPA DENTRO DA PRÓPRIA PAREDE — nunca atravessa a esquina sozinho
     // (RODADA 12/09, Matt: "o modulo nas paredes da direita vao pra
@@ -2142,7 +2167,7 @@ function attachProject3DEditDrag() {
     // vizinho, desfazendo o ímã em silêncio. Só reaplica se NÃO houver módulo
     // ocupando o pedaço de parede embaixo dele; com algo embaixo, parar em
     // cima do vizinho é o certo e a colisão é quem manda.
-    if (yMm > 0 && yMm <= PROJECT_FLOOR_SNAP_MM && window.projectEixoTravado !== 'x'
+    if (yMm > 0 && yMm <= PROJECT_FLOOR_SNAP_MM && !preciso && window.projectEixoTravado !== 'x'
         && !projectSlotHasNeighborBelow(slot, xMm, yMm)) {
       yMm = 0;
     }
@@ -2970,13 +2995,18 @@ function handleProjectAttachedFaceMove(state, slot, ev) {
   if (!facePt) return;
   const rightM = (facePt.x - corner.x) * g.right.x + (facePt.y - corner.y) * g.right.y + (facePt.z - corner.z) * g.right.z;
   const upM = (facePt.x - corner.x) * g.up.x + (facePt.y - corner.y) * g.up.y + (facePt.z - corner.z) * g.up.z;
+  if (state.reancora) {
+    state.reancora = false;
+    state.grabOffsetSlideRightMm = Number(slot.attached_slide_right_mm || 0) - rightM * 1000;
+    state.grabOffsetSlideUpMm = Number(slot.attached_slide_up_mm || 0) - upM * 1000;
+  }
   let wantRightM = rightM + (Number(state.grabOffsetSlideRightMm || 0) / 1000);
   let wantUpM = upM + (Number(state.grabOffsetSlideUpMm || 0) / 1000);
   // Modo ocupação (teste 02/12): filho de painel arrasta LIVRE além da face
   // amarela, com ímã nas bordas do painel (dentro e fora).
   const livreOcupacao = !!slot.attached_via_ocupacao
     && typeof projectWallOcupacaoAtiva === 'function' && projectWallOcupacaoAtiva();
-  if (livreOcupacao) {
+  if (livreOcupacao && !(typeof projectEixoPreciso === 'function' && projectEixoPreciso())) {
     const isH = (slot.attached_face === 'py' || slot.attached_face === 'ny');
     const cw = Number(slot.width_mm || 0) / 1000;
     const ch = (isH ? Number(slot.depth_mm || 0) : Number(slot.height_mm || 0)) / 1000;
@@ -2985,6 +3015,8 @@ function handleProjectAttachedFaceMove(state, slot, ev) {
     wantRightM = ima(wantRightM, [0, g.width - cw, -cw, g.width]);
     wantUpM = ima(wantUpM, [0, g.height - ch, -ch, g.height]);
   }
+  // TRAVA DE EIXO também na peça conectada (23/12)
+  if (typeof projectEixoFace === 'function') { const tr = projectEixoFace(state, slot, g, wantRightM, wantUpM); wantRightM = tr.r; wantUpM = tr.u; }
 
   // RODADA 17 (12/09) - `freePosition` FORÇADO em `false` aqui, não mais
   // `!!slot.attached_free_position`. Matt (12/09): "depois que eu coloco o
@@ -3124,11 +3156,17 @@ function handleProject3DFloorMove(state, slot, ev) {
   }
   const fp = projectFloorPointMm(ev.clientX, ev.clientY);
   if (!fp) return;
+  if (state.reancora) {
+    state.reancora = false;
+    state.grabOffsetFloorXMm = fp.xMm - Number(slot.floor_x_mm || 0);
+    state.grabOffsetFloorZMm = fp.zMm - Number(slot.floor_z_mm || 0);
+  }
   let xMm = fp.xMm - (state.grabOffsetFloorXMm || 0);
   let zMm = fp.zMm - (state.grabOffsetFloorZMm || 0);
   if (typeof projectEixoChao === 'function') { const tr = projectEixoChao(state, slot, xMm, zMm); xMm = tr.x; zMm = tr.z; }
 
-  const solved = clampFloorSlotAgainstCollision(
+  const noEixo = window.projectEixoTravado && typeof projectColisaoNoEixo === 'function';
+  const solved = (noEixo ? projectColisaoNoEixo : clampFloorSlotAgainstCollision)(
     slot, xMm, zMm,
     (state.prevFloorXMm != null) ? state.prevFloorXMm : xMm,
     (state.prevFloorZMm != null) ? state.prevFloorZMm : zMm

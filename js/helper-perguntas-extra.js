@@ -4188,6 +4188,20 @@ window.HELPER_PERGUNTAS_EXTRA = [
   }
  },
  {
+  "id": "x-modulo-eixo-preciso",
+  "cat": "modulos",
+  "alvo": "#po-proj-canvas-tools",
+  "kw": "eixo x y z mover preciso precisão devagar shift componente peça axis precise slow move part eje mover preciso lento pieza",
+  "pt": "Como movo um módulo ou componente só num sentido, com precisão?",
+  "en": "How do I move a cabinet or a single part in one direction only, precisely?",
+  "es": "¿Cómo muevo un módulo o una pieza en un solo sentido, con precisión?",
+  "resp": {
+   "pt": "Segure X (largura), Y (altura) ou Z (profundidade) e arraste: ele só anda nessa linha. Pra um componente, dê 2 cliques nele antes. Segure Shift junto pra andar devagar e sem ímã; a colisão continua valendo pros módulos.",
+   "en": "Hold X (width), Y (height) or Z (depth) and drag: it only moves along that line. For a single part, double-click it first. Hold Shift as well to move slowly and without the magnet; collision still applies to cabinets.",
+   "es": "Mantén X (ancho), Y (alto) o Z (profundidad) y arrastra: solo se mueve en esa línea. Para una pieza, haz doble clic en ella antes. Mantén también Shift para mover despacio y sin imán; la colisión sigue valiendo para los módulos."
+  }
+ },
+ {
   "id": "x-modulo-ima-desligar",
   "cat": "modulos",
   "alvo": "#po-proj-ima-btn",

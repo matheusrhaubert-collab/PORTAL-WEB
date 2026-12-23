@@ -24,6 +24,8 @@
   let ligado = true;
   try { ligado = localStorage.getItem(LS) !== '0'; } catch (e) { /* ok */ }
   window.projectMagnetEnabled = ligado;
+  // MODO PRECISO (23/12): eixo travado (X/Y/Z) + Shift = sem ímã nenhum.
+  const imaOn = () => ligado && !(window.projectEixoPreciso && window.projectEixoPreciso());
 
   const TXT = {
     pt: 'Ímã — ao arrastar, o módulo se aproxima e se alinha com os vizinhos (clique pra ligar/desligar)',
@@ -69,12 +71,12 @@
   if (typeof snapProjectSlotAxis === 'function') {
     const orig = snapProjectSlotAxis;
     // eslint-disable-next-line no-global-assign
-    snapProjectSlotAxis = function (raw) { return ligado ? orig.apply(this, arguments) : raw; };
+    snapProjectSlotAxis = function (raw) { return imaOn() ? orig.apply(this, arguments) : raw; };
   }
   if (typeof snapProjectEdge === 'function') {
     const orig = snapProjectEdge;
     // eslint-disable-next-line no-global-assign
-    snapProjectEdge = function (raw) { return ligado ? orig.apply(this, arguments) : raw; };
+    snapProjectEdge = function (raw) { return imaOn() ? orig.apply(this, arguments) : raw; };
   }
 
   // ---- ímã do módulo solto no chão ----
@@ -99,7 +101,7 @@
 
   function projectFloorMagnetSnap(slot, xMm, zMm, ignorar) {
     const nada = { x: xMm, z: zMm };
-    if (!ligado || !slot || typeof projectSlotWorldBox3D !== 'function') return nada;
+    if (!imaOn() || !slot || typeof projectSlotWorldBox3D !== 'function') return nada;
     const eu = projectSlotWorldBox3D(slot, { floorXMm: xMm, floorZMm: zMm });
     if (!eu) return nada;
     const a = eu.angleRad;
@@ -181,7 +183,7 @@
   const IMA_ESTICA_MM = 50;
   const IMA_ESTICA_PERTO_MM = 1500;
   function projectMagnetLine(excluir, eixo, valor, perto) {
-    if (!ligado || typeof projectSlotWorldBox3D !== 'function') return valor;
+    if (!imaOn() || typeof projectSlotWorldBox3D !== 'function') return valor;
     const alvos = [];
     (projectSlots || []).forEach((s) => {
       if (s.oculto || (excluir && excluir.has && excluir.has(s.id))) return;
@@ -296,6 +298,42 @@
   // Segura a tecla durante o arraste (pode apertar no meio dele); soltou,
   // volta ao arraste livre. O ímã continua valendo no eixo travado.
   window.projectEixoTravado = null;
+  // MODO PRECISO (23/12, Matt: "apertar um desses 3 mais shift, ele ignorar os
+  // ímãs e andar mais devagar... mas ainda deve respeitar a colisão"): com o
+  // eixo travado, Shift desliga os ímãs (e o gruda no piso) e o móvel/peça anda
+  // FINO_FATOR do que o mouse anda. Pode apertar e soltar Shift no meio do
+  // arraste: a peça continua de onde está, sem pulo.
+  const FINO_FATOR = 0.15;
+  let shiftAp = false;
+  window.projectEixoPreciso = () => !!(window.projectEixoTravado && shiftAp);
+  function veShift(ev) {
+    const on = !!ev.shiftKey;
+    if (on === shiftAp) return;
+    shiftAp = on;
+    selo();
+  }
+  ['keydown', 'keyup', 'pointerdown', 'pointermove'].forEach((n) => window.addEventListener(n, veShift, true));
+  // Ponteiro "lento": devolve {clientX, clientY} de mentira pro arraste de
+  // MÓDULO (portal-08) e de PEÇA (portal-06c). Ligou/desligou o modo preciso:
+  // marca state.reancora, e quem arrasta refaz o ponto de agarre onde a peça está.
+  window.projectPonteiroPreciso = function (state, ev, x0, y0) {
+    if (state.freeMode) { state.pfino = null; return ev; }
+    const on = window.projectEixoPreciso();
+    let p = state.pfino;
+    if (!p) {
+      if (!on) return ev;
+      p = state.pfino = { on: false, x: state.ultX != null ? state.ultX : x0, y: state.ultY != null ? state.ultY : y0, rx: 0, ry: 0 };
+    }
+    if (on !== p.on) {
+      p.on = on; p.rx = ev.clientX; p.ry = ev.clientY;
+      state.reancora = true; state.eixoAnc = null;
+    } else {
+      const f = on ? FINO_FATOR : 1;
+      p.x += (ev.clientX - p.rx) * f; p.y += (ev.clientY - p.ry) * f;
+      p.rx = ev.clientX; p.ry = ev.clientY;
+    }
+    return { clientX: p.x, clientY: p.y, pointerId: ev.pointerId, pointerType: ev.pointerType, shiftKey: ev.shiftKey, altKey: ev.altKey, buttons: ev.buttons };
+  };
   function selo() {
     let b = document.getElementById('po-eixo-selo');
     if (!b) {
@@ -308,7 +346,8 @@
     const txt = { pt: 'Eixo ' , en: 'Axis ', es: 'Eje ' };
     if (!e) { b.style.display = 'none'; return; }
     b.style.background = cor[e];
-    b.textContent = (txt[lang()] || txt.en) + e.toUpperCase();
+    const fino = { pt: ' · preciso (sem ímã)', en: ' · precise (no magnet)', es: ' · preciso (sin imán)' };
+    b.textContent = (txt[lang()] || txt.en) + e.toUpperCase() + (shiftAp ? (fino[lang()] || fino.en) : '');
     b.style.display = 'block';
   }
   function abaProjetos() { const t = document.getElementById('po-tab-projects'); return !!(t && t.style.display !== 'none'); }
@@ -355,6 +394,29 @@
     const t = (xMm - an.fx) * ax.x + (zMm - an.fz) * ax.z;
     return { x: an.fx + ax.x * t, z: an.fz + ax.z * t };
   };
+  // Colisão da peça solta com X/Z travado: anda SÓ na linha do eixo e para ao
+  // encostar (a conta geral separa x e z do ambiente e tirava peça girada da linha).
+  window.projectColisaoNoEixo = function (slot, xMm, zMm, px, pz) {
+    if (!projectCollisionEnabled) return { x: xMm, y: zMm };
+    const eps = (typeof PROJECT_COLLISION_EPS_MM !== 'undefined') ? PROJECT_COLLISION_EPS_MM : 0.5;
+    const em = (t) => projectSlotCollisionBox3D(slot, { floorXMm: px + (xMm - px) * t, floorZMm: pz + (zMm - pz) * t });
+    const obst = projectAllOtherSlotWorldBoxes(slot).filter((o) => !slotsOverlap3D(em(0), o, eps));
+    const t = maxClearParamAlongPath(em, obst, eps);
+    return { x: px + (xMm - px) * t, y: pz + (zMm - pz) * t };
+  };
+  // Peça CONECTADA na face de outra: prende o deslize (direita/cima da face) na
+  // linha do eixo travado. Eixo que sai da face = parada (ela não larga a face).
+  window.projectEixoFace = function (state, slot, g, rM, uM) {
+    const e = window.projectEixoTravado;
+    if (!e) { state.eixoAnc = null; return { r: rM, u: uM }; }
+    const an = ancora(state, slot, { r: Number(slot.attached_slide_right_mm || 0) / 1000, u: Number(slot.attached_slide_up_mm || 0) / 1000 });
+    const ex = eixosDa(slot);
+    const a = e === 'y' ? { x: 0, y: 1, z: 0 } : { x: ex[e === 'x' ? 'u' : 'v'].x, y: 0, z: ex[e === 'x' ? 'u' : 'v'].z };
+    const ar = a.x * g.right.x + a.y * g.right.y + a.z * g.right.z;
+    const au = a.x * g.up.x + a.y * g.up.y + a.z * g.up.z;
+    const t = (rM - an.r) * ar + (uM - an.u) * au;
+    return { r: an.r + ar * t, u: an.u + au * t };
+  };
   // Peça SOLTA no chão, eixo Y: sobe/desce pelo movimento vertical do mouse.
   window.projectEixoAlturaChao = function (state, slot, ev) {
     const an = ancora(state, slot, { cy: ev.clientY, cx: ev.clientX });
@@ -375,12 +437,17 @@
       if (db > 0.01 || dt > 0.01) h = (db > 0.01 && (dt <= 0.01 || db <= dt)) ? hb : ht;
     }
     h = Math.max(0, h);
-    if (h <= 15) h = 0;
+    if (h <= 15 && !window.projectEixoPreciso()) h = 0;
     // colisão ligada: não entra em outra peça
     if (typeof projectCollisionEnabled !== 'undefined' && projectCollisionEnabled && typeof projectAllOtherSlotWorldBoxes === 'function') {
       const eps = (typeof PROJECT_COLLISION_EPS_MM !== 'undefined') ? PROJECT_COLLISION_EPS_MM : 0.5;
       const antes = projectSlotCollisionBox3D(slot);
       const obst = projectAllOtherSlotWorldBoxes(slot).filter((o) => !slotsOverlap3D(antes, o, eps));
+      if (window.projectEixoPreciso() && typeof maxClearParamAlongPath === 'function') {
+        // preciso: anda até encostar, em vez de parar um passo antes
+        const h0 = Number(slot.floor_height_mm || 0), h1 = h;
+        h = h0 + (h1 - h0) * maxClearParamAlongPath((t) => projectSlotCollisionBox3D(slot, { floorXMm: an.fx, floorZMm: an.fz, floorHeightMm: h0 + (h1 - h0) * t }), obst, eps);
+      }
       const bx = projectSlotCollisionBox3D(slot, { floorXMm: an.fx, floorZMm: an.fz, floorHeightMm: h });
       if (obst.some((o) => slotsOverlap3D(bx, o, eps))) return;
     }

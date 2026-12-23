@@ -5751,6 +5751,23 @@ function startProjectPieceDrag(ev, domEl, mode, axis) {
   return true;
 }
 
+// Metros andados no eixo k (do módulo) pro movimento de tela (dx, dy). Eixo
+// apontando pra câmera (Z na vista de frente, Y na vista de cima) quase não tem
+// tamanho na tela: aí vale o mouse pra cima/baixo (baixo = frente / desce).
+function projectPieceMoveNoEixo(f, k, dx, dy) {
+  const sv = {};
+  let maior = 0;
+  ['x', 'y', 'z'].forEach((e) => {
+    sv[e] = projectScreenVecPerMeter(f.center, f.axes[e]);
+    if (sv[e]) maior = Math.max(maior, Math.hypot(sv[e].x, sv[e].y));
+  });
+  if (maior < 1) return null;
+  const s = sv[k];
+  const n = s ? Math.hypot(s.x, s.y) : 0;
+  if (n < maior * 0.15) return (k === 'y' ? -dy : dy) / maior;
+  return (dx * s.x + dy * s.y) / (n * n);
+}
+
 function updateProjectPieceDrag(ev) {
   const st = projectPieceDragState;
   if (!st || ev.pointerId !== st.pointerId) return;
@@ -5761,6 +5778,22 @@ function updateProjectPieceDrag(ev) {
   if (!st.undoFeito) { pushProjectUndoState(); st.undoFeito = true; }
   st.moved = true;
   const f = st.frame;
+  // TRAVA DE EIXO X / Y / Z na PEÇA (23/12, Matt: "dou 2 cliques em qualquer
+  // componente e quero mover só com x, y ou z, ele não respeita essas linhas").
+  // Com Shift junto anda devagar (projectPonteiroPreciso, portal-57). Trocou
+  // de eixo ou de modo no meio do arraste: recomeça de onde a peça está.
+  let dx = mx, dy = my;
+  const eixo = st.mode === 'move' ? (window.projectEixoTravado || null) : null;
+  if (st.mode === 'move') {
+    const pv = (typeof projectPonteiroPreciso === 'function') ? projectPonteiroPreciso(st, ev, st.startX, st.startY) : ev;
+    if (eixo !== (st.eixo || null) || st.reancora) {
+      st.eixo = eixo; st.reancora = false;
+      if (st.ultAdj) { st.startAdj = Object.assign({}, st.ultAdj); st.baseX = st.ultX; st.baseY = st.ultY; }
+    }
+    dx = pv.clientX - (st.baseX != null ? st.baseX : st.startX);
+    dy = pv.clientY - (st.baseY != null ? st.baseY : st.startY);
+    st.ultX = pv.clientX; st.ultY = pv.clientY;
+  }
   const adj = Object.assign({}, st.startAdj);
   const DIM = { x: 'dw', y: 'dh', z: 'dd' }, OFF = { x: 'dx', y: 'dy', z: 'dz' };
   if (st.mode === 'resize') {
@@ -5777,17 +5810,22 @@ function updateProjectPieceDrag(ev) {
     dMm = Math.max(dMm, -(medidaMm - PROJECT_PIECE_MIN_MM));
     adj[DIM[k]] = st.startAdj[DIM[k]] + dMm;
     if (sg < 0) adj[OFF[k]] = st.startAdj[OFF[k]] - dMm;
+  } else if (eixo) {
+    const dM = projectPieceMoveNoEixo(f, eixo, dx, dy);
+    if (dM == null) return;
+    adj[OFF[eixo]] = st.startAdj[OFF[eixo]] + Math.round(dM * 1000);
   } else {
     const sx = projectScreenVecPerMeter(f.center, f.axes.x);
     const sy = projectScreenVecPerMeter(f.center, f.axes.y);
     if (!sx || !sy) return;
     const det = sx.x * sy.y - sy.x * sx.y;
     if (Math.abs(det) < 1) return;
-    const u = (mx * sy.y - sy.x * my) / det;   // metros em X
-    const v = (sx.x * my - mx * sx.y) / det;   // metros em Y
+    const u = (dx * sy.y - sy.x * dy) / det;   // metros em X
+    const v = (sx.x * dy - dx * sx.y) / det;   // metros em Y
     adj.dx = st.startAdj.dx + Math.round(u * 1000);
     adj.dy = st.startAdj.dy + Math.round(v * 1000);
   }
+  st.ultAdj = adj;
   const todos = Object.assign({}, slot.pieceAdjustments || {});
   if (Object.keys(adj).every((k) => !adj[k])) delete todos[st.pieceId];
   else todos[st.pieceId] = adj;

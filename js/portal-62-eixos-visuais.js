@@ -96,9 +96,18 @@
     // a caixa de parede tem o centro sem o ajuste fino de altura da ilha
     const y0 = (b.yMin + ((slot.placement === 'floor') ? Number(slot.fineOffsetYMm || 0) : 0)) / 1000;
     const H = (b.yMax - b.yMin) / 1000;
-    const base = new THREE.Vector3(b.cx / 1000, y0 + 0.01, b.cz / 1000);
+    let base = new THREE.Vector3(b.cx / 1000, y0 + 0.01, b.cz / 1000);
+    let meio = new THREE.Vector3(b.cx / 1000, y0 + H / 2, b.cz / 1000);
+    // COMPONENTE selecionado por duplo clique (23/12): a linha passa por ELE
+    let fr = null;
+    try {
+      if (typeof projectSelectedPiece !== 'undefined' && projectSelectedPiece && projectSelectedPiece.slotId === slot.id
+        && !(typeof projectDrag3DState !== 'undefined' && projectDrag3DState)) fr = ViewerProjectEdit.getPieceFrame(slot.id, projectSelectedPiece.pieceId);
+    } catch (e) { fr = null; }
+    if (fr) { base = new THREE.Vector3(fr.center.x, fr.center.y, fr.center.z); meio = base.clone(); }
     const tam = Math.max(0.25, Math.min(0.6, Math.max(b.halfAlongMm, b.halfIntoMm, (b.yMax - b.yMin) / 2) / 1000 * 0.9));
-    const dirs = { x: ex.u, y: UP.clone(), z: ex.v };
+    const v3 = (q) => new THREE.Vector3(q.x, q.y, q.z);
+    const dirs = fr ? { x: v3(fr.axes.x), y: v3(fr.axes.y), z: v3(fr.axes.z) } : { x: ex.u, y: UP.clone(), z: ex.v };
     ['x', 'y', 'z'].forEach((k) => {
       const s = gizmo[k];
       s.position.copy(base);
@@ -114,7 +123,6 @@
       const ln = linhas[k];
       ln.visible = trava === k;
       if (!ln.visible) return;
-      const meio = new THREE.Vector3(b.cx / 1000, y0 + H / 2, b.cz / 1000);
       ln.position.copy(meio);
       aponta(ln, dirs[k]);
       ln.scale.set(1, 40, 1);
