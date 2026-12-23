@@ -44,6 +44,7 @@ CEL.boot = async function () {
     return CEL.render('<div class="cel-login"><h1>Sem acesso</h1><p>Este login não é da equipe da fábrica.</p>' +
       '<button class="cel-go gray" style="width:100%;margin:16px 0" onclick="CEL.sair()">Sair</button></div>');
   }
+  if (location.hash === '#financeiro' && DATA.isAdmin) { history.replaceState(null, '', location.pathname); return CEL.telaFinanceiro('avisos'); }
   CEL.home();
 };
 
@@ -72,10 +73,11 @@ CEL.home = function () {
       '<button class="cel-big c-rt" onclick="CEL.telaRetalho()"><span>▭</span>Retalho</button>' +
       '<button class="cel-big c-bp" onclick="CEL.telaBuscar()"><span>⌕</span>Buscar no projeto</button>' +
       '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
+      (DATA.isAdmin ? '<button class="cel-big c-fin" onclick="CEL.telaFinanceiro()"><span>💵</span>Financeiro<b id="fin-badge" class="cel-badge" style="display:none"></b></button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-dia" onclick="CEL.telaDia()"><span>📊</span>Acompanhamento</button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-ld" onclick="CEL.telaLeads()"><span>🔔</span>Leads<b id="ld-badge" class="cel-badge" style="display:none"></b></button>' : '') +
     '</div>');
-  if (DATA.isAdmin) CEL.leadsBadge();
+  if (DATA.isAdmin) { CEL.leadsBadge(); CEL.finBadge(); }
 };
 
 /* ---------------- Câmera / leitor ---------------- */
@@ -707,7 +709,7 @@ CEL.travaEmPe = function () {
 document.addEventListener('pointerdown', CEL.travaEmPe, { once: true });
 CEL.travaEmPe();
 
-CEL.boot();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', CEL.boot); else CEL.boot(); // espera o celular-financeiro.js
 
 /* ---------------- COLETA (03/12, migration 383) ----------------
  * Matt: "botão coleta: escolhe a invoice (carrega cliente e loja), tira fotos

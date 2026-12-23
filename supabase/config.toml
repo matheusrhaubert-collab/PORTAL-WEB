@@ -422,3 +422,8 @@ verify_jwt = false
 
 [functions.qbo-webhook]
 verify_jwt = false
+
+# App do celular (22/12/2026, migration 426): chamada tambem pelo banco (chave) e
+# pelo script do Gmail (token); as acoes da tela conferem admin por dentro.
+[functions.app-financeiro]
+verify_jwt = false

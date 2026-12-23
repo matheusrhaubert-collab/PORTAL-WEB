@@ -50,3 +50,18 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 
 .c-ld{background:#07539a;position:relative}.cel-badge{position:absolute;top:8px;right:12px;background:#c62828;color:#fff;border-radius:999px;font-size:16px;min-width:28px;padding:2px 8px}
 .ld-acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.ld-acoes .cel-chip{text-decoration:none}.cel-chip.on{background:#07539a;color:#fff}
+
+.c-fin{background:#1f7a5c;position:relative}
+.fin-tot{display:flex;gap:8px;justify-content:space-between}.fin-tot b{display:block;font-size:17px}
+.fin-ok{color:#8fd6ae}.fin-fal{color:#ffc46b}
+.fin-inv{padding:0;border-left:5px solid #c98a2b}.fin-inv.fin-nada{border-left-color:#c9493f}.fin-inv.fin-pago{border-left-color:#3f9a68}
+.fin-abre{display:block;width:100%;padding:14px;background:none;border:0;color:inherit;font:inherit;text-align:left}
+.fin-l1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.fin-abre .fin-l1:first-child{font-size:18px}
+.fin-pg{padding:0 14px 14px}.fin-p{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #45413a}.fin-p small{display:block;opacity:.7}
+.fin-dif{margin-top:10px;padding:10px;border-radius:10px;background:#6b5313;font-size:14px}
+.fin-novo{border-left:5px solid #8fd6ae}
+.fin-sl{margin:4px 14px;font-size:14px;opacity:.9}.fin-sl button{background:none;border:0;color:#d9c9a8;font-size:14px;text-decoration:underline;padding:8px}
+.fin-tit{margin:12px 16px 0;font-size:13px;opacity:.7}.fin-zc{background:#24384a}.fin-bt{width:100%;margin:12px 0 0;padding:16px}
+.fin-zi{display:flex;align-items:center;gap:10px;padding:10px;margin-top:8px;border-radius:12px;border:2px solid #4b5f70}.fin-zi.on{border-color:#8fd6ae;background:#1f4d36}
+.fin-zi button{flex:1;background:none;border:0;color:inherit;font:inherit;text-align:left;padding:4px 0}.fin-zi small{display:block;opacity:.75}.fin-zi input{width:112px;font-size:17px;padding:10px;border-radius:10px;border:0;background:#33302b;color:#fff;text-align:right}
+.fin-feito{margin-top:12px;padding:12px;border-radius:12px;background:#1f4d36}
