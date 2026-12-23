@@ -17,11 +17,35 @@
    BAIXA dos itens: erp.batch_consume quando o plano é salvo (qualquer tela),
    estorno quando o plano é apagado. Saldo negativo = falta comprar. */
 const PROG = { S: null, _prev: {}, _aberto: null };
-PROG.VERSAO = 1;
+PROG.VERSAO = 3;
 PROG.erp = function () { return LOTES.erp(); };
 PROG.n = function (v) { return (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('pt-BR'); };
 PROG.CATS = [['chapa', 'Chapas'], ['fita', 'Fitas de borda'], ['aluminio', 'Alumínio'], ['ferragem', 'Ferragens'], ['acessorio', 'Acessórios']];
 PROG.ESP = { vidro: 'Vidros', dovetail: 'Gavetas dovetail', puxador: 'Puxadores', lixeira: 'Lixeiras', tempero: 'Porta-temperos' };
+/* Corrediça Häfele = um saldo só (23/12, Matt: "hafele slide é a hafele 12 a 21"):
+   PROMOB "HAFELE SLIDE 457…" e Studio "Undermount Slide 18 Matrix… — 457 mm" viram o
+   mesmo artigo que o Recebimento dá entrada (erp.supplier_articles, migration 431). */
+PROG.CORREDICAS = [[305, 12, '433.32.851'], [381, 15, '433.32.853'], [457, 18, '433.32.855'], [533, 21, '433.32.857']];
+PROG.corredica = function (nome) {
+  const t = String(nome || ''); if (!/slide|undermount/i.test(t) || !/h[aä]fele|matrix/i.test(t)) return null;
+  const mm = t.match(/\b([2-6]\d{2})\b/), pol = t.match(/slide\s+(\d{2})\b/i);
+  const c = PROG.CORREDICAS.find(function (x) { return mm ? Math.abs(x[0] - Number(mm[1])) <= 6 : pol && x[1] === Number(pol[1]); });
+  return c ? { k: 'it|' + c[2], nome: 'Corrediça Häfele undermount ' + c[1] + '"', cat: 'ferragem', un: 'par' } : null;
+};
+/* Item do PROMOB → item(ns) do nosso estoque (23/12, Matt): kit minifix = tambor + pino +
+   1 cavilha; VB shelf = suporte VB; hinge Häfele = a mesma Cermag do Studio. */
+PROG.iguais = function (o) {
+  if (o.esp) return [o];
+  const vira = function (l) { return l.map(function (x) { return { k: 'it|' + x[0], nome: x[1], cat: 'ferragem', un: 'un', q: o.q }; }); };
+  const cr = PROG.corredica(o.nome);
+  if (cr) return [Object.assign({}, o, cr)];
+  if (/^pb\|/.test(o.k)) {
+    if (/KIT MINIFIX/i.test(o.nome)) return vira([['MFX-TAM', 'Tambor minifix'], ['MFX-PIN', 'Pino minifix'], ['CAV-08', 'Cavilha 8mm']]);
+    if (/VB SHELF/i.test(o.nome)) return vira([['SUP-VB', 'Suporte de prateleira VB']]);
+    if (/HINGE H[AÄ]FELE/i.test(o.nome)) return vira([['Cermag Soft Closet', 'Cermag Soft Closet']]);
+  }
+  return [o];
+};
 PROG.especial = function (texto, kind) {
   const t = String(texto || '');
   if (kind === 'puxador' || /^PUX-|\bpuxador|\bhandles?\b|\bknobs?\b/i.test(t)) return 'puxador';
@@ -96,11 +120,11 @@ PROG._prever = async function (batchId, sig) {
   }
   const [batch, cores, sizes, plist] = await Promise.all([LOTES.batch(batchId), LOTES.colors(), LOTES.sheetSizes(), LOTES.params()]);
   const F = { v: PROG.VERSAO, chapas: [], fitas: [], itens: [], esp: [], avisos: [], semXml: [], pecas: 0, pedidos: 0 };
-  const acc = {}, soma = function (o) {
+  const acc = {}, soma1 = function (o) {
     const alvo = (o.esp ? 'e|' : 'i|') + o.k;
     if (!acc[alvo]) acc[alvo] = Object.assign({}, o, { q: 0 });
     acc[alvo].q += o.q;
-  };
+  }, soma = function (o) { PROG.iguais(o).forEach(soma1); };
   const noPlano = await DUPLADOS.jaNoPlano(batch);
   const par = Object.assign(PROG.params(plist, batch.params_id), { use_offcuts: false });
   F.pecas = batch._pieces.filter(function (p) { return p.duplado_role !== 'blank'; }).reduce(function (n, p) { return n + (Number(p.quantity) || 0); }, 0);

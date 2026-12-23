@@ -1,7 +1,8 @@
-// Edge Function: recebimento — mercadoria da Dixie (23/12/2026, migration 431).
+// Edge Function: recebimento — mercadoria da Dixie e da Häfele (23/12/2026, migration 431).
 //
 //   POST { action:"email", id_token, emails:[{ email_id, received_at, text, pdf }] }  script do Gmail
-//        · PDF "Order Acknowledgment" → guarda o pedido (erp.supplier_order_in)
+//        · Häfele: PDF "Order Confirmation" → já ABRE o recebimento (cartão, cobra ao despachar)
+//        · Dixie: PDF "Order Acknowledgment" → guarda o pedido (erp.supplier_order_in)
 //        · "Payment Confirmation"     → pagamento que bate com o total ABRE o recebimento
 //   POST { action:"foto", imagens:["<base64 jpeg>", …] }   equipe → IA lê a nota de entrega
 //        Só LÊ e devolve os itens; quem dá entrada é a pessoa, no app (erp.receive_goods).
@@ -10,6 +11,7 @@
 
 import { getDocumentProxy } from "npm:unpdf@0.12.1";
 import { ANON, SERVICE, SUPABASE_URL, corsHeaders, dbGet, json, sameString } from "../_shared/qbo.ts";
+import { leHafele } from "./hafele.ts";
 import { classifica, lePagamento, lePedido } from "./dixie.ts";
 
 const CONTA_GMAIL = "matheusrhaubert@gmail.com";
@@ -55,8 +57,9 @@ async function guarda(e: any): Promise<string> {
   if (isNaN(em.getTime()) || em.getTime() < DESDE) return "antigo";
   if (e.pdf) {
     const bin = Uint8Array.from(atob(String(e.pdf)), (c) => c.charCodeAt(0));
-    const p = lePedido(await textoPdf(bin));
-    return "pedido " + p.no + ": " + await erpRpc("supplier_order_in", { p_no: p.no, p_total: p.total, p_lines: p.linhas, p_at: em.toISOString() });
+    const t = await textoPdf(bin), hf = /Hafele America/i.test(t);
+    const p = hf ? leHafele(t) : lePedido(t);
+    return "pedido " + p.no + ": " + await erpRpc("supplier_order_in", { p_no: p.no, p_total: p.total, p_lines: p.linhas, p_at: em.toISOString(), p_supplier: hf ? "Häfele" : "Dixie", p_ref: hf ? (p as any).ref || null : null });
   }
   const v = lePagamento(e.text);
   if (v == null) return "nada";
@@ -68,9 +71,9 @@ const SCHEMA = {
   type: "OBJECT",
   properties: {
     legible: { type: "BOOLEAN", description: "false if the photos are too poor to trust the quantities" },
-    order_number: { type: "STRING", description: "supplier order number, digits only without leading zeros; empty if not visible" },
+    order_number: { type: "STRING", description: "the supplier's own order number, digits only without leading zeros (not the customer PO, not the invoice or delivery number); empty if not visible" },
     items: { type: "ARRAY", items: { type: "OBJECT", properties: {
-      item_number: { type: "STRING", description: "supplier item number exactly as printed (Dixie uses 5 digits, keep leading zeros)" },
+      item_number: { type: "STRING", description: "supplier item / article number exactly as printed (Dixie: 5 digits, keep leading zeros; Häfele: 000.00.000)" },
       description: { type: "STRING", description: "full description exactly as printed, e.g. 3/4 61X109 H1701 WHITE TOSSINI ELM ST12" },
       quantity: { type: "NUMBER", description: "quantity SHIPPED / DELIVERED on this document" },
     }, required: ["description", "quantity"] } },
@@ -80,7 +83,7 @@ const SCHEMA = {
 async function leFoto(imagens: string[]) {
   const key = Deno.env.get("GEMINI_API_KEY"); if (!key) throw new Error("GEMINI_API_KEY não configurada.");
   const prompt = [
-    "Photos of ONE supplier delivery ticket / packing slip / invoice received by a cabinet factory (usually Dixie Plywood: EGGER sheets and edgebanding rolls).",
+    "Photos of ONE supplier delivery ticket / packing slip / invoice received by a cabinet factory (usually Dixie Plywood: EGGER sheets and edgebanding rolls; or Häfele America: hardware, article numbers like 433.32.853).",
     "List every material line with the quantity actually SHIPPED or DELIVERED on this delivery. If there are ordered, shipped and backordered columns, use shipped. A line fully backordered has quantity 0.",
     "If someone corrected a quantity by hand, use the handwritten one. The same line seen in two photos counts once.",
     "Copy item numbers and descriptions exactly as printed. Never invent a line or a number. Skip freight, fuel, taxes and totals.",

@@ -6,7 +6,7 @@
  * Lista = erp.purchase_orders "pedido" (as do botão "Pedido feito" da Programação
  * Master). Tocar marca que chegou; dá pra mudar a quantidade (veio menos = o resto
  * continua a caminho). "Chegou algo sem ordem" = chapa, fita ou item avulso.
- * Dixie: o e-mail do pedido + o do pagamento abrem o recebimento sozinhos (função
+ * Häfele: a confirmação do pedido por e-mail abre sozinha. Dixie: o e-mail do pedido + o do pagamento abrem o recebimento sozinhos (função
  * "recebimento"). "Foto da nota": a IA lê e já marca o que veio; a pessoa confere e confirma.
  * Quem grava é a RPC erp.receive_goods: entra tudo ou nada, e o mesmo recebimento
  * nunca entra 2 vezes. Fita é gravada em METROS e digitada em ROLOS.
@@ -30,7 +30,8 @@ CEL.telaRecebimento = async function () {
       e.from('goods_receipts').select('*').order('created_at', { ascending: false }).limit(15),
       e.from('item_stock').select('item_key, name, cat, unit'),
       DATA.sb().from('purchased_items').select('code, name, kind, unit').order('name'),
-      e.from('supplier_orders').select('id, supplier, order_no, total, status, ack_at, lines').order('ack_at', { ascending: false }).limit(100)
+      e.from('supplier_orders').select('id, supplier, order_no, ref, total, status, ack_at, lines').order('ack_at', { ascending: false }).limit(100),
+      DATA.sb().from('hinge_models').select('name')
     ]);
     [q[0], q[4], q[5], q[6], q[7]].forEach(function (r) { if (r.error) throw r.error; });
     if (CEL.tela !== 'recebimento') return;
@@ -39,6 +40,7 @@ CEL.telaRecebimento = async function () {
     // itens avulsos: cadastro (menos os comprados por lote) + o que já tem saldo
     const it = {};
     (q[6].data || []).forEach(function (p) { if (!/^(puxador|vidro)$/.test(p.kind || '')) { const k = 'it|' + (p.code || p.name); it[k] = { k: k, nome: p.name, un: p.unit || 'un', cat: 'ferragem' }; } });
+    (q[8].data || []).forEach(function (h) { const k = 'it|' + h.name; it[k] = { k: k, nome: h.name + ' (dobradiça)', un: 'un', cat: 'ferragem' }; });
     (q[5].data || []).forEach(function (s) { it[s.item_key] = { k: s.item_key, nome: s.name, un: s.unit, cat: s.cat }; });
     R.itens = Object.keys(it).map(function (k) { return it[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
     R.forn = {}; (q[7].data || []).forEach(function (s) { R.forn[s.id] = s; });
@@ -87,14 +89,15 @@ CEL.rcLista = function () {
   el.innerHTML = R.linhas.length ? R.linhas.map(function (l, i) {
     const c = l.cor, sw = c ? '<i class="cel-sw" style="margin:0;' + (c.texture_url ? 'background-image:url(\'' + CEL.esc(c.texture_url) + '\')' : 'background:' + CEL.esc(c.swatch_hex || '#777')) + '"></i>' : '';
     const g = l.fo ? l.fo.id : l.po ? 'x' : 'a', ant = i && R.linhas[i - 1], ga = ant && (ant.fo ? ant.fo.id : ant.po ? 'x' : 'a');
-    const cab = g !== ga && (l.fo || i) ? '<div class="rc-gr">' + (l.fo ? CEL.esc(l.fo.supplier) + ' · pedido ' + CEL.esc(l.fo.order_no) + ' <button onclick="CEL.rcGrupo(\'' + l.fo.id + '\')">marcar</button>' : l.po ? 'Outras ordens' : 'Sem ordem de compra') + '</div>' : '';
+    const cab = g !== ga && (l.fo || i) ? '<div class="rc-gr">' + (l.fo ? CEL.esc(l.fo.supplier) + ' · pedido ' + CEL.esc(l.fo.ref || l.fo.order_no) + ' <button onclick="CEL.rcGrupo(\'' + l.fo.id + '\')">marcar</button>' : l.po ? 'Outras ordens' : 'Sem ordem de compra') + '</div>' : '';
     return cab + '<div class="rc-l' + (l.on ? ' on' : '') + '"><button class="rc-m" onclick="CEL.rcMarca(' + i + ')"><span class="rc-ck">' + (l.on ? '✓' : '') + '</span>' + sw +
       '<div><b>' + CEL.esc(l.nome) + '</b><small>' + (l.po ? 'Pedido: ' + CEL.rcN(l.ped / (l.rolo || 1)) + ' ' + CEL.esc(l.un) + ' · ' + new Date(l.quando).toLocaleDateString('pt-BR') : 'Sem ordem de compra') +
       (l.det ? ' · ' + CEL.esc(l.det) : '') + (l.esp ? '<br>Só pro lote ' + CEL.esc(l.lote) + ' (não vira estoque)' : '') + (l.nota ? '<br>📷 lido da nota' : '') + '</small></div></button>' +
       (l.on && l.semCor ? '<div class="cel-form" style="margin:0 12px 10px"><label>Qual cor é esta? (aprende pra próxima)<select onchange="CEL.rcCor(' + i + ',this.value)"><option value="">— escolha —</option>' + R.cores.map(function (c) { return '<option value="' + c.id + '">' + CEL.esc(c.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
+      (l.on && /^(hf|dx)\|/.test(l.key) && l.item ? '<div class="cel-form" style="margin:0 12px 10px"><label>É qual item do cadastro? (opcional, aprende pra próxima)<select onchange="CEL.rcArtigo(' + i + ',this.value)"><option value="">— só este mesmo —</option>' + R.itens.map(function (x, n) { return '<option value="' + n + '">' + CEL.esc(x.nome) + '</option>'; }).join('') + '</select></label></div>' : '') +
       (l.on && l.nova ? '<div class="rc-q"><span>Metros por rolo</span><input inputmode="decimal" value="' + CEL.rcN(l.rolo).replace(/\./g, '') + '" onchange="CEL.rcRolo(' + i + ',this.value)"></div>' : '') +
       (l.on ? '<div class="rc-q"><span>Chegou</span><button onclick="CEL.rcMais(' + i + ',-1)">−</button><input inputmode="decimal" value="' + CEL.esc(l.q) + '" oninput="CEL.rcQtd(' + i + ',this.value)"><button onclick="CEL.rcMais(' + i + ',1)">+</button><span>' + CEL.esc(l.un) + '</span></div><div class="rc-av" id="rc-a' + i + '">' + CEL.rcAviso(l) + '</div>' : '') + '</div>';
-  }).join('') : '<div class="cel-msg" style="margin:0 0 8px">Nenhuma ordem de compra a caminho. Elas aparecem quando chega o e-mail de pagamento da Dixie ou quando alguém clica em “Pedido feito” na Programação Master.</div>';
+  }).join('') : '<div class="cel-msg" style="margin:0 0 8px">Nenhuma ordem de compra a caminho. Elas aparecem com o e-mail de pagamento da Dixie, a confirmação da Häfele ou quando alguém clica em “Pedido feito” na Programação Master.</div>';
   const t = CEL.$('rc-todos'), po = R.linhas.filter(function (l) { return l.po; });
   if (t) { t.style.display = po.length > 1 ? '' : 'none'; t.textContent = po.every(function (l) { return l.on; }) ? 'Desmarcar' : 'Marcar todas'; }
   const n = R.linhas.filter(function (l) { return l.on; }).length, b = CEL.$('rc-ok');
@@ -134,6 +137,14 @@ CEL.rcCor = async function (i, cid) {
   if (r.error) { CEL.card2('rc-res', CEL.rcErro(r.error)); return; }
   if (l.po) return CEL.rcRecarrega();
   const k = l.key.split('|'); l.key = [k[2], cid].concat(k.slice(3)).join('|'); l.cor = c; l.nome = (k[2] === 'ch' ? '' : 'Fita ') + c.name; l.semCor = false; CEL.rcLista();
+};
+CEL.rcArtigo = async function (i, n) {
+  const l = CEL.rc.linhas[i], x = n === '' ? null : CEL.rc.itens[Number(n)]; if (!x) return;
+  if (!confirm('O artigo ' + l.item + ' (' + l.nome + ') é "' + x.nome + '"?\n\nDaqui pra frente ele entra sempre nesse item.')) { CEL.rcLista(); return; }
+  const r = await CEL.erp().rpc('supplier_article_set', { p_item: l.item, p_key: x.k });
+  if (r.error) { CEL.card2('rc-res', CEL.rcErro(r.error)); return; }
+  if (l.po) return CEL.rcRecarrega();
+  l.key = x.k; l.nome = x.nome; CEL.rcLista();
 };
 CEL.rcTodos = function () { const po = CEL.rc.linhas.filter(function (l) { return l.po; }), v = !po.every(function (l) { return l.on; }); po.forEach(function (l) { l.on = v; }); CEL.rcLista(); };
 CEL.rcQtd = function (i, v) { const l = CEL.rc.linhas[i]; l.q = v; const a = CEL.$('rc-a' + i); if (a) a.innerHTML = CEL.rcAviso(l); };
@@ -221,8 +232,8 @@ CEL.rcCasa = function (d) {
     const c = R.linhas.filter(livre(function (l) { return doPed(l) && mesmo(l); })), c2 = c.length ? c : R.linhas.filter(livre(mesmo));
     const l = c2.find(function (y) { return Math.abs(y.ped / (y.rolo || 1) - q) < 0.02; }) || c2[0];
     if (l) { l.on = true; l.nota = true; l.q = CEL.rcN(q).replace(/\./g, ''); achou++; return; }
-    const k = x.key.split('|'), n = { key: x.key, nome: x.name, un: x.unit, base: x.unit, cat: x.cat, on: true, nota: true, q: CEL.rcN(q).replace(/\./g, '') };
-    if (k[0] === 'cor') { n.semCor = true; k.splice(0, 2); } else if (k[0] !== 'dx') n.cor = R.cor[k[1]];
+    const k = x.key.split('|'), n = { item: x.item, key: x.key, nome: x.name, un: x.unit, base: x.unit, cat: x.cat, on: true, nota: true, q: CEL.rcN(q).replace(/\./g, '') };
+    if (k[0] === 'cor') { n.semCor = true; k.splice(0, 2); } else if (/^(ch|ft|fn)$/.test(k[0])) n.cor = R.cor[k[1]];
     if (k[0] === 'ch') n.un = 'chapa(s)'; if (k[0] === 'ft' || k[0] === 'fn') { n.un = 'rolo(s)'; n.rolo = Number(x.roll_m); n.det = 'rolo de ' + CEL.rcN(n.rolo) + ' m'; }
     R.linhas.push(n); fora++;
   });
