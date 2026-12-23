@@ -427,3 +427,8 @@ verify_jwt = false
 # pelo script do Gmail (token); as acoes da tela conferem admin por dentro.
 [functions.app-financeiro]
 verify_jwt = false
+
+# Recebimento de mercadoria (23/12/2026, migration 431): o script do Gmail chama com
+# token do Google; a foto da nota confere a equipe por dentro.
+[functions.recebimento]
+verify_jwt = false

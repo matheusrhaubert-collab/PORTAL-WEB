@@ -65,3 +65,15 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 .fin-zi{display:flex;align-items:center;gap:10px;padding:10px;margin-top:8px;border-radius:12px;border:2px solid #4b5f70}.fin-zi.on{border-color:#8fd6ae;background:#1f4d36}
 .fin-zi button{flex:1;background:none;border:0;color:inherit;font:inherit;text-align:left;padding:4px 0}.fin-zi small{display:block;opacity:.75}.fin-zi input{width:112px;font-size:17px;padding:10px;border-radius:10px;border:0;background:#33302b;color:#fff;text-align:right}
 .fin-feito{margin-top:12px;padding:12px;border-radius:12px;background:#1f4d36}
+
+/* Recebimento de mercadoria (23/12) */
+.c-rc{background:#a0561c}
+.rc-cab{display:flex;align-items:center;justify-content:space-between;margin:10px 14px 4px;min-height:44px}
+.rc-l{background:#2b2925;border-radius:14px;margin-bottom:8px;border:2px solid transparent}.rc-l.on{background:#1f4d36;border-color:#8fd6ae}
+.rc-m{display:flex;align-items:center;gap:10px;width:100%;padding:12px;background:none;border:0;color:inherit;font:inherit;text-align:left}.rc-m div{flex:1;min-width:0}.rc-m b{display:block;font-size:17px}.rc-m small{opacity:.75}
+.rc-m .cel-sw{flex:none;width:30px;height:30px}
+.rc-ck{flex:none;width:32px;height:32px;border-radius:8px;border:2px solid #8a857a;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700}.rc-l.on .rc-ck{background:#8fd6ae;border-color:#8fd6ae;color:#1f1d1a}
+.rc-q{display:flex;align-items:center;gap:8px;padding:0 12px 10px}.rc-q input{width:84px;font-size:22px;font-weight:700;text-align:center;padding:9px;border:0;border-radius:10px;background:#f4f1ea;color:#1f1d1a}.rc-q button{width:46px;height:46px;border:0;border-radius:10px;background:#33302b;color:#fff;font-size:24px}
+.rc-av{padding:0 12px 10px;font-size:14px;color:#ffd58a}.rc-av:empty{display:none}.rc-av .ruim{color:#ffb3ab}
+.rc-ver{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);overflow:auto;padding:14px;text-align:center}.rc-ver img{max-width:100%;border-radius:10px;margin-bottom:10px}
+.rc-gr{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 6px;font-weight:700;color:#d9c9a8}.rc-gr button{background:none;border:0;color:#d9c9a8;font-size:15px;text-decoration:underline;padding:10px 4px}

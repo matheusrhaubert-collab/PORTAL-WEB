@@ -456,25 +456,9 @@ PROG.pedeNum = function (titulo, sug) {
   return x;
 };
 PROG.compra = async function (o) { PROG.ck(await PROG.erp().from('purchase_orders').insert(o)); };
-PROG.chegou = async function (id) {
-  const erp = PROG.erp(), c = PROG.S.compras.find(function (x) { return x.id === id; });
-  const r = PROG.ck(await erp.from('purchase_orders').update({ status: 'chegou', arrived_at: new Date().toISOString() }).eq('id', id).eq('status', 'pedido').select('id'));
-  if (!(r.data || []).length || c.batch_id) return;   // já recebido, ou especial (não vira estoque)
-  const q = Number(c.quantity), nota = 'Compra recebida (Programação Master)', p = c.item_key.split('|');
-  try {
-    if (p[0] === 'ch') {
-      let l = (await LOTES.sheetStock()).find(function (x) { return x.color_id === p[1] && x.sheet_size_id === p[2]; });
-      if (!l) l = await LOTES.saveSheetStock({ color_id: p[1], sheet_size_id: p[2], quantity: 0 });
-      await LOTES.adjustSheetStock(l, q, 'entrada_manual', nota);
-    } else if (p[0] === 'ft') {
-      const ts = (await LOTES.edgeTapes()).filter(function (x) { return x.color_id === p[1]; }), t = ts.find(function (x) { return x.is_default; }) || ts[0];
-      if (!t) throw new Error('Cadastre a fita desta cor em Materiais › Fitas antes de receber.');
-      await LOTES.adjustEdgeTape(t, q, 'entrada_manual', nota);
-    } else PROG.ck(await erp.rpc('item_move', { p_key: c.item_key, p_name: c.name, p_cat: c.cat, p_unit: c.unit, p_delta: q, p_reason: 'compra' }));
-  } catch (e) {   // estoque não entrou: o pedido volta a "a caminho"
-    await erp.from('purchase_orders').update({ status: 'pedido', arrived_at: null }).eq('id', id);
-    throw e;
-  }
+PROG.chegou = async function (id) {   // 23/12 (431): mesma entrada do Recebimento do celular, tudo ou nada
+  const c = PROG.S.compras.find(function (x) { return x.id === id; });
+  PROG.ck(await PROG.erp().rpc('receive_goods', { p_id: crypto.randomUUID(), p_lines: [{ po_id: id, qty: Number(c.quantity), roll_m: c.roll_m || null }] }));
 };
 PROG.anexaXml = function (batchId) {
   const b = PROG.S.lotes.find(function (x) { return x.id === batchId; }), pend = ((b.forecast && b.forecast.semXml) || []);

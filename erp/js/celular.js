@@ -73,6 +73,7 @@ CEL.home = function () {
       '<button class="cel-big c-rt" onclick="CEL.telaRetalho()"><span>▭</span>Retalho</button>' +
       '<button class="cel-big c-bp" onclick="CEL.telaBuscar()"><span>⌕</span>Buscar no projeto</button>' +
       '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
+      '<button class="cel-big c-rc" onclick="CEL.telaRecebimento()"><span>📦</span>Recebimento</button>' +
       (DATA.isAdmin ? '<button class="cel-big c-fin" onclick="CEL.telaFinanceiro()"><span>💵</span>Financeiro<b id="fin-badge" class="cel-badge" style="display:none"></b></button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-dia" onclick="CEL.telaDia()"><span>📊</span>Acompanhamento</button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-ld" onclick="CEL.telaLeads()"><span>🔔</span>Leads<b id="ld-badge" class="cel-badge" style="display:none"></b></button>' : '') +
@@ -787,11 +788,11 @@ CEL.colSigLiga = function () {
   cv.onpointerup = cv.onpointercancel = function () { dn = false; };
 };
 CEL.colSigLimpa = function () { const cv = CEL.$('cl-sig'); if (!cv) return; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); CEL.colSigOk = false; };
-CEL.colReduz = function (file) {
+CEL.colReduz = function (file, maior) {
   return new Promise(function (ok, erro) {
     const url = URL.createObjectURL(file); const img = new Image();
     img.onload = function () {
-      const max = 1600; let w = img.naturalWidth, h = img.naturalHeight; const k = Math.min(1, max / Math.max(w, h));
+      const max = maior || 1600; let w = img.naturalWidth, h = img.naturalHeight; const k = Math.min(1, max / Math.max(w, h));
       w = Math.round(w * k); h = Math.round(h * k);
       const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
