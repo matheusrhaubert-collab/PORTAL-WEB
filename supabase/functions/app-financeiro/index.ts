@@ -7,7 +7,7 @@
 //   POST { action:"confirmar", deposit_id, linhas, account_id?, outro? }  admin → LANÇA no QuickBooks
 //   POST { action:"ja_lancado", deposit_id }         admin → some da lista, não lança nada
 //   POST { action:"envia" } + x-legno-cron           banco → manda os avisos novos pros celulares
-//   POST { action:"zelle", token, avisos:[…] }       script do Gmail → guarda cada aviso da Regions
+//   POST { action:"zelle", id_token, avisos:[…] }    script do Gmail → guarda cada aviso da Regions
 //
 // REGRA DO MATT (22/12): o pagamento entra EXATAMENTE nas invoices escolhidas; nunca
 // "usar o dinheiro de uma invoice pra pagar a mais antiga". Por isso: nada é lançado sem
@@ -16,7 +16,7 @@
 // confere que nenhuma outra invoice do cliente mudou. O portal se atualiza LENDO o
 // QuickBooks (syncInvoices), nunca gravando o pago por conta própria.
 
-import { SERVICE, SUPABASE_URL, callerAdmin, corsHeaders, dbGet, dbInsert, dbPatch, dbRpc, getConnection, json, qbo, qboQuery, qboStr, r2q, sameString, syncInvoices } from "../_shared/qbo.ts";
+import { SERVICE, SUPABASE_URL, callerAdmin, corsHeaders, dbGet, dbInsert, dbPatch, dbRpc, getConnection, json, qbo, qboInvoice, qboQuery, qboStr, r2q, sameString, syncInvoices } from "../_shared/qbo.ts";
 import { manda, novaChaveVapid } from "./webpush.ts";
 
 async function config(): Promise<any> {
@@ -135,6 +135,24 @@ async function abrir(body: any) {
   return { ok: true, loja: conta.trade_name || conta.legal_name, account_id: conta.id, cliente: conta.qbo_customer_name, invoices, sugestao: sugere(Number(dep.amount), invoices) };
 }
 
+// ESPELHO POR INVOICE (22/12, Matt: "o portal deve ser um espelho do QuickBooks"). O pago digitado à
+// mão no portal (amount_paid) esconde o QuickBooks. Depois que o Zelle entra lá, solta a baixa manual
+// SÓ da invoice confirmada, e só se o QuickBooks já tem pelo menos o que estava digitado (5 centavos
+// de folga por arredondamento). Tem menos = não mexe e avisa. 50/50 antigo de 2 invoices fica fora.
+async function soltaManual(l: { id: string; doc: string; pagoQb: number }, depId: string, avisos: string[]): Promise<void> {
+  const peds = await dbGet(`orders?qbo_invoice_id=eq.${l.id}&select=id,factory_number,amount_paid,paid_at,qbo_balance_invoice_id`);
+  const mao = peds.filter((o: any) => Number(o.amount_paid) > 0);
+  if (!mao.length) return;
+  const soma = r2q(mao.reduce((t: number, o: any) => t + Number(o.amount_paid), 0));
+  if (peds.some((o: any) => o.qbo_balance_invoice_id)) { avisos.push(`Invoice ${l.doc}: 50/50 antigo com 2 invoices, o portal continua com o valor digitado.`); return; }
+  if (l.pagoQb < soma - 0.05) { avisos.push(`Invoice ${l.doc}: o portal tem $${soma.toFixed(2)} digitado e o QuickBooks tem $${r2q(l.pagoQb).toFixed(2)}. O portal passa a seguir o QuickBooks quando o resto entrar.`); return; }
+  // guarda como estava antes de soltar
+  const d = (await dbGet(`bank_deposits?id=eq.${depId}&select=reason`))[0];
+  const antes = `Portal antes, invoice ${l.doc}: ` + mao.map((o: any) => `${o.factory_number}=$${Number(o.amount_paid).toFixed(2)}${o.paid_at ? " pago " + o.paid_at : ""}`).join(", ");
+  await dbPatch(`bank_deposits?id=eq.${depId}`, { reason: [d && d.reason, antes].filter(Boolean).join(" | ") });
+  for (const o of mao) await dbPatch(`orders?id=eq.${o.id}&amount_paid=eq.${o.amount_paid}`, { amount_paid: null, paid_at: null });
+}
+
 async function confirmar(body: any, userId: string | null) {
   const { dep, conta } = await contexto(body);
   if (!pendente(dep)) return { ok: false, motivo: "Este Zelle já foi resolvido." };
@@ -206,6 +224,10 @@ async function confirmar(body: any, userId: string | null) {
     const sel = `orders?qbo_invoice_id=in.(${linhas.map((l) => l.id).join(",")})&select=id,factory_number,qbo_invoice_id,status,finance_released_at`;
     pedidos = await dbGet(sel);
     const noPortal = new Set(pedidos.map((o) => String(o.qbo_invoice_id)));
+    for (const l of linhas) if (noPortal.has(l.id)) {
+      const inv = await qboInvoice(conn, l.id);
+      if (inv) await soltaManual({ id: l.id, doc: String(inv.DocNumber || l.id), pagoQb: r2q(Number(inv.TotalAmt) - Number(inv.Balance)) }, dep.id, avisos);
+    }
     await syncInvoices(conn, Array.from(noPortal));
     pedidos = noPortal.size ? await dbGet(sel) : [];
     const fora = linhas.filter((l) => !noPortal.has(l.id)).map((l) => antes.find((i) => i.id === l.id)!.doc);
@@ -220,6 +242,20 @@ async function confirmar(body: any, userId: string | null) {
   }
   const presos = pedidos.filter((o) => !o.finance_released_at && (o.status === "approved" || o.status === "paid"));
   return { ok: true, saldos, avisos, liberar: presos.map((o) => ({ id: o.id, n: o.factory_number })) };
+}
+
+// O script do Gmail prova quem é com o ID token do Google (sem senha nem chave guardada nele):
+// tem que ser a conta que recebe os e-mails do sales@ e sempre o MESMO script (aud da 1ª chamada).
+const CONTA_GMAIL = "matheusrhaubert@gmail.com";
+async function contaDoScript(idToken: string): Promise<boolean> {
+  if (!idToken) return false;
+  const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+  if (!r.ok) return false;
+  const t = await r.json();
+  if (t.email !== CONTA_GMAIL || String(t.email_verified) !== "true" || !t.aud || !/^(https:\/\/)?accounts\.google\.com$/.test(String(t.iss || ""))) return false;
+  const c = await config(); const aud = "aud:" + t.aud;
+  if (!String(c.email_token).startsWith("aud:")) { await dbPatch("app_push_config?id=eq.1", { email_token: aud }); return true; }
+  return sameString(String(c.email_token), aud);
 }
 
 async function guardaZelle(a: any): Promise<boolean> {
@@ -247,8 +283,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (acao === "zelle") {
-      const c = await config();
-      if (!sameString(String(body.token || ""), String(c.email_token))) return json(401, { error: "token" });
+      if (!await contaDoScript(String(body.id_token || ""))) return json(401, { error: "Conta do Google não reconhecida." });
       const feitos: string[] = [];
       for (const a of (Array.isArray(body.avisos) ? body.avisos : []).slice(0, 50)) {
         try { if (await guardaZelle(a)) feitos.push(String(a.email_id)); } catch (e) { console.error("[app-financeiro] zelle", (e as Error).message); }

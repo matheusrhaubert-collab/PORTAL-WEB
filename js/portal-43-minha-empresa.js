@@ -1167,6 +1167,10 @@ const PC_TXT = {
 Object.assign(PC_TXT.pt, { pdisc: 'Desconto PROMOB (%)', pdisc_h: 'Só pedidos PROMOB importados', pdisc_ok: '{n} pedido(s) PROMOB em aberto recalculado(s).', need380: 'Rode a migration 380 pra gravar o desconto PROMOB.' });
 Object.assign(PC_TXT.en, { pdisc: 'PROMOB discount (%)', pdisc_h: 'Imported PROMOB orders only', pdisc_ok: '{n} open PROMOB order(s) recalculated.', need380: 'Run migration 380 to save the PROMOB discount.' });
 Object.assign(PC_TXT.es, { pdisc: 'Descuento PROMOB (%)', pdisc_h: 'Solo pedidos PROMOB importados', pdisc_ok: '{n} pedido(s) PROMOB abiertos recalculado(s).', need380: 'Ejecuta la migration 380 para guardar el descuento PROMOB.' });
+// LIBERAR AUTOMÁTICO ATÉ $X (22/12, migration 427): só o administrador vê e muda. Vazio = desligado.
+Object.assign(PC_TXT.pt, { arel: 'Liberar automático pedidos de até ($)', arel_h: 'Vai direto pra produção, mesmo sem pagamento. Vale pros próximos pedidos. Soma os pedidos da mesma pasta, sem o tax. Vazio = desligado. Só o administrador vê.', need427: 'Rode a migration 427 pra usar a liberação automática.', arel_bad: 'Liberação automática: valor inválido.' });
+Object.assign(PC_TXT.en, { arel: 'Auto-release orders up to ($)', arel_h: 'Goes straight to production, even unpaid. Applies to new orders. Adds up orders in the same folder, before tax. Empty = off. Only the administrator sees this.', need427: 'Run migration 427 to use auto-release.', arel_bad: 'Auto-release: invalid amount.' });
+Object.assign(PC_TXT.es, { arel: 'Liberar automático pedidos de hasta ($)', arel_h: 'Va directo a producción, aun sin pago. Vale para los próximos pedidos. Suma los pedidos de la misma carpeta, sin tax. Vacío = apagado. Solo el administrador lo ve.', need427: 'Ejecuta la migration 427 para usar la liberación automática.', arel_bad: 'Liberación automática: valor inválido.' });
 function pcT(k, v) { const L = PC_TXT[String(meLang()).slice(0, 2)] || PC_TXT.en; let t = L[k] != null ? L[k] : (PC_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
 const PC_ACC = ['trade_name', 'legal_name', 'contact_name', 'billing_email', 'phone', 'website', 'billing_line1', 'billing_line2', 'billing_city', 'billing_state', 'billing_zip', 'tax_exempt_state', 'tax_exempt_number'];
 function pcEl() {
@@ -1219,6 +1223,10 @@ async function mePersonOpen(arg) {
     } else if (p.account_id) {
       const a = await supabaseClient.from('accounts').select('*').eq('id', p.account_id).maybeSingle();
       if (a.error) c.err = a.error.message; else c.acc = a.data;
+      if (c.acc && c.acc.kind !== 'factory' && meIsAdmin()) {
+        const ar = await supabaseClient.from('account_auto_release').select('max_amount').eq('account_id', p.account_id).maybeSingle();
+        c.arelOk = !ar.error; c.arel = ar.data ? Number(ar.data.max_amount) : null;
+      }
       await pcTaxDocsLoad(c);
     }
   } catch (e) { c.err = (e && e.message) || String(e); }
@@ -1359,7 +1367,8 @@ function mePersonRender() {
       + (fab ? inp('factory_discount_pct', pcT('disc'), Number(a.factory_discount_pct || 0), 'number', { attr: ' min="0" max="100" step="0.5"' }) : ro(pcT('disc'), mEsc((Number(a.factory_discount_pct) || 0) + '%')))
       + (fab ? inp('promob_discount_pct', pcT('pdisc'), Number(a.promob_discount_pct || 0), 'number', { attr: ' min="0" max="100" step="0.5" title="' + mEsc(pcT('pdisc_h')) + '"' }) : (a.promob_enabled ? ro(pcT('pdisc'), mEsc((Number(a.promob_discount_pct) || 0) + '%')) : ''))
       + ro(pcT('store_st'), mEsc(mT('st_' + a.status)))
-      + '</div><h4>' + mEsc(pcT('tax')) + '</h4><div class="pc-grid">'
+      + (fab && a.kind !== 'factory' ? inp('auto_release', pcT('arel'), c.arel == null ? '' : c.arel, 'number', { w: 'w2', attr: ' min="0" step="0.01" inputmode="decimal"' + (c.arelOk ? '' : ' disabled') }) : '')
+      + '</div>' + (fab && a.kind !== 'factory' ? '<p class="hint">' + mEsc(pcT(c.arelOk ? 'arel_h' : 'need427')) + '</p>' : '') + '<h4>' + mEsc(pcT('tax')) + '</h4><div class="pc-grid">'
       + (fab ? ('<label class="pc-f"><span>' + mEsc(pcT('tstatus')) + '</span><select id="pc-tax_exempt_status">' + ['none', 'pending', 'valid', 'expired', 'rejected'].map((v) => '<option value="' + v + '"' + (v === tx ? ' selected' : '') + '>' + mEsc(pcT('ts_' + v)) + '</option>').join('') + '</select></label>'
       + inp('tax_exempt_valid_until', pcT('tuntil'), a.tax_exempt_valid_until || '', 'date') + inp('tax_exempt_state', pcT('tstate'), a.tax_exempt_state) + inp('tax_exempt_number', pcT('tnum'), a.tax_exempt_number)) : ro(pcT('tstatus'), mEsc(pcT('ts_' + tx))) + ro(pcT('tuntil'), mEsc(a.tax_exempt_valid_until || '—')) + ro(pcT('tstate'), mEsc(a.tax_exempt_state || '—')) + ro(pcT('tnum'), mEsc(a.tax_exempt_number || '—')))
       + '</div>' + pcTaxDocsHtml(c, fab);
@@ -1400,6 +1409,13 @@ async function mePersonSave() {
         if (up.tax_exempt_status === 'valid' && !up.tax_exempt_valid_until) throw new Error(pcT('need_until'));
       } else { delete up.tax_exempt_state; delete up.tax_exempt_number; }   // dealer: o banco só deixa a fábrica mudar
       const pdAntes = Number(c.acc.promob_discount_pct || 0);
+      // confere o valor antes de gravar qualquer coisa
+      const arTxt = meIsAdmin() && c.arelOk ? v('auto_release') : null; let arVal = null;
+      if (arTxt !== null) {
+        const arEl = document.getElementById('pc-auto_release');
+        arVal = arTxt === '' ? 0 : Number(arTxt);
+        if (!(arVal >= 0) || !isFinite(arVal) || (arEl && arEl.validity && arEl.validity.badInput)) throw new Error(pcT('arel_bad'));
+      }
       const r = await supabaseClient.from('accounts').update(up).eq('id', c.acc.id).select('*').maybeSingle();
       if (r.error) throw r.error;
       if (r.data) c.acc = r.data;
@@ -1414,6 +1430,11 @@ async function mePersonSave() {
           pdMsg = pcT('pdisc_ok', { n: Number(rp.data) || 0 });
           try { if (typeof cxState !== 'undefined') cxState.scope = null; } catch (e2) { /* sem central */ }
         }
+      }
+      if (arVal !== null && arVal !== (c.arel || 0)) {
+        const ra = await supabaseClient.rpc('admin_set_auto_release', { p_account: c.acc.id, p_max: arVal });
+        if (ra.error) throw ra.error;
+        c.arel = ra.data == null ? null : Number(ra.data);
       }
       c.pdMsg = pdMsg;
       const t = (meState.tree || []).find((x) => x.id === c.acc.id);
