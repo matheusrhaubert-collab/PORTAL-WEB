@@ -265,7 +265,7 @@ PROG.load = async function () {
   (q[4] || []).forEach(function (s) { S.size[s.id] = s; });
   (q[5].data || []).forEach(function (i) { S.item[i.item_key] = i; });
   S.lotes.forEach(function (b) { b._planos = (b.cut_plans || []).filter(function (p) { return p.kind !== 'duplado' && p.status !== 'cancelado'; }); });
-  await PROG.tiraFinalizados(S);
+  await Promise.all([PROG.tiraFinalizados(S), PROG.carregaPrecos(S)]);   // preços: programacao-compras.js, só adm
   const pids = S.lotes.filter(function (b) { return b.queue_sent_at || b.queue_pos != null; }).reduce(function (l, b) { return l.concat(b._planos.map(function (p) { return p.id; })); }, []);
   if (pids.length) {
     const j = await erp.from('machine_jobs').select('id, plan_id, status, cut_status, sheets_cut, sheets_total, created_at').in('plan_id', pids).neq('status', 'cancelado').order('created_at', { ascending: false });
@@ -296,11 +296,12 @@ PROG.conta = function (S) {
   const fitaDe = function (cid) { const t = S.fita.filter(function (x) { return x.color_id === cid; }); return t.find(function (x) { return x.is_default; }) || t[0] || null; };
   const fita = function (cid, nome) {
     const t = fitaDe(cid), c = S.cor[cid];
-    return novo('ft|' + cid, { cat: 'fita', nome: 'Fita ' + (nome || (c && c.name) || ''), cor: c, un: 'm', linha: t, contado: !!t, estoque: t ? Number(t.stock_m) || 0 : 0, rolo: t && Number(t.roll_m) || 0 });
+    return novo('ft|' + cid, { cat: 'fita', nome: 'Fita ' + (nome || (c && c.name) || ''), cor: c, un: 'm', linha: t, contado: !!t, estoque: t ? Number(t.stock_m) || 0 : 0, rolo: (t && Number(t.roll_m)) || 91 });   // sem rolo cadastrado: 300 pés
   };
   const item = function (o) {
-    const s = S.item[o.k];
-    return novo(o.k, { cat: o.cat, nome: o.nome, un: o.un, manual: true, contado: !!(s && s.counted_at), estoque: s ? Number(s.quantity) || 0 : 0 });
+    const s = S.item[o.k], larga = /^f40\|/.test(o.k) ? Object.values(S.cor).find(function (c) { return c.name === o.k.slice(4); }) || {} : null;
+    const tl = larga && S.fita.find(function (t) { return t.color_id === larga.id && Number(t.width_mm) > 30; });   // fita larga também é comprada em rolo
+    return novo(o.k, { cor: larga && larga.id ? larga : null, rolo: larga ? (tl && Number(tl.roll_m)) || 92 : 0, cat: o.cat, nome: o.nome, un: o.un, manual: true, contado: !!(s && s.counted_at), estoque: s ? Number(s.quantity) || 0 : 0 });
   };
   const usos = S.fila.map(function (b) {
     const f = b.forecast, u = [];
@@ -316,13 +317,13 @@ PROG.conta = function (S) {
   S.fita.forEach(function (t) { if (Number(t.stock_m) < 0 && fitaDe(t.color_id) === t) fita(t.color_id); });
   Object.keys(S.item).forEach(function (k) { const s = S.item[k]; if (Number(s.quantity) < 0) item({ k: k, cat: s.cat, nome: s.name, un: s.unit }); });
   S.compras.forEach(function (c) { if (c.status === 'pedido' && !c.batch_id && it[c.item_key]) it[c.item_key].caminho += Number(c.quantity) || 0; });
-  const resta = {}, falta = {};
+  const resta = {}, falta = {}, usa = {};
   Object.keys(it).forEach(function (k) { resta[k] = it[k].estoque + it[k].caminho; if (resta[k] < 0) it[k].onde = 'lote já enviado'; });
   usos.forEach(function (x) {
-    falta[x.b.id] = {};
+    falta[x.b.id] = {}; usa[x.b.id] = {};
     x.u.forEach(function (p) {
       const i = p[0], q = Number(p[1]) || 0, f = Math.max(0, Math.round((q - Math.max(0, resta[i.k])) * 100) / 100);
-      i.precisa += q; resta[i.k] -= q;
+      i.precisa += q; resta[i.k] -= q; usa[x.b.id][i.k] = (usa[x.b.id][i.k] || 0) + q;
       if (f > 0) { falta[x.b.id][i.k] = (falta[x.b.id][i.k] || 0) + f; if (!i.onde) i.onde = 'falta no ' + x.b.code; }
     });
   });
@@ -335,7 +336,7 @@ PROG.conta = function (S) {
       esp.push({ k: o.k, cat: o.cat, nome: o.nome, un: o.un, precisa: o.q, pedido: ped, comprar: Math.max(0, Math.round((o.q - ped) * 100) / 100), b: b });
     });
   });
-  return { lista: lista, falta: falta, esp: esp, item: it };
+  return { lista: lista, falta: falta, usa: usa, esp: esp, item: it };
 };
 
 /* ---- DESENHO --------------------------------------------------------------- */
@@ -369,7 +370,7 @@ PROG.after = function (p, S) { PROG.S = S; PROG._assin = PROG.assinatura(S); PRO
 PROG.naTela = function () { return (location.hash || '').split('?')[0] === '#/programacao' && !!document.getElementById('prog-corpo'); };
 PROG.assinatura = function (S) {
   return JSON.stringify([S.lotes.map(function (b) { return [b.id, b.name, b.status, b.queue_pos, b.queue_out, b.queue_sent_at, b.forecast_sig, b.consumed_at, PROG.sig(b), b._planos.map(function (p) { return p.status; })]; }),
-    S.jobs, S.chapa.map(function (x) { return [x.id, x.quantity]; }), S.fita.map(function (x) { return [x.id, x.stock_m]; }), S.item, S.compras.map(function (c) { return [c.id, c.status]; })]);
+    S.jobs, S.chapa.map(function (x) { return [x.id, x.quantity]; }), S.fita.map(function (x) { return [x.id, x.stock_m]; }), S.item, S.precos, S.compras.map(function (c) { return [c.id, c.status]; })]);
 };
 PROG.recarrega = async function () {
   const S = await PROG.load();
@@ -434,28 +435,6 @@ PROG.desenha = function () {
   }).join('') || '<div class="erp-empty">Nenhum lote na fila. Feche um lote e ele entra aqui.</div>';
   const fora = S.lotes.filter(function (b) { return S.fila.indexOf(b) < 0 && !b.queue_sent_at; });
   const so = PROG.soComprar();
-  let comp = '';
-  PROG.CATS.forEach(function (ct) {
-    const xs = c.lista.filter(function (i) { return i.cat === ct[0] && (i.comprar > 0 || !so); }).sort(function (a, b) { return (b.comprar > 0) - (a.comprar > 0) || a.nome.localeCompare(b.nome); });
-    if (!xs.length) return;
-    comp += '<div class="pm-cat"><span>' + ct[1] + '</span><span>' + xs.filter(function (i) { return i.comprar > 0; }).length + ' a comprar</span></div>' + xs.map(function (i) {
-      const rolos = i.rolo ? Math.ceil(i.comprar / i.rolo - 1e-6) : 0;
-      return '<div class="pm-it"><span class="nm">' + (i.cor ? LOTES_UI.corQuadro(i.cor, 28) : '') + '<span>' + E(i.nome) + (i.contado ? '' : '<small>estoque ainda não contado</small>') + '</span></span>' +
-        '<span data-l="Precisa">' + n(i.precisa) + '</span><span data-l="Estoque">' + (i.manual ? '<button class="st" data-conta="' + E(i.k) + '" title="Digitar a contagem">' + n(i.estoque) + '</button>' : '<a href="#/materiais" title="Ajustar em Materiais">' + n(i.estoque) + '</a>') + '</span><span data-l="A caminho">' + n(i.caminho) + '</span>' +
-        '<span data-l="Comprar" class="buy" style="color:var(--' + (i.comprar ? 'danger' : 'ok') + ')">' + (i.comprar ? (rolos ? PROG.unidade(rolos, 'rolo') : PROG.unidade(i.comprar, i.un)) : 'ok') + (i.comprar && i.onde ? '<small>' + E(i.onde) + '</small>' : '') + '</span>' +
-        '<span>' + (i.comprar ? '<button class="erp-btn-secondary erp-btn-sm" data-ped="' + E(i.k) + '">Pedido feito</button>' : '') + '</span></div>';
-    }).join('');
-  });
-  let esp = '';
-  Object.keys(PROG.ESP).forEach(function (k) {
-    const xs = c.esp.map(function (x, idx) { return { x: x, idx: idx }; }).filter(function (o) { return o.x.cat === k && (o.x.comprar > 0 || !so); });
-    if (!xs.length) return;
-    esp += '<div class="pm-cat"><span>' + PROG.ESP[k] + '</span><span>' + xs.filter(function (o) { return o.x.comprar > 0; }).length + ' a comprar</span></div>' + xs.map(function (o) {
-      const x = o.x;
-      return '<div class="pm-it e"><span class="nm"><span>' + E(x.nome) + '</span></span><span data-l="Lote">' + E(x.b.code) + (x.b.queue_sent_at ? '<small>já enviado</small>' : '') + '</span>' +
-        '<span data-l="Comprar" class="buy" style="color:var(--' + (x.comprar ? 'danger' : 'ok') + ')">' + (x.comprar ? PROG.unidade(x.comprar, x.un) : 'pedido') + '</span><span>' + (x.comprar ? '<button class="erp-btn-secondary erp-btn-sm" data-pesp="' + o.idx + '">Pedido feito</button>' : '') + '</span></div>';
-    }).join('');
-  });
   const loteDe = {}; S.lotes.forEach(function (b) { loteDe[b.id] = b.code; });
   const vem = S.compras.filter(function (x) { return x.status === 'pedido'; }).map(function (x) {
     return '<div class="pm-it e"><span class="nm"><span>' + E(x.name) + '<small>pedido em ' + UI.date(x.ordered_at) + '</small></span></span><span data-l="Lote">' + E(x.batch_id ? loteDe[x.batch_id] || '—' : 'estoque') + '</span><span data-l="Quantidade">' + PROG.unidade(x.quantity, x.unit) + '</span>' +
@@ -464,9 +443,7 @@ PROG.desenha = function () {
   el.innerHTML = '<div class="pm-maq"><b>Na máquina</b>' + (maq || '<span class="erp-muted">nenhum lote cortando agora</span>') + '</div><div class="pm-cols"><section>' +
     '<div class="pm-hd"><h2>Fila de produção</h2><span class="erp-muted">' + S.fila.length + ' lote(s), ' + n(chFila) + ' chapas previstas</span></div><div id="prog-fila">' + fila + '</div>' +
     (fora.length ? '<div class="erp-toolbar"><select id="prog-add"><option value="">Colocar outro lote na fila…</option>' + fora.slice().reverse().map(function (b) { return '<option value="' + b.id + '">' + E(b.code + ' ' + (b.name || '')) + (b._planos.length ? ' (já tem plano)' : '') + '</option>'; }).join('') + '</select></div>' : '') +
-    '</section><section><div class="pm-hd"><h2>Compras sugeridas</h2><label style="display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer"><input type="checkbox" id="prog-so"' + (so ? ' checked' : '') + '> Só o que precisa comprar</label></div>' +
-    '<div class="pm-box">' + (comp ? '<div class="pm-it h"><span>Item</span><span>Precisa</span><span>Estoque</span><span>A caminho</span><span>Comprar</span><span></span></div>' + comp : '<div class="erp-empty">Nada para comprar. O estoque cobre todos os lotes da fila.</div>') + '</div>' +
-    '<div class="pm-hd"><h2>Compras especiais</h2><span class="erp-muted">compradas para cada lote, sem estoque</span></div><div class="pm-box">' + (esp || '<div class="erp-empty">Nenhuma compra especial pendente.</div>') + '</div>' +
+    '</section><section>' + PROG.comprasHtml(c, S, so) +
     (vem ? '<div class="pm-hd"><h2>A caminho</h2></div><div class="pm-box">' + vem + '</div>' : '') + '</section></div>';
   PROG._c = c;
 };
@@ -675,9 +652,9 @@ document.addEventListener('click', function (e) {
   else if (d.xml) PROG.anexaXml(d.xml);
   else if (d.conta) { const i = PROG._c.item[d.conta], q = PROG.pedeNum('Quanto tem hoje no estoque?\n' + i.nome + ' (' + i.un + ')', Math.max(0, i.estoque)); if (q != null) PROG.faz(async function () { PROG.ck(await PROG.erp().rpc('item_count', { p_key: i.k, p_name: i.nome, p_cat: i.cat, p_unit: i.un, p_qty: q })); }); }
   else if (d.ped) {
-    const i = PROG._c.item[d.ped], sug = i.rolo ? Math.ceil(i.comprar / i.rolo - 1e-6) : i.comprar, un = i.rolo ? 'rolos de ' + PROG.n(i.rolo) + ' m' : i.un;
+    const i = PROG._c.item[d.ped], sug = PROG.sugestao(i), un = i.rolo ? 'rolos de ' + PROG.n(i.rolo) + ' m' : i.un;
     const q = PROG.pedeNum('Quantidade pedida ao fornecedor\n' + i.nome + ' (' + un + ')', sug);
-    if (q > 0) PROG.faz(function () { return PROG.compra({ item_key: i.k, cat: i.cat, name: i.nome, unit: i.un, quantity: i.rolo ? q * i.rolo : q }); });
+    if (q > 0) PROG.faz(function () { return PROG.compra({ item_key: i.k, cat: i.cat, name: i.nome, unit: i.un, quantity: i.rolo ? Math.round(q * i.rolo * 100) / 100 : q, roll_m: i.rolo || null }); });
   } else if (d.pesp) {
     const x = PROG._c.esp[Number(d.pesp)], q = PROG.pedeNum('Quantidade pedida ao fornecedor\n' + x.nome + ' — lote ' + x.b.code, x.comprar);
     if (q > 0) PROG.faz(function () { return PROG.compra({ item_key: x.k, cat: x.cat, name: x.nome, unit: x.un, quantity: q, batch_id: x.b.id }); });
