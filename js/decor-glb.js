@@ -28,8 +28,30 @@
   const esperando = {};    // url -> [grupos r128 esperando o modelo]
   let loaderPromise = null;
 
-  function urlDe(path) {
-    const p = String(path || '').trim();
+  // ---- PADRÃO NOVO (24/12, Matt: "atualiza todas as decorações, com opções de
+  // cor pra cada uma") ---- modelos da Legno em assets/decoracao/legno/, cada
+  // cor é um ARQUIVO próprio (tecido, couro, inox… com os materiais de verdade),
+  // então não passam pelo tingimento abaixo. No model_path, {inox|preto} vira a
+  // opção que combina com a cor escolhida no módulo; cor desconhecida (projeto
+  // antigo) = a primeira opção.
+  const FIEL = /assets\/decoracao\/legno\//;
+  const OPCAO_DA_COR = [
+    ['inox', /inox|stainless/i], ['caramelo', /caramelo|caramel/i], ['couropreto', /couro preto|black leather/i],
+    ['offwhite', /off.?white/i], ['grafite', /grafite|graphite/i], ['bege', /bege|beige|palha|straw|pedra clara|light stone/i], ['cinza', /cinza|gr[ae]y/i],
+    ['nogueira', /nogueira|walnut|decor madeira/i], ['carvalho', /carvalho|oak/i], ['dourado', /dourad|gold|brass/i],
+    ['preto', /pret[oa]|black/i], ['branco', /branc[oa]|white/i], ['offwhite', /branc[oa]|white/i]
+  ];
+  function resolveCor(path, part) {
+    return String(path || '').replace(/\{([^}]*)\}/, (_, lista) => {
+      const ops = lista.split('|');
+      const nome = String((part && part.color && part.color.name) || '');
+      const bate = OPCAO_DA_COR.find(([k, re]) => ops.includes(k) && re.test(nome));
+      return bate ? bate[0] : ops[0];
+    });
+  }
+
+  function urlDe(path, part) {
+    const p = resolveCor(path, part).trim();
     if (!p) return '';
     if (/^https?:/i.test(p)) return p;
     // portal.html fica na raiz; o ERP em /erp/ — sobe uma pasta
@@ -51,14 +73,15 @@
     return loaderPromise;
   }
 
-  function carrega(path) {
-    const url = urlDe(path);
+  function carrega(path, part) {
+    const url = urlDe(path, part);
     if (!url) return Promise.resolve(null);
     if (url in cache) return Promise.resolve(cache[url]);
     if (pendentes[url]) return pendentes[url];
     pendentes[url] = garanteLoader().then(() => new Promise((ok) => {
       new THREE.GLTFLoader().load(url, (gltf) => {
         const cena = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (FIEL.test(url)) cena.traverse((o) => { if (o.isMesh) preparaFiel(o); });
         cena.updateMatrixWorld(true);
         const b = new THREE.Box3().setFromObject(cena);
         const size = new THREE.Vector3(); b.getSize(size);
@@ -72,6 +95,64 @@
       delete esperando[url];
     });
     return pendentes[url];
+  }
+
+  // Reflexo de estúdio pro metal/couro no editor: a cena normal não tem ambiente
+  // e metal sem nada pra refletir fica preto. Só nos modelos novos.
+  let reflexo = null;
+  function reflexoEstudio() {
+    if (reflexo) return reflexo;
+    const face = (tipo) => {
+      const n = 128, cv = document.createElement('canvas'); cv.width = cv.height = n;
+      const cx = cv.getContext('2d'), gr = cx.createLinearGradient(0, 0, 0, n);
+      if (tipo === 'topo') { cx.fillStyle = '#f4f4f2'; cx.fillRect(0, 0, n, n); }
+      else if (tipo === 'chao') { cx.fillStyle = '#8d8780'; cx.fillRect(0, 0, n, n); }
+      else {
+        gr.addColorStop(0, '#f1f1ef'); gr.addColorStop(0.45, '#cfcfcd'); gr.addColorStop(0.56, '#a5a19c'); gr.addColorStop(1, '#8a847d');
+        cx.fillStyle = gr; cx.fillRect(0, 0, n, n);
+        if (tipo === 'janela') { cx.fillStyle = '#ffffff'; cx.fillRect(n * 0.2, n * 0.12, n * 0.26, n * 0.42); cx.fillRect(n * 0.54, n * 0.12, n * 0.26, n * 0.42); }
+      }
+      return cv;
+    };
+    reflexo = new THREE.CubeTexture(['janela', 'lado', 'topo', 'chao', 'janela', 'lado'].map(face));
+    reflexo.encoding = THREE.sRGBEncoding;
+    reflexo.generateMipmaps = true;
+    reflexo.minFilter = THREE.LinearMipmapLinearFilter;
+    reflexo.needsUpdate = true;
+    return reflexo;
+  }
+  // Os arquivos novos vêm compactados (números inteiros, intercalados): volta pra
+  // Float32 simples, que é o que o editor, a caixa de medida e a foto realista leem.
+  const DIVISOR = { Int8Array: 127, Uint8Array: 255, Int16Array: 32767, Uint16Array: 65535 };
+  function descompacta(geo) {
+    ['position', 'normal', 'uv'].forEach((k) => {
+      const a = geo.attributes[k];
+      if (!a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute)) return;
+      const n = a.itemSize, arr = a.isInterleavedBufferAttribute ? a.data.array : a.array;
+      const passo = a.isInterleavedBufferAttribute ? a.data.stride : n, ini = a.isInterleavedBufferAttribute ? a.offset : 0;
+      const div = a.normalized ? (DIVISOR[arr.constructor.name] || 1) : 1;
+      const out = new Float32Array(a.count * n);
+      for (let i = 0; i < a.count; i++) for (let j = 0; j < n; j++) out[i * n + j] = Math.max(-1e9, arr[i * passo + ini + j] / div);
+      geo.setAttribute(k, new THREE.BufferAttribute(out, n));
+    });
+    geo.boundingBox = null; geo.boundingSphere = null;
+  }
+  function preparaFiel(o) {
+    descompacta(o.geometry);
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+      if (!m || m.userData.legnoFiel) return;
+      m.userData.legnoFiel = true;
+      if (m.metalness > 0.05 || m.roughness < 0.6) { m.envMap = reflexoEstudio(); m.envMapIntensity = m.metalness > 0.5 ? 0.95 : 0.35; }
+      // A Versão estúdio põe o reflexo de TODO material em 0.18 — metal de verdade
+      // (inox, dourado) só tem reflexo, então ficava PRETO (25/12). Aqui o 0.18 vira 0.95.
+      if (m.metalness > 0.5) {
+        let reflexo = 0.95;
+        Object.defineProperty(m, 'envMapIntensity', { configurable: true, enumerable: true, get: () => reflexo, set: (v) => { reflexo = v === 0.18 ? 0.95 : v; } });
+      }
+      if (m.transparent) m.depthWrite = false;
+      [m.map, m.normalMap].forEach((t) => { if (t) t.anisotropy = 4; });
+      m.needsUpdate = true;
+    });
   }
 
   // matriz que leva a caixa do modelo pra caixa W×H×D (base y=0, centro X/Z)
@@ -97,6 +178,7 @@
   // ou mais escura que o corpo); partes escuras (pés) continuam escuras, sem
   // cor. Outras cores (Decor Branco…): o modelo fica com as cores dele.
   function tomTecido(part) {
+    if (part && FIEL.test(String(part.model_path || ''))) return null; // modelo novo: a cor já vem no arquivo
     const c = part && part.color;
     // ELETRODOMÉSTICO (28/11, Matt: "essa geladeira nova tá muito branca, pode
     // ser mais cinza"): "Inox"/"Stainless" tinge com acabamento metálico;
@@ -167,7 +249,7 @@
   function build(w, h, d, part) {
     const g = new THREE.Group();
     const path = part && part.model_path;
-    const url = urlDe(path);
+    const url = urlDe(path, part);
     const poe = (m) => {
       g.children.slice().forEach((c) => { if (c.userData.decorGlbProvisorio) g.remove(c); });
       if (!m) { g.add(caixaCinza(THREE, w, h, d)); return; }
@@ -185,21 +267,21 @@
     };
     if (url && cache[url] !== undefined) { poe(cache[url]); return g; }
     g.add(caixaCinza(THREE, w, h, d));
-    if (url) { (esperando[url] = esperando[url] || []).push(poe); carrega(path); }
+    if (url) { (esperando[url] = esperando[url] || []).push(poe); carrega(path, part); }
     return g;
   }
 
   // ---- FOTO REALISTA (outro THREE, passado como T) ----
   // textura do modelo (KayKit usa uma imagem de cores): mesma imagem, outro THREE
   const texPh = new Map();
-  function texturaPh(T, tex) {
+  function texturaPh(T, tex, dados) {
     if (!tex || !tex.image) return null;
     if (texPh.has(tex)) return texPh.get(tex);
     const t = new T.Texture(tex.image);
     t.flipY = tex.flipY;
     t.wrapS = tex.wrapS === THREE.RepeatWrapping ? T.RepeatWrapping : T.ClampToEdgeWrapping;
     t.wrapT = tex.wrapT === THREE.RepeatWrapping ? T.RepeatWrapping : T.ClampToEdgeWrapping;
-    if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace || 'srgb';
+    if ('colorSpace' in t && !dados) t.colorSpace = T.SRGBColorSpace || 'srgb';
     t.needsUpdate = true;
     texPh.set(tex, t);
     return t;
@@ -207,7 +289,7 @@
 
   function buildPh(T, w, h, d, part) {
     const g = new T.Group();
-    const m = cache[urlDe(part && part.model_path)];
+    const m = cache[urlDe(part && part.model_path, part)];
     if (!m) { g.add(caixaCinza(T, w, h, d)); return g; }
     const base = new T.Group();
     const tom = tomTecido(part);
@@ -241,14 +323,24 @@
             cor = tc;
           }
         }
-        return new T.MeshStandardMaterial({
+        const fiel = !!(mt.userData && mt.userData.legnoFiel);
+        const novo = new T.MeshStandardMaterial({
           color: cor,
           map: mapa,
-          roughness: tom ? tom.rough : (mt.roughness != null ? Math.max(0.3, mt.roughness) : 0.6),
+          roughness: tom ? tom.rough : (mt.roughness != null ? Math.max(fiel ? 0.05 : 0.3, mt.roughness) : 0.6),
           metalness: tom ? tom.metal : (mt.metalness != null ? mt.metalness : 0),
           vertexColors: !!(src.attributes.color),
           transparent: op < 1, opacity: op
         });
+        if (fiel) {
+          novo.side = T.DoubleSide; // folha, cortina: uma face só
+          if (mt.normalMap) { novo.normalMap = texturaPh(T, mt.normalMap, true); if (mt.normalScale) novo.normalScale.set(mt.normalScale.x, mt.normalScale.y); }
+          if (mt.emissive && (mt.emissive.r + mt.emissive.g + mt.emissive.b) > 0.01) {
+            if (T.LinearSRGBColorSpace) novo.emissive.setRGB(mt.emissive.r, mt.emissive.g, mt.emissive.b, T.LinearSRGBColorSpace); else novo.emissive.setRGB(mt.emissive.r, mt.emissive.g, mt.emissive.b);
+            if (mt.emissiveMap) novo.emissiveMap = texturaPh(T, mt.emissiveMap);
+          }
+        }
+        return novo;
       });
       if (src.groups && src.groups.length) src.groups.forEach((gr) => geo.addGroup(gr.start, gr.count, gr.materialIndex));
       const mesh = new T.Mesh(geo, conv.length === 1 ? conv[0] : conv);
@@ -261,10 +353,31 @@
     return g;
   }
 
+  // PIA DE BANCADA (decor_pia): o tampo e o aro continuam sendo os do portal (é
+  // deles que sai o recorte da pedra, portal-30); só a cuba e a torneira — que
+  // eram caixas — viram os modelos novos. g.children = [tampo, cuba, aro, torneira].
+  const PIA = 'assets/decoracao/legno/pia_inox_33.glb', TORNEIRA = 'assets/decoracao/legno/torneira_gourmet{inox|preto}.glb';
+  function vestePia(T, g, W, H, D, part) {
+    const cuba = g.children[1], torneira = g.children[3];
+    if (!cuba || !torneira) return g;
+    const faz = (T === window.THREE) ? (w, h, d, p) => build(w, h, d, p) : (w, h, d, p) => buildPh(T, w, h, d, p);
+    const bw = W * 0.78 + 0.03, bd = D * 0.62 + 0.03, bh = Math.max(0.1, Math.min(0.23, H * 0.9));
+    const c = faz(bw, bh, bd, { model_path: PIA, color: part && part.color }); c.position.set(0, -bh - 0.002, 0);
+    const t = faz(0.08, 0.38, 0.235, { model_path: TORNEIRA, color: part && part.color }); t.position.set(0, 0, -D * 0.32 + 0.08);
+    g.remove(cuba); g.remove(torneira); g.add(c); g.add(t);
+    return g;
+  }
+  // Item decorativo ANTIGO (decor_fogao, decor_lava_loucas…) com model_path: o
+  // tipo continua o mesmo (a bancada decide por ele), só o desenho é o novo.
+  const COM_DESENHO_PROPRIO = /^(decor_pia|decor_farm_pia|decor_farm_avental)$/;
+  function temModelo(part) {
+    return !!(part && FIEL.test(String(part.model_path || '')) && !COM_DESENHO_PROPRIO.test(String(part.shape_type || '')));
+  }
+
   // Carrega antes (ex.: foto realista de projeto que ainda não mostrou o modelo)
   function preCarrega(paths) {
     return Promise.all((paths || []).filter(Boolean).map((p) => carrega(p)));
   }
 
-  window.LegnoDecorGLB = { build, buildPh, carrega, preCarrega, urlDe, cache };
+  window.LegnoDecorGLB = { build, buildPh, carrega, preCarrega, urlDe, cache, temModelo, vestePia };
 })();

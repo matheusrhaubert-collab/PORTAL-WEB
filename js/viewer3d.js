@@ -3852,7 +3852,7 @@ const Viewer3D = (function () {
     decor_forno_torre_duplo: buildDecorFornoTorreDuplo,
     decor_forno: buildDecorForno, // 27/10 (Base Stove)
     decor_lava_loucas: buildDecorLavaLoucas,
-    decor_pia: buildDecorPia,
+    decor_pia: (w, h, d, mats, part) => { const g = buildDecorPia(w, h, d, mats); return (part && part.model_path && window.LegnoDecorGLB) ? window.LegnoDecorGLB.vestePia(THREE, g, w, h, d, part) : g; }, // 24/12: cuba e torneira novas
     decor_farm_pia: buildDecorFarmPia, decor_farm_avental: buildDecorFarmAvental, // 25/10
     decor_lixeira_dupla: buildDecorLixeiraDupla,
     decor_cooktop: buildDecorCooktop,
@@ -4229,7 +4229,9 @@ const Viewer3D = (function () {
       const x = -W / 2 + fw / 2 + offX;
       const y = offY + legH;
       const z = -D / 2 + fd / 2 + offZ;
-      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
+      const decorContent = (window.LegnoDecorGLB && window.LegnoDecorGLB.temModelo(part)) // 24/12: item antigo com modelo novo
+        ? window.LegnoDecorGLB.build(w, h, d, part)
+        : DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
       if (ESTRUTURA_SHAPES.has(part.shape_type)) estruturaSemSombraComContorno(decorContent);
       if (rotYDeg) decorContent.rotation.y = rotYDeg * Math.PI / 180;
       // Abertura (2026-08-27, Matt: "a lixeira e como uma gaveta e preciso

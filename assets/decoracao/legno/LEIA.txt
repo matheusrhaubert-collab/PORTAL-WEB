@@ -1,0 +1,2 @@
+Modelos 3D feitos pra Legno em 24/12/2026 (Blender, por script). Desenho próprio, sem marca e sem licença de terceiros.
+Um arquivo por cor: <modelo><opção>.glb (ex.: range_30inox.glb / range_30preto.glb). Miniaturas em thumb/.

@@ -2161,7 +2161,7 @@ const Photoreal = (() => {
     decor_forno_torre_duplo: buildDecorFornoTorreDuplo,
     decor_forno: buildDecorForno, // 27/10 (Base Stove)
     decor_lava_loucas: buildDecorLavaLoucas,
-    decor_pia: buildDecorPia,
+    decor_pia: (w, h, d, mats, part) => { const g = buildDecorPia(w, h, d, mats); return (part && part.model_path && window.LegnoDecorGLB) ? window.LegnoDecorGLB.vestePia(T, g, w, h, d, part) : g; }, // 24/12
     decor_farm_pia: buildDecorFarmPia, decor_farm_avental: buildDecorFarmAvental, // 25/10
     decor_lixeira_dupla: buildDecorLixeiraDupla,
     decor_cooktop: buildDecorCooktop,
@@ -2322,7 +2322,9 @@ const Photoreal = (() => {
       // Itens de decoração com geometria própria (migration 141) — cópia
       // fiel do dispatch por shape_type em js/viewer3d.js (ver comentário
       // lá), pra não sair diferente na foto realista.
-      const decorContent = DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
+      const decorContent = (window.LegnoDecorGLB && window.LegnoDecorGLB.temModelo(part)) // 24/12, igual viewer3d
+        ? window.LegnoDecorGLB.buildPh(T, w, h, d, part)
+        : DECOR_BUILDERS[part.shape_type](w, h, d, resolveDecorMaterials(part.color), part);
       const rotYd = ((((part.rotation_y_deg || 0) % 360) + 360) % 360);
       if (rotYd) decorContent.rotation.y = rotYd * Math.PI / 180; // igual viewer3d
       const swapD = rotYd === 90 || rotYd === 270;
