@@ -75,7 +75,8 @@
       b.addEventListener('click', () => {
         const vv = viewer(); if (!vv) return;
         const on = !vv.isStudioNova();
-        Promise.resolve(vv.setStudioNova(on)).then(() => { lembraNova(on); if (on) lembra(true); pinta(); pintaNova(); });
+        Promise.resolve(vv.setStudioNova(on)).then(() => (on && vv.setStudioLed && !vv.isStudioLed() ? vv.setStudioLed(true) : null)).then(() => { lembraNova(on); if (on) { lembra(true); lembraLed(true); } // LED entra junto (25/12); dá pra desligar no botão dele
+          pinta(); pintaNova(); });
       });
     }
     const on = v.isStudioMode() && v.isStudioNova(), inf = v.studioNovaInfo();
@@ -143,7 +144,10 @@
       Promise.resolve(viewer().setStudioMode(true)).then(() => (lembradoLed() && viewer().setStudioLed ? viewer().setStudioLed(true) : null)).then(pinta);
     }
     pinta();
-    if (!novaUmaVez && ehAdmin() && lembradoNova()) { novaUmaVez = true; Promise.resolve(viewer().setStudioNova(true)).then(() => { pinta(); pintaNova(); }); }
+    if (!novaUmaVez && ehAdmin() && lembradoNova()) { novaUmaVez = true;
+      // quem ligou a luz nova antes de 25/12 ficou com o LED desligado por ela: liga 1 vez
+      let liga = lembradoLed(); try { if (!localStorage.getItem('legno_estudio_led_junto')) { localStorage.setItem('legno_estudio_led_junto', '1'); lembraLed(true); liga = true; } } catch (e) { /* sem storage */ }
+      Promise.resolve(viewer().setStudioNova(true)).then(() => (liga && !viewer().isStudioLed() ? viewer().setStudioLed(true) : null)).then(() => { pinta(); pintaNova(); }); }
     pintaNova();
   }
   // o admin só é conhecido depois do login: confere de tempos em tempos (barato)

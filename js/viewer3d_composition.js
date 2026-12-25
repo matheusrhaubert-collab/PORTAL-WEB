@@ -1279,7 +1279,7 @@ function createViewerComposition3D() {
         m.needsUpdate = true;
       });
     });
-    if (!nova.linhas) nova.linhas = new THREE.LineBasicMaterial({ color: 0x4a4238, transparent: true, opacity: 0.1 });
+    if (!nova.linhas) nova.linhas = new THREE.LineBasicMaterial({ color: new THREE.Color(0x2a251f).convertSRGBToLinear(), transparent: true, opacity: 0.1 }); // em linear: sem converter, várias linhas juntas na fresta saíam BEGE claro
     if (stuLinhaMat) currentGroups.forEach((g) => g && g.traverse((o) => { if (o.material === stuLinhaMat) o.material = nova.linhas; }));
   }
   function novaAplica() {
@@ -1380,7 +1380,7 @@ function createViewerComposition3D() {
     renderer.autoClear = true; nova.i = i;
   }
   function novaLed() { // LED aceso junto; a luz do ambiente cai um pouco pra ele aparecer
-    stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity = (l.userData.stuLedOpac != null ? l.userData.stuLedOpac : STU_LED_HALO_OPAC) * 0.8; else l.intensity = l.userData.stuLedForca * 0.7; });
+    stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity = (l.userData.stuLedOpac != null ? l.userData.stuLedOpac : STU_LED_HALO_OPAC) * 0.8; else l.intensity = l.userData.stuLedForca * 1.7; });
     return stuLedOn && stuLedLuzes.length ? 0.8 : 1;
   }
   function novaDesenha(n) {
