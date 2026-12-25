@@ -1143,6 +1143,8 @@ function createViewerComposition3D() {
       g.traverseVisible((o) => {
         if (!o.isMesh || !o.geometry || !o.material || !(Array.isArray(o.material) ? o.material[0] : o.material).isMeshStandardMaterial) return;
         const u = o.userData || {}; if (u.isHitboxProxy || u.semSombra || u.stuLedHalo || u.__stuSombra) return;
+        // peça translúcida, de vidro ou só contorno: a tira escura apareceria solta, parecendo ferragem (Matt, 25/12)
+        if ((Array.isArray(o.material) ? o.material : [o.material]).some((m) => m && (m.visible === false || (m.transparent && m.opacity < 0.9)))) return;
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
         const t = eixo.map((e) => box.max[e] - box.min[e]), k = t.indexOf(Math.min(...t));
