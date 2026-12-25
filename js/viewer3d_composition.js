@@ -1097,6 +1097,9 @@ function createViewerComposition3D() {
     nova.amb.userData.stuNova = true;
     const sp = new THREE.SpotLight(NOVA_LAMP_COR, 0, 7, 1.31, 0.75, 1.1); // luz de teto quente, 1 só passeando pelas posições
     sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.015; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
+    const tt = new THREE.SpotLight(0xffecd4, 0, 10, 1.52, 0.06, 0.8); // o teto inteiro devolvendo luz
+    tt.castShadow = true; tt.shadow.mapSize.set(1024, 1024); tt.shadow.bias = -0.0006; tt.shadow.normalBias = 0.015; tt.shadow.camera.near = 0.05; tt.shadow.camera.far = 9; tt.userData.stuNova = true;
+    nova.teto = tt;
     nova.spot = sp; nova.planta = { lamp: [], fechado: 0 }; nova.plantaSig = null; nova.ganho = 1;
     // FRESTA (25/12, Matt: "o espaçamento entre as frentes de gaveta não pega
     // luz, devia ficar escuro; claro assim parece desenho animado"): o mapa de
@@ -1173,7 +1176,7 @@ function createViewerComposition3D() {
       if (box.isEmpty() || !isFinite(box.min.x)) return;
       if (u.isRoomSurface) {
         if (u.roomSurfaceKind === 'floor') { pisos.push(o); tudo.union(box); }
-        else if (box.max.y - box.min.y > 1) { paredes.push(o); teto = Math.max(teto, box.max.y); }
+        else if (box.max.y - box.min.y > 1) { paredes.push(o); teto = Math.max(teto, box.min.y + (box.max.y - box.min.y) / (o.scale.y || 1)); }
         return;
       }
       for (let q = o; q; q = q.parent) if (q.userData && q.userData.legnoLayer === 'cotas') return;
@@ -1182,6 +1185,7 @@ function createViewerComposition3D() {
     });
     const vazio = { lamp: [], fechado: 0 };
     if (tudo.isEmpty()) return vazio;
+    const temTeto = teto > 0 && pisos.length;
     if (!teto) teto = Math.max(2.4, tudo.max.y);
     const x0 = tudo.min.x, z0 = tudo.min.z, nx = Math.min(200, Math.ceil((tudo.max.x - x0) / P)), nz = Math.min(200, Math.ceil((tudo.max.z - z0) / P));
     if (nx < 3 || nz < 3) return vazio;
@@ -1240,7 +1244,31 @@ function createViewerComposition3D() {
     });
     let tot = 0, tap = 0;
     lamp.forEach((l) => { for (let k = 0; k < 24; k++) { const az = k * Math.PI / 12, sen = k % 2 ? 0.35 : 0.55, cs = Math.sqrt(1 - sen * sen); tot++; if (tapa(l[0], l[1], cs * Math.cos(az), sen, cs * Math.sin(az))) tap++; } });
-    return { lamp: lamp.map((l) => [l[0], teto - 0.12, l[1]]), fechado: tot ? tap / tot : 0 };
+    return { lamp: lamp.map((l) => [l[0], teto - 0.12, l[1]]), fechado: tot ? tap / tot : 0,
+      teto: temTeto ? teto : 0, piso: chao.map((c) => [c[0], c[1]]).length ? [tudo.min.x, tudo.max.x, tudo.min.z, tudo.max.z] : null, chao: chao.map((c) => [c[0], c[1]]) };
+  }
+  // TETO INVISÍVEL (25/12, Matt: "não tem sol dentro do quarto, só se tiver uma
+  // janela... como se tivesse um teto transparente, bloqueando a luz e irradiando
+  // a que sobe pra descer"): com a câmera DENTRO do ambiente (abaixo do teto) e a
+  // luz do teto ligada, teto e paredes (inteiras, mesmo rebaixadas) tapam sol e
+  // céu; o teto vira uma luz grande e suave (nova.teto); sol/céu só pelo vão de
+  // janela. De cima (casinha aberta) ou com a luz do teto desligada: como era.
+  const NOVA_TETO = 0.5, NOVA_DENTRO = 1.0;
+  let lastJanelas = [];
+  function novaDentro() {
+    const p = nova.planta;
+    return !!(stuTetoOn && p && p.teto && p.lamp.length && p.piso && p.piso.length && camera.position.y < p.teto - 0.02);
+  }
+  function novaTapa(on) {
+    if (nova.tapa) { nova.tapa.forEach((m) => { scene.remove(m); if (m.userData.stuGeo) m.geometry.dispose(); }); nova.tapa = null; }
+    if (!on) return;
+    if (!nova.tapaMat) nova.tapaMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+    const poe = (geo, meu) => { const m = new THREE.Mesh(geo, nova.tapaMat); m.castShadow = true; m.raycast = function () {}; m.userData = { stuNova: true, stuTapa: true, semSombra: true, stuGeo: !!meu }; scene.add(m); nova.tapa.push(m); return m; };
+    nova.tapa = [];
+    const pi = nova.planta.piso, x = pi[1] - pi[0] + 0.6, z = pi[3] - pi[2] + 0.6;
+    poe(new THREE.BoxGeometry(x, 0.06, z), true).position.set((pi[0] + pi[1]) / 2, nova.planta.teto + 0.035, (pi[2] + pi[3]) / 2);
+    const par = []; scene.traverse((o) => { if (o.isMesh && o.userData.isRoomSurface && o.userData.roomSurfaceKind !== 'floor') par.push(o); });
+    par.forEach((o) => { const m = poe(o.geometry, false); m.position.copy(o.position); m.quaternion.copy(o.quaternion); }); // sem a escala: parede inteira
   }
   function novaPosLuz(l, dx, dy, dz) {
     const d = nova.tam * 1.6 + 3, k = d / (Math.hypot(dx, dy, dz) || 1);
@@ -1248,6 +1276,14 @@ function createViewerComposition3D() {
     l.target.position.copy(nova.alvo); l.updateMatrixWorld(); l.target.updateMatrixWorld();
   }
   function novaMexendo() { // luzes do quadro leve (cena mexendo)
+    nova.teto.intensity = 0; nova.teto.shadow.autoUpdate = false; nova.sol.intensity = NOVA_SOL; novaTapa(false);
+    if (novaDentro()) { // dentro: 1 luz no meio do teto + luz geral, sem sol
+      const L = nova.planta.lamp, m = L.reduce((a, b) => (Math.hypot(b[0] - camera.position.x, b[2] - camera.position.z) > Math.hypot(a[0] - camera.position.x, a[2] - camera.position.z) ? b : a));
+      nova.sol.intensity = 0; nova.ceu.intensity = 0;
+      nova.spot.position.set(m[0], m[1], m[2]); nova.spot.target.position.set(m[0], 0, m[2]); nova.spot.intensity = NOVA_LAMP * NOVA_DENTRO * 1.1;
+      nova.amb.intensity = 0.8; nova.amb.color.setRGB(1, 0.95, 0.87); nova.i = -1;
+      nova.sol.shadow.autoUpdate = nova.ceu.shadow.autoUpdate = false; nova.spot.shadow.autoUpdate = true; renderer.shadowMap.needsUpdate = true; return;
+    }
     novaPosLuz(nova.sol, 0.8, 0.56, 0.3); nova.ceu.intensity = 0; nova.spot.intensity = 0;
     nova.amb.intensity = 0.42 + 0.3 * nova.planta.fechado; nova.amb.color.setRGB(1, 1 - 0.07 * nova.planta.fechado, 1 - 0.18 * nova.planta.fechado); nova.i = -1;
     [nova.sol, nova.ceu, nova.spot].forEach((l) => { l.shadow.autoUpdate = true; });
@@ -1258,7 +1294,7 @@ function createViewerComposition3D() {
     scene.traverse((o) => {
       if (o.isLight || o.isSprite || !o.isMesh) return;
       const u = o.userData || {}, ms = Array.isArray(o.material) ? o.material : [o.material];
-      if (u.isHitboxProxy || u.__stuSombra || u.stuLedHalo || !ms[0]) return;
+      if (u.isHitboxProxy || u.__stuSombra || u.stuLedHalo || u.stuTapa || !ms[0]) return;
       const some = ms.every((m) => m && m.transparent && m.opacity < 0.05), vidro = ms.every((m) => m && m.transparent && m.opacity < 0.6);
       if (some) return;
       nova.malhas.push([o, o.castShadow, o.receiveShadow]);
@@ -1296,7 +1332,7 @@ function createViewerComposition3D() {
       const c = l.shadow.camera; c.left = c.bottom = -r; c.right = c.top = r; c.near = 0.1; c.far = nova.tam * 4 + 10; c.updateProjectionMatrix();
       scene.add(l); scene.add(l.target);
     });
-    scene.add(nova.amb); scene.add(nova.spot); scene.add(nova.spot.target);
+    scene.add(nova.amb); scene.add(nova.spot); scene.add(nova.spot.target); scene.add(nova.teto); scene.add(nova.teto.target);
     nova.plantaSig = null;
     nova.envAntes = scene.environment; scene.environment = nova.env.texture;
     if (stuSombras) stuSombras.visible = false; // a sombra de verdade substitui a mancha
@@ -1308,10 +1344,10 @@ function createViewerComposition3D() {
   }
   function novaDevolve() { // desfaz tudo que novaAplica mexeu
     if (!nova || !nova.ativa) return;
-    nova.ativa = false; nova.i = -1;
+    nova.ativa = false; nova.i = -1; novaTapa(false);
     if (nova.fr) { scene.remove(nova.fr); nova.fr.geometry.dispose(); nova.fr = null; }
     nova.luzes.forEach((x) => { x[0].visible = x[1]; }); nova.luzes = [];
-    [nova.sol, nova.sol.target, nova.ceu, nova.ceu.target, nova.amb, nova.spot, nova.spot.target].forEach((o) => { if (o.parent) o.parent.remove(o); });
+    [nova.sol, nova.sol.target, nova.ceu, nova.ceu.target, nova.amb, nova.spot, nova.spot.target, nova.teto, nova.teto.target].forEach((o) => { if (o.parent) o.parent.remove(o); });
     nova.malhas.forEach((x) => { x[0].castShadow = x[1]; x[0].receiveShadow = x[2]; }); nova.malhas = [];
     nova.mats.forEach((g, m) => {
       m.roughness = g.r; m.envMapIntensity = g.e; m.envMap = g.map;
@@ -1353,11 +1389,31 @@ function createViewerComposition3D() {
       renderer.setRenderTarget(nova.rtM); renderer.render(nova.med.s, nova.cam);
       const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(nova.rtM, 0, 0, N, N, px); renderer.setRenderTarget(null);
       let t = 0, q = 0; for (let k = 0; k < px.length; k += 4) if (px[k + 3] > 100) { t += px[k] / 255; q++; }
-      if (q > 40) nova.ganho = Math.max(1, Math.min(1.8, Math.pow(0.56 / Math.max(0.2, t / q), 2.2)));
+      if (q > 40) { nova.medio = t / q; nova.ganho = Math.max(nova.dentro ? 0.88 : 1, Math.min(nova.dentro ? 1.7 : 1.8, Math.pow((nova.dentro ? 0.72 : 0.56) / Math.max(0.2, t / q), 2.2))); }
     } catch (e) { nova.ganho = 1; }
+  }
+  // amostra DENTRO do ambiente: ímpar = ponto de luz do teto + sol da janela;
+  // par = um pedaço do teto + claridade da janela (2 mapas de sombra por vez)
+  function novaAmostraDentro(i, a, b, c, d) {
+    const L = nova.planta.lamp, C = nova.planta.chao, J = nova.jan, par = i % 2 === 0;
+    [nova.sol, nova.ceu, nova.spot, nova.teto].forEach((l) => { l.shadow.autoUpdate = false; });
+    if (!par || i === 1) {
+      const q = L[(i >> 1) % L.length], ang = b * Math.PI * 2, rr = 0.24 * Math.sqrt(d);
+      nova.spot.position.set(q[0] + rr * Math.cos(ang), q[1], q[2] + rr * Math.sin(ang)); nova.spot.target.position.set(q[0], 0, q[2]);
+      nova.spot.shadow.autoUpdate = true;
+      if (J.length) { const j = J[0], u = (a - 0.5) * 3.2 * NOVA_CONE, v = (c - 0.5) * 4 * NOVA_CONE; novaPosLuz(nova.sol, -j.ix * 0.8 - j.iz * 0.36 + u, 0.5 + v, -j.iz * 0.8 + j.ix * 0.36 + u); nova.sol.shadow.autoUpdate = true; }
+    }
+    if (par || i === 1) {
+      const q = C[Math.min(C.length - 1, Math.floor(((i * 0.6180339) % 1) * C.length))];
+      nova.teto.position.set(q[0] + (a - 0.5) * 0.1, nova.planta.teto - 0.04, q[1] + (c - 0.5) * 0.1); nova.teto.target.position.set(nova.teto.position.x, 0, nova.teto.position.z);
+      nova.teto.shadow.autoUpdate = true;
+      if (J.length) { const j = J[(i >> 1) % J.length], u = (b - 0.5) * 2.2, h = 0.05 + 0.9 * d; novaPosLuz(nova.ceu, -j.ix - j.iz * u, h, -j.iz + j.ix * u); nova.ceu.shadow.autoUpdate = true; }
+    }
+    [nova.spot, nova.spot.target, nova.teto, nova.teto.target].forEach((o) => o.updateMatrixWorld());
   }
   function novaAmostra() {
     const i = nova.i + 1, a = novaHalton(i, 2), b = novaHalton(i, 3), c = novaHalton(i, 5), d = novaHalton(i, 7);
+    if (nova.dentro) novaAmostraDentro(i, a, b, c, d); else {
     novaPosLuz(nova.sol, 0.777 + (a - 0.5) * 3.2 * NOVA_CONE, 0.544 + (b - 0.5) * 4 * NOVA_CONE, 0.291 + (c - 0.5) * 3.2 * NOVA_CONE);
     const az = c * Math.PI * 2, sen = 0.3 + 0.68 * d, cs = Math.sqrt(1 - sen * sen); // céu inteiro, sem as luzes rasantes
     novaPosLuz(nova.ceu, cs * Math.cos(az), sen, cs * Math.sin(az));
@@ -1370,6 +1426,7 @@ function createViewerComposition3D() {
       nova.spot.updateMatrixWorld(); nova.spot.target.updateMatrixWorld();
     }
     nova.spot.shadow.autoUpdate = !par;
+    }
     camera.setViewOffset(nova.w, nova.h, a - 0.5, b - 0.5, nova.w, nova.h);
     renderer.shadowMap.needsUpdate = true;
     renderer.setRenderTarget(nova.rtQ); renderer.clear(); renderer.render(scene, camera);
@@ -1401,6 +1458,15 @@ function createViewerComposition3D() {
         // cada amostra acende UMA luz; × quantidade^0.75 (elas se sobrepõem)
         nova.ceu.intensity = NOVA_CEU * comLed; nova.sol.intensity = NOVA_SOL * comLed; nova.spot.intensity = NOVA_LAMP * Math.pow(qt, 0.75) * (0.25 + 1.15 * fe) * comLed;
         nova.amb.intensity = 0.04 + 0.2 * fe; nova.amb.color.setRGB(1, 1 - 0.07 * fe, 1 - 0.18 * fe);
+        nova.dentro = novaDentro(); novaTapa(nova.dentro); nova.teto.intensity = 0;
+        if (nova.dentro) {
+          nova.jan = lastJanelas.slice().sort((p, q) => q.a - p.a);
+          const tem = nova.jan.length ? 1 : 0;
+          nova.sol.intensity = 1.5 * tem; nova.ceu.intensity = 0.8 * tem;
+          nova.spot.intensity = NOVA_LAMP * NOVA_DENTRO * Math.pow(qt, 0.75) * 0.95 * comLed;
+          nova.teto.intensity = NOVA_TETO * Math.pow(Math.max(1, nova.planta.chao.length * 0.01 / 4), 0.5) * 2.3 * comLed;
+          nova.amb.intensity = 0.36; nova.amb.color.setRGB(1, 0.94, 0.86);
+        }
         const cor = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
         renderer.setRenderTarget(nova.rtA); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setClearColor(cor, alfa);
       }
@@ -1409,7 +1475,7 @@ function createViewerComposition3D() {
       do { novaAmostra(); } while (nova.i < NOVA_N && performance.now() - t < 10 && nova.i % 4);
       if (nova.i >= 12 && !nova.medido) novaMede();
       if (nova.i >= 12) novaMostra();
-      if (nova.i >= NOVA_N) { novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i, luzes: nova.planta.lamp.map((l) => l.map((v) => +v.toFixed(2))), fechado: +nova.planta.fechado.toFixed(2), ganho: +nova.ganho.toFixed(2) }; }
+      if (nova.i >= NOVA_N) { novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i, luzes: nova.planta.lamp.map((l) => l.map((v) => +v.toFixed(2))), fechado: +nova.planta.fechado.toFixed(2), ganho: +nova.ganho.toFixed(2), medio: +(nova.medio || 0).toFixed(2), dentro: !!nova.dentro, janelas: nova.dentro ? nova.jan.length : 0 }; }
       stuUltRender = n;
     } catch (e) {
       console.warn('[estúdio] luz nova', e); renderer.setRenderTarget(null); renderer.autoClear = true;
@@ -3573,7 +3639,7 @@ function createViewerComposition3D() {
     // encostada e de frente pra parede: abre o vão e recua o modelo (ver JANELA
     // EMBUTIDA em decor-glb.js). Sem parede desenhada, fica como era.
     const LJ = (typeof window !== 'undefined') ? window.LegnoDecorGLB : null;
-    const vaosDecor = new Map();
+    const vaosDecor = new Map(); lastJanelas = [];
     // pedra/painel passando na frente do vão (backsplash) taparia a janela
     // recuada: nesse caso ela continua por fora, como era
     const tapado = (dono, c, ax, az, ix, iz, v) => {
@@ -3614,6 +3680,8 @@ function createViewerComposition3D() {
         });
       });
       if (L.length) vaosDecor.set(wall, L);
+      // por onde entra luz de fora na Luz nova (janela de decoração ou do editor de paredes)
+      if (temParede) L.concat((Array.isArray(wall.openings) ? wall.openings : []).filter((v) => v && v.type === 'window')).forEach((v) => lastJanelas.push({ ix, iz, a: (Number(v.width_mm) || 0) * (Number(v.height_mm) || 0) / 1e6 }));
     });
 
     if (room && room.ceiling_m > 0) {
