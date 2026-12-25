@@ -2599,6 +2599,17 @@ function ptPdfModuleSheet(doc, st, title, cWith, cWithout, specRows, swatches, s
 // moduleSpecs(numero, slot) → [[rótulo, valor]] liga a FOLHA POR MÓDULO, e
 // rethrow faz o erro subir pro chamador em vez de só aparecer na aba Projetos.
 // Sem opts = botão "Technical plan" de sempre, sem mudança nenhuma.
+// ESTÚDIO DESLIGADO NO DESENHO (25/12): com a luz de estúdio ligada os materiais ficam
+// preparados pra somar várias fotos; o desenho do plano é uma foto só e a madeira saía escura.
+// Desliga antes e devolve um religar() com o LED como estava.
+async function ptDesligaEstudio() {
+  const v = ViewerProjectEdit;
+  if (!v || !v.isStudioMode || !v.setStudioMode || !v.isStudioMode()) return null;
+  const led = !!(v.isStudioLed && v.isStudioLed());
+  await v.setStudioMode(false);
+  await ptSleep(300);
+  return () => { try { Promise.resolve(v.setStudioMode(true)).then(() => { if (led && v.setStudioLed) v.setStudioLed(true); }).catch(() => {}); } catch (e) { /* ok */ } };
+}
 async function generateProjectTechPlan(opts) {
   opts = opts || {};
   if (ptRunning) return false;
@@ -2615,6 +2626,7 @@ async function generateProjectTechPlan(opts) {
   ptRunning = true;
   if (btn) btn.disabled = true;
   let doorsWereOpen = false, drawersWereOpen = false;
+  let religaEstudio = null;
   try {
     // a cena 3D tem que estar montada e atual
     if (typeof projectViewMode !== 'undefined' && projectViewMode !== 'front' && typeof setProjectViewMode === 'function') {
@@ -2624,6 +2636,7 @@ async function generateProjectTechPlan(opts) {
     const scene = projectEditScene();
     if (!scene) { fail(ptT('no_scene')); return; }
     // portas/gavetas abertas no 3D estragariam a elevação — fecha e reabre no fim
+    religaEstudio = await ptDesligaEstudio();
     if (ViewerProjectEdit.areDoorsOpen && ViewerProjectEdit.areDoorsOpen()) { doorsWereOpen = true; ViewerProjectEdit.toggleDoors(); }
     if (ViewerProjectEdit.areDrawersOpen && ViewerProjectEdit.areDrawersOpen()) { drawersWereOpen = true; ViewerProjectEdit.toggleDrawers(); }
     if (doorsWereOpen || drawersWereOpen) { ptStatus(ptT('closing_doors')); await ptSleep(1100); }
@@ -2835,6 +2848,7 @@ async function generateProjectTechPlan(opts) {
   } finally {
     ptDisposeRenderer();
     try {
+      if (religaEstudio) religaEstudio();
       if (doorsWereOpen) ViewerProjectEdit.toggleDoors();
       if (drawersWereOpen) ViewerProjectEdit.toggleDrawers();
     } catch (e) { /* ok */ }
@@ -2920,6 +2934,7 @@ async function ptProposalDrawings() {
   if (typeof THREE === 'undefined' || !projectSlots || !projectSlots.some((s) => s.module && !ptIsVisualOnly(s))) return [];
   ptRunning = true;
   let doorsWereOpen = false, drawersWereOpen = false;
+  let religaEstudio = null;
   const out = [];
   const add = (canvas, title, sub) => {
     if (!canvas || !canvas.width || !canvas.height) return;
@@ -2932,6 +2947,7 @@ async function ptProposalDrawings() {
     }
     const scene = projectEditScene();
     if (!scene) return [];
+    religaEstudio = await ptDesligaEstudio();
     if (ViewerProjectEdit.areDoorsOpen && ViewerProjectEdit.areDoorsOpen()) { doorsWereOpen = true; ViewerProjectEdit.toggleDoors(); }
     if (ViewerProjectEdit.areDrawersOpen && ViewerProjectEdit.areDrawersOpen()) { drawersWereOpen = true; ViewerProjectEdit.toggleDrawers(); }
     if (doorsWereOpen || drawersWereOpen) await ptSleep(1100);
@@ -2975,6 +2991,7 @@ async function ptProposalDrawings() {
   } finally {
     ptDisposeRenderer();
     try {
+      if (religaEstudio) religaEstudio();
       if (doorsWereOpen) ViewerProjectEdit.toggleDoors();
       if (drawersWereOpen) ViewerProjectEdit.toggleDrawers();
     } catch (e) { /* ok */ }
