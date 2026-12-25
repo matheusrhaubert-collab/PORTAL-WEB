@@ -144,10 +144,10 @@
       m.userData.legnoFiel = true;
       if (m.metalness > 0.05 || m.roughness < 0.6) { m.envMap = reflexoEstudio(); m.envMapIntensity = m.metalness > 0.5 ? 0.95 : 0.35; }
       // A Versão estúdio põe o reflexo de TODO material em 0.18 — metal de verdade
-      // (inox, dourado) só tem reflexo, então ficava PRETO (25/12). Aqui o 0.18 vira 0.95.
+      // (inox, dourado) só tem reflexo, então ficava PRETO (25/12). Aqui o 0.18 vira 0.95 (e o 0.2 do modo apresentação também).
       if (m.metalness > 0.5) {
         let reflexo = 0.95;
-        Object.defineProperty(m, 'envMapIntensity', { configurable: true, enumerable: true, get: () => reflexo, set: (v) => { reflexo = v === 0.18 ? 0.95 : v; } });
+        Object.defineProperty(m, 'envMapIntensity', { configurable: true, enumerable: true, get: () => reflexo, set: (v) => { reflexo = (v === 0.18 || v === 0.2) ? 0.95 : v; } });
       }
       if (m.transparent) m.depthWrite = false;
       [m.map, m.normalMap].forEach((t) => { if (t) t.anisotropy = 4; });
