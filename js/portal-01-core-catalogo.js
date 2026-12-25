@@ -1776,7 +1776,7 @@ async function loadModuleColors(moduleId) {
   // na tela de Cores) — o join não garante essa ordem sozinho.
   moduleColorsByRole = {};
   (data || []).forEach((row) => {
-    if (!row.colors || !row.colors.active) return;
+    if (!row.colors || (!row.colors.active && !/^Decor /.test(String(row.colors.name || '')))) return; // cor de decoração vale mesmo desativada na tela de Cores (25/12: janela sem opção branca)
     if (/^\s*especial\b/i.test(String(row.colors.name || ''))) return; // cor Especial fora de todo módulo (05/12)
     if (!moduleColorsByRole[row.color_role_id]) moduleColorsByRole[row.color_role_id] = [];
     moduleColorsByRole[row.color_role_id].push(row.colors);

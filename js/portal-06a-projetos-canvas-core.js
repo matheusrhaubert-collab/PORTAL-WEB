@@ -2360,7 +2360,7 @@ async function fetchModuleColorsByRoleRaw(moduleId) {
   if (error) { console.error(error); return {}; }
   const byRole = {};
   (data || []).forEach((row) => {
-    if (!row.colors || !row.colors.active) return;
+    if (!row.colors || (!row.colors.active && !/^Decor /.test(String(row.colors.name || '')))) return; // cor de decoração vale mesmo desativada na tela de Cores (25/12: janela sem opção branca)
     if (/^\s*especial\b/i.test(String(row.colors.name || ''))) return; // cor Especial fora de todo módulo (05/12)
     if (!byRole[row.color_role_id]) byRole[row.color_role_id] = [];
     byRole[row.color_role_id].push(row.colors);
@@ -2466,6 +2466,11 @@ async function insertProjectModuleDefault(moduleId, overrides = null) {
     usedRoleIds.forEach((roleId) => {
       const opts = colorOptionsByRole[roleId];
       if (opts && opts.length) colorsByRole[roleId] = opts[0];
+      // decoração com cor por arquivo: entra na 1ª cor do {branco|preto} do modelo, não
+      // na 1ª do cadastro (25/12, Matt: "janelas americanas sempre vem branca")
+      const pc = m.is_decoration && (modulePieces || []).find((p) => p && p.model_path);
+      const cd = pc && window.LegnoDecorGLB && LegnoDecorGLB.corPadrao ? LegnoDecorGLB.corPadrao(pc.model_path, opts) : null;
+      if (cd) colorsByRole[roleId] = cd;
     });
     // BUG achado 2026-07-21 (usuário: "puxei o projeto e não apareceu
     // nada" — na real todo módulo era pulado com "Nenhuma cor selecionada

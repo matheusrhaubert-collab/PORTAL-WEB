@@ -245,22 +245,87 @@
     return m2;
   }
 
+  // ---- JANELA EMBUTIDA (25/12, Matt: "ela é como se fosse um quadro... deveria
+  // fazer um buraco e deixar sem sombra nenhuma" + "pode acertar pra todas as
+  // janelas") ---- encostada na parede, a janela_* entra num vão: só a moldura
+  // fica ~1,5 cm pra fora, vidro/persiana recuados. Quem sabe se está na parede é
+  // o visor (viewer3d_composition → embute) ou a foto realista (embutir = true);
+  // solta no chão continua como era. Nenhuma janela faz sombra (semSombra).
+  // vao = sobra da moldura em volta do vão, em mm do modelo original (l = lados).
+  const JANELA = /legno\/janela_/;
+  function janelaCfg(path) {
+    const p = String(path || '');
+    if (!JANELA.test(p)) return null;
+    if (/_moderna_/.test(p)) return { W: /panoramica/.test(p) ? 2743 : /rolo/.test(p) ? 1524 : 1829, H: /panoramica/.test(p) ? 1829 : 1524, l: 3, b: 3, t: 3, recuo: /rolo/.test(p) ? 0.07 : 0.058, dentro: 0 };
+    return { W: /_dupla_/.test(p) ? 1880 : /romana/.test(p) ? 1270 : 965, H: /romana/.test(p) ? 1168 : 1626, l: 114, b: 117, t: 110, recuo: 0.028, dentro: 0.055 };
+  }
+  // vão na parede (mm) de uma janela w × h com o canto esquerdo em x e a base em y
+  function vaoDaJanela(path, x, y, w, h) {
+    const c = janelaCfg(path); if (!c) return null;
+    const kx = w / c.W, ky = h / c.H;
+    return { type: 'decor', x_mm: x + c.l * kx, width_mm: w - 2 * c.l * kx, sill_mm: y + c.b * ky, height_mm: h - (c.b + c.t) * ky };
+  }
+  function cenaEmbutida(m, c) {
+    if (m.cenaEmb) return m.cenaEmb;
+    const g = new THREE.Group(), s = m.caixa.size, k = m.caixa.min;
+    const x0 = k.x + c.l / 1000, x1 = k.x + s.x - c.l / 1000, y0 = k.y + c.b / 1000, y1 = k.y + s.y - c.t / 1000, v = new THREE.Vector3();
+    m.cena.updateMatrixWorld(true);
+    m.cena.traverse((o) => {
+      if (!o.isMesh) return;
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld), p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        let z = v.z - k.z;
+        if (c.dentro && v.x > x0 && v.x < x1 && v.y > y0 && v.y < y1) z -= c.dentro;
+        else if (c.dentro && z > 0.044) z = 0.044 + (z - 0.044) * 0.5; // peitoril menos saliente
+        p.setZ(i, k.z + z - c.recuo);
+      }
+      geo.boundingBox = null; geo.boundingSphere = null;
+      g.add(new THREE.Mesh(geo, o.material));
+    });
+    g.updateMatrixWorld(true);
+    m.cenaEmb = g;
+    return g;
+  }
+  // decisão do visor 3D por janela (parede livre na frente do vão?), pra foto sair igual
+  const decisao = new Map();
+  const chaveVao = (v) => [v.x_mm, v.sill_mm, v.width_mm, v.height_mm].map((n) => Math.round(n / 5)).join('|');
+  const janelas = new WeakMap(); // grupo -> { emb, m, poe }
+  function embute(g, on) {
+    const st = janelas.get(g);
+    if (!st || st.emb === !!on) return;
+    st.emb = !!on;
+    if (st.m) st.poe(st.m);
+  }
+  // cor que entra sozinha = a 1ª opção do {branco|preto} do modelo (a ordem do
+  // cadastro de cores punha Preto na frente: a janela americana entrava preta)
+  function corPadrao(path, cores) {
+    const ops = (/\{([^}]*)\}/.exec(String(path || '')) || [])[1];
+    if (!ops) return null;
+    const re = (OPCAO_DA_COR.find(([k]) => k === ops.split('|')[0]) || [])[1];
+    return (re && (cores || []).find((c) => c && re.test(String(c.name || '')))) || null;
+  }
+
   // ---- EDITOR (THREE r128 global) ----
   function build(w, h, d, part) {
     const g = new THREE.Group();
     const path = part && part.model_path;
     const url = urlDe(path, part);
+    const jan = janelaCfg(path);
+    if (jan) { g.userData.janela = { path, w, h, d }; g.userData.semSombra = true; janelas.set(g, { emb: false, m: null, poe: (m) => poe(m) }); }
     const poe = (m) => {
-      g.children.slice().forEach((c) => { if (c.userData.decorGlbProvisorio) g.remove(c); });
+      const st = jan && janelas.get(g);
+      if (st) st.m = m;
+      g.children.slice().forEach((c) => { if (c.userData.decorGlbProvisorio || (st && c.userData.decorGlbModelo)) g.remove(c); });
       if (!m) { g.add(caixaCinza(THREE, w, h, d)); return; }
-      const inst = m.cena.clone(true);
-      const base = new THREE.Group();
+      const inst = (st && st.emb ? cenaEmbutida(m, jan) : m.cena).clone(true);
+      const base = new THREE.Group(); base.userData.decorGlbModelo = true;
       base.add(inst);
       encaixa(base, m, w, h, d);
       const tom = tomTecido(part);
       inst.traverse((o) => {
         if (!o.isMesh) return;
-        o.castShadow = true; o.receiveShadow = true;
+        o.castShadow = !jan; o.receiveShadow = !jan; if (jan) o.userData.semSombra = true;
         if (tom) o.material = Array.isArray(o.material) ? o.material.map((mt) => materialTingido(mt, tom)) : materialTingido(o.material, tom);
       });
       g.add(base);
@@ -293,8 +358,10 @@
     if (!m) { g.add(caixaCinza(T, w, h, d)); return g; }
     const base = new T.Group();
     const tom = tomTecido(part);
-    m.cena.updateMatrixWorld(true);
-    m.cena.traverse((o) => {
+    const jan = window.LegnoDecorGLB.embutir ? janelaCfg(part && part.model_path) : null; // foto: janela na parede
+    const cena = jan ? cenaEmbutida(m, jan) : m.cena;
+    cena.updateMatrixWorld(true);
+    cena.traverse((o) => {
       if (!o.isMesh || !o.geometry) return;
       const src = o.geometry;
       const geo = new T.BufferGeometry();
@@ -379,5 +446,5 @@
     return Promise.all((paths || []).filter(Boolean).map((p) => carrega(p)));
   }
 
-  window.LegnoDecorGLB = { build, buildPh, carrega, preCarrega, urlDe, cache, temModelo, vestePia };
+  window.LegnoDecorGLB = { build, buildPh, carrega, preCarrega, urlDe, cache, temModelo, vestePia, embute, vaoDaJanela, chaveVao, decisao, corPadrao, embutir: false };
 })();

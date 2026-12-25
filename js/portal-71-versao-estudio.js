@@ -34,11 +34,37 @@
   const lembraNova = (v) => { try { if (v) localStorage.setItem('legno_estudio_nova', '1'); else localStorage.removeItem('legno_estudio_nova'); } catch (e) { /* sem storage */ } };
   const lembradoNova = () => { try { return localStorage.getItem('legno_estudio_nova') === '1'; } catch (e) { return false; } };
   const ehAdmin = () => window.LEGNO_IS_ADMIN === true;
+  // LUZ DO TETO (25/12, Matt: "eu deixaria como uma opção de ativa ou desativa"):
+  // 2 ou 3 pontos de luz quente no teto; só existe com a luz nova ligada.
+  const TXT_TETO = { pt: 'Luz do teto', en: 'Ceiling lights', es: 'Luz del techo' };
+  const DICA_TETO = { pt: '2 ou 3 pontos de luz quente no teto, colocados sozinhos onde o piso está livre', en: '2 or 3 warm ceiling lights, placed automatically over free floor', es: '2 o 3 puntos de luz cálida en el techo, colocados solos donde el piso está libre' };
+  const lembraTeto = (v) => { try { if (v) localStorage.removeItem('legno_estudio_teto'); else localStorage.setItem('legno_estudio_teto', '0'); } catch (e) { /* sem storage */ } };
+  const lembradoTeto = () => { try { return localStorage.getItem('legno_estudio_teto') !== '0'; } catch (e) { return true; } };
+  function pintaTeto(painel, v, novaOn) {
+    let b = document.getElementById('po-proj-estudio-teto-btn');
+    if (!v.setStudioTeto) return;
+    if (!novaOn) { if (b) b.parentNode.remove(); return; }
+    if (!b) {
+      if (v.isStudioTeto() !== lembradoTeto()) v.setStudioTeto(lembradoTeto());
+      const seg = document.createElement('div');
+      seg.className = 'po-tb-seg po-tb-seg-icone';
+      seg.innerHTML = '<button type="button" class="po-tb-seg-btn" id="po-proj-estudio-teto-btn" aria-pressed="false">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16M12 4v4M7 13a5 5 0 0 1 10 0z"/><path d="M12 16v3M7 16l-1.5 2.5M17 16l1.5 2.5"/></svg><span></span></button>';
+      painel.appendChild(seg);
+      b = seg.querySelector('button');
+      b.addEventListener('click', () => { const vv = viewer(); if (!vv) return; const on = !vv.isStudioTeto(); vv.setStudioTeto(on); lembraTeto(on); pintaNova(); });
+    }
+    const on = v.isStudioTeto();
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = DICA_TETO[lang()] || DICA_TETO.en;
+    b.querySelector('span').textContent = TXT_TETO[lang()] || TXT_TETO.en;
+  }
   function pintaNova() {
     const painel = document.getElementById('po-proj-dd-view-panel'), v = viewer();
     let b = document.getElementById('po-proj-estudio-nova-btn');
     if (!painel || !v || !v.setStudioNova) return;
-    if (!ehAdmin()) { if (b) b.parentNode.remove(); if (v.isStudioNova()) v.setStudioNova(false); return; }
+    if (!ehAdmin()) { pintaTeto(painel, v, false); if (b) b.parentNode.remove(); if (v.isStudioNova()) v.setStudioNova(false); return; }
     if (!b) {
       const seg = document.createElement('div');
       seg.className = 'po-tb-seg po-tb-seg-icone';
@@ -49,7 +75,6 @@
       b.addEventListener('click', () => {
         const vv = viewer(); if (!vv) return;
         const on = !vv.isStudioNova();
-        if (on && vv.isStudioLed && vv.isStudioLed()) { vv.setStudioLed(false); lembraLed(false); }
         Promise.resolve(vv.setStudioNova(on)).then(() => { lembraNova(on); if (on) lembra(true); pinta(); pintaNova(); });
       });
     }
@@ -58,6 +83,7 @@
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.title = DICA_NOVA[lang()] || DICA_NOVA.en;
     b.querySelector('span').textContent = (TXT_NOVA[lang()] || TXT_NOVA.en) + (on && inf.amostras ? ' · ' + (inf.ms / 1000).toFixed(1) + ' s' : '');
+    pintaTeto(painel, v, on);
   }
 
   function botao() {
@@ -117,7 +143,7 @@
       Promise.resolve(viewer().setStudioMode(true)).then(() => (lembradoLed() && viewer().setStudioLed ? viewer().setStudioLed(true) : null)).then(pinta);
     }
     pinta();
-    if (!novaUmaVez && ehAdmin() && lembradoNova() && !lembradoLed()) { novaUmaVez = true; Promise.resolve(viewer().setStudioNova(true)).then(() => { pinta(); pintaNova(); }); }
+    if (!novaUmaVez && ehAdmin() && lembradoNova()) { novaUmaVez = true; Promise.resolve(viewer().setStudioNova(true)).then(() => { pinta(); pintaNova(); }); }
     pintaNova();
   }
   // o admin só é conhecido depois do login: confere de tempos em tempos (barato)

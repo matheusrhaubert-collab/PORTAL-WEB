@@ -1040,7 +1040,9 @@ function renderProjectConfigPanel() {
   const colorSections = usedRoleIds.map((roleId) => {
     const opts = projectSlotColorOptions(slot, roleId);
     if (!opts.length) return '';
-    const roleName = (colorRolesCache.find((r) => r.id === roleId) || {}).name || '';
+    let roleName = (colorRolesCache.find((r) => r.id === roleId) || {}).name || '';
+    // decoração: "Cor" em vez de "Decor — Principal" (25/12)
+    if (slot.module && slot.module.is_decoration && usedRoleIds.length === 1) roleName = ({ pt: 'Cor', es: 'Color' })[((window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en').slice(0, 2)] || 'Color';
     // cabide: a escolha é o bloco "Cabide" (portal-78), não a cor (12/12, "deixa um só")
     if (typeof projectRodPapel === 'function' && projectRodPapel(roleName) && typeof projectRodBlock === 'function') return '';
     const selected = slot.colorsByRole ? slot.colorsByRole[roleId] : null;

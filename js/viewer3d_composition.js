@@ -620,7 +620,7 @@ function createViewerComposition3D() {
   // assinatura barata das posições dos móveis: mudou = refaz a sombra
   function stuSombraSuja(anim) {
     if (!stuSol || !stuSol.parent || apresOn) return;
-    if (anim) { renderer.shadowMap.needsUpdate = true; return; }
+    if (anim) { renderer.shadowMap.needsUpdate = true; if (nova && nova.ativa) { nova.plantaSig = null; if (nova.fr) nova.fr.visible = false; } return; }
     let s = '';
     currentGroups.forEach((g) => { if (!g) return; g.children.forEach((c) => { const e = c.matrixWorld.elements; s += e[12].toFixed(3) + e[13].toFixed(3) + e[14].toFixed(3) + e[0].toFixed(3) + (c.visible ? 1 : 0) + ';'; }); });
     if (s !== stuSombraSig) { stuSombraSig = s; renderer.shadowMap.needsUpdate = true; if (nova && nova.ativa) stuMarca(); }
@@ -1037,13 +1037,21 @@ function createViewerComposition3D() {
   //  - COR LISA: o editor usa o hex da chapa sem converter de sRGB, por isso
   //    ela aparece mais clara que a cadastrada. Aqui converte (e desfaz ao
   //    desligar). Cor com foto de textura não muda.
-  // Com a luz do LED ou o modo apresentação ligados, a luz nova sai de cena.
+  // O LED do projeto acende junto (25/12). Só o modo apresentação tira a luz nova de cena.
   // ==========================================================================
-  const NOVA_N = 64, NOVA_SOL = 1.12, NOVA_CEU = 0.98, NOVA_CONE = 0.045;
+  // LUZES DO CÔMODO (25/12, Matt: closet fechado ficou escuro; "mais de uma luz,
+  // amarela, aconchegante, sem estourar, sem o perigo de ficar escondida atrás
+  // de um cabinet"): novaPlanta acha o piso livre e espalha 2 ou 3 luzes quentes
+  // de teto ali ("sempre 2 ou 3 pontos, como uma casa real"). Não é IA nem sorteio: é conta em cima da planta, então o mesmo
+  // projeto dá sempre o mesmo resultado. Ambiente aberto (já claro) usa bem
+  // menos; fechado usa mais (novaFechado mede quanto do céu os móveis tapam).
+  const NOVA_LAMP = 0.62, NOVA_LAMP_COR = 0xffd9a6;
+  const NOVA_N = 48, NOVA_SOL = 1.12, NOVA_CEU = 0.98, NOVA_CONE = 0.045;
   const NOVA_TOM = 'vec3 novaTom(vec3 c){ float m=max(c.r,max(c.g,c.b)); const float K=.78; if(m>K){ float n=K+(1.-K)*(1.-exp(-(m-K)/(1.-K))); c*=n/m; c=mix(c,vec3(n),clamp((m-1.)*.35,0.,.6)); }'
     + ' vec3 d=pow(max(c,vec3(0.)),vec3(1./2.2)); return mix(d,d*d*(3.-2.*d),.32); }\n';
   let stuNovaOn = false, nova = null, novaInfo = { ms: 0, amostras: 0 };
-  function novaPode() { return stuNovaOn && stuOn && !stuLedOn && !apresOn && renderer.capabilities.isWebGL2; }
+  function novaPode() { return stuNovaOn && stuOn && !apresOn && renderer.capabilities.isWebGL2; }
+  let stuTetoOn = true; // luzes de teto (botão próprio no menu Vista)
   function novaHalton(i, b) { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }
   function novaAmbiente() {
     // caixa neutra com 2 janelas claras de lado: é o que o metal reflete
@@ -1077,7 +1085,7 @@ function createViewerComposition3D() {
     const alvoTxt = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
     if (THREE.ShaderChunk.tonemapping_pars_fragment.indexOf(alvoTxt) >= 0) {
       THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(alvoTxt,
-        NOVA_TOM + 'vec3 CustomToneMapping( vec3 color ) { if (toneMappingExposure < 0.) return color; return pow(novaTom(color), vec3(2.2)); }');
+        NOVA_TOM + 'vec3 CustomToneMapping( vec3 color ) { if (toneMappingExposure < 0.) return color; return pow(novaTom(color * toneMappingExposure), vec3(2.2)); }');
     }
     const luz = (cor, f, mapa) => {
       const l = new THREE.DirectionalLight(cor, f); l.castShadow = true; l.shadow.mapSize.set(mapa, mapa);
@@ -1087,13 +1095,152 @@ function createViewerComposition3D() {
       env: novaAmbiente(), mats: new Map(), malhas: [], luzes: [], linhas: null, ativa: false, i: -1, t0: 0, w: 0, h: 0, fundo: null,
       alvo: new THREE.Vector3(), tam: 4, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), rtQ: null, rtA: null };
     nova.amb.userData.stuNova = true;
-    nova.soma = novaQuad({ t: { value: null } }, 'varying vec2 v; uniform sampler2D t; void main(){ vec4 c=texture2D(t,v); gl_FragColor=vec4(min(c.rgb,vec3(6.)),c.a); }',
+    const sp = new THREE.SpotLight(NOVA_LAMP_COR, 0, 7, 1.31, 0.75, 1.1); // luz de teto quente, 1 só passeando pelas posições
+    sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.015; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
+    nova.spot = sp; nova.planta = { lamp: [], fechado: 0 }; nova.plantaSig = null; nova.ganho = 1;
+    // FRESTA (25/12, Matt: "o espaçamento entre as frentes de gaveta não pega
+    // luz, devia ficar escuro; claro assim parece desenho animado"): o mapa de
+    // sombra não enxerga um vão de 3 mm. Aqui, pela profundidade de cada
+    // amostra: ponto com os DOIS lados mais perto da câmera, na mesma profundidade um do outro, e vão de até ~2,5 cm
+    // = fresta; quanto mais funda que larga, mais escura (canto comum quase não muda).
+    nova.soma = novaQuad({ t: { value: null }, d: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(0.01, 200) }, tp: { value: 0.001 } },
+      'varying vec2 v; uniform sampler2D t; uniform highp sampler2D d; uniform vec2 px; uniform vec2 nf; uniform float tp;\n'
+      + 'float z(vec2 p){ float q=texture2D(d,p).x; return nf.x*nf.y/(nf.y-q*(nf.y-nf.x)); }\n'
+      + 'float eixo(vec2 e,float z0){ float o=0.; for(int k=1;k<=6;k++){ float f=float(k),w=f*tp*z0; if(k>1&&w>.0125) break; float za=z(v+e*f),zb=z(v-e*f),m=z0-max(za,zb); if(m>.002&&abs(za-zb)<.004+.5*w) o=max(o,smoothstep(.6,2.2,m/(2.*w))*(1.-smoothstep(.35,.7,m))); } return o; }\n'
+      + 'void main(){ vec4 c=texture2D(t,v); vec3 r=min(c.rgb,vec3(6.)); if(c.a>.5){ float z0=z(v); if(z0<30.&&tp*z0<.02){ float o=max(eixo(vec2(px.x,0.),z0),eixo(vec2(0.,px.y),z0)); r*=1.-.93*o; } } gl_FragColor=vec4(r,c.a); }',
       { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, transparent: true });
-    nova.fim = novaQuad({ t: { value: null }, k: { value: 1 } }, 'varying vec2 v; uniform sampler2D t; uniform float k;\n' + NOVA_TOM
+    nova.fim = novaQuad({ t: { value: null }, k: { value: 1 }, g: { value: 1 } }, 'varying vec2 v; uniform sampler2D t; uniform float k; uniform float g;\n' + NOVA_TOM
       + 'float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }\n'
-      + 'void main(){ vec4 c=texture2D(t,v)*k; float a=clamp(c.a,0.,1.); if(a<.001){ gl_FragColor=vec4(0.); return; } vec3 r=novaTom(c.rgb/a)+(h(v*917.)-.5)/220.; gl_FragColor=vec4(clamp(r,0.,1.)*a,a); }',
+      + 'void main(){ vec4 c=texture2D(t,v)*k; float a=clamp(c.a,0.,1.); if(a<.001){ gl_FragColor=vec4(0.); return; } vec3 r=novaTom(c.rgb/a*g)+(h(v*917.)-.5)/220.; gl_FragColor=vec4(clamp(r,0.,1.)*a,a); }',
       { blending: THREE.NoBlending });
     return nova;
+  }
+  // FRESTA ENTRE FRENTES (25/12): duas chapas no mesmo plano com vão de 1 a 6 mm
+  // (gaveta/gaveta, porta/porta) ganham uma tira escura dentro do vão, 1,5 mm pra
+  // trás da face. O mapa de sombra não enxerga 3 mm e a borda da frente de baixo
+  // pegava luz (risco claro). Só na luz nova; some enquanto porta/gaveta anda.
+  function novaFrestas() {
+    if (nova.fr) { scene.remove(nova.fr); nova.fr.geometry.dispose(); nova.fr = null; }
+    const eixo = ['x', 'y', 'z'], por = { x: [], y: [], z: [] }, box = new THREE.Box3();
+    currentGroups.forEach((g) => {
+      if (!g || !g.visible || (g.userData && g.userData.legnoLayer === 'paredes')) return;
+      g.traverseVisible((o) => {
+        if (!o.isMesh || !o.geometry || !o.material || !(Array.isArray(o.material) ? o.material[0] : o.material).isMeshStandardMaterial) return;
+        const u = o.userData || {}; if (u.isHitboxProxy || u.semSombra || u.stuLedHalo || u.__stuSombra) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        const t = eixo.map((e) => box.max[e] - box.min[e]), k = t.indexOf(Math.min(...t));
+        if (t[k] < 0.008 || t[k] > 0.032 || t[(k + 1) % 3] < 0.05 || t[(k + 2) % 3] < 0.05) return;
+        por[eixo[k]].push([box.min.clone(), box.max.clone()]);
+      });
+    });
+    const pos = [], q = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+    eixo.forEach((e, n) => {
+      const L = por[e].sort((a, b) => a[1][e] - b[1][e]), outros = [eixo[(n + 1) % 3], eixo[(n + 2) % 3]];
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length && L[j][1][e] - L[i][1][e] < 0.001; j++) {
+        const A = L[i], B = L[j];
+        if (Math.abs(A[0][e] - B[0][e]) > 0.001) continue;
+        for (let k = 0; k < 2; k++) {
+          const u = outros[k], v = outros[1 - k], a = A[0][u] < B[0][u] ? A : B, b = a === A ? B : A;
+          const vao = b[0][u] - a[1][u], v0 = Math.max(A[0][v], B[0][v]), v1 = Math.min(A[1][v], B[1][v]);
+          if (vao < 0.0008 || vao > 0.0065 || v1 - v0 < 0.03) continue;
+          const mi = {}, ma = {}; mi[e] = Math.max(A[0][e], B[0][e]) + 0.0015; ma[e] = Math.min(A[1][e], B[1][e]) - 0.0015;
+          mi[u] = a[1][u] - 0.0002; ma[u] = b[0][u] + 0.0002; mi[v] = v0; ma[v] = v1;
+          const c = []; for (let w = 0; w < 8; w++) c.push([w & 1 ? ma.x : mi.x, w & 2 ? ma.y : mi.y, w & 4 ? ma.z : mi.z]);
+          q.forEach((f) => pos.push(...c[f[0]], ...c[f[1]], ...c[f[2]], ...c[f[0]], ...c[f[2]], ...c[f[3]]));
+        }
+      }
+    });
+    if (!pos.length) return;
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (!nova.frMat) nova.frMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.01, 0.008), side: THREE.DoubleSide });
+    nova.fr = new THREE.Mesh(geo, nova.frMat); nova.fr.raycast = function () {}; nova.fr.userData.semSombra = true; nova.fr.userData.stuNova = true;
+    scene.add(nova.fr);
+  }
+  // Planta em quadradinhos de 10 cm: livre = tem piso embaixo e nada alto
+  // (parede, armário) em cima. Só aceita luz a 35 cm ou mais de qualquer
+  // obstáculo alto — vão atrás de armário nunca tem essa folga.
+  function novaPlanta() {
+    const P = 0.1, ALTO = 1.85, FOLGA = 0.35, paredes = [], pisos = [], caixas = [], box = new THREE.Box3(), tudo = new THREE.Box3();
+    let teto = 0;
+    scene.updateMatrixWorld();
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const u = o.userData || {}, m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (u.isHitboxProxy || u.__stuSombra || u.stuLedHalo || u.stuNova || (m && m.transparent && m.opacity < 0.05)) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (box.isEmpty() || !isFinite(box.min.x)) return;
+      if (u.isRoomSurface) {
+        if (u.roomSurfaceKind === 'floor') { pisos.push(o); tudo.union(box); }
+        else if (box.max.y - box.min.y > 1) { paredes.push(o); teto = Math.max(teto, box.max.y); }
+        return;
+      }
+      for (let q = o; q; q = q.parent) if (q.userData && q.userData.legnoLayer === 'cotas') return;
+      caixas.push([box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, box.max.y]);
+      if (!pisos.length) { tudo.expandByPoint(box.min); tudo.expandByPoint(box.max); }
+    });
+    const vazio = { lamp: [], fechado: 0 };
+    if (tudo.isEmpty()) return vazio;
+    if (!teto) teto = Math.max(2.4, tudo.max.y);
+    const x0 = tudo.min.x, z0 = tudo.min.z, nx = Math.min(200, Math.ceil((tudo.max.x - x0) / P)), nz = Math.min(200, Math.ceil((tudo.max.z - z0) / P));
+    if (nx < 3 || nz < 3) return vazio;
+    const livre = new Uint8Array(nx * nz), ray = new THREE.Raycaster(), org = new THREE.Vector3(), baixo = new THREE.Vector3(0, -1, 0);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      org.set(x0 + (i + 0.5) * P, teto + 2, z0 + (j + 0.5) * P); ray.set(org, baixo);
+      livre[j * nx + i] = (!pisos.length || ray.intersectObjects(pisos).length) && !ray.intersectObjects(paredes).length ? 1 : 0;
+    }
+    caixas.forEach((c) => {
+      if (c[5] < ALTO) return;
+      const a = Math.max(0, Math.floor((c[0] - x0) / P)), b = Math.min(nx - 1, Math.floor((c[1] - x0) / P)), e = Math.max(0, Math.floor((c[2] - z0) / P)), f = Math.min(nz - 1, Math.floor((c[3] - z0) / P));
+      for (let j = e; j <= f; j++) for (let i = a; i <= b; i++) livre[j * nx + i] = 0;
+    });
+    // distância de cada quadradinho até o obstáculo (ou a beira) mais próximo
+    const D = new Float32Array(nx * nz), d = (i, j) => (i < 0 || j < 0 || i >= nx || j >= nz) ? 0 : D[j * nx + i], V = Math.SQRT2;
+    for (let k = 0; k < D.length; k++) D[k] = livre[k] ? 1e6 : 0;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (D[k]) D[k] = Math.min(D[k], d(i - 1, j) + 1, d(i, j - 1) + 1, d(i - 1, j - 1) + V, d(i + 1, j - 1) + V); }
+    for (let j = nz - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const k = j * nx + i; if (D[k]) D[k] = Math.min(D[k], d(i + 1, j) + 1, d(i, j + 1) + 1, d(i + 1, j + 1) + V, d(i - 1, j + 1) + V); }
+    const chao = [], cand = [];
+    let melhor = 0;
+    for (let k = 0; k < D.length; k++) melhor = Math.max(melhor, D[k] * P);
+    if (melhor < 0.15) return vazio;
+    const folga = Math.min(FOLGA, melhor * 0.8);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const v = D[j * nx + i] * P; if (v <= 0) continue;
+      const pt = [x0 + (i + 0.5) * P, z0 + (j + 0.5) * P, v];
+      if (v >= 0.15) chao.push(pt);
+      if (v >= folga) cand.push(pt);
+    }
+    if (!cand.length || !chao.length) return vazio;
+    // sempre 2 pontos; 3 quando o piso livre passa de 7 m²
+    const area = chao.length * P * P, n = area > 7 ? 3 : 2;
+    const lamp = [cand.reduce((a, b) => (b[2] > a[2] ? b : a))];
+    while (lamp.length < n) { // a próxima vai pro ponto mais longe das que já existem
+      let bom = null, md = -1;
+      cand.forEach((c) => { const q = Math.min(...lamp.map((l) => Math.hypot(l[0] - c[0], l[1] - c[1]))); if (q > md) { md = q; bom = c; } });
+      if (md < 0.35) break;
+      lamp.push(bom);
+    }
+    for (let volta = 0; volta < 8; volta++) { // cada luz vai pro meio do pedaço de piso que ela atende
+      const soma = lamp.map(() => [0, 0, 0]);
+      chao.forEach((c) => { let q = 0, md = 1e9; lamp.forEach((l, k) => { const v = Math.hypot(l[0] - c[0], l[1] - c[1]); if (v < md) { md = v; q = k; } }); soma[q][0] += c[0]; soma[q][1] += c[1]; soma[q][2]++; });
+      soma.forEach((m, k) => {
+        if (!m[2]) return;
+        const cx = m[0] / m[2], cz = m[1] / m[2]; let bom = null, md = 1e9;
+        cand.forEach((c) => { const v = Math.hypot(c[0] - cx, c[1] - cz) - 0.25 * Math.min(c[2], 0.9); if (v < md) { md = v; bom = c; } });
+        lamp[k] = bom;
+      });
+    }
+    // quanto do céu e do sol os móveis/paredes tapam, visto de 1,2 m do chão
+    const altas = caixas.filter((c) => c[5] > 1.3 && (c[1] - c[0]) * (c[3] - c[2]) > 0.02);
+    const tapa = (x, z, dx, dy, dz) => altas.some((c) => {
+      let a = 0.02, b = 12; const o = [x, 1.2, z], v = [dx, dy, dz], q = [[c[0], c[1]], [c[4], c[5]], [c[2], c[3]]];
+      for (let e = 0; e < 3; e++) { if (Math.abs(v[e]) < 1e-6) { if (o[e] < q[e][0] || o[e] > q[e][1]) return false; continue; } let s = (q[e][0] - o[e]) / v[e], t = (q[e][1] - o[e]) / v[e]; if (s > t) { const w = s; s = t; t = w; } a = Math.max(a, s); b = Math.min(b, t); if (a > b) return false; }
+      return true;
+    });
+    let tot = 0, tap = 0;
+    lamp.forEach((l) => { for (let k = 0; k < 24; k++) { const az = k * Math.PI / 12, sen = k % 2 ? 0.35 : 0.55, cs = Math.sqrt(1 - sen * sen); tot++; if (tapa(l[0], l[1], cs * Math.cos(az), sen, cs * Math.sin(az))) tap++; } });
+    return { lamp: lamp.map((l) => [l[0], teto - 0.12, l[1]]), fechado: tot ? tap / tot : 0 };
   }
   function novaPosLuz(l, dx, dy, dz) {
     const d = nova.tam * 1.6 + 3, k = d / (Math.hypot(dx, dy, dz) || 1);
@@ -1101,7 +1248,9 @@ function createViewerComposition3D() {
     l.target.position.copy(nova.alvo); l.updateMatrixWorld(); l.target.updateMatrixWorld();
   }
   function novaMexendo() { // luzes do quadro leve (cena mexendo)
-    novaPosLuz(nova.sol, 0.8, 0.56, 0.3); nova.ceu.intensity = 0; nova.amb.intensity = 0.42; nova.i = -1;
+    novaPosLuz(nova.sol, 0.8, 0.56, 0.3); nova.ceu.intensity = 0; nova.spot.intensity = 0;
+    nova.amb.intensity = 0.42 + 0.3 * nova.planta.fechado; nova.amb.color.setRGB(1, 1 - 0.07 * nova.planta.fechado, 1 - 0.18 * nova.planta.fechado); nova.i = -1;
+    [nova.sol, nova.ceu, nova.spot].forEach((l) => { l.shadow.autoUpdate = true; });
     renderer.shadowMap.needsUpdate = true;
   }
   function novaMateriais() {
@@ -1139,7 +1288,7 @@ function createViewerComposition3D() {
     if (nova.ativa) novaDevolve();
     nova.ativa = true;
     nova.luzes = [];
-    scene.traverse((o) => { if (o.isLight && !o.userData.stuNova) { nova.luzes.push([o, o.visible]); o.visible = false; } });
+    scene.traverse((o) => { if (o.isLight && !o.userData.stuNova && stuLedLuzes.indexOf(o) < 0) { nova.luzes.push([o, o.visible]); o.visible = false; } });
     nova.alvo.copy(lastFitTarget || new THREE.Vector3(0, 1, 1));
     nova.tam = Math.max(lastFitTotalWidth || 4, lastFitMaxDepth || 4, 3);
     const r = nova.tam * 0.8 + 0.7;
@@ -1147,7 +1296,8 @@ function createViewerComposition3D() {
       const c = l.shadow.camera; c.left = c.bottom = -r; c.right = c.top = r; c.near = 0.1; c.far = nova.tam * 4 + 10; c.updateProjectionMatrix();
       scene.add(l); scene.add(l.target);
     });
-    scene.add(nova.amb);
+    scene.add(nova.amb); scene.add(nova.spot); scene.add(nova.spot.target);
+    nova.plantaSig = null;
     nova.envAntes = scene.environment; scene.environment = nova.env.texture;
     if (stuSombras) stuSombras.visible = false; // a sombra de verdade substitui a mancha
     renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = 1;
@@ -1159,8 +1309,9 @@ function createViewerComposition3D() {
   function novaDevolve() { // desfaz tudo que novaAplica mexeu
     if (!nova || !nova.ativa) return;
     nova.ativa = false; nova.i = -1;
+    if (nova.fr) { scene.remove(nova.fr); nova.fr.geometry.dispose(); nova.fr = null; }
     nova.luzes.forEach((x) => { x[0].visible = x[1]; }); nova.luzes = [];
-    [nova.sol, nova.sol.target, nova.ceu, nova.ceu.target, nova.amb].forEach((o) => { if (o.parent) o.parent.remove(o); });
+    [nova.sol, nova.sol.target, nova.ceu, nova.ceu.target, nova.amb, nova.spot, nova.spot.target].forEach((o) => { if (o.parent) o.parent.remove(o); });
     nova.malhas.forEach((x) => { x[0].castShadow = x[1]; x[0].receiveShadow = x[2]; }); nova.malhas = [];
     nova.mats.forEach((g, m) => {
       m.roughness = g.r; m.envMapIntensity = g.e; m.envMap = g.map;
@@ -1188,42 +1339,77 @@ function createViewerComposition3D() {
     nova.w = w; nova.h = h;
   }
   function novaMostra() {
-    nova.fim.m.uniforms.t.value = nova.rtA.texture; nova.fim.m.uniforms.k.value = 1 / nova.i;
+    nova.fim.m.uniforms.t.value = nova.rtA.texture; nova.fim.m.uniforms.k.value = 1 / nova.i; nova.fim.m.uniforms.g.value = nova.ganho;
     renderer.setRenderTarget(null); renderer.render(nova.fim.s, nova.cam);
+  }
+  // clareia um pouco SÓ se o quadro ficou escuro (nunca escurece): mede a média
+  // do meio da tela no buffer somado, 1 vez por parada
+  function novaMede() {
+    nova.medido = true;
+    try {
+      const N = 24; if (!nova.rtM) nova.rtM = new THREE.WebGLRenderTarget(N, N, { depthBuffer: false });
+      if (!nova.med) nova.med = novaQuad({ t: { value: null }, k: { value: 1 } }, 'varying vec2 v; uniform sampler2D t; uniform float k; void main(){ vec4 c=texture2D(t,.1+v*.8)*k; float a=max(c.a,.001); vec3 r=c.rgb/a; gl_FragColor=vec4(pow(clamp(dot(r,vec3(.25,.6,.15)),0.,1.),1./2.2),0.,0.,c.a>.5?1.:0.); }', { blending: THREE.NoBlending });
+      nova.med.m.uniforms.t.value = nova.rtA.texture; nova.med.m.uniforms.k.value = 1 / nova.i;
+      renderer.setRenderTarget(nova.rtM); renderer.render(nova.med.s, nova.cam);
+      const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(nova.rtM, 0, 0, N, N, px); renderer.setRenderTarget(null);
+      let t = 0, q = 0; for (let k = 0; k < px.length; k += 4) if (px[k + 3] > 100) { t += px[k] / 255; q++; }
+      if (q > 40) nova.ganho = Math.max(1, Math.min(1.8, Math.pow(0.56 / Math.max(0.2, t / q), 2.2)));
+    } catch (e) { nova.ganho = 1; }
   }
   function novaAmostra() {
     const i = nova.i + 1, a = novaHalton(i, 2), b = novaHalton(i, 3), c = novaHalton(i, 5), d = novaHalton(i, 7);
     novaPosLuz(nova.sol, 0.777 + (a - 0.5) * 3.2 * NOVA_CONE, 0.544 + (b - 0.5) * 4 * NOVA_CONE, 0.291 + (c - 0.5) * 3.2 * NOVA_CONE);
     const az = c * Math.PI * 2, sen = 0.3 + 0.68 * d, cs = Math.sqrt(1 - sen * sen); // céu inteiro, sem as luzes rasantes
     novaPosLuz(nova.ceu, cs * Math.cos(az), sen, cs * Math.sin(az));
+    // sol e luz de teto se revezam: 2 mapas de sombra por amostra, como antes
+    const L = nova.planta.lamp, par = i % 2 === 0 || !L.length;
+    nova.sol.shadow.autoUpdate = par;
+    if (L.length && (!par || i === 1)) {
+      const q = L[(i >> 1) % L.length], ang = b * Math.PI * 2, rr = 0.24 * Math.sqrt(d);
+      nova.spot.position.set(q[0] + rr * Math.cos(ang), q[1], q[2] + rr * Math.sin(ang)); nova.spot.target.position.set(q[0], 0, q[2]);
+      nova.spot.updateMatrixWorld(); nova.spot.target.updateMatrixWorld();
+    }
+    nova.spot.shadow.autoUpdate = !par;
     camera.setViewOffset(nova.w, nova.h, a - 0.5, b - 0.5, nova.w, nova.h);
     renderer.shadowMap.needsUpdate = true;
     renderer.setRenderTarget(nova.rtQ); renderer.clear(); renderer.render(scene, camera);
     camera.clearViewOffset();
     renderer.autoClear = false; renderer.setRenderTarget(nova.rtA);
-    nova.soma.m.uniforms.t.value = nova.rtQ.texture; renderer.render(nova.soma.s, nova.cam);
+    const us = nova.soma.m.uniforms;
+    us.t.value = nova.rtQ.texture; us.d.value = nova.rtQ.depthTexture; us.px.value.set(1 / nova.w, 1 / nova.h); us.nf.value.set(camera.near, camera.far); us.tp.value = 2 / (camera.projectionMatrix.elements[5] * nova.h); renderer.render(nova.soma.s, nova.cam);
     renderer.autoClear = true; nova.i = i;
   }
+  function novaLed() { // LED aceso junto; a luz do ambiente cai um pouco pra ele aparecer
+    stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity = (l.userData.stuLedOpac != null ? l.userData.stuLedOpac : STU_LED_HALO_OPAC) * 0.8; else l.intensity = l.userData.stuLedForca * 0.7; });
+    return stuLedOn && stuLedLuzes.length ? 0.8 : 1;
+  }
   function novaDesenha(n) {
+    const comLed = novaLed();
     const base = Math.min(window.devicePixelRatio || 1, 2);
     if (n < stuSujoAte && n - stuUltMov < 300) { // mexendo: quadro leve
       if (nova.i !== -1) novaMexendo();
-      stuSetPR(base); renderer.toneMappingExposure = 1; renderer.render(scene, camera); stuUltRender = n; return;
+      stuSetPR(base); renderer.toneMappingExposure = Math.min(1.25, nova.ganho); renderer.render(scene, camera); stuUltRender = n; return;
     }
     if (nova.i >= NOVA_N) { if (n - stuUltRender > 2000) { novaMostra(); stuUltRender = n; } return; }
     if (camera.view && camera.view.enabled) { renderer.render(scene, camera); return; }
     const exp = renderer.toneMappingExposure;
     try {
       if (nova.i < 0) { // começa a somar
-        stuSetPR(base); novaMateriais(); novaAlvos(); nova.i = 0; nova.t0 = n; nova.ceu.intensity = NOVA_CEU; nova.amb.intensity = 0.04;
+        stuSetPR(base); novaMateriais(); novaAlvos(); nova.i = 0; nova.medido = false; nova.t0 = n;
+        if (nova.plantaSig !== stuSombraSig) { nova.plantaSig = stuSombraSig; novaFrestas(); nova.planta = stuTetoOn ? novaPlanta() : { lamp: [], fechado: 0 }; }
+        const fe = nova.planta.fechado, qt = nova.planta.lamp.length;
+        // cada amostra acende UMA luz; × quantidade^0.75 (elas se sobrepõem)
+        nova.ceu.intensity = NOVA_CEU * comLed; nova.sol.intensity = NOVA_SOL * comLed; nova.spot.intensity = NOVA_LAMP * Math.pow(qt, 0.75) * (0.25 + 1.15 * fe) * comLed;
+        nova.amb.intensity = 0.04 + 0.2 * fe; nova.amb.color.setRGB(1, 1 - 0.07 * fe, 1 - 0.18 * fe);
         const cor = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
         renderer.setRenderTarget(nova.rtA); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setClearColor(cor, alfa);
       }
       renderer.toneMappingExposure = -1;
       const t = performance.now();
       do { novaAmostra(); } while (nova.i < NOVA_N && performance.now() - t < 10 && nova.i % 4);
+      if (nova.i >= 12 && !nova.medido) novaMede();
       if (nova.i >= 12) novaMostra();
-      if (nova.i >= NOVA_N) { novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i }; }
+      if (nova.i >= NOVA_N) { novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i, luzes: nova.planta.lamp.map((l) => l.map((v) => +v.toFixed(2))), fechado: +nova.planta.fechado.toFixed(2), ganho: +nova.ganho.toFixed(2) }; }
       stuUltRender = n;
     } catch (e) {
       console.warn('[estúdio] luz nova', e); renderer.setRenderTarget(null); renderer.autoClear = true;
@@ -1238,6 +1424,8 @@ function createViewerComposition3D() {
     return Promise.resolve(!!(nova && nova.ativa));
   }
   function isStudioNova() { return stuNovaOn; }
+  function setStudioTeto(on) { stuTetoOn = !!on; if (nova && nova.ativa) { nova.plantaSig = null; nova.ganho = 1; stuMarca(); } return stuTetoOn; }
+  function isStudioTeto() { return stuTetoOn; }
   function studioNovaInfo() { return novaInfo; }
   function setStudioMode(on) {
     if (!renderer || !scene) return Promise.resolve(false);
@@ -3381,6 +3569,53 @@ function createViewerComposition3D() {
 
     if (!isFinite(minX)) { minX = -0.15; maxX = 0.15; minZ = 0; maxZ = 0.3; }
 
+    // JANELA DE DECORAÇÃO EMBUTIDA (25/12, Matt: "deveria fazer um buraco") —
+    // encostada e de frente pra parede: abre o vão e recua o modelo (ver JANELA
+    // EMBUTIDA em decor-glb.js). Sem parede desenhada, fica como era.
+    const LJ = (typeof window !== 'undefined') ? window.LegnoDecorGLB : null;
+    const vaosDecor = new Map();
+    // pedra/painel passando na frente do vão (backsplash) taparia a janela
+    // recuada: nesse caso ela continua por fora, como era
+    const tapado = (dono, c, ax, az, ix, iz, v) => {
+      const b = new THREE.Box3(), a0 = v.x_mm / 1000 + 0.02, a1 = a0 + v.width_mm / 1000 - 0.04, y0 = v.sill_mm / 1000 + 0.02, y1 = y0 + v.height_mm / 1000 - 0.04;
+      const z = new THREE.Box3(new THREE.Vector3(c.x + ax * a0, y0, c.z + az * a0), new THREE.Vector3(c.x + ax * a0, y0, c.z + az * a0));
+      [[a0, 0.002], [a1, 0.002], [a0, 0.03], [a1, 0.03]].forEach(([u, d]) => { z.expandByPoint(b.min.set(c.x + ax * u + ix * d, y0, c.z + az * u + iz * d)); z.expandByPoint(b.min.set(c.x + ax * u + ix * d, y1, c.z + az * u + iz * d)); });
+      let sim = false;
+      scene.traverse((o) => {
+        if (sim || !o.isMesh || !o.geometry || !o.visible || !o.material || (o.userData && (o.userData.isRoomSurface || o.userData.isHitboxProxy || o.userData.semSombra || o.userData.__stuSombra || o.userData.stuNova || o.userData.stuLedHalo))) return;
+        for (let q = o; q; q = q.parent) if (q === dono) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        o.updateWorldMatrix(true, false);
+        b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        const ex = Math.min(b.max.x, z.max.x) - Math.max(b.min.x, z.min.x), ey = Math.min(b.max.y, z.max.y) - Math.max(b.min.y, z.min.y), ez = Math.min(b.max.z, z.max.z) - Math.max(b.min.z, z.min.z);
+        if (ex > 0.001 && ey > 0.001 && ez > 0.001) sim = true;
+      });
+      return sim;
+    };
+    if (LJ && LJ.embute) walls.forEach((wall) => {
+      const L = [], temParede = !!(room && room.ceiling_m > 0 && !room.minimal && !wall.oculta), p = new THREE.Vector3(), z = new THREE.Vector3(), y = new THREE.Vector3();
+      const ax = Number(wall.alongDirX) || 0, az = Number(wall.alongDirZ) || 0, ix = Number(wall.intoDirX) || 0, iz = Number(wall.intoDirZ) || 0;
+      wall.assemblies.forEach((a) => {
+        if (!a || !a.group) return;
+        const js = []; a.group.traverse((o) => { if (o.userData && o.userData.janela) js.push(o); });
+        if (!js.length) return;
+        a.group.updateMatrixWorld(true);
+        js.forEach((o) => {
+          const j = o.userData.janela;
+          p.setFromMatrixPosition(o.matrixWorld); z.set(0, 0, 1).transformDirection(o.matrixWorld); y.set(0, 1, 0).transformDirection(o.matrixWorld);
+          const dx = p.x - (Number(wall.originX) || 0), dz = p.z - (Number(wall.originZ) || 0);
+          const ao = dx * ax + dz * az, fundo = dx * ix + dz * iz - j.d / 2;
+          const ok = temParede && z.x * ix + z.z * iz > 0.999 && y.y > 0.999 && Math.abs(fundo) < 0.03 && ao - j.w / 2 > -0.01 && ao + j.w / 2 < (Number(wall.widthM) || 0) + 0.01;
+          const v = LJ.vaoDaJanela(j.path, (ao - j.w / 2) * 1000, p.y * 1000, j.w * 1000, j.h * 1000);
+          const livre = !!(ok && v && !tapado(a.group, { x: Number(wall.originX) || 0, z: Number(wall.originZ) || 0 }, ax, az, ix, iz, v));
+          LJ.embute(o, livre);
+          if (v) LJ.decisao.set(wall.wallIndex + ':' + LJ.chaveVao(v), livre);
+          if (livre) L.push(v);
+        });
+      });
+      if (L.length) vaosDecor.set(wall, L);
+    });
+
     if (room && room.ceiling_m > 0) {
       // margin sempre 0 (2026-07-26: "ver o final das paredes de verdade")
       // — 'main' também termina exatamente no canto real agora (antes tinha
@@ -3397,7 +3632,7 @@ function createViewerComposition3D() {
         label: wall.role === 'main',
         wallIndex: wall.wallIndex,
         // Aberturas (porta/janela/passagem, 2026-10-01) — ver makeWallPrism.
-        openings: Array.isArray(wall.openings) ? wall.openings : [],
+        openings: (Array.isArray(wall.openings) ? wall.openings : []).concat(vaosDecor.get(wall) || []),
         // ALTURA POR PAREDE (01/11, Matt: "as paredes estão com 2 alturas, e
         // quero colocar uma baixa ele não deixa"): o editor já gravava
         // ceilingMm por parede, mas o 3D usava o pé-direito do ambiente pra
@@ -5622,7 +5857,7 @@ function createViewerComposition3D() {
     // Modo apresentação (2026-10-25) — sombras, luz de ambiente, sem contorno.
     setPresentationMode, isPresentationMode,
     // Versão estúdio (2026-12-04, teste só admin) — ver bloco VERSÃO ESTÚDIO.
-    setStudioMode, isStudioMode, setStudioLed, isStudioLed, setStudioNova, isStudioNova, studioNovaInfo,
+    setStudioMode, isStudioMode, setStudioLed, isStudioLed, setStudioNova, isStudioNova, setStudioTeto, isStudioTeto, studioNovaInfo,
     // Rebaixar paredes que ficam na frente da vista (2026-10-22)
     setWallCutaway, isWallCutaway, setWallsLowered, getWallsLowered,
     pickAssemblyAtSticky, worldToClient, zoomByStep, highlightResizeArrow,

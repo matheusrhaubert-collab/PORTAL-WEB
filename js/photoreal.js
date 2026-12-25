@@ -2499,7 +2499,13 @@ const Photoreal = (() => {
       // (porta/janela/passagem/arco/nicho — wall.openings, mesmo dado do
       // makeWallPrism). Antes a parede era uma caixa cheia: janela não aparecia.
       const wallH = (Number(wall.ceilingMm) > 0 ? Number(wall.ceilingMm) / 1000 : ceilingM);
-      const aberturas = (Array.isArray(wall.openings) ? wall.openings : []).map((o) => {
+      // 25/12: janela de decoração encostada na parede abre o vão (igual à vista 3D)
+      const LJ = window.LegnoDecorGLB;
+      const partesJanela = (m) => { const r = []; const anda = (l) => (l || []).forEach((p) => { if (!p) return; if (/legno\/janela_/.test(String(p.model_path || ''))) r.push(p); if (p.child_pieces) anda(p.child_pieces); }); anda(m.parts); return r; };
+      const vaoDe = (m) => LJ.vaoDaJanela(partesJanela(m)[0].model_path, Number(m.x_mm) || 0, Number(m.floor_height_mm) || 0, Number(m.width_mm), Number(m.height_mm));
+      const janelaNaParede = (m) => !!(LJ && LJ.vaoDaJanela && !wall.oculta && Math.abs(Number(m.wall_offset_mm) || 0) < 30 && partesJanela(m).length === 1 && LJ.decisao.get(wall.wallIndex + ':' + LJ.chaveVao(vaoDe(m))) !== false);
+      const vaosDecor = (wall.modules || []).filter(janelaNaParede).map(vaoDe).filter(Boolean);
+      const aberturas = (Array.isArray(wall.openings) ? wall.openings : []).concat(vaosDecor).map((o) => {
         const x0 = Math.max(0, (Number(o.x_mm) || 0) / 1000), x1 = Math.min(widthM, x0 + (Number(o.width_mm) || 0) / 1000);
         const y0 = Math.max(0, (Number(o.sill_mm) || 0) / 1000), y1 = Math.min(wallH - 0.005, y0 + (Number(o.height_mm) || 0) / 1000);
         return (x1 - x0 > 0.02 && y1 - y0 > 0.02) ? { x0, x1, y0, y1 } : null;
@@ -2572,7 +2578,8 @@ const Photoreal = (() => {
         const widthMod = m.width_mm / 1000, heightMod = m.height_mm / 1000, depthMod = m.depth_mm / 1000;
         abrirPortasPh = !!m.doors_open;
         let group;
-        try { group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true); } finally { abrirPortasPh = false; }
+        if (LJ) LJ.embutir = janelaNaParede(m);
+        try { group = buildAssembly(m.parts, widthMod, heightMod, depthMod, true); } finally { abrirPortasPh = false; if (LJ) LJ.embutir = false; }
         const floorHeightM = (m.floor_height_mm || 0) / 1000;
         const alongOffset = (m.x_mm || 0) / 1000 + widthMod / 2;
         // Sem recuo de rodapé (2026-08-15) — a regra que empurrava o módulo de
