@@ -36,6 +36,7 @@
   // antigo) = a primeira opção.
   const FIEL = /assets\/decoracao\/legno\//;
   const OPCAO_DA_COR = [
+    ['menta', /menta|mint/i], ['creme', /creme|cream/i], ['rosa', /rosa\b|pink/i], ['azulceu', /azul c[eé]u|azul claro|sky blue|light blue/i], ['vermelho', /vermelh|\bred\b/i], // linha retrô (25/12)
     ['inox', /inox|stainless/i], ['caramelo', /caramelo|caramel/i], ['couropreto', /couro preto|black leather/i],
     ['offwhite', /off.?white/i], ['grafite', /grafite|graphite/i], ['bege', /bege|beige|palha|straw|pedra clara|light stone/i], ['cinza', /cinza|gr[ae]y/i],
     ['nogueira', /nogueira|walnut|decor madeira/i], ['carvalho', /carvalho|oak/i], ['dourado', /dourad|gold|brass/i],

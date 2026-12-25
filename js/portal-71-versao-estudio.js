@@ -25,15 +25,15 @@
   const lembraLed = (v) => { try { if (v) localStorage.setItem('legno_estudio_led', '1'); else localStorage.removeItem('legno_estudio_led'); } catch (e) { /* sem storage */ } };
   const lembradoLed = () => { try { return localStorage.getItem('legno_estudio_led') === '1'; } catch (e) { return false; } };
 
-  // LUZ NOVA (25/12) — TESTE, SÓ ADMIN (ver bloco LUZ NOVA no viewer3d_composition.js).
+  // LUZ REALISTA (25/12; era "Luz nova (teste)") — LIBERADA PRA TODOS (Matt: "pode liberar
+  // novo render pra todos usuarios e ja diz que e versao demorada"). Ver bloco LUZ NOVA no viewer3d_composition.js.
   // Mostra no próprio botão quanto tempo o acabamento levou neste computador.
-  const TXT_NOVA = { pt: 'Luz nova (teste)', en: 'New light (test)', es: 'Luz nueva (prueba)' };
-  const DICA_NOVA = { pt: 'Luz e sombra de janela, metal com reflexo e cor lisa igual à cadastrada. O acabamento entra com a cena parada. Só o admin vê este botão.',
-    en: 'Window light and shadows, metal reflections, true solid colors. The finish comes in when the scene is still. Admin only.',
-    es: 'Luz y sombra de ventana, metal con reflejo y color liso real. El acabado entra con la escena quieta. Solo admin.' };
+  const TXT_NOVA = { pt: 'Luz realista (demorada)', en: 'Realistic light (slower)', es: 'Luz realista (lenta)' };
+  const DICA_NOVA = { pt: 'Luz e sombra de janela, metal com reflexo e cor lisa igual à cadastrada. Versão demorada: deixe o mouse parado alguns segundos pra imagem ficar pronta. Em computador mais simples leva mais tempo.',
+    en: 'Window light and shadows, metal reflections, true solid colors. Slower version: keep the mouse still for a few seconds until the picture is ready. Takes longer on simpler computers.',
+    es: 'Luz y sombra de ventana, metal con reflejo y color liso real. Versión lenta: deje el mouse quieto unos segundos hasta que la imagen esté lista. En computadoras más simples tarda más.' };
   const lembraNova = (v) => { try { if (v) localStorage.setItem('legno_estudio_nova', '1'); else localStorage.removeItem('legno_estudio_nova'); } catch (e) { /* sem storage */ } };
   const lembradoNova = () => { try { return localStorage.getItem('legno_estudio_nova') === '1'; } catch (e) { return false; } };
-  const ehAdmin = () => window.LEGNO_IS_ADMIN === true;
   // LUZ DO TETO (25/12, Matt: "eu deixaria como uma opção de ativa ou desativa"):
   // 2 ou 3 pontos de luz quente no teto; só existe com a luz nova ligada.
   const TXT_TETO = { pt: 'Luz do teto', en: 'Ceiling lights', es: 'Luz del techo' };
@@ -64,7 +64,6 @@
     const painel = document.getElementById('po-proj-dd-view-panel'), v = viewer();
     let b = document.getElementById('po-proj-estudio-nova-btn');
     if (!painel || !v || !v.setStudioNova) return;
-    if (!ehAdmin()) { pintaTeto(painel, v, false); if (b) b.parentNode.remove(); if (v.isStudioNova()) v.setStudioNova(false); return; }
     if (!b) {
       const seg = document.createElement('div');
       seg.className = 'po-tb-seg po-tb-seg-icone';
@@ -144,7 +143,7 @@
       Promise.resolve(viewer().setStudioMode(true)).then(() => (lembradoLed() && viewer().setStudioLed ? viewer().setStudioLed(true) : null)).then(pinta);
     }
     pinta();
-    if (!novaUmaVez && ehAdmin() && lembradoNova()) { novaUmaVez = true;
+    if (!novaUmaVez && lembradoNova()) { novaUmaVez = true;
       // quem ligou a luz nova antes de 25/12 ficou com o LED desligado por ela: liga 1 vez
       let liga = lembradoLed(); try { if (!localStorage.getItem('legno_estudio_led_junto')) { localStorage.setItem('legno_estudio_led_junto', '1'); lembraLed(true); liga = true; } } catch (e) { /* sem storage */ }
       Promise.resolve(viewer().setStudioNova(true)).then(() => (liga && !viewer().isStudioLed() ? viewer().setStudioLed(true) : null)).then(() => { pinta(); pintaNova(); }); }

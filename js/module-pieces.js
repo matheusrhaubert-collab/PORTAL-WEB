@@ -1801,7 +1801,9 @@ function handleKnurlMaterial(T, corHex, metal, perimetroM, comprimentoM) {
     const tex = new T.CanvasTexture(base);
     tex.wrapS = tex.wrapT = T.RepeatWrapping;
     tex.repeat.set(Math.max(2, Math.round(perimetroM / 0.005)), Math.max(1, Math.round(comprimentoM / 0.005)));
-    return new T.MeshStandardMaterial({ color: 0xffffff, map: tex, metalness: metal != null ? metal : 0.35, roughness: 0.6 });
+    const mk = new T.MeshStandardMaterial({ color: 0xffffff, map: tex, metalness: metal != null ? metal : 0.35, roughness: 0.6 });
+    const cb = new T.Color(corHex); mk.userData.puxEscuro = cb.r * 0.3 + cb.g * 0.6 + cb.b * 0.1 < 0.25; // lido pela Luz nova (viewer3d_composition)
+    return mk;
   } catch (e) { return null; }
 }
 

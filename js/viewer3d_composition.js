@@ -1096,9 +1096,9 @@ function createViewerComposition3D() {
       alvo: new THREE.Vector3(), tam: 4, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), rtQ: null, rtA: null };
     nova.amb.userData.stuNova = true;
     const sp = new THREE.SpotLight(NOVA_LAMP_COR, 0, 7, 1.31, 0.75, 1.1); // luz de teto quente, 1 só passeando pelas posições
-    sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0006; sp.shadow.normalBias = 0.015; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
+    sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0018; sp.shadow.normalBias = 0.025; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
     const tt = new THREE.SpotLight(0xffecd4, 0, 10, 1.52, 0.06, 0.8); // o teto inteiro devolvendo luz
-    tt.castShadow = true; tt.shadow.mapSize.set(1024, 1024); tt.shadow.bias = -0.0006; tt.shadow.normalBias = 0.015; tt.shadow.camera.near = 0.05; tt.shadow.camera.far = 9; tt.userData.stuNova = true;
+    tt.castShadow = true; tt.shadow.mapSize.set(1024, 1024); tt.shadow.bias = -0.0025; tt.shadow.normalBias = 0.03; tt.shadow.camera.near = 0.05; tt.shadow.camera.far = 9; tt.userData.stuNova = true;
     nova.teto = tt;
     nova.spot = sp; nova.planta = { lamp: [], fechado: 0 }; nova.plantaSig = null; nova.ganho = 1;
     // FRESTA (25/12, Matt: "o espaçamento entre as frentes de gaveta não pega
@@ -1305,9 +1305,23 @@ function createViewerComposition3D() {
         const painel = m.metalness === 0.05 && m.roughness === 0.85, metal = m.metalness === 0.75 && m.roughness === 0.32;
         let g = nova.mats.get(m);
         if (!g) {
-          g = { r: m.roughness, e: m.envMapIntensity, map: m.envMap, conv: null, orig: null, lisa: (painel || metal) && !m.map && !(m.userData && m.userData.legnoFiel) };
+          // PUXADOR E CABIDE (25/12, Matt: "refletem mais do que deveria; o brilho tem que
+          // ser concentrado e o resto absorvido"): a cor estava sem converter (preto virava
+          // cinza) e o ambiente inteiro refletia. Escuro = pintura fosca: absorve e só dá um
+          // brilho curto onde a luz bate; dourado/rosé = metal de verdade.
+          let pux = false; for (let q = o; q && !pux; q = q.parent) pux = !!(q.userData && q.userData.puxador);
+          const lum = m.color.r * 0.3 + m.color.g * 0.6 + m.color.b * 0.1, cabide = !pux && m.metalness === 0.6 && m.roughness === 0.45 && lum < 0.25;
+          g = { r: m.roughness, e: m.envMapIntensity, map: m.envMap, conv: null, orig: null, lisa: (painel || metal || pux || cabide) && !m.map && !(m.userData && m.userData.legnoFiel) };
+          if (pux || cabide) {
+            g.pux = { met: m.metalness, bump: m.bumpMap, bs: m.bumpScale, enc: m.map ? m.map.encoding : null, cor: m.map ? m.color.clone() : null };
+            const escuro = m.map ? !!m.userData.puxEscuro : lum < 0.25;
+            if (m.map) { m.map.encoding = THREE.sRGBEncoding; m.map.needsUpdate = true; m.bumpMap = m.map; m.bumpScale = 0.0005; if (escuro) m.color.setScalar(0.5); }
+            m.metalness = escuro ? 0.1 : 0.95; m.roughness = escuro ? (m.map ? 0.5 : cabide ? 0.42 : 0.36) : (m.map ? 0.42 : 0.28);
+            g.envPux = escuro ? 0.2 : 0.9;
+          }
           nova.mats.set(m, g);
           if (u.isRoomSurface) { m.envMapIntensity = u.roomSurfaceKind === 'floor' ? 0.16 : 0.03; if (u.roomSurfaceKind === 'floor') m.roughness = Math.min(m.roughness, 0.36); }
+          else if (g.pux) m.envMapIntensity = g.envPux;
           else { m.envMapIntensity = m.metalness > 0.5 ? 1 : 0.1; if (m.envMap && m.metalness <= 0.5) m.envMap = null; if (painel) m.roughness = 0.52; }
         }
         // cor lisa: hex sRGB → linear (trocou de cor no meio = converte de novo)
@@ -1344,13 +1358,14 @@ function createViewerComposition3D() {
   }
   function novaDevolve() { // desfaz tudo que novaAplica mexeu
     if (!nova || !nova.ativa) return;
-    nova.ativa = false; nova.i = -1; novaTapa(false);
+    nova.ativa = false; nova.i = -1; novaTapa(false); novaAviso(null);
     if (nova.fr) { scene.remove(nova.fr); nova.fr.geometry.dispose(); nova.fr = null; }
     nova.luzes.forEach((x) => { x[0].visible = x[1]; }); nova.luzes = [];
     [nova.sol, nova.sol.target, nova.ceu, nova.ceu.target, nova.amb, nova.spot, nova.spot.target, nova.teto, nova.teto.target].forEach((o) => { if (o.parent) o.parent.remove(o); });
     nova.malhas.forEach((x) => { x[0].castShadow = x[1]; x[0].receiveShadow = x[2]; }); nova.malhas = [];
     nova.mats.forEach((g, m) => {
       m.roughness = g.r; m.envMapIntensity = g.e; m.envMap = g.map;
+      if (g.pux) { m.metalness = g.pux.met; m.bumpMap = g.pux.bump; m.bumpScale = g.pux.bs; if (m.map) { m.map.encoding = g.pux.enc; m.map.needsUpdate = true; } if (g.pux.cor) m.color.copy(g.pux.cor); }
       if (g.conv && g.conv.equals(m.color)) m.color.copy(g.orig);
       m.needsUpdate = true;
     });
@@ -1440,11 +1455,26 @@ function createViewerComposition3D() {
     stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity = (l.userData.stuLedOpac != null ? l.userData.stuLedOpac : STU_LED_HALO_OPAC) * 0.8; else l.intensity = l.userData.stuLedForca * 1.7; });
     return stuLedOn && stuLedLuzes.length ? 0.8 : 1;
   }
+  // aviso "calculando": a luz realista leva alguns segundos (25/12, liberada pra todos)
+  function novaAviso(p) {
+    let d = nova.aviso;
+    if (p == null) { if (d) d.style.display = 'none'; return; }
+    if (!containerEl) return;
+    if (!d || d.parentNode !== containerEl) {
+      d = nova.aviso = document.createElement('div');
+      d.style.cssText = 'position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:7px 14px;border-radius:999px;background:rgba(29,27,24,.82);color:#fff;font:600 12.5px/1.2 Inter,system-ui,sans-serif;pointer-events:none;z-index:6;white-space:nowrap';
+      if (getComputedStyle(containerEl).position === 'static') containerEl.style.position = 'relative';
+      containerEl.appendChild(d);
+    }
+    let l = 'en'; try { l = String(I18n.getLanguage() || 'en').slice(0, 2); } catch (e) { /* sem idioma */ }
+    d.textContent = ({ pt: 'Calculando a luz… ', es: 'Calculando la luz… ' }[l] || 'Computing the light… ') + Math.round(p * 100) + '%';
+    d.style.display = 'block';
+  }
   function novaDesenha(n) {
     const comLed = novaLed();
     const base = Math.min(window.devicePixelRatio || 1, 2);
     if (n < stuSujoAte && n - stuUltMov < 300) { // mexendo: quadro leve
-      if (nova.i !== -1) novaMexendo();
+      if (nova.i !== -1) novaMexendo(); novaAviso(null);
       stuSetPR(base); renderer.toneMappingExposure = Math.min(1.25, nova.ganho); renderer.render(scene, camera); stuUltRender = n; return;
     }
     if (nova.i >= NOVA_N) { if (n - stuUltRender > 2000) { novaMostra(); stuUltRender = n; } return; }
@@ -1475,7 +1505,8 @@ function createViewerComposition3D() {
       do { novaAmostra(); } while (nova.i < NOVA_N && performance.now() - t < 10 && nova.i % 4);
       if (nova.i >= 12 && !nova.medido) novaMede();
       if (nova.i >= 12) novaMostra();
-      if (nova.i >= NOVA_N) { novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i, luzes: nova.planta.lamp.map((l) => l.map((v) => +v.toFixed(2))), fechado: +nova.planta.fechado.toFixed(2), ganho: +nova.ganho.toFixed(2), medio: +(nova.medio || 0).toFixed(2), dentro: !!nova.dentro, janelas: nova.dentro ? nova.jan.length : 0 }; }
+      if (n - nova.t0 > 700) novaAviso(nova.i / NOVA_N);
+      if (nova.i >= NOVA_N) { novaAviso(null); novaInfo = { ms: Math.round(performance.now() - nova.t0), amostras: nova.i, luzes: nova.planta.lamp.map((l) => l.map((v) => +v.toFixed(2))), fechado: +nova.planta.fechado.toFixed(2), ganho: +nova.ganho.toFixed(2), medio: +(nova.medio || 0).toFixed(2), dentro: !!nova.dentro, janelas: nova.dentro ? nova.jan.length : 0 }; }
       stuUltRender = n;
     } catch (e) {
       console.warn('[estúdio] luz nova', e); renderer.setRenderTarget(null); renderer.autoClear = true;
