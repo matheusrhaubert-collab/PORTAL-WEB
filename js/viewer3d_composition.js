@@ -533,9 +533,16 @@ function createViewerComposition3D() {
   let stuFundoCss = null, stuLinhaMat = null, stuTexSombra = null;
   let stuSujoAte = 0, stuUltMov = 0, stuHqFeito = false, stuUltCam = '', stuUltRender = 0, stuPR = 0, stuMgrOrig = null;
   function stuMarca() { const n = performance.now(); stuSujoAte = n + 700; stuUltMov = n; stuHqFeito = false; }
+  // PASSAR O MOUSE NÃO DESFAZ O RENDER (25/12, Matt: "quando eu só mexer o mouse
+  // ele poderia ficar renderizado; só dar o clique mesmo que teria que mudar"):
+  // pointermove só conta com botão/dedo apertado. O que o hover desenha na cena
+  // (prévia, contorno, seta acesa) é visto por stuSobreSig, em stuDesenha.
+  function stuEvento(ev) { if (ev && ev.type === 'pointermove' && !ev.buttons) return; stuMarca(); }
+  let stuSobre = '';
+  function stuSobreSig() { let s = resizeArrowHot || ''; scene.children.forEach((c) => { if (c.name === 'ar-export-exclude') s += ',' + c.id + (c.visible ? '+' : '-'); }); return s; }
   const STU_EVENTOS = ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'click'];
   function stuEventos(on) {
-    STU_EVENTOS.forEach((e) => { if (on) document.addEventListener(e, stuMarca, true); else document.removeEventListener(e, stuMarca, true); });
+    STU_EVENTOS.forEach((e) => { if (on) document.addEventListener(e, stuEvento, true); else document.removeEventListener(e, stuEvento, true); });
     if (on) window.addEventListener('resize', stuMarca); else window.removeEventListener('resize', stuMarca);
   }
   function stuTex() {
@@ -646,8 +653,9 @@ function createViewerComposition3D() {
       stuSol = new THREE.DirectionalLight(0xfff1df, STU_SOL_FORCA);
       stuSol.castShadow = true;
       stuSol.shadow.mapSize.set(2048, 2048);
-      stuSol.shadow.bias = -0.0005;
-      stuSol.shadow.normalBias = 0.02;   // 05/12: menos risco de listras (acne)
+      // folga pequena (25/12): com -0.0005/0.02 a sombra da prateleira nascia ~3 cm abaixo dela
+      stuSol.shadow.bias = -0.0001;
+      stuSol.shadow.normalBias = 0.004;
     }
     if (!stuSol.parent) { scene.add(stuSol); scene.add(stuSol.target); }
     // quem projeta/recebe: os móveis (paredes/piso de fora)
@@ -926,6 +934,7 @@ function createViewerComposition3D() {
     const e = camera.matrixWorld.elements, pm = camera.projectionMatrix.elements;
     const sig = e[12].toFixed(4) + ',' + e[13].toFixed(4) + ',' + e[14].toFixed(4) + ',' + e[0].toFixed(4) + ',' + e[2].toFixed(4) + ',' + e[9].toFixed(4) + ',' + pm[0].toFixed(4) + ',' + pm[5].toFixed(4);
     if (sig !== stuUltCam) { stuUltCam = sig; stuMarca(); }
+    const sob = stuSobreSig(); if (sob !== stuSobre) { stuSobre = sob; stuMarca(); }
     if (anim) stuMarca();
     if (stuGrupos !== currentGroups) { stuAplicaNaCena(); stuMarca(); }
     stuSombraSuja(anim);
@@ -1089,16 +1098,20 @@ function createViewerComposition3D() {
     }
     const luz = (cor, f, mapa) => {
       const l = new THREE.DirectionalLight(cor, f); l.castShadow = true; l.shadow.mapSize.set(mapa, mapa);
-      l.shadow.bias = -0.0004; l.shadow.normalBias = 0.012; l.userData.stuNova = true; return l;
+      l.shadow.bias = mapa > 1024 ? -0.0001 : -0.00015; l.shadow.normalBias = mapa > 1024 ? 0.004 : 0.006; l.userData.stuNova = true; return l;
     };
     nova = { sol: luz(0xffedd6, NOVA_SOL, 2048), ceu: luz(0xf3f6ff, 0, 1024), amb: new THREE.HemisphereLight(0xffffff, 0xd9c3a8, 0.5),
       env: novaAmbiente(), mats: new Map(), malhas: [], luzes: [], linhas: null, ativa: false, i: -1, t0: 0, w: 0, h: 0, fundo: null,
       alvo: new THREE.Vector3(), tam: 4, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), rtQ: null, rtA: null };
     nova.amb.userData.stuNova = true;
+    // SOMBRA COLADA NA PRATELEIRA (25/12, Matt: "a sombra tá mais baixa do que deveria,
+    // não alinha com o final da prateleira"): nas luzes de teto a folga do bias cresce com
+    // distância² / near: -0.0025 com near 0.05 dava uns 20 cm a 2 m. Folga ~20x menor e mapa
+    // 2048 (o mapa maior é que segura as listras). Não aumentar o bias pra tirar listra.
     const sp = new THREE.SpotLight(NOVA_LAMP_COR, 0, 7, 1.31, 0.75, 1.1); // luz de teto quente, 1 só passeando pelas posições
-    sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -0.0018; sp.shadow.normalBias = 0.025; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
+    sp.castShadow = true; sp.shadow.mapSize.set(2048, 2048); sp.shadow.bias = -0.00016; sp.shadow.normalBias = 0.006; sp.shadow.camera.near = 0.08; sp.shadow.camera.far = 8; sp.userData.stuNova = true;
     const tt = new THREE.SpotLight(0xffecd4, 0, 10, 1.52, 0.06, 0.8); // o teto inteiro devolvendo luz
-    tt.castShadow = true; tt.shadow.mapSize.set(1024, 1024); tt.shadow.bias = -0.0025; tt.shadow.normalBias = 0.03; tt.shadow.camera.near = 0.05; tt.shadow.camera.far = 9; tt.userData.stuNova = true;
+    tt.castShadow = true; tt.shadow.mapSize.set(2048, 2048); tt.shadow.bias = -0.00013; tt.shadow.normalBias = 0.008; tt.shadow.camera.near = 0.05; tt.shadow.camera.far = 9; tt.userData.stuNova = true;
     nova.teto = tt;
     nova.spot = sp; nova.planta = { lamp: [], fechado: 0 }; nova.plantaSig = null; nova.ganho = 1;
     // FRESTA (25/12, Matt: "o espaçamento entre as frentes de gaveta não pega
