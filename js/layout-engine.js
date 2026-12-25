@@ -1447,9 +1447,10 @@
               - (thBaixo - GAP_ENTRE_PORTAS_EMPILHADAS_MM);
             alturaBaixo = Math.min(PORTA_EXTERNA_ALTURA_BAIXO_MM, PORTA_EXTERNA_ALTURA_BAIXO_MM - reducaoBaixo / 2);
           }
+          var fxP = frenteExternaX(efetiva, sharing);
           geo = {
-            x: efetiva.x - PORTA_EXTERNA_LARGURA_FOLGA_MM,
-            w: efetiva.w + PORTA_EXTERNA_LARGURA_FOLGA_MM * 2,
+            x: fxP.x,
+            w: fxP.w,
             y: efetiva.y - alturaBaixo,
             h: efetiva.h + alturaBaixo + alturaCima
           };
@@ -1548,6 +1549,39 @@
     // (ver constantes LATERAL_COMPARTILHADA_* pro histórico completo da
     // regra). Só o CALLER decide se `siblingIndex`/`parent` fazem sentido
     // pra este nó (vão-folha com front próprio 'externa' ou com gaveta).
+    // contorno em X da frente externa: 17 mm de sobreposição de cada lado, ou o
+    // que calcSharing mandou (divisória única)
+    function frenteExternaX(b, sharing) {
+      var m = (sharing && sharing.meioX) || {};
+      var e = m.esq != null ? Math.min(PORTA_EXTERNA_LARGURA_FOLGA_MM, m.esq) : PORTA_EXTERNA_LARGURA_FOLGA_MM;
+      var d = m.dir != null ? Math.min(PORTA_EXTERNA_LARGURA_FOLGA_MM, m.dir) : PORTA_EXTERNA_LARGURA_FOLGA_MM;
+      return { x: b.x - e, w: b.w + e + d };
+    }
+    // tem frente externa em algum lugar desta coluna? (gaveta/porta dentro de vão dividido conta)
+    function colunaTemExterna(n) {
+      return !!n && (nodeGeraFrenteExterna(n) || (n.children || []).some(colunaTemExterna));
+    }
+    // SÓ PRA GAVETA (25/12, Matt: "quando tiver porta, aí tem que ter lateral dupla;
+    // quando tem só gaveta, pode ter uma lateral simples"): a dobradiça da fábrica
+    // (Cermag reta) é só cobertura total. Módulo com porta não recebe divisoria_unica.
+    // DIVISÓRIA ÚNICA: sobe até a divisão em X que cerca este vão (passando por
+    // divisões em Y: pedestal de mesa, gaveta rasa) e devolve quanto a frente pode
+    // cobrir da chapa de cada lado pra sobrar 4 mm no meio
+    function meioDaDivisoria(pai, idx) {
+      var p = pai, i = idx;
+      while (p && p.splitAxis !== 'x') { i = p._idx; p = p._pai; }
+      if (!p || !(p.params || {}).divisoria_unica) return null;
+      var b = p.children[i]._boxFull, m = null;
+      if (i > 0 && colunaTemExterna(p.children[i - 1])) {
+        var e = p.children[i - 1]._boxFull;
+        m = { esq: (b.x - (e.x + e.w) - GAP_ENTRE_PORTAS_EMPILHADAS_MM) / 2 };
+      }
+      if (i < p.children.length - 1 && colunaTemExterna(p.children[i + 1])) {
+        m = m || {};
+        m.dir = (p.children[i + 1]._boxFull.x - (b.x + b.w) - GAP_ENTRE_PORTAS_EMPILHADAS_MM) / 2;
+      }
+      return m;
+    }
     function calcSharing(parent, siblingIndex) {
       var sharing = null;
       var vizinhoTemExterna = function (i) {
@@ -1557,7 +1591,15 @@
         // "Sou a porta/gaveta da direita de algum par" = meu vizinho da
         // ESQUERDA (índice anterior) também tem front externo. Regra do
         // Matt: a da direita sempre recua, a da esquerda nunca.
-        if (siblingIndex > 0 && vizinhoTemExterna(siblingIndex - 1)) {
+        // DIVISÓRIA ÚNICA (25/12, Matt, ilha de closet: "tem duas laterais
+        // internas, deveria ser uma só... as frentes têm que ser diminuídas,
+        // sempre 4 mm de afastamento"): params.divisoria_unica no vão dividido
+        // = as 2 frentes do par param no meio da divisória com 4 mm entre
+        // elas (igual à regra empilhada), sem vista de preenchimento. Sem o
+        // param nada muda.
+        if ((parent.params || {}).divisoria_unica) {
+          // resolvido embaixo (meioDaDivisoria), que também enxerga coluna dividida em altura
+        } else if (siblingIndex > 0 && vizinhoTemExterna(siblingIndex - 1)) {
           sharing = { recuaEsquerda: true };
         }
       } else if (parent.splitAxis === 'y') {
@@ -1584,6 +1626,8 @@
         }
         if (empilhada) sharing = { empilhada: empilhada };
       }
+      var meio = meioDaDivisoria(parent, siblingIndex);
+      if (meio) { sharing = sharing || {}; sharing.meioX = meio; }
       return sharing;
     }
 
@@ -1681,11 +1725,13 @@
       // mesmo vão com node.params.topo_frente_abaixo_casco_mm — as frentes
       // dividem POR IGUAL o espaço entre o rodapé (como sempre) e o topo
       // pedido, com o mesmo gap de 3 mm entre frentes. Sem o param: igual.
+      // params.gap_frentes_mm (25/12, Matt: "sempre deixar 4 milímetros, em cima e embaixo"): só nos módulos novos
+      var gapFr = num((node.params || {}).gap_frentes_mm) || GAP_ENTRE_FRENTES_GAVETA_MM;
       var distribGav = null;
       if (rec.qtd > 1 && num((node.params || {}).topo_frente_abaixo_casco_mm) > 0 && zona) {
         var yBotG = rec.boxY - alturaBaixo;
         var yTopG = ajustaFrentePorNo({ params: { topo_frente_abaixo_casco_mm: node.params.topo_frente_abaixo_casco_mm } }, 0, 0)[1];
-        var hG = (yTopG - yBotG - GAP_ENTRE_FRENTES_GAVETA_MM * (rec.qtd - 1)) / rec.qtd;
+        var hG = (yTopG - yBotG - gapFr * (rec.qtd - 1)) / rec.qtd;
         if (hG > 0) distribGav = { y0: yBotG, h: hG };
       }
       // GAVETEIRO COM BASE DEFINIDA (2026-11-24, Gola Base 3 Drawers): 2+
@@ -1706,10 +1752,11 @@
           if (tgB == null) tgB = topoGolaMeio(node, box.y + box.h, box.x, box.x + box.w);
           if (tgB != null) yTopB = tgB;
         }
-        var hB = (yTopB - yBotB - GAP_ENTRE_FRENTES_GAVETA_MM * (rec.qtd - 1)) / rec.qtd;
+        var hB = (yTopB - yBotB - gapFr * (rec.qtd - 1)) / rec.qtd;
         if (hB > 0) distribGav = { y0: yBotB, h: hB };
       }
 
+      var fxG = frenteExternaX({ x: efetivaX, w: efetivaW }, sharing);
       for (var j = 0; j < rec.qtd; j++) {
         var y = rec.boxY + j * (rec.hCada + rec.gap);
         var frenteY0 = (j === 0)
@@ -1733,15 +1780,15 @@
           }
         }
         if (distribGav) {
-          frenteY0 = distribGav.y0 + j * (distribGav.h + GAP_ENTRE_FRENTES_GAVETA_MM);
+          frenteY0 = distribGav.y0 + j * (distribGav.h + gapFr);
           frenteY1 = frenteY0 + distribGav.h;
         }
         push(node, {
           kind: 'front', accKey: rec.frenteAcc.id,
           label: 'Frente da ' + rec.label + (rec.qtd > 1 ? ' ' + (j + 1) : ''),
-          x: efetivaX - PORTA_EXTERNA_LARGURA_FOLGA_MM,
+          x: fxG.x,
           y: frenteY0, z: rec.boxZ + rec.boxD,
-          w: efetivaW + PORTA_EXTERNA_LARGURA_FOLGA_MM * 2, h: frenteY1 - frenteY0, d: rec.esp,
+          w: fxG.w, h: frenteY1 - frenteY0, d: rec.esp,
           opening_type: 'slide_out',
           slide_distance_mm: rec.slideDistanceMm
         });
@@ -1749,7 +1796,8 @@
     }
 
     function resolve(node, box, parent, siblingIndex) {
-      node._boxFull = box;
+      node._boxFull = box; // não enumerável: a árvore é gravada em JSON e não pode ganhar referência circular
+      Object.defineProperty(node, '_pai', { value: parent || null, writable: true, configurable: true, enumerable: false }); Object.defineProperty(node, '_idx', { value: siblingIndex, writable: true, configurable: true, enumerable: false });
 
       if (node.splitAxis && node.children.length > 1) {
         var acc = cat[node.splitAcc];

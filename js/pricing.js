@@ -1176,6 +1176,17 @@
     return rawValueMm < Math.min.apply(null, valid);
   }
 
+  // TAMPO MAIOR QUE O MÓVEL DE PROPÓSITO (25/12, Matt: "o tampo tem que ficar 2 mm
+  // maior, 1 mm de cada lado", todo módulo com Topcover). Tampo/base com largura
+  // "W+n" no cadastro (até 10 mm) pode passar da largura do módulo; sem isto a trava
+  // do desenho e da lista de corte cortava ele de volta em W.
+  function sobraDoTampoMm(piece) {
+    if (!piece || !/^(top|bottom|countertop)$/.test(piece.position_role || '')) return 0;
+    const m = /^\s*W\s*\+\s*([0-9]+(?:\.[0-9]+)?)\s*$/.exec(String(piece.width_formula || ''));
+    const n = m ? Number(m[1]) : 0;
+    return n > 0 && n <= 10 ? n : 0;
+  }
+
   // Clampa um valor contra um min/max PRÓPRIO (ex: modules.height_max_mm do
   // módulo filho) — usado pra uma peça-módulo aninhada nunca ultrapassar o
   // limite inerente DELA MESMA, independente do container pai. Antes disso
@@ -2807,6 +2818,7 @@
     pickNearestPreset,
     isBelowMinLockedPreset,
     clampToOwnRange,
+    sobraDoTampoMm,
     recordSiblingVars,
     isPieceVisible,
     calculateAssembly,

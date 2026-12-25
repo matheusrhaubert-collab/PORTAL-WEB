@@ -1302,6 +1302,24 @@ function createViewerComposition3D() {
     [nova.sol, nova.ceu, nova.spot].forEach((l) => { l.shadow.autoUpdate = true; });
     renderer.shadowMap.needsUpdate = true;
   }
+  // MADEIRADO SEM ESTOURAR (25/12, Matt: "a luz tá um pouco estourada nas madeiras...
+  // White Tossini e Vicenza bem estourados; Honey, Natural, Beige e Chocolate um
+  // pouquinho; no verde não"): a face iluminada saía uns 13% mais clara que a foto da
+  // chapa. Aqui a FOTO madeirada (média com cor: canal maior - menor >= 34) recebe um pouco
+  // menos de luz: clara 0,77, escura 0,92. Lisas (branco, cinza, verde, Cashemere) = 1.
+  const novaMadeiraMemo = new WeakMap();
+  function novaMadeira(map) {
+    const im = map && map.image; if (!im || !im.width) return 1;
+    if (novaMadeiraMemo.has(im)) return novaMadeiraMemo.get(im);
+    let k = 1;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 16, 16);
+      const d = x.getImageData(0, 0, 16, 16).data, m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) m[j] += d[i + j] / 256;
+      const alto = Math.max(m[0], m[1], m[2]), baixo = Math.min(m[0], m[1], m[2]);
+      if (alto - baixo >= 34 || (alto < 130 && alto - baixo >= 24)) k = 0.92 - 0.15 * Math.max(0, Math.min(1, (alto - 125) / 75));
+    } catch (e) { k = 1; }
+    novaMadeiraMemo.set(im, k); return k;
+  }
   function novaMateriais() {
     nova.malhas = [];
     scene.traverse((o) => {
@@ -1337,6 +1355,9 @@ function createViewerComposition3D() {
           else if (g.pux) m.envMapIntensity = g.envPux;
           else { m.envMapIntensity = m.metalness > 0.5 ? 1 : 0.1; if (m.envMap && m.metalness <= 0.5) m.envMap = null; if (painel) m.roughness = 0.52; }
         }
+        // a foto pode chegar depois: confere a cada parada
+        if (painel && m.map) g.painel = true;
+        if (g.painel && !g.mad && !g.pux && !u.isRoomSurface && m.map) { const k = novaMadeira(m.map); if (k < 1) { g.mad = { cor: m.color.clone() }; m.color.multiplyScalar(k); m.roughness = 0.72; } }
         // cor lisa: hex sRGB → linear (trocou de cor no meio = converte de novo)
         if (g.lisa && (!g.conv || !g.conv.equals(m.color))) { g.orig = m.color.clone(); m.color.convertSRGBToLinear(); g.conv = m.color.clone(); }
         m.needsUpdate = true;
@@ -1379,6 +1400,7 @@ function createViewerComposition3D() {
     nova.mats.forEach((g, m) => {
       m.roughness = g.r; m.envMapIntensity = g.e; m.envMap = g.map;
       if (g.pux) { m.metalness = g.pux.met; m.bumpMap = g.pux.bump; m.bumpScale = g.pux.bs; if (m.map) { m.map.encoding = g.pux.enc; m.map.needsUpdate = true; } if (g.pux.cor) m.color.copy(g.pux.cor); }
+      if (g.mad) m.color.copy(g.mad.cor);
       if (g.conv && g.conv.equals(m.color)) m.color.copy(g.orig);
       m.needsUpdate = true;
     });
@@ -1417,7 +1439,7 @@ function createViewerComposition3D() {
       renderer.setRenderTarget(nova.rtM); renderer.render(nova.med.s, nova.cam);
       const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(nova.rtM, 0, 0, N, N, px); renderer.setRenderTarget(null);
       let t = 0, q = 0; for (let k = 0; k < px.length; k += 4) if (px[k + 3] > 100) { t += px[k] / 255; q++; }
-      if (q > 40) { nova.medio = t / q; nova.ganho = Math.max(nova.dentro ? 0.88 : 1, Math.min(nova.dentro ? 1.7 : 1.8, Math.pow((nova.dentro ? 0.72 : 0.56) / Math.max(0.2, t / q), 2.2))); }
+      if (q > 40) { nova.medio = t / q; nova.ganho = Math.max(nova.dentro ? 0.88 : 1, Math.min(1.42, /* era 1,7/1,8: chapa escura saía esbranquiçada */ Math.pow((nova.dentro ? 0.72 : 0.56) / Math.max(0.2, t / q), 2.2))); }
     } catch (e) { nova.ganho = 1; }
   }
   // amostra DENTRO do ambiente: ímpar = ponto de luz do teto + sol da janela;

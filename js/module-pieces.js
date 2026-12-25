@@ -687,7 +687,7 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
     // isto a trava cortava de volta pra largura do módulo e o rodapé não
     // esticava no 3D (no preço já esticava).
     if (piece.position_role !== 'free' && !piece._semTrava) {
-      resolvedWidthMm = Math.min(resolvedWidthMm, pieceContainerDims.W);
+      resolvedWidthMm = Math.min(resolvedWidthMm, pieceContainerDims.W + Pricing.sobraDoTampoMm(piece));
       resolvedHeightMm = Math.min(resolvedHeightMm, pieceContainerDims.H);
       resolvedDepthMm = Math.min(resolvedDepthMm, pieceContainerDims.D);
     }

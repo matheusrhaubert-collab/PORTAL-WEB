@@ -1219,7 +1219,11 @@
   function collectFaceCounterHole(store, boxes, src, row, x, y, tol, ORIG, SIZE, MODULE_CENTER) {
     const declarada = ((row.face || 'face') === 'face') !== !!(src.mirrorAxis || src.role === 'right');
     if (propagarPelaFace(store, boxes, src, row, x, y, tol, ORIG, SIZE, MODULE_CENTER, declarada) > 0) return;
-    propagarPelaFace(store, boxes, src, row, x, y, tol, ORIG, SIZE, MODULE_CENTER, !declarada);
+    // Achou a vizinha pelo OUTRO lado (Topcover de cima: a lateral encosta embaixo) = a
+    // peça é montada virada. Marca pro 3D desenhar pino e cavilha descendo (25/12, Matt:
+    // "parece que ela tá virada pra cima, no tampo da mesa"). O .ban NÃO muda: o programa
+    // é simétrico, furar pela Face A e virar a chapa dá a mesma peça.
+    if (propagarPelaFace(store, boxes, src, row, x, y, tol, ORIG, SIZE, MODULE_CENTER, !declarada) > 0) src.part._furoOutroLado = true;
   }
 
   // Devolve quantas peças receberam contra-furo por esta face.
@@ -3233,6 +3237,7 @@
 
   function holesNoModulo(parts, W, H, D, config) {
     const store = new Map();
+    (function limpa(l) { (l || []).forEach(function (p) { if (p) { delete p._furoOutroLado; limpa(p.child_pieces); } }); })(parts);
     try { collectAssembly(store, parts, W, H, D, config || {}); } catch (e) { return []; }
     const abs = new Map();
     try {
@@ -3259,6 +3264,7 @@
         const ehBorda = /^borda_/.test(h.face || '');
         if (!ehBorda) {
           let positivo = (h.face === 'face') !== !!mirror;
+          if (part._furoOutroLado && (h.tipo === 'proprio_face' || h.tipo === 'proprio_face_tambor')) positivo = !positivo;
           // copo/marcação de dobradiça: sempre na face de DENTRO da porta
           // (15/10, 2ª: vale também pra peça de porta de MODELO — montante da
           // Shaker/vidro não carrega hinge_side, quem carrega é o módulo.
