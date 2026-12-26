@@ -953,10 +953,14 @@
         // pra fora e não pra dentro" do Matt). Mantendo z e só encurtando a
         // profundidade, o fundo fica alinhado e a folga aparece na FRENTE:
         // é isso que "1mm menor e pra trás da lateral" quer dizer.
+        // LATERAL DE CAIXA (25/12/2026, mesas com gaveteiro): o agregado com
+        // `encosta_fundo` é a lateral de um gaveteiro com fundo próprio — vai até
+        // a face de trás do móvel (z = 0), e o fundo entra entre as duas laterais.
+        var tras = (acc.params || {}).encosta_fundo ? Math.max(0, box.z) : 0;
         push(node, {
           kind: 'split', accKey: node.splitAcc, divIndex: i, label: acc.name,
-          x: pos, y: box.y, z: box.z,
-          w: th, h: box.h, d: Math.max(60, box.d - recuo - cons)
+          x: pos, y: box.y, z: box.z - tras,
+          w: th, h: box.h, d: Math.max(60, box.d + tras - recuo - cons)
         });
       } else if ((acc.params || {}).gola_l) {
         // GOLA EM L NO MEIO (2026-10-08, Matt: caixa gola de 2 gavetas — "a
