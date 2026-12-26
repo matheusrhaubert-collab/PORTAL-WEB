@@ -35,6 +35,9 @@
     const ax = (typeof projectSlotResizableAxes === 'function') ? projectSlotResizableAxes(slot) : {};
     const travado = (dim === 'width' && m.width_locked) || (dim === 'height' && m.height_locked);
     const cur = Number(slot[dim + '_mm'] || 0);
+    // composição pronta (25/12, portal-83): torre não alarga, base não sobe, profundidade não muda
+    const cf = slot.compFixo;
+    if (cf && (dim === 'depth' || cf.livre || (dim === 'width' && cf.w) || (dim === 'height' && cf.h))) return { elastico: false, min: cur, max: cur };
     if (!ax[dim] || travado || (dim === 'width' && typeof projectSlotLarguraFixa === 'function' && projectSlotLarguraFixa(slot))) {
       return { elastico: false, min: cur, max: cur };
     }
@@ -117,6 +120,11 @@
   // Trechos do eixo + fração elástica de cada peça.
   function planoDoEixo(itens, e) {
     const pts = [];
+    // peça "livre" de composição (TV, quadro, decoração por cima do painel) não
+    // corta nem trava o eixo: só acompanha o centro (ver mapeia em aplica)
+    const todos = itens;
+    const presos = itens.filter((i) => !(i.slot.compFixo && i.slot.compFixo.livre));
+    if (presos.length) itens = presos;
     itens.forEach((i) => { pts.push(i.eixos[e].lo, i.eixos[e].hi); });
     pts.sort((p, q) => p - q);
     const br = [];
@@ -142,6 +150,7 @@
         dMin = Math.max(dMin, (ex.lim.min - len) / f);
       }
     });
+    if (todos !== itens) todos.forEach((i) => { if (i.eixos[e].f == null) i.eixos[e].f = 0; });
     return { trechos, somaEl, dMin: Math.min(0, dMin), dMax: Math.max(0, dMax) };
   }
 
@@ -165,7 +174,11 @@
       const s = it.slot, ini = it.inicio;
       Object.assign(s, ini);
       const ex = it.eixos[e];
-      const lo = mapeia(pl, ex.lo, D, ladoMais), hi = mapeia(pl, ex.hi, D, ladoMais);
+      let lo = mapeia(pl, ex.lo, D, ladoMais), hi = mapeia(pl, ex.hi, D, ladoMais);
+      if (s.compFixo && s.compFixo.livre) {
+        const c = mapeia(pl, (ex.lo + ex.hi) / 2, D, ladoMais), m = (ex.hi - ex.lo) / 2;
+        lo = c - m; hi = c + m;
+      }
       const len = Math.max(1, Math.round((hi - lo) * 10) / 10);
       const dLo = lo - ex.lo, dHi = hi - ex.hi;
       if (Math.abs(dLo) < 0.01 && Math.abs(dHi) < 0.01) return;

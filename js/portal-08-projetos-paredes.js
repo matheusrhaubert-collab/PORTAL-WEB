@@ -856,7 +856,7 @@ function beginProjectGroupCoDrag(state, primarySlot) {
   state.groupCoDrag = null;
   if (!state || !primarySlot || typeof projectActiveGroupSelectionIds !== 'function') return;
   let ids = projectActiveGroupSelectionIds(primarySlot);
-  if ((!ids || ids.size < 2) && primarySlot.group_id) {
+  if ((!ids || ids.size < 2) && primarySlot.group_id && !(window.LegnoComp && window.LegnoComp.dentro(primarySlot))) {
     ids = new Set(projectSlots.filter((s) => s.group_id === primarySlot.group_id).map((s) => s.id));
   }
   if (!ids || ids.size < 2) return;
@@ -1532,6 +1532,8 @@ function attachProject3DEditDrag() {
       clearHold3DTimer();
       projectDrag3DState = null;
       const idDentro = dentroNaFrente();
+      // composição pronta (25/12, portal-83): o 1º duplo clique entra no módulo
+      if (window.LegnoComp && window.LegnoComp.entra(projectSlots.find((s) => s.id === idDentro) || slot)) return;
       if (idDentro != null) { selectProjectSlot(idDentro); return; }
       selectProjectSlot(slot.id);
       const peca = ViewerProjectEdit.pickPieceAt ? ViewerProjectEdit.pickPieceAt(ev.clientX, ev.clientY, slot.id) : null;
@@ -7766,7 +7768,9 @@ function serializeProjectSlots() {
     // createProjectSlotGroup/ungroupProjectSlots (portal-06b) e a
     // restauração em portal-09-projetos-final.js.
     group_id: slot.group_id || null,
-    group_name: slot.group_name || null
+    group_name: slot.group_name || null,
+    // peça de COMPOSIÇÃO pronta (25/12, portal-83): o que não estica com o conjunto
+    ...(slot.compFixo ? { comp_fixo: slot.compFixo } : {})
   }));
 }
 

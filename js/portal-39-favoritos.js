@@ -593,7 +593,9 @@
   // ---------------- inserir no projeto ----------------
   async function insertFavorite(v) {
     if (typeof buildProjectSlotsFromConfigs !== 'function' || typeof projectSlots === 'undefined') { toast(t('open_project_first')); return false; }
-    const { data, error } = await sb().from('user_favorites').select('slots').eq('id', v.id).single();
+    // Composição pronta (portal-83) já traz os slots; favorito busca no banco.
+    const { data, error } = Array.isArray(v.slots) ? { data: { slots: JSON.parse(JSON.stringify(v.slots)) }, error: null }
+      : await sb().from('user_favorites').select('slots').eq('id', v.id).single();
     if (error) throw error;
     const cfgs = (data && Array.isArray(data.slots)) ? data.slots : [];
     const { restored, skipped } = await buildProjectSlotsFromConfigs(cfgs);
@@ -660,6 +662,7 @@
       try { if (isFloorSlot(s)) clampFloorSlotIntoRoom(s); else clampProjectSlotPosition(s); } catch (e) { /* ok */ }
     });
     if (typeof hydrateProjectLayoutPieces === 'function') hydrateProjectLayoutPieces();
+    if (typeof v.depois === 'function') await v.depois(restored); // composição pronta: cor, LED e puxador (portal-83)
     if (restored.length > 1) {
       projectMultiSelectIds = new Set(restored.map((s) => s.id));
       selectedProjectSlotId = null;

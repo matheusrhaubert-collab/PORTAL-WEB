@@ -1632,9 +1632,113 @@ function createViewerComposition3D() {
   function isStudioMode() { return stuOn; }
   function isPresentationMode() { return apresOn; }
 
+  // ==========================================================================
+  // FILME DO PROJETO (2026-12-26, portal-84-video.js). Matt: "um vídeo fazendo
+  // algumas tomadas, porta abrindo, porta fechando, LED acendendo… do ambiente
+  // real". Quadro a quadro: quem manda na câmera, nas portas e no LED é o
+  // portal-84; aqui só desenha UM quadro na qualidade do estúdio parado. Com
+  // filme != null o animate() não desenha nem anima. filmeFim devolve tudo.
+  // ==========================================================================
+  let filme = null;
+  function filmePronto() { // libs do quadro parado (sombra dos cantos) carregam sob demanda
+    if (THREE.SSAOPass || stuAOFalhou) return true;
+    stuAOCarrega(); return false;
+  }
+  function filmeComeca(w, h) {
+    if (!renderer || !stuOn || filme) return false;
+    const tam = renderer.getSize(new THREE.Vector2());
+    filme = { w, h, tam, pr: renderer.getPixelRatio(), aspecto: camera.aspect, fundo: scene.background, fov: camera.fov,
+      pos: camera.position.clone(), alvo: controls ? controls.target.clone() : new THREE.Vector3(),
+      abre: currentOpenables.map((op) => (op.kind === 'hinge' ? op.currentAngle : op.currentOffset)), ops: currentOpenables, escondidos: [], sig: '' };
+    // seta, contorno e prévia de edição não aparecem no filme
+    scene.children.forEach((c) => { if (c.name === 'ar-export-exclude' && c.visible) { c.visible = false; filme.escondidos.push(c); } });
+    renderer.setPixelRatio(1); stuPR = 1; renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    scene.background = new THREE.Color(0xece9e4);
+    if (stuGrupos !== currentGroups) stuAplicaNaCena();
+    return true;
+  }
+  // tudo que abre na cena, com centro e frente no mundo (fechado)
+  function filmeAberturas() {
+    scene.updateMatrixWorld(true);
+    return currentOpenables.map((op, i) => {
+      const cx = new THREE.Box3().setFromObject(op.group), c = cx.getCenter(new THREE.Vector3()), t = cx.getSize(new THREE.Vector3());
+      const q = new THREE.Quaternion(); (op.group.parent || op.group).getWorldQuaternion(q);
+      const n = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      return { i, tipo: op.kind, lado: op.hingeSide || null, ferragem: !!op.ferragem, slotId: op.slotId,
+        c: { x: c.x, y: c.y, z: c.z }, n: { x: n.x, y: 0, z: n.z }, l: Math.hypot(t.x, t.z), a: t.y };
+    });
+  }
+  // nada na frente entre os dois pontos? (ilha, parede, outro móvel)
+  const filmeRaio = (typeof THREE !== 'undefined') ? new THREE.Raycaster() : null;
+  function filmeLivre(de, ate) {
+    const a = new THREE.Vector3(de.x, de.y, de.z), d = new THREE.Vector3(ate.x, ate.y, ate.z).sub(a), L = d.length();
+    filmeRaio.set(a, d.normalize()); filmeRaio.near = 0.06; filmeRaio.far = L;
+    return !filmeRaio.intersectObjects(scene.children, true).some((h) => h.object.isMesh && h.object.visible && !(h.object.userData && h.object.userData.stuLedHalo));
+  }
+  // onde estão as fitas de LED (centro no mundo)
+  function filmeLeds() {
+    return stuLedLuzes.filter((l) => !l.userData.stuLedHalo).map((l) => { const p = l.getWorldPosition(new THREE.Vector3()); return { x: p.x, y: p.y, z: p.z, w: l.width || 0 }; });
+  }
+  function filmeQuadro(o) {
+    if (!filme) return false;
+    camera.position.set(o.pos.x, o.pos.y, o.pos.z);
+    camera.up.set(0, 1, 0); camera.lookAt(o.alvo.x, o.alvo.y, o.alvo.z);
+    if (o.fov && camera.isPerspectiveCamera && Math.abs(camera.fov - o.fov) > 0.001) { camera.fov = o.fov; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld(true);
+    if (cutawayItens.length) aplicarRebaixoParedes();
+    let mexeu = false;
+    currentOpenables.forEach((op, i) => {
+      const f = Math.max(0, Math.min(1, (o.abre && o.abre[i]) || 0));
+      if (op.kind === 'hinge') {
+        const g = openAngleFor(op.hingeSide, op.graus) * f;
+        if (Math.abs(g - op.currentAngle) > 1e-5) {
+          mexeu = true; op.currentAngle = g; op.targetAngle = g;
+          if (op.hingeSide === 'top' || op.hingeSide === 'bottom') op.group.rotation.x = g; else op.group.rotation.y = g;
+          if (op.group.userData && op.group.userData.updateStruts) op.group.userData.updateStruts();
+        }
+      } else if (op.kind === 'slide') {
+        const d = op.distance * f;
+        if (Math.abs(d - op.currentOffset) > 1e-5) { mexeu = true; op.currentOffset = d; op.targetOffset = d; op.group.position.z = op.baseZ + d; }
+      }
+    });
+    if (mexeu || !filme.sig) { renderer.shadowMap.needsUpdate = true; filme.sig = 'ok'; }
+    // LED de 0 a 1: apagado = luz cheia no ambiente; aceso = o mesmo do estúdio parado
+    const L = Math.max(0, Math.min(1, o.led || 0));
+    stuLedAcende(false);
+    if (L > 0 && stuLedLuzes.length) {
+      stuLedAcende(true);
+      if (L < 1) {
+        stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity *= L; else l.intensity *= L; });
+        (stuLedEscuro || []).forEach((x) => { if (x[0] === 'env') return; const v = x[2] ? x[0].envMapIntensity : x[0].intensity, m = x[1] + (v - x[1]) * L; if (x[2]) x[0].envMapIntensity = m; else x[0].intensity = m; });
+      }
+    }
+    stuAtualizaSombras();
+    stuRenderHQ();
+    return renderer.domElement;
+  }
+  function filmeFim() {
+    if (!filme) return;
+    const f = filme; filme = null;
+    stuLedAcende(false);
+    if (f.ops === currentOpenables) currentOpenables.forEach((op, i) => {
+      const v = f.abre[i] || 0;
+      if (op.kind === 'hinge') { op.currentAngle = v; op.targetAngle = v; if (op.hingeSide === 'top' || op.hingeSide === 'bottom') op.group.rotation.x = v; else op.group.rotation.y = v; if (op.group.userData && op.group.userData.updateStruts) op.group.userData.updateStruts(); }
+      else { op.currentOffset = v; op.targetOffset = v; op.group.position.z = op.baseZ + v; }
+    });
+    f.escondidos.forEach((c) => { c.visible = true; });
+    scene.background = f.fundo;
+    if (camera.isPerspectiveCamera) camera.fov = f.fov;
+    camera.aspect = f.aspecto; camera.updateProjectionMatrix();
+    camera.position.copy(f.pos); if (controls) { controls.target.copy(f.alvo); controls.update(); }
+    renderer.setPixelRatio(f.pr); stuPR = f.pr; renderer.setSize(f.tam.x, f.tam.y);
+    renderer.shadowMap.needsUpdate = true; stuMarca();
+  }
+
   function animate() {
     if (!renderer) return;
     requestAnimationFrame(animate);
+    if (filme) return;
     // modo apresentação: cena refeita (arrastar, trocar cor...) ganha sombra de novo
     if (apresOn && apresGrupos !== currentGroups && currentGroups.length) apresAplicaNaCena();
     if (controls) controls.update();
@@ -6026,6 +6130,8 @@ function createViewerComposition3D() {
     setPresentationMode, isPresentationMode,
     // Versão estúdio (2026-12-04, teste só admin) — ver bloco VERSÃO ESTÚDIO.
     setStudioMode, isStudioMode, setStudioLed, isStudioLed, setStudioNova, isStudioNova, setStudioTeto, isStudioTeto, studioNovaInfo,
+    // Filme do projeto (26/12, portal-84)
+    filmePronto, filmeComeca, filmeQuadro, filmeFim, filmeAberturas, filmeLivre, filmeLeds,
     // Rebaixar paredes que ficam na frente da vista (2026-10-22)
     setWallCutaway, isWallCutaway, setWallsLowered, getWallsLowered,
     pickAssemblyAtSticky, worldToClient, zoomByStep, highlightResizeArrow,

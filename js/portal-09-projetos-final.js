@@ -1573,6 +1573,7 @@ async function buildProjectSlotsFromConfigs(slotConfigs) {
       // serializeProjectSlots (portal-08-projetos-paredes.js).
       group_id: cfg.group_id || null,
       group_name: cfg.group_name || null,
+      ...(cfg.comp_fixo ? { compFixo: cfg.comp_fixo } : {}), // composição pronta (portal-83)
       result,
       thumbnail_data_url: cfg.thumbnail_data_url || null,
       widthPresetsMm: lockedDimensionPresets.width,
