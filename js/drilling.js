@@ -1317,7 +1317,7 @@
     const fromFront = Number(settings.hinge_plate_from_front_mm) || 37;
     const spacing = Number(settings.hinge_plate_screw_spacing_mm) || 32;
     const margin = Number(settings.hinge_edge_margin_mm) || 100;
-    (parts || []).forEach(function (p) { if (p) p._hingeVs = null; });   // desvio é recalculado a cada passada
+    (parts || []).forEach(function (p) { if (p) { p._hingeVs = null; p._hingeLat = null; } });   // desvio é recalculado a cada passada
 
     const doors = [];
     let cursorX = 2; // mesmo gap de 2mm do placeFrontGroupInBox
@@ -1406,6 +1406,9 @@
       for (let i = 0; i < count; i++) vs0.push(count > 1 ? lowV + (highV - lowV) * (i / (count - 1)) : door.doorH / 2);
       // DESVIO AUTOMÁTICO (08/12): dobradiça na altura de prateleira/base fixa não fixa — sobe/desce ~100 mm
       const vs = hingeVsDesviados(door, lb, entersPositive, boxes, vs0, fromFront);
+      // SÓ DESENHO (25/12, dobradiça 3D): quanto a porta cobre a lateral e a folga até a frente dela
+      const zPorta = (door.part.position_role || 'other') === 'front' ? lb.z0 + lb.sz + 2 : (Number(door.part.offset_z_mm) || 0) + ((origem && origem.z) || 0);
+      door.part._hingeLat = { cobre: Math.abs((entersPositive ? lb.x0 + lb.sx : lb.x0) - hingeX), folga: zPorta - (lb.z0 + lb.sz) };
       door.part._hingeVs = vs;   // o copo na porta (collectHingeHoles/Modulo) usa as mesmas alturas
       for (let i = 0; i < count; i++) {
         const cupY = door.y0 + vs[i];

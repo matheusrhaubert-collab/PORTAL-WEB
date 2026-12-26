@@ -4392,7 +4392,7 @@ const Viewer3D = (function () {
       if (hingeSide === 'top' || hingeSide === 'bottom') {
         placeFlapHardware(freeGroup, w, h, d, hingeSide);
       } else if (hingeSide) {
-        placeDoorHinges(freeGroup, w, h, d, part.height_mm, hingeSide, part._hingeVs);
+        placeDoorHinges(freeGroup, w, h, d, part.height_mm, hingeSide, part._hingeVs, part._hingeLat && Object.assign({ graus: grausDaPeca(part) }, part._hingeLat));
       }
     }
     // role === 'other' -> não desenha (ferragem/reforço sem relevância visual).
@@ -4565,7 +4565,7 @@ const Viewer3D = (function () {
       if (hingeSide === 'top' || hingeSide === 'bottom') {
         placeFlapHardware(doorGroup, doorW, faceB, thickness, hingeSide);
       } else if (hingeSide) {
-        placeDoorHinges(doorGroup, doorW, faceB, thickness, part.height_mm, hingeSide, part._hingeVs);
+        placeDoorHinges(doorGroup, doorW, faceB, thickness, part.height_mm, hingeSide, part._hingeVs, part._hingeLat && Object.assign({ graus: grausDaPeca(part) }, part._hingeLat));
       }
 
       cursorX = x + doorW / 2 + gap; // próxima porta encosta 2mm depois desta
@@ -4600,93 +4600,179 @@ const Viewer3D = (function () {
     };
   }
 
-  // Desenha as dobradiças na borda da dobradiça de uma porta (dentro do
-  // MESMO grupo-pivô da porta — ver addPart — pra girarem junto quando a
-  // porta abre). doorHeightM/doorThicknessM = altura/espessura JÁ
-  // resolvidas da porta (metros). height_mm = altura da porta em mm, usada
-  // só pra descobrir a QUANTIDADE pela regra de negócio (2 até 1m, 3 até
-  // 1.4m, 4 até 2m, 5 até 2.5m — ver Pricing.hingeCountForDoorHeight).
-  // Posição: sempre 10cm (0.1m) das duas extremidades (eixo Y); as do meio
-  // (se houver mais de 2) ficam distribuídas em espaços iguais entre essas
-  // duas. No eixo X, NÃO fica em cima da borda física da dobradiça (X local
-  // = 0, onde o pivô gira — ver addPart): uma dobradiça de embutir de
-  // verdade tem o copo/aba furados uns 2cm pra DENTRO da porta, não exatos
-  // na quina. Desenhando em X=0 a ferragem ficava espetada bem na quina da
-  // porta, "vazando" pro lado de fora dela quando fechada — daí o pedido de
-  // trazer pra mais pra dentro. hingeSide/doorWidthM definem o sentido
-  // ("pra dentro" é sempre em direção ao MEIO da porta, oposto ao lado onde
-  // fica a dobradiça) e o quanto dá pra afastar sem passar do centro em
-  // portas bem estreitas.
-  //
-  // Cada dobradiça vira um pequeno conjunto de 4 peças (em vez de um
-  // círculo achatado só), pra dar a sensação de profundidade de uma
-  // dobradiça de embutir de verdade:
-  //  - ABA: disco fino encostado na parte de trás da porta (a "chapinha"
-  //    visível, de onde sai o braço até a lateral do móvel).
-  //  - COPO: cilindro mais estreito que ENTRA na porta (o furo broqueado
-  //    onde o corpo da dobradiça se encaixa) — dá o efeito de recesso.
-  //  - 2 PARAFUSOS: pontos escuros na aba, um de cada lado — detalhe que
-  //    quebra a superfície lisa e ajuda a "vender" a ferragem de verdade.
-  function placeDoorHinges(doorGroup, doorWidthM, doorHeightM, doorThicknessM, height_mm, hingeSide, vsMm) {
+  // ==========================================================================
+  // DOBRADIÇA CERMAG BUMPER PLUS CLIP (reta, com as capas) — 25/12, Matt: "quero fazer
+  // a dobradiça tão perfeita quanto a corrediça... com as capas já, 2 partes articuláveis,
+  // caneco e estrutura do corpo, e o calço que vai na lateral"; "o final do calço não é
+  // triangular, é reto". Medidas do manual oficial: caneco Ø35, capa 62 × 23 × 3, corpo 69 de
+  // comprimento e 24 de altura, calço 55 reto (em cruz), parafusos 32 entre si e a 37 da
+  // frente, abertura com a porta 8 mm pra dentro do vão. Miudezas medidas no desenho/foto.
+  //   PORTA (x = da borda da dobradiça pra dentro; z = 0 na face de trás, − pro móvel)
+  //   LATERAL (x = da face de dentro da lateral pro vão; z = −profundidade a partir da frente)
+  // Tudo em mm, dobradiça à ESQUERDA (a direita é espelho). Uma malha por conjunto, com a
+  // cor no vértice, pra não pesar em cozinha com muitas portas.
+  // ==========================================================================
+  const BUMPER_GEO = {};
+  let bumperFixas = 0; // quantas saíram com o conjunto da lateral (a vista de ferragens não repete)
+  const BUMPER_COR = { corpo: 0x77716b, capa: 0xa39a90, claro: 0xb9b2aa, calco: 0x827b74, escuro: 0x2b2927, parafuso: 0x8f8a84 };
+  function geoComCor(lista) {
+    const P = [], N = [], C = [], cor = new THREE.Color();
+    lista.forEach((x) => {
+      const q = x[0].index ? x[0].toNonIndexed() : x[0];
+      const pos = q.attributes.position.array, nor = q.attributes.normal.array;
+      cor.setHex(x[1]).convertSRGBToLinear();
+      for (let i = 0; i < pos.length; i++) { P.push(pos[i]); N.push(nor[i]); }
+      for (let i = 0; i < pos.length / 3; i++) C.push(cor.r, cor.g, cor.b);
+    });
+    const b = new THREE.BufferGeometry();
+    b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    b.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    b.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    return b;
+  }
+  // contorno com cantos arredondados: pts = [x, y, raio]
+  function formaRedonda(pts) {
+    const s = new THREE.Shape(), n = pts.length;
+    pts.forEach((p, i) => {
+      const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], r = p[2] || 0;
+      const da = Math.hypot(a[0] - p[0], a[1] - p[1]), db = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      const e = [p[0] + (a[0] - p[0]) * r / da, p[1] + (a[1] - p[1]) * r / da], f = [p[0] + (b[0] - p[0]) * r / db, p[1] + (b[1] - p[1]) * r / db];
+      if (i) s.lineTo(e[0], e[1]); else s.moveTo(e[0], e[1]);
+      if (r) s.quadraticCurveTo(p[0], p[1], f[0], f[1]);
+    });
+    s.closePath(); return s;
+  }
+  const chapaRedonda = (pts, esp, chanfro) => new THREE.ExtrudeGeometry(formaRedonda(pts), chanfro
+    ? { depth: esp - 2 * chanfro, bevelEnabled: true, bevelThickness: chanfro, bevelSize: chanfro, bevelOffset: -chanfro, bevelSegments: 2, curveSegments: 5 }
+    : { depth: esp, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, chanfro || 0);
+  function bumperPorta(prof) {
+    const k = 'porta' + prof;
+    if (BUMPER_GEO[k]) return BUMPER_GEO[k];
+    const cor = BUMPER_COR, cil = (r, h, z) => new THREE.CylinderGeometry(r, r, h, 28).rotateX(Math.PI / 2).translate(22, 0, z);
+    // capa: retângulo com a janela aberta pro lado da dobradiça, por onde sai o braço
+    const capa = [[21.5, -31, 4], [44.5, -31, 4], [44.5, 31, 4], [21.5, 31, 4], [21.5, 13, 1], [34, 13, 4], [38, 9, 3], [38, -9, 3], [34, -13, 4], [21.5, -13, 1]];
+    return (BUMPER_GEO[k] = geoComCor([
+      [cil(17.5, prof, prof / 2), cor.corpo],                                    // caneco dentro da porta
+      [cil(17.5, 1, -0.5), cor.capa],                                            // aba redonda que sobra pra fora da capa
+      [chapaRedonda([[9, -9, 2], [13, -12, 2], [35, -12, 3], [37.5, -8, 2], [37.5, 8, 2], [35, 12, 3], [13, 12, 2], [9, 9, 2]], 0.3).translate(0, 0, -1.3), cor.escuro],
+      [chapaRedonda([[20, -7.5, 2], [35, -7.5, 2], [35, 7.5, 2], [20, 7.5, 2]], 0.2).translate(0, 0, -1.5), cor.corpo], // fundo do caneco
+      [chapaRedonda(capa, 3.2, 0.7).translate(0, 0, -3.2), cor.capa]
+    ]));
+  }
+  function bumperLateral() {
+    if (BUMPER_GEO.lateral) return BUMPER_GEO.lateral;
+    const cor = BUMPER_COR;
+    // chapa no plano (profundidade, altura), engrossando pro vão a partir de n0
+    const naLateral = (pts, n0, esp, ch) => chapaRedonda(pts, esp, ch).rotateY(Math.PI / 2).translate(n0, 0, 0);
+    // perfil (profundidade, N) puxado na altura, centrado
+    const perfil = (pts, larg, ch) => {
+      const g = chapaRedonda(pts, larg, ch).translate(0, 0, -larg / 2);
+      const m = new THREE.Matrix4().set(0, 1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 0, 1); // (prof, N, larg) → (x = N, y = −larg, z = −prof)
+      return g.applyMatrix4(m);
+    };
+    const oval = (d, y, w, h) => [[d - w, y - h, w], [d + w, y - h, w], [d + w, y + h, w], [d - w, y + h, w]];
+    const cab = (d, y, r, n0, e) => new THREE.CylinderGeometry(r, r, e, 18).rotateZ(Math.PI / 2).translate(n0 + e / 2, y, -d);
+    const fenda = (d, y, n, t) => [new THREE.BoxGeometry(0.3, t, 1.1).translate(n, y, -d), new THREE.BoxGeometry(0.3, 1.1, t).translate(n, y, -d)];
+    const L = [
+      // calço: asas RETAS com canto arredondado + trilho central
+      [naLateral([[25, -27.5, 3], [50, -27.5, 3], [50, 27.5, 3], [25, 27.5, 3]], 0, 3, 0.6), cor.calco],
+      [naLateral([[19, -11.2, 2], [66, -11.2, 2], [66, 11.2, 2], [19, 11.2, 2]], 0, 5, 0.5), cor.calco],
+      // corpo do braço
+      [perfil([[69, 5, 0.8], [69, 18.5, 0.8], [40, 20.3, 0], [18, 20.6, 2], [9, 19.6, 2], [4, 16, 2], [4.5, 8.5, 2], [12, 6.6, 1], [30, 5.6, 0]], 17.7, 0.6), cor.corpo],
+      // capa do braço
+      [perfil([[20.5, 18.8, 0.5], [20.5, 23.6, 1.8], [27, 24.7, 3], [46, 24.4, 4], [61, 22.4, 1.8], [61, 18, 0.5]], 14.7, 0.7), cor.capa]
+    ];
+    [64, 66.3].forEach((d) => L.push([new THREE.BoxGeometry(0.5, 14, 0.7).translate(18.9, 0, -d), cor.escuro]));   // ranhuras do fim do braço
+    [[17.7, 13], [49, 10.5]].forEach((p) => L.push([new THREE.CylinderGeometry(1.1, 1.1, 18.3, 10).translate(p[1], 0, -p[0]), cor.parafuso])); // rebites
+    [16, -16].forEach((y) => {
+      L.push([naLateral(oval(37, y + Math.sign(y) * 0.8, 4.4, 6.4), 3, 0.15), cor.escuro], [cab(37, y, 4, 3, 1.1), cor.parafuso]);
+      fenda(37, y, 4.15, 5).forEach((g) => L.push([g, cor.escuro]));
+    });
+    L.push([cab(29.6, -18.5, 3.5, 3, 0.9), cor.parafuso]); fenda(29.6, -18.5, 3.95, 4.2).forEach((g) => L.push([g, cor.escuro]));
+    return (BUMPER_GEO.lateral = geoComCor(L));
+  }
+  // braço articulado: haste clara (x = 0 na porta, comprimento em −x...) e o nó na boca do corpo
+  function bumperBraco() {
+    if (BUMPER_GEO.haste) return BUMPER_GEO;
+    const cor = BUMPER_COR;
+    BUMPER_GEO.haste = geoComCor([
+      [chapaRedonda([[0, -1.6, 1], [40, -1.2, 0.8], [40, 1.2, 0.8], [18, 2.6, 6], [0, 1.6, 1]], 13.4, 0.5).translate(0, 0, -6.7).rotateX(Math.PI / 2), cor.claro],
+      [new THREE.CylinderGeometry(1.7, 1.7, 15, 12), cor.parafuso]
+    ]);
+    BUMPER_GEO.haste2 = geoComCor([ // a de dentro: escura, mais estreita
+      [chapaRedonda([[0, -1.4, 0.9], [36, -1.1, 0.7], [36, 1.1, 0.7], [16, -0.2, 5], [0, 1.4, 0.9]], 9.4, 0.4).translate(0, 0, -4.7).rotateX(Math.PI / 2), cor.corpo],
+      [new THREE.CylinderGeometry(1.5, 1.5, 14.6, 12), cor.parafuso]
+    ]);
+    BUMPER_GEO.no = geoComCor([
+      [new THREE.BoxGeometry(9, 2, 7).translate(0, 7.9, 0), cor.corpo], [new THREE.BoxGeometry(9, 2, 7).translate(0, -7.9, 0), cor.corpo],
+      [new THREE.CylinderGeometry(1.7, 1.7, 18.6, 12).translate(-1.5, 0, 0), cor.parafuso]
+    ]);
+    return BUMPER_GEO;
+  }
+  // doorGroup = pivô da porta (gira na borda). lat = { cobre, folga } em mm (Drilling
+  // collectHingePlates): quanto a porta cobre a lateral e a folga até a frente dela; sem lateral
+  // achada (canto 45/90, embutida) sai só a parte da porta.
+  function placeDoorHinges(doorGroup, doorWidthM, doorHeightM, doorThicknessM, height_mm, hingeSide, vsMm, lat) {
     if (!doorGroup || typeof Pricing === 'undefined' || !Pricing.hingeCountForDoorHeight) return;
     const count = Pricing.hingeCountForDoorHeight(height_mm || 0);
     // 10 cm das pontas; porta baixa e comprida = 5 cm (Pricing.hingeEdgeMarginMm, 19/11)
     const margin = (Pricing.hingeEdgeMarginMm ? Pricing.hingeEdgeMarginMm(doorHeightM * 1000, doorWidthM * 1000, 100) : 100) / 1000;
-    const bottomY = -doorHeightM / 2 + margin;
-    const topY = doorHeightM / 2 - margin;
-
-    const flangeRadius = 0.019;
-    const flangeThickness = 0.0025;
-    const cupRadius = 0.0135;
-    const cupDepth = Math.min(0.013, Math.max(doorThicknessM - 0.004, 0.006)); // não deixa o copo "vazar" pela frente em portas finas
-    const screwRadius = 0.0018;
-    const screwThickness = 0.001;
-
-    // ~23mm da borda até o centro do copo é uma distância típica de
-    // dobradiça de embutir de verdade; em portas bem estreitas, limita a no
-    // máximo 35% da largura pra não passar do meio da porta.
-    const insetTarget = 0.023;
-    const insetX = Math.min(insetTarget, (doorWidthM || 0) * 0.35);
-    // A porta fica sempre do lado OPOSTO à dobradiça dentro do grupo-pivô
-    // (ver addPart: localX = +metade da largura pra dobradiça esquerda, -
-    // metade pra direita) — "pra dentro da porta" é o mesmo sentido desse
-    // deslocamento.
-    const hingeLocalX = hingeSide === 'left' ? insetX : -insetX;
-
-    const { metal, screw: screwMaterial } = getHingeMaterials();
-    const doorBackZ = -doorThicknessM / 2;
-
+    const bottomY = -doorHeightM / 2 + margin, topY = doorHeightM / 2 - margin;
+    const ys = [];
     for (let i = 0; i < count; i++) {
       // altura desviada de prateleira/base fixa (Drilling.marcaDesvioDobradicas, mesma do .ban — 08/12)
-      const y = (Array.isArray(vsMm) && vsMm.length === count) ? -doorHeightM / 2 + vsMm[i] / 1000
-        : (count > 1 ? bottomY + (topY - bottomY) * (i / (count - 1)) : 0);
-
-      // Aba — fica encostada na parte de trás da porta, um pouco pra fora
-      // (sentido do interior do módulo), como a chapinha de uma dobradiça real.
-      const flangeGeo = new THREE.CylinderGeometry(flangeRadius, flangeRadius, flangeThickness, 20);
-      flangeGeo.rotateX(Math.PI / 2);
-      const flange = new THREE.Mesh(flangeGeo, metal);
-      flange.position.set(hingeLocalX, y, doorBackZ - flangeThickness / 2);
-      doorGroup.add(flange);
-
-      // Copo — entra pra DENTRO da porta (sentido contrário à aba), como o
-      // furo broqueado onde o corpo da dobradiça se encaixa de verdade.
-      const cupGeo = new THREE.CylinderGeometry(cupRadius, cupRadius, cupDepth, 20);
-      cupGeo.rotateX(Math.PI / 2);
-      const cup = new THREE.Mesh(cupGeo, metal);
-      cup.position.set(hingeLocalX, y, doorBackZ + cupDepth / 2);
-      doorGroup.add(cup);
-
-      // 2 parafusos na aba, espaçados verticalmente (mesmo eixo da porta) —
-      // como os parafusos reais que prendem a chapinha na madeira.
-      [-1, 1].forEach((side) => {
-        const screwGeo = new THREE.CylinderGeometry(screwRadius, screwRadius, screwThickness, 10);
-        screwGeo.rotateX(Math.PI / 2);
-        const screwMesh = new THREE.Mesh(screwGeo, screwMaterial);
-        screwMesh.position.set(hingeLocalX, y + side * flangeRadius * 0.55, doorBackZ - flangeThickness - screwThickness / 2);
-        doorGroup.add(screwMesh);
-      });
+      ys.push((Array.isArray(vsMm) && vsMm.length === count) ? -doorHeightM / 2 + vsMm[i] / 1000
+        : (count > 1 ? bottomY + (topY - bottomY) * (i / (count - 1)) : 0));
     }
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.62, roughness: 0.34 });
+    const lado = hingeSide === 'left' ? 1 : -1, T = doorThicknessM * 1000;
+    const malha = (geo) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; m.userData.dobradica3d = true; return m; };
+    const folhas = doorGroup.children.map((c) => ({ c, p: c.position.clone() })); // a porta (e o puxador preso nela)
+    const naPorta = new THREE.Group(); naPorta.scale.set(0.001 * lado, 0.001, 0.001); naPorta.position.z = -doorThicknessM / 2;
+    ys.forEach((y) => { const m = malha(bumperPorta(Math.round(Math.min(12, Math.max(T - 3, 4))))); m.position.y = y * 1000; naPorta.add(m); });
+    doorGroup.add(naPorta);
+    if (!lat || !(lat.cobre >= 10 && lat.cobre <= 24)) return;
+    bumperFixas += count;
+
+    // conjunto da lateral: filho do pivô, mas desgirado a cada quadro (fica parado)
+    const fixo = new THREE.Group();
+    const escala = new THREE.Group(); escala.scale.set(0.001 * lado, 0.001, 0.001); fixo.add(escala);
+    const C = lat.cobre, F = Math.max(0, Math.min(lat.folga || 0, 6)), z0 = -T / 2 - F; // N = 0 em x = C; frente da lateral em z0
+    const G = bumperBraco(), BOCA = { x: C + 12.5, z: z0 - 6 }, BOCA2 = { x: C + 16.5, z: z0 - 15 };
+    const bracos = ys.map((y) => {
+      const l = malha(bumperLateral()); l.position.set(C, y * 1000, z0); escala.add(l);
+      const h = malha(G.haste), n = malha(G.no), h2 = malha(G.haste2);
+      h.position.y = h2.position.y = n.position.y = y * 1000; escala.add(h, h2, n);
+      return { h, h2, n };
+    });
+    doorGroup.add(fixo);
+    const baseP = naPorta.position.clone(), abre165 = T > 0 && lat.graus > 120;
+    // ponto do caneco onde o braço prende (na porta fechada, a partir do pivô)
+    const PX = 27, PZ = -T / 2 + 4;
+    const atualiza = () => {
+      const ang = Math.abs(doorGroup.rotation.y), c = Math.cos(ang), s = Math.sin(ang);
+      fixo.rotation.y = -doorGroup.rotation.y;
+      // MOVIMENTO REAL: a dobradiça de caneco não gira na quina — ela puxa a porta pra
+      // dentro (com 90° a face de trás fica 8 mm pra dentro do vão), e por isso a porta
+      // aberta não invade o vizinho. Fechada = 0.
+      const k = abre165 ? 0 : Math.min(1, 1 - c);
+      const dx = k * (C + 8 - T / 2), dz = k * -(T / 2 + F - 1.5);
+      const lx = dx * c + dz * s, lz = -dx * s + dz * c; // no referencial girado do pivô (dobradiça à esquerda)
+      folhas.forEach((f) => f.c.position.set(f.p.x + lado * lx / 1000, f.p.y, f.p.z + lz / 1000));
+      naPorta.position.set(baseP.x + lado * lx / 1000, baseP.y, baseP.z + lz / 1000);
+      // ponta do braço na porta, no referencial parado
+      const bx = dx + PX * c - PZ * s, bz = dz + PX * s + PZ * c;
+      const a = Math.atan2(-(BOCA.z - bz), BOCA.x - bx);
+      const bx2 = dx + (PX + 8) * c - (PZ + 2) * s, bz2 = dz + (PX + 8) * s + (PZ + 2) * c, a2 = Math.atan2(-(BOCA2.z - bz2), BOCA2.x - bx2);
+      bracos.forEach((b) => {
+        b.h2.position.x = bx2; b.h2.position.z = bz2; b.h2.rotation.y = a2;
+        b.h.position.x = bx; b.h.position.z = bz; b.h.rotation.y = a;
+        b.n.position.x = BOCA.x; b.n.position.z = BOCA.z + 3; b.n.rotation.y = a;
+      });
+    };
+    const antes = doorGroup.userData.updateStruts;
+    doorGroup.userData.updateStruts = () => { if (antes) antes(); atualiza(); };
+    atualiza();
   }
 
   // Ferragem de porta BASCULANTE/BASCULANTE INVERSO (2026-08-20, pedido do
@@ -4739,20 +4825,13 @@ const Viewer3D = (function () {
       const xs = count > 1
         ? Array.from({ length: count }, (_, i) => -doorWidthM / 2 + margem + (doorWidthM - 2 * margem) * (i / (count - 1)))
         : [0];
-      const { screw: screwMat } = getHingeMaterials();
-      const flangeR = 0.019, flangeT = 0.0025, cupR = 0.0135;
-      const cupD = Math.min(0.013, Math.max(doorThicknessM - 0.004, 0.006));
-      const yCopo = -Math.min(0.023, doorHeightM * 0.35);
-      const backZ = -doorThicknessM / 2;
+      // mesma dobradiça da porta de abrir (caneco + capa), deitada: a borda vira a de cima
+      const matD = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.62, roughness: 0.34 });
+      const geoD = bumperPorta(Math.round(Math.min(12, Math.max(doorThicknessM * 1000 - 3, 4))));
       xs.forEach((lx) => {
-        const fg = new THREE.CylinderGeometry(flangeR, flangeR, flangeT, 20); fg.rotateX(Math.PI / 2);
-        const flange = new THREE.Mesh(fg, metal); flange.position.set(lx, yCopo, backZ - flangeT / 2); doorGroup.add(flange);
-        const cg = new THREE.CylinderGeometry(cupR, cupR, cupD, 20); cg.rotateX(Math.PI / 2);
-        const cup = new THREE.Mesh(cg, metal); cup.position.set(lx, yCopo, backZ + cupD / 2); doorGroup.add(cup);
-        [-1, 1].forEach((lado) => {
-          const sg = new THREE.CylinderGeometry(0.0018, 0.0018, 0.001, 10); sg.rotateX(Math.PI / 2);
-          const sm = new THREE.Mesh(sg, screwMat); sm.position.set(lx + lado * flangeR * 0.55, yCopo, backZ - flangeT - 0.0005); doorGroup.add(sm);
-        });
+        const m = new THREE.Mesh(geoD, matD);
+        m.scale.setScalar(0.001); m.rotation.z = -Math.PI / 2; m.position.set(lx, 0, -doorThicknessM / 2);
+        doorGroup.add(m);
       });
     }
     const knuckleRadius = 0.007;
@@ -5417,6 +5496,120 @@ const Viewer3D = (function () {
   // toggleDrawers em viewer3d_composition.js). Omitir openState = portas/
   // gavetas nascem fechadas, como antes.
   // ==========================================================================
+  // CORREDIÇA HÄFELE MATRIX UM A35 (433.32.85x, 19 mm) — 25/12, Matt: "tenta
+  // replicar melhor a corrediça da Häfele, desenho técnico dela". Medidas da
+  // ficha oficial (tec-doc-04736826 e desenhos do produto P-01576374):
+  //   perfil em L: chapa de 45 mm na lateral + aba embaixo; furos Ø6 em 2 linhas,
+  //   37 e 25 mm acima da base; colunas a 37 (+3 de 9 em 9 pra frente), 69, 165,
+  //   261, 357, 453 e 517 mm da frente do móvel; trilho recuado 4 mm da frente;
+  //   a gaveta encaixa num trilho em U ESCONDIDO sob o fundo rebaixado, do lado de
+  //   dentro da lateral dela (24,5 mm da lateral do móvel); gancho atrás (7 mm da
+  //   lateral, 11 acima do fundo). O gatilho da frente é peça à parte (matrixGatilho).
+  // Eixos: x = da lateral do móvel pro vão (N) · y = da base da corrediça pra cima ·
+  // z = 0 na ponta da frente, negativo pra trás. Em mm; quem usa escala por 0,001.
+  // Três partes: fixa (na lateral), do meio (anda metade) e da gaveta (anda tudo).
+  // O topo do trilho fica a 24 mm = base do caixote (14, SLIDE_ABAIXO_CAIXOTE_MM) +
+  // rebaixo do fundo (10).
+  // ==========================================================================
+  const MATRIX_GEO = {};
+  function matrixUmA35(L) {
+    L = Math.max(120, Math.round(L));
+    if (MATRIX_GEO[L]) return MATRIX_GEO[L];
+    const T = 1.2; // chapa
+    const junta = (lista) => {
+      const P = [], N = [];
+      lista.forEach((geo) => {
+        const q = geo.index ? geo.toNonIndexed() : geo;
+        P.push(...q.attributes.position.array); N.push(...q.attributes.normal.array);
+        geo.dispose();
+      });
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      b.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      return b;
+    };
+    const poli = (pts) => { const s = new THREE.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]))); s.closePath(); return s; };
+    const ext = (s, e) => new THREE.ExtrudeGeometry(s, { depth: e, bevelEnabled: false, curveSegments: 5 });
+    // seção (N, y) puxada ao longo do comprimento, de va até vb (mm da ponta da frente)
+    const perfil = (pts, va, vb) => ext(poli(pts), vb - va).translate(0, 0, -vb);
+    const caixa = (n0, n1, y0, y1, va, vb) => new THREE.BoxGeometry(n1 - n0, y1 - y0, vb - va).translate((n0 + n1) / 2, (y0 + y1) / 2, -(va + vb) / 2);
+
+    // --- parte fixa: chapa com os furos de fábrica
+    const chapa = poli([[2.5, 0], [L, 0], [L, 42.5], [L - 2.5, 45], [2.5, 45], [0, 42.5], [0, 2.5]]);
+    const cols = [6, 15, 24, 33, 56, 65];
+    [161, 257, 353, 449, 513].forEach((c) => { if (c <= L - 6) cols.push(c - 18, c - 9, c); });
+    cols.forEach((c) => [25, 37].forEach((y) => {
+      if (c > L - 5) return;
+      const f = new THREE.Path(); f.absarc(c, y, 3, 0, Math.PI * 2, true); chapa.holes.push(f);
+    }));
+    const aba = poli([[0, 2], [2, 0], [20, 0], [27, 9], [27, 36], [37, 47], [37, L], [0, L]]);
+    const fixa = junta([
+      ext(chapa, T).rotateY(Math.PI / 2),
+      ext(aba, T).rotateX(-Math.PI / 2),
+      perfil([[35.8, 0], [37, 0], [37, 9], [35.8, 9]], 47, L),
+      new THREE.CylinderGeometry(1.4, 4.6, 4.5, 12).translate(13, T + 2.2, -20),
+      new THREE.CylinderGeometry(1.4, 4.6, 4.5, 12).translate(13, T + 2.2, -40)
+    ]);
+    // --- parte do meio (a "de baixo"): corre entre a chapa fixa e o trilho da gaveta e
+    // anda METADE — com a gaveta aberta ela aparece saindo do móvel, sob o trilho
+    const meio = junta([
+      perfil([[29.5, 12.4], [46.6, 12.4], [46.6, 21.8], [29.5, 21.8], [29.5, 20.6], [45.4, 20.6], [45.4, 13.6], [29.5, 13.6]], 68, L - 4),
+      perfil([[38.4, 2.6], [47, 2.6], [47, 12.4], [38.4, 12.4], [38.4, 11.2], [45.8, 11.2], [45.8, 3.8], [38.4, 3.8]], 68, L - 4),
+      caixa(29.5, 47, 2.6, 21.8, 68, 69.2)
+    ]);
+    // --- parte da gaveta: trilho em U virado pra baixo + gancho de trás
+    const U = [[26.3, 10], [26.3, 24], [49.8, 24], [49.8, 9], [47.6, 9], [47.6, 10.2], [48.6, 10.2], [48.6, 22.8], [27.5, 22.8], [27.5, 10]];
+    const gaveta = junta([
+      perfil(U, 66, L + 1),
+      caixa(26.3, 49.8, 10, 24, L, L + 1),
+      caixa(32.2, 33.8, 24, 35.6, L - 6.8, L - 5.6),
+      new THREE.CylinderGeometry(1.6, 1.6, 11, 10).rotateX(Math.PI / 2).translate(33, 35, -(L - 11.5))
+    ]);
+    // janela de encaixe da trava (aparece como recorte no trilho)
+    const janela = junta([caixa(49.7, 50, 13, 20, 72, 88), caixa(33, 42, 23.9, 24.15, 74, 84)]);
+    // --- plástico: ponteira branca na frente do trilho da gaveta
+    const ponteira = junta([caixa(28, 48.4, 11, 22.6, 58, 67)]);
+    return (MATRIX_GEO[L] = { fixa, meio, gaveta, janela, ponteira });
+  }
+  // GATILHO (Front Locking Clip 433.32.990, 2D) — peça À PARTE da corrediça (25/12, Matt:
+  // "fazer o gatilho de baixo da gaveta separado"): parafusa sob o fundo da gaveta, na
+  // frente, e prende o trilho. Planta da ficha: 51 mm de largura (28 na frente do trilho +
+  // 23 do corpo ao lado dele) × 88 de comprimento. Alavanca e regulagem vermelhas embaixo.
+  function matrixGatilho() {
+    if (MATRIX_GEO.gatilho) return MATRIX_GEO.gatilho;
+    const une = (lista) => {
+      const P = [], N = [];
+      lista.forEach((geo) => { const q = geo.index ? geo.toNonIndexed() : geo; P.push(...q.attributes.position.array); N.push(...q.attributes.normal.array); });
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      return b;
+    };
+    const caixa = (n0, n1, y0, y1, va, vb) => new THREE.BoxGeometry(n1 - n0, y1 - y0, vb - va).translate((n0 + n1) / 2, (y0 + y1) / 2, -(va + vb) / 2);
+    // contorno visto de cima (N, comprimento), da altura y0 até y1
+    const placa = (pts, y0, y1, furo) => {
+      const f = new THREE.Shape(); pts.forEach((p, i) => (i ? f.lineTo(p[0], p[1]) : f.moveTo(p[0], p[1]))); f.closePath();
+      if (furo) { const h = new THREE.Path(); h.absarc(furo[0], furo[1], furo[2], 0, Math.PI * 2, true); f.holes.push(h); }
+      return new THREE.ExtrudeGeometry(f, { depth: y1 - y0, bevelEnabled: false, curveSegments: 6 }).rotateX(-Math.PI / 2).translate(0, y0, 0);
+    };
+    const roda = (n, y, v, r, larg) => new THREE.CylinderGeometry(r, r, larg, 14).rotateZ(Math.PI / 2).translate(n, y, -v);
+    const corpo = une([
+      placa([[26.5, 0], [77.5, 0], [77.5, 40], [54.5, 40], [50, 34], [26.5, 34]], 20.5, 23.8),   // base parafusada no fundo
+      caixa(26.5, 77.5, 13, 20.5, 0, 2.4), caixa(26.5, 29, 13, 20.5, 2.4, 34),                    // abas
+      caixa(40, 41.6, 14, 20.5, 2.4, 20), caixa(50, 51.6, 14, 20.5, 2.4, 30), caixa(29, 77.5, 14, 20.5, 14, 15.6), // nervuras
+      placa([[54.5, 26], [77.5, 26], [77.5, 64], [72.5, 78], [60, 78], [54.5, 68]], 11.5, 20.5),  // corpo
+      placa([[56.5, 28], [75.5, 28], [75.5, 63], [71, 75], [61.5, 75], [56.5, 66]], 10.3, 11.5),
+      placa([[58, 60], [74, 60], [74, 80], [70, 88], [62, 88], [58, 80]], 20.5, 23.8, [66, 83.5, 2]) // orelha do parafuso
+    ]);
+    const vermelho = une([
+      roda(66, 11.4, 44, 3.6, 9),                                                                // regulagem lateral
+      placa([[59, 57], [73, 57], [73, 66], [69, 69], [63, 69], [59, 66]], 7.6, 10.3),            // alavanca
+      caixa(60, 72, 3.6, 8, 55.4, 58)
+    ]);
+    const branco = une([roda(35, 16, 12, 4, 6), caixa(31, 45, 14, 20, 24, 46), caixa(50.5, 54.5, 13.5, 19, 42, 58)]); // regulagem de altura e lingueta
+    return (MATRIX_GEO.gatilho = { corpo, vermelho, branco });
+  }
+
+  // ==========================================================================
   // FERRAGEM NO 3D (2026-10-15, Matt: "colocar os pinos minifix, tambores e
   // cavilhas, corrediças, dobradiças e calços, tudo que envolve ferragem,
   // suportes de shelf fixos e reguláveis, no desenho 3D... minifix e cavilha
@@ -5445,7 +5638,12 @@ const Viewer3D = (function () {
       zamac: new THREE.MeshStandardMaterial({ color: 0x8f959c, metalness: 0.8, roughness: 0.35 }),
       madeira: new THREE.MeshStandardMaterial({ color: 0xc9a46a, metalness: 0.0, roughness: 0.75 }),
       escuro: new THREE.MeshStandardMaterial({ color: 0x45484c, metalness: 0.6, roughness: 0.45 }),
-      niquel: new THREE.MeshStandardMaterial({ color: 0xd9dcdf, metalness: 0.9, roughness: 0.2 })
+      niquel: new THREE.MeshStandardMaterial({ color: 0xd9dcdf, metalness: 0.9, roughness: 0.2 }),
+      zincado: new THREE.MeshStandardMaterial({ color: 0xc6ccd1, metalness: 0.65, roughness: 0.42, side: THREE.DoubleSide }),
+      plastico: new THREE.MeshStandardMaterial({ color: 0x4b4f57, metalness: 0.05, roughness: 0.6 }),
+      vermelho: new THREE.MeshStandardMaterial({ color: 0xc91f2b, metalness: 0.05, roughness: 0.45 }),
+      meio: new THREE.MeshStandardMaterial({ color: 0x8a929b, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide }),
+      branco: new THREE.MeshStandardMaterial({ color: 0xeef0f1, metalness: 0.0, roughness: 0.55 })
     };
     const Y = new THREE.Vector3(0, 1, 0);
     const geoCache = {};
@@ -5530,59 +5728,54 @@ const Viewer3D = (function () {
         cilindro(h, 0.004, -prof, Math.max(0.03 - prof, 0.008), mat.madeira); // cavilha 30 mm
       }
     });
-    // CORREDIÇA OCULTA (undermount) — 2ª versão (15/10, Matt: "o desenho da
-    // corrediça pega embaixo da gaveta e nas laterais, onde tem os parafusos
-    // fixando nas laterais do móvel"). Perfil, de fora pra dentro (N = da
-    // lateral pro vão), Y = 0 na base da gaveta (furo − altura do furo):
-    //   placa de fixação na lateral ... 1,5 mm, de −10 até +45 mm, com os
-    //                                   parafusos nos furos do .ban
-    //   aba de baixo .................. 1,5 → 21 mm, −10 → −8,5
-    //   corpo do trilho ............... 3 → 19 mm, −8,5 → −2
-    //   lábio onde a gaveta apoia ..... 6 → 21 mm, −2 → 0  (10 mm no total)
-    // Comprimento = trilho escolhido pela profundidade (railLen), da frente
-    // do trilho pra trás. Sem esses dados (pedido antigo): barra simples.
+    // CORREDIÇA OCULTA — 3ª versão (25/12): Häfele Matrix UM A35 modelada pela
+    // ficha técnica (ver matrixUmA35). A altura sai do FURO: a base da corrediça
+    // fica ex.altura (37) abaixo dele, e o caixote apoia 14 mm acima da base (regra
+    // de 17/11). A 2ª versão tratava essa base como fundo da gaveta e desenhava tudo
+    // 14 mm baixo. A frente também sai do furo: a 1ª coluna fica a 33 mm da ponta
+    // (37 da frente do móvel − 4). Os trilhos que andam ficam em
+    // g.userData.trilhosMoveis pra abrir junto com a gaveta.
+    const moveis = [];
     Object.keys(trilhos).forEach((k) => {
       const lista = trilhos[k];
-      const h = lista[0];
-      const n = new THREE.Vector3(h.nx, h.ny, h.nz).normalize();
       const zs = lista.map((o) => o.z), xs = lista.map((o) => o.x);
       const ao = (Math.max(...zs) - Math.min(...zs)) >= (Math.max(...xs) - Math.min(...xs)) ? 'z' : 'x';
+      // furo da frente = o mais perto da ponta do trilho
+      const h = lista.reduce((a, o) => (((o.extra || {}).distFrente ?? Infinity) < ((a.extra || {}).distFrente ?? Infinity) ? o : a), lista[0]);
       const ex = h.extra || {};
-      let v0, v1;
+      let frente, comp;
       if (ex.railLen > 0 && ex.distFrente != null && ao === 'z') {
-        const frente = h.z + ex.distFrente;
-        v1 = frente; v0 = frente - ex.railLen;
-      } else {
-        v0 = Math.min(...lista.map((o) => o[ao])) - 30; v1 = Math.max(...lista.map((o) => o[ao])) + 30;
+        comp = ex.railLen; frente = h.z + Math.min(33, ex.distFrente);
+      } else { // pedido antigo, sem o comprimento
+        const a = Math.min(...lista.map((o) => o[ao])) - 30; frente = Math.max(...lista.map((o) => o[ao])) + 30; comp = frente - a;
       }
-      const comp = Math.max(v1 - v0, 60) / 1000;
-      const yBase = (h.y - (ex.altura != null ? ex.altura : 37)) / 1000;
-      const meio = Object.assign({}, h); meio[ao] = (v0 + v1) / 2;
-      const c = cx(meio);                     // ponto na face da lateral, meio do trilho
-      const eixoN = Math.abs(n.x) > 0.5 ? 'x' : 'z';
-      // caixa: [nA, nB] mm ao longo de N, [yA, yB] mm acima da base da gaveta
-      const peca = (nA, nB, yA, yB, material) => {
-        const tamN = (nB - nA) / 1000, tamY = (yB - yA) / 1000;
-        const geo = new THREE.BoxGeometry(
-          eixoN === 'x' ? tamN : (ao === 'x' ? comp : tamN),
-          tamY,
-          eixoN === 'z' ? tamN : (ao === 'z' ? comp : tamN));
-        const m = new THREE.Mesh(geo, material);
-        m.position.copy(c).addScaledVector(n, (nA + nB) / 2000);
-        m.position.y = yBase + (yA + yB) / 2000;
-        g.add(m);
+      const geo = matrixUmA35(comp);
+      const ponta = Object.assign({}, h); ponta[ao] = frente;
+      const base = cx(ponta);
+      base.y = (h.y - (ex.altura != null ? ex.altura : 37)) / 1000;
+      const giro = ao === 'x' ? Math.PI / 2 : 0;
+      // o eixo N do modelo tem que apontar da lateral pro vão: espelha do outro lado
+      const lado = (ao === 'x' ? -h.nz : h.nx) < 0 ? -1 : 1;
+      const parte = (pares) => {
+        const p = new THREE.Group();
+        pares.forEach((x) => { const m = new THREE.Mesh(x[0], x[1]); m.castShadow = m.receiveShadow = true; p.add(m); });
+        p.scale.set(0.001 * lado, 0.001, 0.001); p.rotation.y = giro; p.position.copy(base);
+        g.add(p); return p;
       };
-      // O trilho fica EMBAIXO da gaveta (a base da gaveta apoia no lábio, em
-      // y = 0) e a placa de fixação sobe pela lateral até acima dos
-      // parafusos — como na foto do Matt (placa alta com os furos em cima).
-      // (15/10, 2ª: "embaixo ela tem 10 mm só" — o L sob a gaveta é baixo)
-      peca(0, 1.5, -10, 45, mat.aco);         // placa de fixação na lateral
-      peca(1.5, 21, -10, -8.5, mat.aco);      // aba de baixo (o L pra dentro)
-      peca(3, 19, -8.5, -2, mat.zamac);       // corpo (corrediça telescópica)
-      peca(6, 21, -2, 0, mat.aco);            // lábio onde a gaveta apoia
-      // parafusos nos furos de verdade (cabeça Ø8 × 2 mm sobre a placa)
-      lista.forEach((o) => { cilindro(o, 0.004, 0.0015, 0.0035, mat.escuro); });
+      parte([[geo.fixa, mat.zincado]]);
+      const pMeio = parte([[geo.meio, mat.meio]]);
+      const pGav = parte([[geo.gaveta, mat.zincado], [geo.janela, mat.escuro], [geo.ponteira, mat.branco]]);
+      const gat = matrixGatilho(), pGat = parte([[gat.corpo, mat.plastico], [gat.vermelho, mat.vermelho], [gat.branco, mat.branco]]);
+      pMeio.userData.peca = 'corredica-meio'; pGav.userData.peca = 'corredica-gaveta'; pGat.userData.peca = 'corredica-gatilho';
+      if (ao === 'z') moveis.push({ group: pMeio, fator: 0.5, x: base.x, y: base.y }, { group: pGav, fator: 1, x: base.x, y: base.y }, { group: pGat, fator: 1, x: base.x, y: base.y });
+      // parafusos nos furos de verdade: cabeça Ø7,5 com a fenda em cruz
+      lista.forEach((o) => {
+        cilindro(o, 0.00375, 0.0012, 0.003, mat.niquel);
+        const nx = Math.abs(o.nx) > 0.5;
+        [[0.0036, 0.0008], [0.0008, 0.0036]].forEach((c) => bloco(o, nx ? 0.0003 : c[0], c[1], nx ? c[0] : 0.0003, 0.003, mat.escuro));
+      });
     });
+    if (moveis.length) g.userData.trilhosMoveis = moveis;
     return g.children.length ? g : null;
   }
 
@@ -5600,6 +5793,7 @@ const Viewer3D = (function () {
     const H = Math.max(height_mm || 700, 1) / 1000;
     const D = Math.max(depth_mm || 500, 1) / 1000;
 
+    const fixasAntes = bumperFixas;
     const group = new THREE.Group();
     const assemblyOpenables = [];
     // Ativa o contexto ANTES de montar (inclusive pra módulos aninhados
@@ -5650,9 +5844,25 @@ const Viewer3D = (function () {
       // setHardwareView). Erro aqui nunca derruba o desenho do módulo.
       if (ferragem3d.on && ferragem3d.config && typeof Drilling !== 'undefined' && Drilling.holesNoModulo) {
         try {
-          const furos = Drilling.holesNoModulo(parts || [], width_mm, height_mm, depth_mm, ferragem3d.config);
+          // a dobradiça (caneco, corpo e calço) já sai desenhada na porta
+          const temFixa = bumperFixas > fixasAntes;
+          const furos = Drilling.holesNoModulo(parts || [], width_mm, height_mm, depth_mm, ferragem3d.config)
+            .filter((h) => h.tipo !== 'copo_dobradica' && !(temFixa && h.tipo === 'base_dobradica' && Math.abs(h.nx) > 0.5));
           const fg = buildHardwareGroup(furos, W * 1000, H * 1000, D * 1000);
-          if (fg) group.add(fg);
+          if (fg) {
+            group.add(fg);
+            // o trilho anda com a gaveta: acha a gaveta que está em cima dele e
+            // abre junto (o do meio, metade)
+            const gavetas = assemblyOpenables.filter((op) => op.kind === 'slide' && op.group);
+            const caixas = gavetas.map((op) => new THREE.Box3().setFromObject(op.group));
+            (fg.userData.trilhosMoveis || []).forEach((t) => {
+              const i = caixas.findIndex((b) => t.y + 0.03 >= b.min.y && t.y + 0.014 <= b.max.y && t.x >= b.min.x - 0.05 && t.x <= b.max.x + 0.05);
+              if (i < 0) return;
+              const op = gavetas[i], dist = op.distance * t.fator, off = op.targetOffset ? dist : 0, z0 = t.group.position.z;
+              t.group.position.z = z0 + off;
+              assemblyOpenables.push({ kind: 'slide', ferragem: true, group: t.group, baseZ: z0, distance: dist, currentOffset: off, targetOffset: off });
+            });
+          }
           // CANAL DO LED EM PROFUNDIDADE (15/10, Matt: "mostre nesse
           // parafuso ativo o canal do LED na profundidade") — a caixa do
           // rasgo (largura × profundidade × comprimento) em laranja

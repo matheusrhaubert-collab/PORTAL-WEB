@@ -5969,7 +5969,7 @@ function createViewerComposition3D() {
     toggleDoors, toggleDrawers, areDoorsOpen, areDrawersOpen, countOpenables, pickInnerAssemblyAt, pickInnerVisibleAt,
     // Organizadores de gaveta (06/12, só leitura): as gavetas que a cena montou
     // (peças que deslizam), com o grupo 3D de cada uma — ver portal-73-organizadores.js.
-    listDrawerGroups: () => currentOpenables.filter((op) => op.kind === 'slide' && op.group).map((op) => ({ slotId: op.slotId, group: op.group })),
+    listDrawerGroups: () => currentOpenables.filter((op) => op.kind === 'slide' && op.group && !op.ferragem).map((op) => ({ slotId: op.slotId, group: op.group })),
     // Junção automática de rodapé entre módulos adjacentes (migration 137) —
     // override de sessão do botão "Encaixe" (ver portal-08-projetos-
     // paredes.js). Estado PRÓPRIO desta instância, mesma convenção de
