@@ -144,6 +144,8 @@
     return window.LegnoFavoritos.insert({
       name: c.name, slots: cfgs,
       depois: async (novos) => {
+        // módulo do catálogo (vanity) entra com o interior de fábrica: portas e gavetas
+        for (const s of novos) { const p = receita[s.compFixo._i]; if (!s.layout && !MOD[p.m] && !s.module.is_decoration) await applyProjectFactoryLayout(s); }
         novos.forEach((s) => { if (s.layout) rebuildProjectSlotLayoutPieces(s); }); // interior já montado antes de pintar e acender
         for (const s of novos) {
           const p = receita[s.compFixo._i];
@@ -158,6 +160,11 @@
             }
             recomputeProjectSlotPricing(s);
           } catch (e) { console.error('[composições]', p.m, e); }
+        }
+        // Painel de TV, hall e buffet já têm tampo próprio: a pedra do projeto não entra por cima
+        if (!c.bancada && typeof bancadaCfg === 'function' && bancadaCfg() && projectBancada) {
+          projectBancada.excluidos = [...new Set([...(projectBancada.excluidos || []), ...novos.map((s) => s.id)])];
+          banCache.chave = null;
         }
         // Pedra decorativa do banheiro: só liga se o projeto ainda não tem bancada, e só nesta composição
         if (c.bancada && typeof bancadaNormaliza === 'function' && !bancadaCfg()) {

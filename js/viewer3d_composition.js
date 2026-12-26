@@ -1641,7 +1641,7 @@ function createViewerComposition3D() {
   // ==========================================================================
   let filme = null;
   function filmePronto() { // libs do quadro parado (sombra dos cantos) carregam sob demanda
-    if (THREE.SSAOPass || stuAOFalhou) return true;
+    if ((nova && nova.ativa) || THREE.SSAOPass || stuAOFalhou) return true;
     stuAOCarrega(); return false;
   }
   function filmeComeca(w, h) {
@@ -1650,13 +1650,38 @@ function createViewerComposition3D() {
     filme = { w, h, tam, pr: renderer.getPixelRatio(), aspecto: camera.aspect, fundo: scene.background, fov: camera.fov,
       pos: camera.position.clone(), alvo: controls ? controls.target.clone() : new THREE.Vector3(),
       abre: currentOpenables.map((op) => (op.kind === 'hinge' ? op.currentAngle : op.currentOffset)), ops: currentOpenables, escondidos: [], sig: '' };
-    // seta, contorno e prévia de edição não aparecem no filme
-    scene.children.forEach((c) => { if (c.name === 'ar-export-exclude' && c.visible) { c.visible = false; filme.escondidos.push(c); } });
+    // contorno de seleção não aparece no filme (parede e piso têm o mesmo nome e ficam)
+    scene.children.forEach((c) => { if (c.name === 'ar-export-exclude' && c.visible && (c.isLine || c.isLineSegments)) { c.visible = false; filme.escondidos.push(c); } });
     renderer.setPixelRatio(1); stuPR = 1; renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
     scene.background = new THREE.Color(0xece9e4);
     if (stuGrupos !== currentGroups) stuAplicaNaCena();
+    if (nova && nova.ativa) filmeLuzes();
     return true;
+  }
+  // Luz realista em UMA passada: a versão parada soma 48 quadros (40 s num
+  // projeto grande); aqui o sol vira 2 luzes e o céu 5, cada uma com o seu mapa
+  // de sombra guardado. Quadro sem porta andando não refaz sombra nenhuma.
+  function filmeLuzes() {
+    novaMexendo(); if (nova.fr) nova.fr.visible = false;
+    const pl = stuTetoOn ? novaPlanta() : { lamp: [], fechado: 0 }, fe = pl.fechado || 0, r = nova.tam * 0.8 + 0.7;
+    filme.nova = []; filme.forca = new Map(); filme.vez = 0; filme.falta = 99;
+    [nova.sol, nova.ceu, nova.spot, nova.teto].forEach((l) => { filme.nova.push([l, l.visible]); l.visible = false; });
+    filme.luz = [];
+    const poe = (l, f, vale) => { l.userData.stuNova = true; l.castShadow = true; l.shadow.autoUpdate = false; l.userData.filmeSempre = vale; scene.add(l); scene.add(l.target); filme.luz.push(l); filme.forca.set(l, f); l.intensity = f; };
+    const dir = (cor, f, mapa, x, y, z, vale) => {
+      const l = new THREE.DirectionalLight(cor, f); l.shadow.mapSize.set(mapa, mapa); l.shadow.bias = -0.0002; l.shadow.normalBias = 0.008;
+      const c = l.shadow.camera; c.left = c.bottom = -r; c.right = c.top = r; c.near = 0.1; c.far = nova.tam * 4 + 10; c.updateProjectionMatrix();
+      novaPosLuz(l, x, y, z); poe(l, f, vale);
+    };
+    dir(0xffedd6, NOVA_SOL / 2, 2048, 0.8, 0.56, 0.27, true); dir(0xffedd6, NOVA_SOL / 2, 2048, 0.75, 0.52, 0.32, true);
+    [[0.35, -0.6], [0.62, 0.9], [0.7, 2.7], [0.8, 4.2], [0.93, 5.6]].forEach((p) => { const c = Math.sqrt(1 - p[0] * p[0]); dir(0xf3f6ff, NOVA_CEU / 5, 1024, c * Math.cos(p[1]), p[0], c * Math.sin(p[1]), false); });
+    const L = pl.lamp.slice(0, 2);
+    L.forEach((q) => {
+      const l = new THREE.SpotLight(NOVA_LAMP_COR, 0, 7, 1.31, 0.75, 1.1); l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0003; l.shadow.normalBias = 0.008; l.shadow.camera.near = 0.08; l.shadow.camera.far = 8;
+      l.position.set(q[0], q[1], q[2]); l.target.position.set(q[0], 0, q[2]); poe(l, NOVA_LAMP * Math.pow(pl.lamp.length, 0.75) * (0.25 + 1.15 * fe) / L.length, false);
+    });
+    filme.amb = 0.06 + 0.22 * fe; nova.amb.color.setRGB(1, 1 - 0.07 * fe, 1 - 0.18 * fe);
   }
   // tudo que abre na cena, com centro e frente no mundo (fechado)
   function filmeAberturas() {
@@ -1673,7 +1698,7 @@ function createViewerComposition3D() {
   const filmeRaio = (typeof THREE !== 'undefined') ? new THREE.Raycaster() : null;
   function filmeLivre(de, ate) {
     const a = new THREE.Vector3(de.x, de.y, de.z), d = new THREE.Vector3(ate.x, ate.y, ate.z).sub(a), L = d.length();
-    filmeRaio.set(a, d.normalize()); filmeRaio.near = 0.06; filmeRaio.far = L;
+    filmeRaio.set(a, d.normalize()); filmeRaio.near = 0.06; filmeRaio.far = L; filmeRaio.camera = camera; // sprite exige câmera no raio
     return !filmeRaio.intersectObjects(scene.children, true).some((h) => h.object.isMesh && h.object.visible && !(h.object.userData && h.object.userData.stuLedHalo));
   }
   // onde estão as fitas de LED (centro no mundo)
@@ -1702,6 +1727,24 @@ function createViewerComposition3D() {
         if (Math.abs(d - op.currentOffset) > 1e-5) { mexeu = true; op.currentOffset = d; op.targetOffset = d; op.group.position.z = op.baseZ + d; }
       }
     });
+    if (filme.luz) {
+      const Q = Math.max(0, Math.min(1, o.led || 0));
+      novaLed();
+      stuLedLuzes.forEach((l) => { l.visible = Q > 0; if (l.userData.stuLedHalo) l.material.opacity *= Q; else l.intensity *= Q; });
+      const cai = stuLedLuzes.length ? 1 - 0.34 * Q : 1;
+      filme.forca.forEach((f, l) => { l.intensity = f * cai; }); nova.amb.intensity = filme.amb * cai;
+      // sombra: sol sempre que algo anda; céu e luz de teto uma por quadro; parou, refaz todas
+      if (mexeu) filme.falta = filme.luz.length;
+      else if (filme.falta > 0 && filme.falta !== 99) { filme.luz.forEach((l) => { l.shadow.needsUpdate = true; }); renderer.shadowMap.needsUpdate = true; filme.falta = 0; }
+      if (filme.falta === 99) { filme.luz.forEach((l) => { l.shadow.needsUpdate = true; }); renderer.shadowMap.needsUpdate = true; filme.falta = 0; } else if (mexeu) {
+        const resto = filme.luz.filter((l) => !l.userData.filmeSempre);
+        filme.luz.forEach((l) => { if (l.userData.filmeSempre) l.shadow.needsUpdate = true; });
+        if (resto.length) resto[filme.vez++ % resto.length].shadow.needsUpdate = true;
+        renderer.shadowMap.needsUpdate = true;
+      }
+      renderer.toneMappingExposure = 1; renderer.setRenderTarget(null); renderer.render(scene, camera);
+      return renderer.domElement;
+    }
     if (mexeu || !filme.sig) { renderer.shadowMap.needsUpdate = true; filme.sig = 'ok'; }
     // LED de 0 a 1: apagado = luz cheia no ambiente; aceso = o mesmo do estúdio parado
     const L = Math.max(0, Math.min(1, o.led || 0));
@@ -1721,6 +1764,11 @@ function createViewerComposition3D() {
     if (!filme) return;
     const f = filme; filme = null;
     stuLedAcende(false);
+    if (f.luz) {
+      f.luz.forEach((l) => { scene.remove(l); scene.remove(l.target); if (l.shadow.map) l.shadow.map.dispose(); });
+      f.nova.forEach((x) => { x[0].visible = x[1]; }); stuLedLuzes.forEach((l) => { l.visible = true; });
+      if (nova.fr) nova.fr.visible = true; if (nova.ativa) { nova.plantaSig = null; novaMexendo(); }
+    }
     if (f.ops === currentOpenables) currentOpenables.forEach((op, i) => {
       const v = f.abre[i] || 0;
       if (op.kind === 'hinge') { op.currentAngle = v; op.targetAngle = v; if (op.hingeSide === 'top' || op.hingeSide === 'bottom') op.group.rotation.x = v; else op.group.rotation.y = v; if (op.group.userData && op.group.userData.updateStruts) op.group.userData.updateStruts(); }

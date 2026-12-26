@@ -54,21 +54,39 @@
     function perto(o, folga) {
       const lado = V(o.n.z, 0, -o.n.x);
       const precisa = Math.max(o.a / 2 / tan, o.l / 2 / (tan * asp)) * folga + (o.tipo === 'slide' ? 0.45 : o.l * 0.8);
-      const D = Math.max(1.15, Math.min(3.4, precisa));
+      const D = Math.max(1.35, Math.min(3.4, precisa));
       for (const k of [1, 0.85, 0.7]) for (const s of (o.lado === 'left' ? [1, -1] : [-1, 1])) {
-        const pos = V(o.c.x + (o.n.x * 0.88 + lado.x * 0.48 * s) * D * k, Math.max(0.9, Math.min(2.1, o.c.y + (o.tipo === 'slide' ? 0.75 : 0.25))), o.c.z + (o.n.z * 0.88 + lado.z * 0.48 * s) * D * k);
+        const pos = V(o.c.x + (o.n.x * 0.88 + lado.x * 0.48 * s) * D * k, Math.max(1.05, Math.min(1.95, o.c.y + (o.tipo === 'slide' ? 0.75 : 0.3))), o.c.z + (o.n.z * 0.88 + lado.z * 0.48 * s) * D * k);
         if (vw.filmeLivre(pos, soma(o.c, o.n, 0.09))) return { pos, alvo: soma(o.c, o.n, 0.05), s, D: D * k };
       }
       return null;
     }
-    const nota = (o) => dist(o.c, A) + (o.c.y > 1.75 || o.c.y < 0.25 ? 0.8 : 0);
-    const escolhe = (tipo, amin) => ab.filter((o) => o.tipo === tipo && !o.ferragem && o.a > amin && o.l > 0.15).sort((a, b) => nota(a) - nota(b)).slice(0, 24)
-      .map((o) => ({ o, c: perto(o, 1.5) })).find((x) => x.c) || null;
-    const porta = escolhe('hinge', 0.25), gav = escolhe('slide', 0.08);
+    const nota = (o) => dist(o.c, A) * 0.5 + (o.n.x * (P.x - o.c.x) + o.n.z * (P.z - o.c.z) < 0 ? 3 : 0);
+    const escolhe = (tipo, amin, foge) => ab.filter((o) => o.tipo === tipo && !o.ferragem && o.a > amin && o.l > 0.15 && (!foge || foge(o))).sort((a, b) => nota(a) - nota(b)).slice(0, 24)
+      .map((o) => ({ o, c: perto(o, 1.75) })).find((x) => x.c) || null;
+    const porta = escolhe('hinge', 0.25, (o) => o.c.y < 1.2) || escolhe('hinge', 0.25);
+    const porta2 = dur > 20 && porta ? escolhe('hinge', 0.25, (o) => (porta.o.c.y < 1.2 ? o.c.y >= 1.2 : o.c.y < 1.2)) : null;
+    const gav = escolhe('slide', 0.08, (o) => o.l > 0.3 && o.c.y > 0.45) || escolhe('slide', 0.08);
     // a porta par (mesmo módulo, mesma altura) abre junto; a gaveta leva a ferragem dela
     const junto = (x) => ab.filter((o) => o.slotId === x.o.slotId && o.tipo === x.o.tipo && (o.i === x.o.i
       || (o.tipo === 'hinge' && Math.abs(o.c.y - x.o.c.y) < 0.05 && dist(o.c, x.o.c) < 1.1)
       || (o.ferragem && Math.abs(o.c.y - x.o.c.y) < 0.2 && dist(o.c, x.o.c) < 0.9))).map((o) => o.i);
+    // passeio: anda ao longo da maior fileira de frentes, na altura do olho
+    const filas = {};
+    ab.filter((o) => !o.ferragem).forEach((o) => { const k = [Math.round(o.n.x * 4), Math.round(o.n.z * 4), Math.round((o.c.x * o.n.x + o.c.z * o.n.z) / 0.4)].join(); (filas[k] = filas[k] || []).push(o); });
+    let passeio = null;
+    Object.values(filas).map((f) => {
+      const n = f[0].n, lado = V(n.z, 0, -n.x), s = f.map((o) => o.c.x * lado.x + o.c.z * lado.z), a = Math.min(...s), b = Math.max(...s), pl = f.reduce((m, o) => Math.max(m, o.c.x * n.x + o.c.z * n.z), -1e9);
+      return { n, lado, a, b, pl, nota: (b - a) - 0.12 * Math.abs(pl - (P.x * n.x + P.z * n.z)) };
+    }).filter((f) => f.b - f.a > 1.2).sort((x, y) => y.nota - x.nota).slice(0, 5).some((f) => {
+      const pt = (s, d, y) => V(f.lado.x * s + f.n.x * (f.pl + d), y, f.lado.z * s + f.n.z * (f.pl + d));
+      const L = f.b - f.a, a = f.a + L * 0.12, b = f.b - L * 0.3;
+      for (const D of [2.5, 2, 1.6, 1.3]) {
+        const ok = [0, 0.33, 0.66, 1].every((t) => { const s = a + (b - a) * t; return vw.filmeLivre(pt(s, D, 1.55), pt(s, 0.12, 0.75)); });
+        if (ok) { passeio = (u) => { const s = a + (b - a) * u, av = Math.min(1.1, L * 0.3); return { pos: pt(s - av * 0.6, D, 1.58), alvo: pt(s + av * 0.7, 0, 1.02) }; }; return true; }
+      }
+      return false;
+    });
     let led = null;
     if (leds.length) {
       const alvo = leds.slice().sort((a, b) => dist(a, A) - dist(b, A))[0];
@@ -76,28 +94,33 @@
       led = { alvo: V(alvo.x, Math.max(0.8, Math.min(1.7, alvo.y)), alvo.z), pos: V(alvo.x + d.x / n * D, 1.5, alvo.z + d.z / n * D) };
     }
     // peso de cada tomada; o que não existe cede o tempo pras outras
-    const T0 = [{ id: 'geral', p: 7 }];
-    if (porta) T0.push({ id: 'porta', p: 6.5 });
-    if (gav) T0.push({ id: 'gaveta', p: 5.5 });
+    const T0 = [{ id: 'geral', p: 5.5 }];
+    if (passeio && dur > 20) T0.push({ id: 'passeio', p: 6 });
+    if (porta) T0.push({ id: 'porta', p: 5 });
+    if (porta2) T0.push({ id: 'porta2', p: 4.8 });
+    if (gav) T0.push({ id: 'gaveta', p: 4.8 });
     if (led) T0.push({ id: 'led', p: 5 });
-    T0.push({ id: 'final', p: 6 });
+    T0.push({ id: 'final', p: 5.6 });
     const tot = T0.reduce((s, x) => s + x.p, 0);
     let ini = 0; T0.forEach((x) => { x.t0 = ini; x.d = x.p / tot * dur; ini += x.d; });
     // no final as portas da frente abrem em onda e fecham
     const onda = ab.filter((o) => !o.ferragem && o.tipo === 'hinge').sort((a, b) => dist(a.c, P) - dist(b.c, P)).slice(0, 14).map((o) => o.i);
-    const jp = porta ? junto(porta) : [], jg = gav ? junto(gav) : [];
+    const j1 = porta ? junto(porta) : [], j2 = porta2 ? junto(porta2) : [], jg = gav ? junto(gav) : [];
     return {
       tomadas: T0,
       quadro(t) {
         const s = T0.slice().reverse().find((x) => t >= x.t0) || T0[0], u = Math.max(0, Math.min(1, (t - s.t0) / s.d)), abre = {};
         let pos = P, alvo = A, l = 0;
         const abreFecha = (ids, a, b, c, d) => { const f = rampa(u, a, b) * (1 - rampa(u, c, d)); ids.forEach((i) => { abre[i] = f; }); };
-        if (s.id === 'geral') { const e = suave(u * 0.5 + 0.25) * 2 - 0.2; pos = orbita(P, A, 13 - 15 * e, kG * (1.12 - 0.13 * e), 0.12 * (1 - e)); }
-        if (s.id === 'porta') { const c = porta.c; pos = orbita(c.pos, c.alvo, -c.s * 9 * (u - 0.35), 1.1 - 0.16 * suave(u)); alvo = c.alvo; abreFecha(jp, 0.12, 0.46, 0.66, 0.95); }
-        if (s.id === 'gaveta') { const c = gav.c; pos = orbita(c.pos, c.alvo, -c.s * 8 * (u - 0.4), 1.08 - 0.14 * suave(u), 0.12 * suave(u)); alvo = c.alvo; abreFecha(jg, 0.1, 0.45, 0.66, 0.95); }
-        if (s.id === 'led') { pos = mix(orbita(led.pos, led.alvo, 7, 1.08), orbita(led.pos, led.alvo, -6, 0.92), suave(u)); alvo = led.alvo; l = rampa(u, 0.22, 0.52); }
+        const deLado = (x, ids) => { const c = x.c; pos = orbita(c.pos, c.alvo, -c.s * 9 * (u - 0.35), 1.1 - 0.16 * u); alvo = c.alvo; abreFecha(ids, 0.1, 0.44, 0.64, 0.94); };
+        if (s.id === 'geral') pos = orbita(P, A, 9 - 11 * u, kG * (0.98 - 0.16 * u));
+        if (s.id === 'passeio') { const c = passeio(0.04 + 0.92 * (u * 0.6 + suave(u) * 0.4)); pos = c.pos; alvo = c.alvo; }
+        if (s.id === 'porta') deLado(porta, j1);
+        if (s.id === 'porta2') deLado(porta2, j2);
+        if (s.id === 'gaveta') { const c = gav.c; pos = orbita(c.pos, c.alvo, -c.s * 8 * (u - 0.4), 1.08 - 0.14 * u, 0.1 * u); alvo = c.alvo; abreFecha(jg, 0.1, 0.44, 0.64, 0.94); }
+        if (s.id === 'led') { pos = mix(orbita(led.pos, led.alvo, 7, 1.08), orbita(led.pos, led.alvo, -6, 0.92), u); alvo = led.alvo; l = rampa(u, 0.22, 0.52); }
         if (s.id === 'final') {
-          pos = orbita(P, A, -10 + 12 * suave(u), kG * (0.98 + 0.1 * suave(u)), 0.05); l = led ? 1 : 0;
+          pos = orbita(P, A, -8 + 9 * u, kG * (0.84 + 0.12 * u)); l = led ? 1 : 0;
           onda.forEach((i, k) => { const a = 0.04 + 0.22 * k / Math.max(1, onda.length); abre[i] = 0.92 * rampa(u, a, a + 0.24) * (1 - rampa(u, a + 0.42, a + 0.68)); });
         }
         return { id: s.id, novo: t - s.t0, pos, alvo, abre, led: l, fov };
@@ -128,8 +151,8 @@
     try {
       deselectProjectSlot();
       if (era.proj === 'paralela') vw.setCameraProjection('perspectiva');
-      if (era.nova) await vw.setStudioNova(false);
       if (!era.estudio) await vw.setStudioMode(true);
+      if (vw.setStudioNova && !era.nova) await vw.setStudioNova(true); // luz realista (a mesma do render)
       await vw.setStudioLed(true);
       for (let i = 0; i < 80 && !vw.filmePronto(); i++) await new Promise((r) => setTimeout(r, 100));
       await new Promise((r) => setTimeout(r, 600)); // texturas e LED montados
@@ -172,8 +195,8 @@
       if (comecou) vw.filmeFim();
       try {
         if (!era.led) await vw.setStudioLed(false);
+        if (!era.nova && vw.setStudioNova) await vw.setStudioNova(false);
         if (!era.estudio) await vw.setStudioMode(false);
-        if (era.nova) await vw.setStudioNova(true);
         if (era.proj === 'paralela') vw.setCameraProjection('paralela');
       } catch (e) { console.warn('[vídeo] voltar a tela', e); }
     }
