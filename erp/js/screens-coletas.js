@@ -30,7 +30,7 @@ COLETAS.hora = function (iso) { const d = new Date(iso); return d.toLocaleDateSt
 COLETAS.render = function (params, d) {
   const rows = (d.lista || []).map(function (p) {
     return {
-      quando: '<b>' + COLETAS.hora(p.picked_at) + '</b>',
+      quando: '<b>' + COLETAS.hora(p.picked_at) + '</b>' + (p.late_entry ? '<div class="erp-xs erp-muted">lançada depois, em ' + COLETAS.hora(p.entered_at) + '</div>' : ''),
       inv: UI.esc(p.invoice_number || '—'),
       loja: '<b>' + UI.esc(p._loja || '—') + '</b>',
       cli: UI.esc(p._cli || '—') + (p._po ? '<div class="erp-xs erp-muted">' + UI.esc(p._po) + '</div>' : ''),
