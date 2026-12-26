@@ -105,6 +105,23 @@ function createViewerComposition3D() {
   // rebaixar, sem que ocorra automaticamente"): paredes escolhidas pelo
   // índice (wallIndex) ficam rebaixadas, giro de câmera não muda nada.
   let wallManual = new Set();
+  // Câmera embaixo do piso: o piso e a grade somem naquele desenho, pra ver o móvel por
+  // baixo. Vale por câmera (foto e miniatura de cima continuam com piso).
+  const POLAR_MAX = Math.PI * 0.98;
+  let pisoItens = [];
+  function ligaPisoPorBaixo() {
+    if (!scene) return;
+    const dir = new THREE.Vector3();
+    scene.onBeforeRender = function (rd, sc, cam) {
+      if (!cam || !pisoItens.length) return;
+      const porBaixo = cam.isOrthographicCamera ? cam.getWorldDirection(dir).y > 0.02 : cam.position.y < 0;
+      for (let i = 0; i < pisoItens.length; i++) {
+        const o = pisoItens[i];
+        if (porBaixo) { if (o.visible) { o.visible = false; o.userData.sumiuPorBaixo = true; } }
+        else if (o.userData.sumiuPorBaixo) { o.visible = true; o.userData.sumiuPorBaixo = false; }
+      }
+    };
+  }
   function aplicarRebaixoParedes() {
     if (!camera || !cutawayItens.length) return;
     const cx = camera.position.x, cz = camera.position.z;
@@ -277,7 +294,11 @@ function createViewerComposition3D() {
     // sombra perceptível de vista-de-cima numa parede grande. Mantém o
     // teto (nunca deixa olhar de baixo pra cima, motivo original desta
     // linha), só empurra bem mais perto do paralelo de verdade.
-    controls.maxPolarAngle = Math.PI * 0.499;
+    // 25/12 (Matt: "deixa eu ver mais de baixo a cena"): agora passa da horizontal. Por
+    // baixo o piso some (ligaPisoPorBaixo) e o giro do mouse dá uma parada curta na
+    // vista de frente reta (inclinaComParada), que era a utilidade do teto antigo.
+    controls.maxPolarAngle = POLAR_MAX;
+    ligaPisoPorBaixo();
     // Zoom PRA ONDE O CURSOR/DEDOS APONTAM (pedido do usuário 2026-07-29: "o
     // zoom aproxima exatamente no meio da parede... quero mais liberdade pra
     // ver detalhes nas partes que ficam abaixo ou acima do meio da parede",
@@ -1694,6 +1715,7 @@ function createViewerComposition3D() {
     });
     currentGroups = [];
     cutawayItens = [];
+    pisoItens = [];
   }
 
   // Material da peça original de rodapé, pra pintar a peça FUNDIDA igual —
@@ -2456,6 +2478,7 @@ function createViewerComposition3D() {
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
     aplicaTexturaPiso(mesh, Math.abs(x1 - x0), Math.abs(z1 - z0));
+    pisoItens.push(mesh);
     return mesh;
   }
 
@@ -2578,7 +2601,9 @@ function createViewerComposition3D() {
     pts.push(new THREE.Vector3(maxX, FLOOR_GRID_LIFT_M, minZ), new THREE.Vector3(maxX, FLOOR_GRID_LIFT_M, maxZ));
 
     const geom = new THREE.BufferGeometry().setFromPoints(pts);
-    return new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: FLOOR_GRID_COLOR }));
+    const grade = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: FLOOR_GRID_COLOR }));
+    pisoItens.push(grade);
+    return grade;
   }
 
   // Parede em pé de p0 a p1 (pontos no chão), altura `ceilingH`, com a face
@@ -4344,6 +4369,14 @@ function createViewerComposition3D() {
   // e o alvo giram JUNTOS em volta dele: a imagem não pula no começo, e o
   // ponto que estava sob o mouse fica parado na tela.
   let navPivot = null;
+  let paradaPx = 0; // quanto o mouse já empurrou contra a parada da vista de frente
+  function inclinaComParada(phi0, dy, h) {
+    const reta = Math.PI * 0.499;
+    let phi1 = phi0 - 2 * Math.PI * dy / h * (controls.rotateSpeed || 1);
+    if (phi0 <= reta + 1e-4 && phi1 > reta && paradaPx < 50) { paradaPx += Math.abs(dy); phi1 = reta; }
+    else if (phi1 < reta - 0.02) paradaPx = 0;
+    return Math.max(controls.minPolarAngle, Math.min(controls.maxPolarAngle, phi1));
+  }
   function pivotAtClient(clientX, clientY) {
     try {
       if (!_raycaster || !renderer || !scene) return null;
@@ -4365,7 +4398,7 @@ function createViewerComposition3D() {
       const off = cam.position.clone().sub(controls.target);
       const sph0 = new THREE.Spherical().setFromVector3(off);
       // mesmos limites de inclinação do giro antigo (min/maxPolarAngle)
-      const phi1 = Math.max(controls.minPolarAngle, Math.min(controls.maxPolarAngle, sph0.phi - 2 * Math.PI * dy / h * speed));
+      const phi1 = inclinaComParada(sph0.phi, dy, h);
       const dPhi = phi1 - sph0.phi;
       const dTheta = -2 * Math.PI * dx / h * speed;
       const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
@@ -4381,9 +4414,8 @@ function createViewerComposition3D() {
     const offset = cam.position.clone().sub(controls.target);
     const sph = new THREE.Spherical().setFromVector3(offset);
     sph.theta -= 2 * Math.PI * dx / h * (controls.rotateSpeed || 1);
-    sph.phi -= 2 * Math.PI * dy / h * (controls.rotateSpeed || 1);
+    sph.phi = inclinaComParada(sph.phi, dy, h);
     sph.theta = Math.max(controls.minAzimuthAngle, Math.min(controls.maxAzimuthAngle, sph.theta));
-    sph.phi = Math.max(controls.minPolarAngle, Math.min(controls.maxPolarAngle, sph.phi));
     sph.makeSafe();
     offset.setFromSpherical(sph);
     cam.position.copy(controls.target).add(offset);
@@ -5911,7 +5943,7 @@ function createViewerComposition3D() {
   // mostra UM móvel solto (LED, peças do móvel) dá pra girar por baixo.
   function setOrbitFree(livre) {
     if (!controls) return;
-    controls.maxPolarAngle = livre ? Math.PI : Math.PI * 0.499;
+    controls.maxPolarAngle = livre ? Math.PI : POLAR_MAX;
     controls.minPolarAngle = 0;
   }
 
