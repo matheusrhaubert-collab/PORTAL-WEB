@@ -1730,7 +1730,7 @@ function createViewerComposition3D() {
     if (filme.luz) {
       const Q = Math.max(0, Math.min(1, o.led || 0));
       novaLed();
-      stuLedLuzes.forEach((l) => { l.visible = Q > 0; if (l.userData.stuLedHalo) l.material.opacity *= Q; else l.intensity *= Q; });
+      stuLedLuzes.forEach((l) => { if (l.userData.stuLedHalo) l.material.opacity *= Q; else l.intensity *= Q; });
       const cai = stuLedLuzes.length ? 1 - 0.34 * Q : 1;
       filme.forca.forEach((f, l) => { l.intensity = f * cai; }); nova.amb.intensity = filme.amb * cai;
       // sombra: sol sempre que algo anda; céu e luz de teto uma por quadro; parou, refaz todas
@@ -1766,7 +1766,7 @@ function createViewerComposition3D() {
     stuLedAcende(false);
     if (f.luz) {
       f.luz.forEach((l) => { scene.remove(l); scene.remove(l.target); if (l.shadow.map) l.shadow.map.dispose(); });
-      f.nova.forEach((x) => { x[0].visible = x[1]; }); stuLedLuzes.forEach((l) => { l.visible = true; });
+      f.nova.forEach((x) => { x[0].visible = x[1]; });
       if (nova.fr) nova.fr.visible = true; if (nova.ativa) { nova.plantaSig = null; novaMexendo(); }
     }
     if (f.ops === currentOpenables) currentOpenables.forEach((op, i) => {

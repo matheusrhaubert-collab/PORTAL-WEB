@@ -60,7 +60,7 @@
     return L;
   }
   const R = [];
-  const nova = (id, fam, name, monta, bancada) => R.push({ id, fam, name, thumb: 'assets/composicoes/' + id.toLowerCase() + '.jpg', monta, bancada });
+  const nova = (id, fam, name, monta, bancada) => R.push({ id, fam, name, thumb: 'assets/composicoes/' + id.toLowerCase() + '.jpg?v=2', monta, bancada });
   const LIV = 'Living Rooms', HAL = 'Hall Entrance', DIN = 'Dining Rooms', VAN = 'Vanities';
 
   // ------------------------------------------------------------ PAINEL DE TV

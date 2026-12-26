@@ -81,8 +81,8 @@
     }).filter((f) => f.b - f.a > 1.2).sort((x, y) => y.nota - x.nota).slice(0, 5).some((f) => {
       const pt = (s, d, y) => V(f.lado.x * s + f.n.x * (f.pl + d), y, f.lado.z * s + f.n.z * (f.pl + d));
       const L = f.b - f.a, a = f.a + L * 0.12, b = f.b - L * 0.3;
-      for (const D of [2.5, 2, 1.6, 1.3]) {
-        const ok = [0, 0.33, 0.66, 1].every((t) => { const s = a + (b - a) * t; return vw.filmeLivre(pt(s, D, 1.55), pt(s, 0.12, 0.75)); });
+      for (const D of [2.5, 2.1, 1.8, 1.5, 1.3]) {
+        const ok = [0, 0.33, 0.66, 1].every((t) => { const s = a + (b - a) * t; const av = Math.min(1.1, L * 0.3), cam = pt(s - av * 0.6, D, 1.58); return [-0.9, 0, 0.9, 1.6].every((e) => { const q = s + av * 0.7 + e; return q < f.a - 0.1 || q > f.b + 0.1 || (vw.filmeLivre(cam, pt(q, 0.12, 0.12)) && vw.filmeLivre(cam, pt(q, 0.12, 0.8))); }); });
         if (ok) { passeio = (u) => { const s = a + (b - a) * u, av = Math.min(1.1, L * 0.3); return { pos: pt(s - av * 0.6, D, 1.58), alvo: pt(s + av * 0.7, 0, 1.02) }; }; return true; }
       }
       return false;
@@ -136,7 +136,7 @@
   }
   async function codec(w, h) {
     for (const c of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) {
-      const cfg = { codec: c, width: w, height: h, bitrate: 14000000, framerate: FPS, latencyMode: 'quality' };
+      const cfg = { codec: c, width: w, height: h, bitrate: 4600000, framerate: FPS, latencyMode: 'quality' };
       try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return cfg; } catch (e) { /* próximo */ }
     }
     return null;
@@ -211,7 +211,7 @@
       + '#po-video .vd{background:#fff;color:#1f1b17;border-radius:12px;width:min(620px,100%);max-height:94vh;overflow:auto;padding:22px;display:grid;gap:14px}'
       + '#po-video h3{margin:0;font-size:20px}#po-video p{margin:0;font-size:14px;line-height:1.5;color:#544b43}'
       + '#po-video fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}#po-video legend{font-size:13px;font-weight:700;margin-bottom:6px;padding:0}'
-      + '#po-video .op{border:1.5px solid #ddd5cc;border-radius:8px;padding:9px 13px;font-size:14px;cursor:pointer}#po-video .op:has(input:checked){border-color:#5a3a26;background:#f6efe8;font-weight:700}#po-video .op input{margin:0 7px 0 0;accent-color:#5a3a26}'
+      + '#po-video .op{display:inline-flex;flex-direction:row;align-items:center;margin:0;color:#1f1b17;border:1.5px solid #ddd5cc;border-radius:8px;padding:9px 13px;font-size:14px;cursor:pointer}#po-video .op:has(input:checked){border-color:#5a3a26;background:#f6efe8;font-weight:700}#po-video .op input{margin:0 7px 0 0;width:auto;flex:none;accent-color:#5a3a26}'
       + '#po-video .bt{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}#po-video .bt button,#po-video .bt a{padding:10px 18px;border-radius:8px;border:1px solid #d3cac1;background:#fff;color:#1f1b17;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none}#po-video .bt .pri{background:#1f1b17;border-color:#1f1b17;color:#fff}'
       + '#po-video video,#po-video canvas{width:100%;max-height:52vh;object-fit:contain;background:#ece9e4;border-radius:8px;display:block}'
       + '#po-video .bar{height:8px;border-radius:9px;background:#eee7df;overflow:hidden}#po-video .bar i{display:block;height:100%;width:0;background:#5a3a26}#po-video .er{color:#a3291b}';
