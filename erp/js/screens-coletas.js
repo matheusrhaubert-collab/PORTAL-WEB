@@ -30,7 +30,7 @@ COLETAS.hora = function (iso) { const d = new Date(iso); return d.toLocaleDateSt
 COLETAS.render = function (params, d) {
   const rows = (d.lista || []).map(function (p) {
     return {
-      quando: '<b>' + COLETAS.hora(p.picked_at) + '</b>' + (p.late_entry ? '<div class="erp-xs erp-muted">lançada depois, em ' + COLETAS.hora(p.entered_at) + '</div>' : ''),
+      quando: '<b>' + COLETAS.hora(p.picked_at) + '</b>' + (p.late_entry ? '<div class="erp-xs erp-muted">lançada depois, em ' + COLETAS.hora(p.entered_at) + (p.late_reason ? '<br>Motivo: ' + UI.esc(p.late_reason) : '') + '</div>' : ''),
       inv: UI.esc(p.invoice_number || '—'),
       loja: '<b>' + UI.esc(p._loja || '—') + '</b>',
       cli: UI.esc(p._cli || '—') + (p._po ? '<div class="erp-xs erp-muted">' + UI.esc(p._po) + '</div>' : ''),
@@ -63,6 +63,7 @@ COLETAS.abre = async function (id) {
   ov.innerHTML = '<div style="background:#fff;border-radius:14px;width:min(980px,94vw);max-height:92vh;overflow:auto;padding:20px 24px">' +
     '<h2 style="margin:0">Coleta · Invoice ' + UI.esc(p.invoice_number || '—') + '</h2>' +
     '<div class="erp-muted">' + COLETAS.hora(p.picked_at) + ' · ' + UI.esc(p.responsible_name) + (p._loja ? ' · ' + UI.esc(p._loja) : '') + '</div>' +
+    (p.late_reason ? '<p><b>Lançada depois. Motivo:</b> ' + UI.esc(p.late_reason) + '</p>' : '') +
     (p.note ? '<p><b>OBS:</b> ' + UI.esc(p.note) + '</p>' : '') +
     '<div id="col-sig" style="margin:10px 0;display:inline-block;border:1px solid #e6e1d8;border-radius:10px;padding:6px;background:#faf8f5">…</div>' +
     '<div id="col-g" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">' + (p.photos || []).map(function () { return '<img style="width:100%;height:170px;object-fit:cover;border-radius:10px;background:#eee;cursor:zoom-in">'; }).join('') + '</div>' +

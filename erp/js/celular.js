@@ -733,7 +733,9 @@ CEL.telaColeta = async function () {
   CEL.tela = 'coleta'; CEL._religa = null; CEL.col = null;
   if (!CEL.colAba) CEL.colAba = 'lib';
   CEL.render(CEL.topo('Coleta') + '<div class="cel-chips" id="cl-abas"></div><div class="cel-dig"><input id="cl-busca" placeholder="buscar invoice, cliente ou loja" oninput="CEL.colLista()" style="text-transform:none"></div><div id="cl-lista" class="cel-lista"><div class="cel-msg">Carregando invoices…</div></div>');
-  const { data, error } = await DATA.sb().rpc('erp_pickup_open_invoices');
+  const [ri, rp] = await Promise.all([DATA.sb().rpc('erp_pickup_open_invoices'), DATA.isAdmin ? { data: true } : DATA.sb().rpc('pode_coleta_retroativa')]);
+  const data = ri.data, error = ri.error;
+  CEL.podePassada = DATA.isAdmin || (!rp.error && rp.data === true); // 450: Vitor e Eduardo também
   if (error) { CEL.$('cl-lista').innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(/erp_pickup_open_invoices/.test(error.message || '') ? 'Falta rodar a migration 383 no Supabase.' : CEL.erro(error)) + '</div></div>'; return; }
   CEL.colInvs = data || [];
   CEL.colLista();
@@ -768,9 +770,10 @@ CEL.colEscolhe = function (i) {
     '<div class="cel-card"><div class="t">' + CEL.esc(CEL.colNome(r)) + '</div><div class="s">' + CEL.esc(r.store || '—') + ' · ' + CEL.esc(r.client || '—') + '</div>' +
     '<div class="k">' + (r.po ? CEL.esc(r.po) + ' · ' : '') + r.orders_n + ' pedido(s)</div></div>' +
     (!r.pickup_released ? '<div class="cel-card warn"><div class="s">A coleta desta invoice ainda NÃO foi liberada no portal.</div></div>' : !r.paid ? '<div class="cel-card warn"><div class="s">Atenção: ainda tem saldo a pagar nesta invoice.</div></div>' : '') +
-    // COLETA QUE JÁ FOI FEITA (25/12, migration 449): só administrador
-    (DATA.isAdmin ? '<div class="cel-chips" id="cl-modo"><button class="cel-chip on" onclick="CEL.colModo(false)">Coleta agora</button><button class="cel-chip" onclick="CEL.colModo(true)">Já foi feita</button></div>' +
-      '<div class="cel-form" id="cl-qd-bx" style="display:none"><label>Data e hora em que foi coletado<input id="cl-qd" type="datetime-local" max="' + CEL.colLocal(new Date()) + '"></label></div>' : '') +
+    // COLETA QUE JÁ FOI FEITA (25/12, migrations 449/450): administrador, Vitor e Eduardo
+    (CEL.podePassada ? '<div class="cel-chips" id="cl-modo"><button class="cel-chip on" onclick="CEL.colModo(false)">Coleta agora</button><button class="cel-chip" onclick="CEL.colModo(true)">Já foi feita</button></div>' +
+      '<div class="cel-form" id="cl-qd-bx" style="display:none"><label>Data e hora em que foi coletado<input id="cl-qd" type="datetime-local" max="' + CEL.colLocal(new Date()) + '"></label>' +
+      '<label>Por que não foi registrado na hora?' + (DATA.isAdmin ? ' (se quiser)' : '') + '<input id="cl-mot" placeholder="motivo" style="text-transform:none"></label></div>' : '') +
     '<div class="cel-form"><label>Responsável pela coleta<input id="cl-resp" value="' + CEL.esc(resp) + '" placeholder="nome de quem está levando" style="text-transform:none"></label>' +
     '<label>OBS (se necessário)<textarea id="cl-obs" rows="2" style="width:100%;font-size:17px;padding:12px;border-radius:12px;border:0;background:#33302b;color:#fff;margin-top:4px;font-family:inherit"></textarea></label></div>' +
     '<input type="file" id="cl-cam" accept="image/*" capture="environment" style="display:none" onchange="CEL.colFoto(this)">' +
@@ -788,11 +791,12 @@ CEL.colEscolhe = function (i) {
   CEL.colSigLiga();
 };
 /* COLETA QUE JÁ FOI FEITA (25/12, migration 449) — Matt: "tenho a foto, mas ele só permite
- * na hora, o que é certo; mas eu, como administrador, gostaria de dar a baixa". Só admin:
- * data/hora real da coleta, foto da galeria, sem rubrica. A equipe continua só na hora. */
+ * na hora, o que é certo; mas eu, como administrador, gostaria de dar a baixa". Data/hora
+ * real da coleta, foto da galeria, sem rubrica. 450: Vitor e Eduardo também podem, com MOTIVO
+ * obrigatório; o resto da equipe continua só na hora. */
 CEL.colLocal = function (d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 CEL.colModo = function (passada) {
-  if (!CEL.col || !DATA.isAdmin) return;
+  if (!CEL.col || !CEL.podePassada) return;
   CEL.col.passada = !!passada;
   const b = document.querySelectorAll('#cl-modo .cel-chip');
   if (b[0]) b[0].classList.toggle('on', !passada);
@@ -851,10 +855,12 @@ CEL.colSalvar = async function (btn) {
   const resp = ((CEL.$('cl-resp') || {}).value || '').trim();
   if (!resp) { CEL.card('cl-res', 'err', '<div class="s">Coloque o nome do responsável pela coleta.</div>'); return; }
   if (!c.fotos.length) { CEL.card('cl-res', 'err', '<div class="s">' + (c.passada ? 'Escolha' : 'Tire') + ' pelo menos uma foto do carregamento.</div>'); return; }
-  const passada = !!c.passada && DATA.isAdmin;
+  const passada = !!c.passada && CEL.podePassada;
+  const motivo = passada ? ((CEL.$('cl-mot') || {}).value || '').trim() : '';
   const quando = passada ? new Date((CEL.$('cl-qd') || {}).value || '') : new Date();
   if (passada && isNaN(quando)) { CEL.card('cl-res', 'err', '<div class="s">Coloque a data e a hora em que foi coletado.</div>'); return; }
   if (passada && quando > new Date()) { CEL.card('cl-res', 'err', '<div class="s">A data da coleta não pode ser no futuro.</div>'); return; }
+  if (passada && !motivo && !DATA.isAdmin) { CEL.card('cl-res', 'err', '<div class="s">Escreva por que a coleta não foi registrada na hora.</div>'); return; }
   if (!passada && !CEL.colSigOk) { CEL.card('cl-res', 'err', '<div class="s">Falta a rubrica de quem está coletando.</div>'); return; }
   const obs = ((CEL.$('cl-obs') || {}).value || '').trim();
   const sigUrl = passada ? null : CEL.$('cl-sig').toDataURL('image/png');
@@ -896,7 +902,7 @@ CEL.colSalvar = async function (btn) {
     } catch (e) { console.warn('[coleta] pdf', e); pdfPath = null; }
     btn.textContent = 'Gravando a coleta…';
     const r = passada ? await DATA.sb().rpc('admin_pickup_register_past', { p_id: id, p_invoice: c.inv.invoice_number, p_order_ids: c.inv.order_ids, p_responsible: resp, p_picked_at: quando.toISOString(), p_photos: fotos, p_note: obs,
-      p_extra: { pdf_path: pdfPath, volumes_n: vol, weight_kg: peso } })
+      p_extra: { pdf_path: pdfPath, volumes_n: vol, weight_kg: peso, late_reason: motivo } })
       : await DATA.sb().rpc('erp_pickup_register', { p_id: id, p_invoice: c.inv.invoice_number, p_order_ids: c.inv.order_ids, p_responsible: resp, p_photos: fotos, p_note: obs,
       p_extra: { signature_path: sigPath, pdf_path: pdfPath, volumes_n: vol, weight_kg: peso } });
     if (r.error) throw r.error;
