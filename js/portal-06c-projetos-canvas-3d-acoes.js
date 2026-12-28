@@ -6777,6 +6777,8 @@ function projectLockedGroupMembers() {
 // Por módulo: slot.dimOverrides.__veio_frentes = { dir: 'horizontal' }. Sem a
 // chave = veio do cadastro (porta em pé), como sempre.
 function projectSlotHasFronts(slot) {
+  // módulo só com Painel Fixo também tem veio pra escolher (28/12)
+  if (typeof isFrenteGavetaPiece === 'function' && ((slot && slot._layoutGeometry) || []).some((p) => isFrenteGavetaPiece(p))) return true;
   try { return typeof piecesHaveHandleFront === 'function' && piecesHaveHandleFront(projectSlotEffectivePieces(slot)); } catch (e) { return false; }
 }
 function projectSlotFrontGrain(slot) {

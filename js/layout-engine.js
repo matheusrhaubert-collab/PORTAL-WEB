@@ -214,7 +214,7 @@
   function bloqueiaStretcherVertical(root, node, accKey, cat) {
     var acc = cat ? cat[accKey] : null;
     if (!acc || !node) return false;
-    if (acc.role === 'front' || acc.slug === 'painel_fixo') return false;
+    if (acc.role === 'front' || acc.slug === 'painel_fixo' || acc.slug === 'painel_fixo_horizontal') return false;
     if (!vaoAoLadoDeStretcherVertical(root, node, cat)) return false;
     if (acc.role === 'split') {
       if (num((acc.params || {}).stretcher_d_mm) > 0) return false;
@@ -2256,7 +2256,11 @@
           // alta -> saía sempre 'horizontal', ao contrário do que a
           // fábrica exige. Trava aqui no código — não depende mais do
           // componente vinculado ter `veio` cadastrado certo no catálogo.
-          veio: p.kind === 'front' ? 'vertical' : comp.veio,
+          veio: p.kind === 'front' ? ((acc.params || {}).veio_horizontal ? 'horizontal' : 'vertical') : comp.veio,
+          // PAINEL FIXO HORIZONTAL (28/12): o agregado pede veio deitado só
+          // nesta peça (default_params.veio_horizontal). `veio_forcado` é o
+          // que 3D, render, corte e lote já leem primeiro (applyVeioFrentes).
+          veio_forcado: (p.kind === 'front' && (acc.params || {}).veio_horizontal) ? 'horizontal' : null,
           // geometria: literais em mm
           width_formula: String(p.w),
           height_formula: String(p.h),

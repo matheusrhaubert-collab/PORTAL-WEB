@@ -878,9 +878,9 @@ window.HELPER_PERGUNTAS_EXTRA = [
   "en": "What is the Fixed Panel?",
   "es": "¿Qué es el Panel Fijo?",
   "resp": {
-   "pt": "Uma frente fixa (sem dobradiça) cobrindo o vão: usada no lado cego do Blind Corner, atrás do forno e como frente falsa de pia.",
-   "en": "A fixed front (no hinge) covering the opening: used on the blind side of the Blind Corner, behind the oven and as a sink false front.",
-   "es": "Un frente fijo (sin bisagra) que cubre el vano: se usa en el lado ciego del Blind Corner, detrás del horno y como frente falso de fregadero."
+   "pt": "Uma frente fixa (sem dobradiça) cobrindo o vão: usada no lado cego do Blind Corner, atrás do forno e como frente falsa de pia. Aceita os mesmos modelos da frente de gaveta: Flat vertical, Flat horizontal e Shaker Panel.",
+   "en": "A fixed front (no hinge) covering the opening: used on the blind side of the Blind Corner, behind the oven and as a sink false front. It takes the same models as a drawer front: Flat vertical, Flat horizontal and Shaker Panel.",
+   "es": "Un frente fijo (sin bisagra) que cubre el vano: se usa en el lado ciego del Blind Corner, detrás del horno y como frente falso de fregadero. Acepta los mismos modelos que el frente de cajón: Flat vertical, Flat horizontal y Shaker Panel."
   }
  },
  {

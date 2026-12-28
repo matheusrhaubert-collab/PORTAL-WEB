@@ -1850,7 +1850,8 @@ function fillProjectBuilderLibGrid() {
     // FRENTE_GAVETA_ACCKEY em layout-engine.js); o cliente nunca escolhe
     // "Frente de Gaveta" solta na biblioteca pra arrastar num vão vazio.
     .filter((k) => projectBuilderCat[k].slug !== 'frente_gaveta_externa'
-      && projectBuilderCat[k].slug !== 'frente_gaveta_interna')
+      && projectBuilderCat[k].slug !== 'frente_gaveta_interna'
+      && projectBuilderCat[k].slug !== 'painel_fixo_horizontal')   // um Painel Fixo só (28/12)
     .filter((k) => LayoutEngine.cabeNoVao(projectBuilderCat[k], box, projectBuilderWhite[k]))
     // Porta lift (Blum HK-XS): só em módulo de 240 a 600 mm de altura externa (01/12)
     .filter((k) => !(LayoutEngine.liftForaDaFaixa && LayoutEngine.liftForaDaFaixa(projectBuilderCat[k],
@@ -3436,10 +3437,19 @@ function isPortaGiroAccKey(key) {
 function doorModelAplicaGaveta(m) {
   return !!(m && m.aplica_frente_gaveta);
 }
+// PAINEL FIXO (28/12, Matt: "quero manter um só, que já puxa os modelos"): não
+// desliza, mas troca de modelo igual frente de gaveta (blind corner e painel
+// do forno inclusive). painel_fixo_horizontal = agregado que existiu por
+// minutos (migration 453): fora da biblioteca, mas quem já usou continua.
+function isPainelFixoAcc(acc) {
+  return !!acc && (acc.slug === 'painel_fixo' || acc.slug === 'painel_fixo_horizontal');
+}
 function isFrenteGavetaPiece(p) {
-  if (!p || p.kind !== 'front' || p.opening_type !== 'slide_out') return false;
+  if (!p || p.kind !== 'front') return false;
   const k = (typeof parseDoorModelKey === 'function') ? parseDoorModelKey(p.accKey) : null;
   const acc = accessoryCatalogCache && accessoryCatalogCache[k ? k.accKey : p.accKey];
+  if (isPainelFixoAcc(acc)) return true;
+  if (p.opening_type !== 'slide_out') return false;
   return !!(acc && acc.door_mechanism === 'frente_gaveta');
 }
 function doorModelCabeMedida(ex, w, h) {
