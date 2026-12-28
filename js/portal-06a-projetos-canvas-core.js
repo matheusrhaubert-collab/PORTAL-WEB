@@ -2183,6 +2183,41 @@ function attachProjectSearchCardSku(card, m) {
   card.appendChild(wrap);
 }
 
+// Cartão de um módulo na janela "+ Módulo". Usado pela grade das abas (logo
+// abaixo) e pela busca (portal-87-busca-biblioteca.js).
+function projectSearchModalCard(m, unit) {
+  const card = document.createElement('div');
+  card.className = 'po-proj-library-card';
+  card.title = m.name;
+  const dimsLine = `${formatDimension(m.width_default_mm, unit)} x ${formatDimension(m.height_default_mm, unit)} x ${formatDimension(m.depth_default_mm, unit)}`;
+  const editavel = projectModuleIsEditable(m);
+  if (editavel) card.title = m.name + ' — ' + I18n.t('project.card_editable');
+  card.innerHTML = `
+      ${moduleCardImage(m)}
+      ${editavel ? '<span class="po-proj-card-tape">' + PROJECT_CARD_TAPE_SVG + '</span>' : ''}
+      <div class="po-proj-library-card-name">${m.name}</div>
+      <div class="po-proj-library-card-dims">${dimsLine}</div>
+    `;
+  attachProjectSearchCardSku(card, m);
+  // Mesmo comportamento da biblioteca lateral (insertProjectModuleDefault
+  // insere já com config padrão) — só que aqui também fecha o modal em
+  // seguida, pra voltar direto pro canvas com o módulo já no ambiente.
+  card.addEventListener('click', () => {
+    // MODO SUBSTITUIR (2026-08-13): a mesma busca serve pros dois gestos —
+    // inserir um módulo novo ou trocar o que está selecionado. Quem decide é
+    // projectReplaceSlotId, armado pelo botão ⇄ da barra do módulo.
+    if (projectReplaceSlotId != null) {
+      const alvo = projectReplaceSlotId;
+      projectReplaceSlotId = null;
+      replaceProjectSlotModule(alvo, m.id);
+    } else {
+      insertProjectModuleDefault(m.id);
+    }
+    closeProjectSearchModal();
+  });
+  return card;
+}
+
 function renderProjectSearchModalGrid() {
   const grid = document.getElementById('po-proj-search-modal-grid');
   if (!grid) return;
@@ -2206,38 +2241,7 @@ function renderProjectSearchModalGrid() {
     return;
   }
   const unit = (document.getElementById('po-unit-select') || {}).value || 'mm';
-  list.forEach((m) => {
-    const card = document.createElement('div');
-    card.className = 'po-proj-library-card';
-    card.title = m.name;
-    const dimsLine = `${formatDimension(m.width_default_mm, unit)} x ${formatDimension(m.height_default_mm, unit)} x ${formatDimension(m.depth_default_mm, unit)}`;
-    const editavel = projectModuleIsEditable(m);
-    if (editavel) card.title = m.name + ' — ' + I18n.t('project.card_editable');
-    card.innerHTML = `
-      ${moduleCardImage(m)}
-      ${editavel ? '<span class="po-proj-card-tape">' + PROJECT_CARD_TAPE_SVG + '</span>' : ''}
-      <div class="po-proj-library-card-name">${m.name}</div>
-      <div class="po-proj-library-card-dims">${dimsLine}</div>
-    `;
-    attachProjectSearchCardSku(card, m);
-    // Mesmo comportamento da biblioteca lateral (insertProjectModuleDefault
-    // insere já com config padrão) — só que aqui também fecha o modal em
-    // seguida, pra voltar direto pro canvas com o módulo já no ambiente.
-    card.addEventListener('click', () => {
-      // MODO SUBSTITUIR (2026-08-13): a mesma busca serve pros dois gestos —
-      // inserir um módulo novo ou trocar o que está selecionado. Quem decide é
-      // projectReplaceSlotId, armado pelo botão ⇄ da barra do módulo.
-      if (projectReplaceSlotId != null) {
-        const alvo = projectReplaceSlotId;
-        projectReplaceSlotId = null;
-        replaceProjectSlotModule(alvo, m.id);
-      } else {
-        insertProjectModuleDefault(m.id);
-      }
-      closeProjectSearchModal();
-    });
-    grid.appendChild(card);
-  });
+  list.forEach((m) => grid.appendChild(projectSearchModalCard(m, unit)));
 }
 
 // ABAS LEMBRADAS (2026-11-24, Matt: "após selecionar um módulo, quando voltar

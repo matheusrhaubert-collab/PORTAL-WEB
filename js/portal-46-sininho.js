@@ -10,9 +10,10 @@
 // De onde vem (sem migration nova, só leitura):
 //   - cadastro novo  = admin_people().registered_at (migration 325 — pega
 //     também login sem perfil). Sem a 325 essa parte fica vazia.
-//   - pedido novo    = linha nova em orders (created_at) de QUALQUER login
-//     que não seja o meu — vale tanto pro "Enviar pedido" do editor
-//     (Waiting approval) quanto pro ENVIAR FÁBRICA (já entra aprovado).
+//   - pedido novo    = pedido ENVIADO PRA FÁBRICA (SINO_PEDIDO_STATUS) de
+//     QUALQUER login que não seja o meu, na data do envio. Rascunho ('draft',
+//     o carrinho que nasce sozinho) e 'saved' NÃO avisam (28/12, Matt:
+//     "pedido é fábrica"; antes de enviar é projeto, e avisa ao salvar).
 // Confere a cada SINO_INTERVALO_MS e quando a janela volta a ter foco.
 //
 // "Já vi" = carimbo em localStorage (legno_sino_visto_<uid>): é POR
@@ -27,6 +28,7 @@
 const SINO_INTERVALO_MS = 60000;
 const SINO_DIAS = 14;
 const SINO_MAX = 40;
+const SINO_PEDIDO_STATUS = ['submitted', 'approved', 'paid', 'delivered'];
 const sinoState = { itens: [], carregando: false, aberto: false, timer: null, uid: null, erro: '' };
 
 const SINO_TXT = {
@@ -120,13 +122,18 @@ async function sinoCarregar() {
   } catch (e) { /* sem a 325: só pedidos */ }
   try {
     const { data, error } = await supabaseClient.from('orders')
-      .select('id, client_user_id, status, po_name, client_name, factory_number, created_at')
-      .gte('created_at', desde).neq('client_user_id', me).order('created_at', { ascending: false }).limit(SINO_MAX);
+      .select('id, client_user_id, status, po_name, client_name, factory_number, created_at, submitted_at, approved_at')
+      .in('status', SINO_PEDIDO_STATUS)
+      .or('submitted_at.gte.' + desde + ',approved_at.gte.' + desde + ',created_at.gte.' + desde)
+      .neq('client_user_id', me).order('submitted_at', { ascending: false, nullsFirst: false }).limit(300);
     if (error) throw error;
     (data || []).forEach((o) => {
+      // hora do ENVIO: rascunho antigo enviado hoje avisa hoje; aprovar depois não avisa de novo
+      const enviado = new Date(o.submitted_at || o.approved_at || o.created_at).toISOString();
+      if (enviado < desde) return;
       const st = o.status === 'submitted' ? sinoT('s_submitted') : o.status === 'approved' ? sinoT('s_approved') : sinoT('s_other');
       const quem = String(emails[o.client_user_id] || '').split('@')[0];
-      itens.push({ tipo: 'order', id: o.id, t: new Date(o.created_at).toISOString(), titulo: [o.factory_number ? '#' + o.factory_number : '', o.po_name || o.client_name || '—'].filter(Boolean).join(' '), sub: [quem, st].filter(Boolean).join(' · ') });
+      itens.push({ tipo: 'order', id: o.id, t: enviado, titulo: [o.factory_number ? '#' + o.factory_number : '', o.po_name || o.client_name || '—'].filter(Boolean).join(' '), sub: [quem, st].filter(Boolean).join(' · ') });
     });
     sinoState.erro = '';
   } catch (e) { sinoState.erro = (e && e.message) || String(e); }

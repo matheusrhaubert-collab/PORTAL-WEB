@@ -10,10 +10,10 @@ function monta(admin) {
   w.LEGNO_IS_ADMIN = admin;
   w.LegnoMinhaEmpresa = { abrir: (t) => cliques.push('me:' + t) };
   w.document.querySelector('.portal-tab-btn').addEventListener('click', () => cliques.push('central'));
-  banco.projetos = [];
-  const tabela = (lista) => { const q = { select() { return q; }, gte() { return q; }, neq(c, v) { q._me = v; return q; }, order() { return q; }, limit() { return Promise.resolve({ data: banco[lista].filter((o) => o.client_user_id !== q._me), error: null }); } }; return q; };
+  banco.projetos = []; banco.chamados = [];
+  const tabela = (lista) => { const q = { select() { return q; }, gte() { return q; }, not() { return q; }, or() { return q; }, in(c, v) { q._st = v; return q; }, neq(c, v) { q._me = v; return q; }, order() { return q; }, limit() { return Promise.resolve({ data: banco[lista].filter((o) => o.client_user_id !== q._me && (!q._st || q._st.includes(o.status))), error: null }); } }; return q; };
   w.eval('var currentUser = { id: "eu" }; var supabaseClient;');
-  w.supabaseClient = { rpc: async () => ({ data: banco.pessoas, error: null }), from: (t) => tabela(t === 'user_projects' ? 'projetos' : 'pedidos') };
+  w.supabaseClient = { rpc: async () => ({ data: banco.pessoas, error: null }), from: (t) => tabela(t === 'user_projects' ? 'projetos' : t === 'support_tickets' ? 'chamados' : 'pedidos') };
   w.eval('supabaseClient = window.supabaseClient;');
   w.eval(src);
   return { w, banco, cliques };
@@ -21,7 +21,7 @@ function monta(admin) {
 (async () => {
   console.log('não-admin');
   let t = monta(false); await t.w.LegnoSino.atualizar();
-  ok(!t.w.document.getElementById('po-sino-btn'), 'nada é criado no DOM');
+  ok(!!t.w.document.getElementById('po-sino-btn') && t.w.LegnoSino.novos() === 0, 'tem sino (desde 03/12), sem aviso de pedido/cadastro');
 
   console.log('admin');
   t = monta(true);
@@ -62,5 +62,19 @@ function monta(admin) {
   t.w.document.getElementById('po-sino-btn').click();
   const txt = t.w.document.getElementById('po-sino-painel').textContent;
   ok(/Cozinha Silva/.test(txt) && /ana · Silva/.test(txt) && !/Já virou pedido/.test(txt) && !/Meu/.test(txt), 'mostra nome, quem fez e a pasta');
+  console.log('rascunho não é pedido (28/12)');
+  t = monta(true);
+  t.banco.pedidos = [
+    { id: 'd1', client_user_id: 'c', status: 'draft', created_at: iso(2) },
+    { id: 'd2', client_user_id: 'c', status: 'saved', po_name: 'SALVO', created_at: iso(2) },
+    { id: 'd3', client_user_id: 'c', status: 'submitted', po_name: 'ENVIADO', created_at: iso(60 * 24 * 40), submitted_at: iso(3) },
+    { id: 'd4', client_user_id: 'c', status: 'approved', po_name: 'APROVADO DEPOIS', created_at: iso(60 * 24 * 30), submitted_at: iso(60 * 24 * 30), approved_at: iso(1) }
+  ];
+  t.w.localStorage.setItem('legno_sino_visto_eu', iso(10));
+  await t.w.LegnoSino.atualizar();
+  ok(t.w.LegnoSino.novos() === 1, 'só o enviado pra fábrica avisa');
+  t.w.document.getElementById('po-sino-btn').click();
+  const tx = t.w.document.getElementById('po-sino-painel').textContent;
+  ok(/ENVIADO/.test(tx) && !/SALVO|APROVADO DEPOIS/.test(tx), 'rascunho antigo enviado hoje aparece; salvo e aprovação tardia não');
   console.log(falhas ? '\n' + falhas + ' FALHA(S)' : '\nTUDO CERTO'); process.exit(falhas ? 1 : 0);
 })();

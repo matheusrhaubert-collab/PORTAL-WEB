@@ -772,7 +772,7 @@
     tabLoaded = false;
     try { await loadAll(); } catch (e) { /* fica a lista vazia */ }
     tabLoaded = true;
-    if (tabOn) { renderTabFolders(); renderTabGrid(); }
+    if (tabOn) { renderTabFolders(); renderProjectSearchModalGrid(); } // pela global: respeita a busca aberta (portal-87)
   }
   function hookSearchModal() {
     if (typeof renderProjectSearchModalFilterBars !== 'function' || typeof renderProjectSearchModalGrid !== 'function') return;
