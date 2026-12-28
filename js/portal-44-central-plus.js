@@ -1332,7 +1332,7 @@ function cxBaseTh() { return '<th class="cx-r">' + cEsc(({ pt: 'Valor base', es:
 function cxTaxCell(o) {
   if (!o || o._proj) return '—';
   const v = o._tx;
-  if ((o.qbo_invoice_id || o.invoice_path) && o.tax_amount != null) return Number(o.tax_amount) > 0 || !o._ex ? cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
+  if ((o.qbo_invoice_id || o.invoice_path) && o.tax_amount != null) return Number(o.tax_amount) > 0 || !o._ex ? (cxAdmin() && o.qbo_invoice_id && !(Number(o.tax_amount) > 0) && !o.no_charge_type ? '<span title="' + cEsc(pvT('zero')) + '" style="color:#b3261e">⚠ </span>' : '') + cEsc(cMoney(Number(o.tax_amount))) : '<small class="cx-est">' + cEsc(ivT('exempt')) + '</small>';
   if (o._ex) return '<small class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(ivT('exempt')) + ' · est.</small>';
   return v != null ? '<span class="cx-est" title="' + cEsc(ivT('tax_est')) + '">' + cEsc(cMoney(v)) + '</span>' : '—'; // 03/12: sem o "est." escrito (desalinhava a coluna); estimativa = cinza + dica
 }
@@ -1628,7 +1628,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
     + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore" title="' + cEsc(lj) + '">' + cEsc(lj) + '</span>' : ' <span class="cx-fstore cx-fstore-0"></span>'; })()
     + (() => { const q = String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]; return ' <span class="cx-fquem" title="' + cEsc(q) + '">' + cEsc(q) + '</span>'; })()
     + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
-    + (enx ? '<td class="cx-facts cx-facts-l"><div class="cx-fgrid"><span>' + fbtns + '</span><span>' + relCol + '</span><span>' + propSt + '</span></div></td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
+    + (enx ? '<td class="cx-facts cx-facts-l"><div class="cx-fgrid"><span>' + fbtns + '</span><span>' + relCol + '</span><span>' + propSt + '</span></div></td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + cxNotaEscolher(itens) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
       : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + relCol + propSt + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
 // textos só desta parte (pasta na lista)
@@ -2100,7 +2100,7 @@ function cxCartaoEtapas(o) {
   } else {
     const val = !preco ? '' : kv(cT('list'), cEsc(cMoney(o._l))) + kv(cT('disc'), o._d != null ? o._d + '%' : '—') + kv(cT('net'), o._n != null ? cEsc(cMoney(o._n)) : '—')
       + kv(ivT('tax'), o._ex ? cEsc(ivT('exempt')) : o._tx != null ? cEsc(cMoney(o._tx)) : '—')
-      + '<div class="lc-tot"><span>' + cEsc(ivT('inv_total')) + '</span><span class="lc-big">' + (o._it != null ? cEsc(cMoney(o._it)) : '—') + '</span>' + (o.status !== 'submitted' && !cxSeller() ? ' ' + cxPagSelo(o) : '') + '</div>';
+      + '<div class="lc-tot"><span>' + cEsc(ivT('inv_total')) + '</span><span class="lc-big">' + (o._it != null ? cEsc(cMoney(o._it)) : '—') + '</span>' + cxNotaEscolher([o]) + (o.status !== 'submitted' && !cxSeller() ? ' ' + cxPagSelo(o) : '') + '</div>';
     const relprod = cxAdmin() && o._s === 'pay' ? cx('relprod', cT('rel_prod'), 'go') : '';
     // 28/11 (Matt: "pedidos de fábrica, o quadro 2 também vai ter botões Documentos e Ações"):
     // próxima etapa (admin) + Documentos + Ações; invoice, pagamento, comprovante, QB, abrir, voltar e excluir no menu.
@@ -2677,6 +2677,8 @@ function cxFolderPayHtml(k, ped) {
   const pago = Math.round(ped.reduce((t, o) => t + cxPagoDe(o), 0) * 100) / 100;
   const saldo = Math.max(0, Math.round((tot - pago) * 100) / 100);
   if (ped.every(cxInvTeste)) return '<div class="cx-fpw"><span class="cx-fpv" style="color:#888">' + cEsc({ pt: 'Teste', es: 'Prueba' }[cxLang()] || 'Test') + '</span></div>';
+  const fe = ped.find(cxFaltaEscolher);
+  if (fe) return '<div class="cx-fpw"><span class="cx-fpv" style="white-space:normal;max-width:150px">' + cEsc(pvT('first')) + '</span> <button type="button" class="cx-mini cx-mini-pay" data-cx="payopen" data-id="' + cEsc(fe.id) + '">' + cEsc(fpT('pay')) + '</button></div>';
   // 03/12 (Matt: "alinha, deixa tudo sempre alinhado"): grade fixa — Pago | Saldo | botão, iguais em todas as pastas
   let h = saldo <= 0.005
     ? '<span class="cx-fpv cx-fpall"><span class="cx-pg cx-pg-ok">' + cEsc(fpT('all')) + '</span></span>'
@@ -2847,7 +2849,7 @@ function cxOrdRowHtml(o, lin, num, icoN, preco, envia) {
     // botão da próxima etapa"): status numa coluna, botão (Release production / pickup, Send to factory) na outra.
     + '<td class="cx-stcell">' + cxStatusHtml(o) + '</td><td class="cx-next">' + (envia || '') + libera + cxGerInvBtnDoPedido(o) + '</td>'
     + '<td>' + inv + '</td>'
-    + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o))) + cxDescNotaHtml([o])) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b></td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
+    + (preco ? '<td class="cx-r">' + (cxAdmin() && !o._proj ? '<span style="position:relative;display:inline-block;width:0;height:0"><button type="button" class="cx-mini" data-cx="ordval" data-id="' + cEsc(o.id) + '" title="' + cEsc({ pt: 'Ajustar valores (administrador)', es: 'Ajustar valores (administrador)' }[cxLang()] || 'Adjust values (admin)') + '" style="color:#777;background:#fff;border:0;padding:0 2px;position:absolute;right:2px;top:50%;transform:translateY(-50%)">✎</button></span>' : '') + (cxBase(o) == null ? '—' : cEsc(cMoney(cxBase(o))) + cxDescNotaHtml([o])) + '</td><td class="cx-r">' + cxTaxCell(o) + '</td><td class="cx-r"><b>' + (o._proj || o._it == null ? '—' : cEsc(cMoney(o._it))) + '</b>' + cxNotaEscolher([o]) + '</td>' : cxSeller() ? '<td class="cx-r"><b>' + (o._v != null ? cEsc(cMoney(o._v)) : '—') + '</b></td>' : '')
     + '<td>' + pag + '</td><td>' + cxQuando(o._t) + '</td>'
     + '<td class="cx-r"><button type="button" class="cx-more' + (aberto ? ' is-on' : '') + '" data-cx="ordmore" data-id="' + id + '" title="' + cEsc(odT(aberto ? 'less' : 'more')) + '" aria-label="' + cEsc(odT('more')) + '">' + (aberto ? '▴' : '▾') + '</button></td></tr>';
   if (!aberto) return linha;
@@ -3683,13 +3685,13 @@ async function cxQbAction(a, b) {
       direto = cxState.qbDireto || await cxVendaDireta(ped);
       if (!direto) return;
     }
-    const total = ped.reduce((t, o) => t + (Number(o.invoice_total != null ? o.invoice_total : (CX_INVOICE_MANUAL ? o._n : o._it)) || 0), 0);
-    if (!direto && !cxState.qbConfirmado && !ped.every((o) => o.qbo_invoice_id) && !confirm(qbT('inv_q', { n: ped.length, loja: cxStoreName(ped[0]), v: cMoney(total) }))) return mpRender();
+    if (!direto && !cxState.qbConfirmado && !ped.every((o) => o.qbo_invoice_id) && !confirm(pvT('q', { n: ped.length, loja: cxStoreName(ped[0]), b: cMoney(cxBaseSum(ped)), tx: pyT('tax') + (ped.every((o) => o._ex) ? ' (' + pyT('exempt') + ')' : s.taxPct != null ? ' (' + s.taxPct + '%)' : ''), t: cMoney(ped.reduce((t, o) => t + (Number(o._tx) || 0), 0)), v: cMoney(ped.reduce((t, o) => t + (Number(o._it) || 0), 0)) }) + (cxAdmin() ? '' : pvT('q2')))) return mpRender();
     const r = await cxQbCall('qbo-invoice', Object.assign({ order_ids: ped.map((o) => o.id) }, direto ? { direct: { customer_id: direto.customer_id, sales: direto.sales } } : {}));
     if (direto) setTimeout(() => { cxState.scope = null; if (typeof mpLoad === 'function') mpLoad(); }, 0);   // relê venda, tax e total
     ped.forEach((o) => { o.qbo_invoice_id = r.invoice_id; o.qbo_doc_number = r.doc_number; if (r.doc_number) { o.invoice_number = r.doc_number; o.invoice_issued_at = o.invoice_issued_at || new Date().toISOString(); } o.qbo_balance = r.balance; if (r.link) o.payment_link = r.link; if (!(Number(r.balance) > 0) && r.existing) { o.qbo_paid_at = o.qbo_paid_at || new Date().toISOString(); } });
     cxSel().clear();
     mpRender();
+    if (!cxAdmin()) return cxAbrePagamentoDepois(ped[0].id);   // 28/12: em vez do aviso com o total sem desconto
     const linhas = [qbT(r.existing ? 'done_old' : 'done_new', { d: r.doc_number || r.invoice_id, t: cMoney(r.total) })];
     if (r.link) linhas.push(qbT('link_ok')); else if (r.link_warning) linhas.push(r.link_warning);
     if (Math.abs((Number(r.total) || 0) - (Number(r.tax) || 0) - (Number(r.expected) || 0)) > 0.01) linhas.push('', qbT('mismatch', { t: cMoney(r.total), p: cMoney(r.expected) }));
@@ -3813,6 +3815,8 @@ async function cxInvoice(ids) {
   if (!s || !ids.length) return;
   if (!s.invOk) return alert(ivT('need316'));
   const ped = ids.map((id) => s.orders.find((o) => o.id === id)).filter(Boolean);
+  const semEscolha = ped.find(cxFaltaEscolher);
+  if (semEscolha) { cxPayCss(); return cxPayOpen(semEscolha.id); }   // 28/12: a invoice do QuickBooks ainda está sem o desconto
   if (ped.length === 1 && ped[0].invoice_path) return cxSignedOpen('order-invoices', ped[0].invoice_path); // PDF do QuickBooks subido no ERP
   // invoice criada pelo QuickBooks (sem PDF subido): abre a invoice do QuickBooks (link de pagamento)
   if (CX_INVOICE_MANUAL && !ped.some((o) => o.invoice_path) && ped.every((o) => o.qbo_invoice_id)) {
@@ -3992,6 +3996,25 @@ Object.assign(PY_TXT.pt, { open_dep: 'Pagar a entrada (50%)', open_bal: 'Pagar o
 Object.assign(PY_TXT.en, { open_dep: 'Pay the deposit (50%)', open_bal: 'Pay the balance (50%)', pick_lock: 'WARNING: this order is NOT fully paid yet ({f} missing).\n\nRelease pickup anyway?' });
 Object.assign(PY_TXT.es, { open_dep: 'Pagar el anticipo (50%)', open_bal: 'Pagar el saldo (50%)', pick_lock: 'ATENCIÓN: este pedido aún NO está todo pagado (falta {f}).\n\n¿Liberar la recogida igual?' });
 function pyT(k, v) { const L = PY_TXT[cxLang()] || PY_TXT.en; let t = L[k] != null ? L[k] : (PY_TXT.en[k] || k); Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(v[x] == null ? '' : String(v[x])); }); return t; }
+// 28/12 (invoice 878, Yenid pagou o valor visto ANTES de escolher o pagamento; Matt: "devemos deixar isso
+// mais claro, e sempre mostrar a tax"): quem paga só vê "valor a enviar" depois de escolher plano e forma.
+const PV_TXT = {
+  pt: { q: 'Criar a invoice de {n} pedido(s) de "{loja}"?\n\nValor dos pedidos: {b}\n{tx}: {t}\nTotal sem desconto de pagamento: {v}', q2: '\n\nNÃO PAGUE AINDA: na próxima tela você escolhe como pagar, o desconto entra e aparece o valor certo.', first: 'Escolha como pagar para ver o valor certo', note: 'sem desc. de pagamento', only: 'Só pague depois de confirmar: o valor a enviar e os dados aparecem aqui em seguida.', prev: 'Total com esta escolha', send: 'VALOR A PAGAR AGORA', zero: 'O QuickBooks está com tax zero nesta invoice e a loja não tem tax exemption válido no portal. Confira no QuickBooks.' },
+  en: { q: 'Create the invoice for {n} order(s) of "{loja}"?\n\nOrder amount: {b}\n{tx}: {t}\nTotal before payment discount: {v}', q2: '\n\nDO NOT PAY YET: on the next screen you choose how to pay, the discount is applied and you see the correct amount.', first: 'Choose how to pay to see the correct amount', note: 'before payment discount', only: 'Pay only after you confirm: the amount to send and the payment details appear here next.', prev: 'Total with this choice', send: 'AMOUNT TO PAY NOW', zero: 'QuickBooks shows zero tax on this invoice and the store has no valid tax exemption in the portal. Check it in QuickBooks.' },
+  es: { q: '¿Crear la factura de {n} pedido(s) de "{loja}"?\n\nValor de los pedidos: {b}\n{tx}: {t}\nTotal sin descuento de pago: {v}', q2: '\n\nNO PAGUE TODAVÍA: en la próxima pantalla elige cómo pagar, se aplica el descuento y aparece el valor correcto.', first: 'Elija cómo pagar para ver el valor correcto', note: 'sin desc. de pago', only: 'Pague solo después de confirmar: el valor a enviar y los datos aparecen aquí a continuación.', prev: 'Total con esta opción', send: 'VALOR A PAGAR AHORA', zero: 'QuickBooks tiene tax cero en esta factura y la tienda no tiene tax exemption válido en el portal. Revíselo en QuickBooks.' }
+};
+function pvT(k, v) { let t = (PV_TXT[cxLang()] || PV_TXT.en)[k] || PV_TXT.en[k] || k; Object.keys(v || {}).forEach((x) => { t = t.split('{' + x + '}').join(String(v[x])); }); return t; }
+// invoice do QuickBooks sem forma de pagamento escolhida e sem nada pago (só pra quem paga; admin vê tudo)
+function cxFaltaEscolher(o) { return !!(o && !cxAdmin() && !cxSeller() && o.qbo_invoice_id && !o.pay_method && !o.paid_at && !o.qbo_paid_at && !(cxPagoDe(o) > 0.005) && cxPodePagar(o)); }
+function cxNotaEscolher(lista) { return (lista || []).some(cxFaltaEscolher) ? '<div class="cx-dnote">' + cEsc(pvT('note')) + '</div>' : ''; }
+// abre a janela Pagar assim que a Central terminar de reler o pedido recém-faturado
+function cxAbrePagamentoDepois(id) {
+  let n = 0;
+  const t = setInterval(() => {
+    const s = cxState.scope, o = s && s.payOk && (s.orders || []).find((x) => x.id === id);
+    if (o && o.qbo_invoice_id) { clearInterval(t); cxPayCss(); cxPayOpen(id); } else if (++n > 80) clearInterval(t);
+  }, 500);
+}
 function cxPayTerms() { const t = (cxState.scope || {}).payTerms || {}; return { z: t.zelle_pct != null ? Number(t.zelle_pct) : 3, e: t.early_pct != null ? Number(t.early_pct) : 3, to: t.zelle_to || '', name: t.zelle_name || '' }; }
 function cxPodePagar(o) { const s = cxState.scope || {}; if (CX_INVOICE_MANUAL && !cxAdmin() && !(o && o.qbo_invoice_id)) return false; // 02/12: com invoice do QuickBooks o dealer escolhe a forma de pagamento
  return !!(o && !o._proj && s.invOk && s.payOk && o.status !== 'submitted' && !cxSeller() && (cxAdmin() || o.client_user_id === cxMe() || (s.team && s.team[o.client_user_id]))); }
@@ -4065,6 +4088,8 @@ function cxPayRender() {
   const totalGravado = grupo.reduce((t, x) => t + (Number(x.invoice_total) || 0), 0);
   const total = pago || escolhido ? totalGravado : p.total;
   const r2 = (v) => Math.round(v * 100) / 100; const metade = r2(total / 2);
+  const jaPago = r2(grupo.reduce((t, x) => t + cxPagoDe(x), 0));
+  const enviar = r2((st.plano === 'split' && jaPago < metade - 0.005 ? metade : total) - jaPago);
   const travado = pago || (entradaPaga && !cxAdmin());
   const lin = (rot, val, cls) => '<div class="py-l' + (cls ? ' ' + cls : '') + '"><span>' + E(rot) + '</span><b>' + val + '</b></div>';
   const op = (nome, v, atual, tit, sub, selo) => '<label class="py-op' + (atual === v ? ' on' : '') + '"><input type="radio" name="' + nome + '" value="' + v + '"' + (atual === v ? ' checked' : '') + (travado ? ' disabled' : '') + '><span><b>' + E(tit) + (selo ? ' <i class="py-tag">' + E(selo) + '</i>' : '') + '</b><small>' + E(sub) + '</small></span></label>';
@@ -4091,10 +4116,12 @@ function cxPayRender() {
     + (p.dz ? lin(pyT('d_zelle', { p: T.z }), '−' + E(cMoney(p.dz)), 'd') : '')
     + (p.de ? lin(pyT('d_early', { p: T.e }), '−' + E(cMoney(p.de)), 'd') : '')
     + lin(pyT('tax') + (p.isento ? ' (' + pyT('exempt') + ')' : ''), E(cMoney(p.tax)))
-    + lin(pyT('total'), E(cMoney(total)), 'g')
+    + lin(pago || escolhido ? pyT('total') : pvT('prev'), E(cMoney(total)), 'g')
     + (st.plano === 'split' ? lin(pyT('dep_now') + (entradaPaga ? ' ✓' : ''), E(cMoney(metade)), 'h') + lin(pyT('dep_later'), E(cMoney(r2(total - metade))), 'h') : '')
     + '</div>'
-    + (!travado && !escolhido ? '<button type="button" class="py-go" data-py="confirm"' + (st.busy ? ' disabled' : '') + '>' + E(st.busy ? pyT('saving') : pyT('confirm')) + '</button>' : '')
+    + (!travado && !escolhido ? '<button type="button" class="py-go" data-py="confirm"' + (st.busy ? ' disabled' : '') + '>' + E(st.busy ? pyT('saving') : pyT('confirm')) + '</button><p class="hint" style="margin:8px 0 0">' + E(pvT('only')) + '</p>' : '')
+    // 28/12: o valor exato a enviar, com desconto e tax, só depois de escolhido
+    + (!pago && escolhido && enviar > 0.005 ? '<div style="background:#2f6f4f;color:#fff;border-radius:10px;padding:12px 14px;margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:12px"><b>' + E(pvT('send')) + '</b><b style="font-size:22px">' + E(cMoney(enviar)) + '</b></div>' : '')
     // depois de escolhido: como pagar
     + (!pago && escolhido && st.metodo === 'zelle' ? '<div class="py-how">' + (T.to
         ? '<div>' + E(pyT('zto')) + ': <b>' + E(T.to) + '</b>' + (T.name ? ' (' + E(T.name) + ')' : '') + '</div><div>' + E(pyT('zmemo')) + ': <b>' + E(o.invoice_number || no) + '</b></div>'
@@ -4104,7 +4131,7 @@ function cxPayRender() {
         : '<div class="error">' + E(pyT('wto_none')) + '</div>') + comp + '</div>' : '')
     + (!pago && escolhido && st.metodo === 'link' ? '<div class="py-how">' + (link ? (grupo.some((x) => x.qbo_balance_invoice_id) ? '<button type="button" class="py-go" data-py="openlink"' + (o.pay_deposit_at ? ' disabled' : '') + '>' + E(pyT('open_dep')) + (o.pay_deposit_at ? ' ✓' : '') + '</button> <button type="button" class="py-go" data-py="openbal">' + E(pyT('open_bal')) + '</button>' : '<button type="button" class="py-go" data-py="openlink">' + E(pyT('open_link')) + '</button>') : '<div class="error">' + E(pyT('link_none')) + '</div>') + '</div>' : '')
     + (grupo.some((x) => x.qbo_invoice_id) ? '<p class="hint" style="color:#2f6b3a">' + E(pyT('qbo_warn')) + '</p>' : '')
-    + '<div class="py-foot"><button type="button" class="secondary" data-py="inv">' + E(pyT('see_inv')) + '</button>'
+    + '<div class="py-foot">' + (grupo.some(cxFaltaEscolher) ? '' : '<button type="button" class="secondary" data-py="inv">' + E(pyT('see_inv')) + '</button>')
     + (cxAdmin() ? ''   // "Marcar como pago" e "entrada paga" saíram (23/12, 428): pagamento só pelo QuickBooks
       + (!pago && o.pay_method ? '<button type="button" class="secondary" data-py="clear">' + E(pyT('clear')) + '</button>' : '')
       + '<button type="button" class="secondary" data-py="terms">' + E(pyT('terms')) + '</button>'
@@ -4135,6 +4162,9 @@ async function cxPayEscolher(grupo, metodo, plano) {
     try {
       const q = await cxQbCall('qbo-invoice', { action: 'update', order_ids: grupo.map((x) => x.id) });
       grupo.forEach((x) => { x.qbo_balance = q.balance; });
+      // 28/12: a função acabou de gravar o tax/total que o QuickBooks calculou; a tela mostra ESSE valor
+      const rv = await supabaseClient.from('orders').select('id, tax_pct, tax_amount, invoice_total').in('id', grupo.map((x) => x.id));
+      if (!rv.error) (rv.data || []).forEach((l) => { const x = grupo.find((y) => y.id === l.id); if (x) { Object.assign(x, l); cxCalcTax(x, s); } });
     } catch (e) {
       alert(({ pt: 'A forma de pagamento foi salva, mas a invoice do QuickBooks não foi atualizada: ', es: 'La forma de pago se guardó, pero la factura de QuickBooks no se actualizó: ' }[cxLang()] || 'The payment choice was saved, but the QuickBooks invoice was not updated: ') + ((e && e.message) || e));
     }

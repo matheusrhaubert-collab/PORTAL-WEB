@@ -26,25 +26,27 @@ const MAT = {};
 MAT.TABS = [
   { id: 'chapas', label: 'Chapas' },
   { id: 'fita', label: 'Fita de borda' },
+  { id: 'ferragens', label: 'Ferragens' },
   { id: 'retalhos', label: 'Retalhos' },
   { id: 'duplados', label: 'Duplados 1 1/2"' },
   { id: 'extrato', label: 'Extrato' }
 ];
 
 MAT.load = async function (params) {
-  const [colors, sizes, stock, tapes, offcuts, moves, dup] = await Promise.all([
+  const [colors, sizes, stock, tapes, offcuts, moves, dup, fer] = await Promise.all([
     LOTES.colors(),
     LOTES.sheetSizes(),
     LOTES.sheetStock(),
     LOTES.edgeTapes(),
     LOTES.offcuts(),
     LOTES.stockMoves(80),
-    params.tab === 'duplados' ? DUPLADOS.load() : null   // erp/js/duplados.js
+    params.tab === 'duplados' ? DUPLADOS.load() : null,   // erp/js/duplados.js
+    params.tab === 'ferragens' ? MAT.ferLoad() : null
   ]);
   // Perfil de alumínio / vidro (migration 187) não são chapa — ficam em
   // Itens comprados, não no estoque de chapas.
   const chapas = (colors || []).filter(function (c) { return !c.purchased_item_id && !LOTES.ehPedraDecor(c); });
-  return { colors: chapas, sizes: sizes, stock: stock, tapes: tapes, offcuts: offcuts, moves: moves, duplados: dup };
+  return { colors: chapas, sizes: sizes, stock: stock, tapes: tapes, offcuts: offcuts, moves: moves, duplados: dup, ferragens: fer };
 };
 
 MAT.render = function (params, d) {
@@ -57,13 +59,14 @@ MAT.render = function (params, d) {
   }).join('') + '</div>';
 
   const body = tab === 'fita' ? MAT.tabFita(d)
+    : tab === 'ferragens' ? MAT.tabFerragens(d)
     : tab === 'retalhos' ? MAT.tabRetalhos(d)
     : tab === 'duplados' ? DUPLADOS.render(params, d.duplados)
     : tab === 'extrato' ? MAT.tabExtrato(d)
     : MAT.tabChapas(d);
 
   return UI.head('Materiais',
-    'Chapa, fita e retalho — o que existe, quanto tem e por onde saiu. ' +
+    'Chapa, fita, ferragem e retalho — o que existe, quanto tem e por onde saiu. ' +
     'O plano de corte lê tudo daqui e dá baixa sozinho quando você salva.') +
     '<div id="mat-toast" style="display:none"></div>' +
     nav + '<div id="mat-form"></div>' + body;
@@ -1062,6 +1065,142 @@ MAT.retKey = function (ev) {
   const prox = cels[cels.indexOf(t) + mover];
   t.blur();   // dispara o change (salva)
   if (prox) { prox.focus(); if (prox.select) prox.select(); }
+};
+
+/* ============================================================
+   Aba FERRAGENS (28/12/2026, Matt: "uma aba nova ferragens")
+   ============================================================
+   Mesmo saldo da Programação Master (erp.item_stock, migration 425): conta aqui
+   ou lá, dá na mesma. Digitar = CONTAGEM (item_count grava o total, não soma).
+   A chave e a unidade têm que ser as MESMAS que a previsão do lote usa (PROG),
+   senão a baixa cai em outro item: corrediça em par, perfil em barra, cabide em m.
+   Fora daqui: chapa, fita (inclusive f40|) e o que é comprado por lote (PROG.especial). */
+MAT.FER_CATS = [['ferragem', 'Ferragens'], ['acessorio', 'Acessórios'], ['aluminio', 'Alumínio e LED']];
+
+MAT.ferDoCadastro = function (p) {
+  if (PROG.especial((p.code || '') + ' ' + p.name, p.kind)) return null;
+  const un = p.unit || 'un';
+  const metal = p.kind === 'perfil_aluminio' || p.kind === 'led_perfil' ||
+    (['vidro', 'gaveta', 'corredica', 'dobradica', 'ferragem_montagem', 'suporte'].indexOf(p.kind) < 0 && (un === 'm' || un === 'barra'));   // = ehAluminio (data-lotes)
+  if (metal) {
+    const cab = /cabide|closet rod/i.test(p.name);
+    return { k: 'alu|' + p.name, nome: p.name, cat: cab ? 'acessorio' : 'aluminio', un: cab ? 'm' : 'barra' };
+  }
+  return PROG.iguais({ k: 'it|' + (p.code || p.name), nome: p.name, un: un,
+    cat: /\bLED\b/i.test(p.name) ? 'aluminio' : ['outro', 'acessorio'].indexOf(p.kind) >= 0 ? 'acessorio' : 'ferragem' })[0];
+};
+
+MAT.ferLoad = async function () {
+  const erp = LOTES.erp(), sb = DATA.sb();
+  const q = await Promise.all([
+    erp.from('item_stock').select('*'),
+    sb.from('purchased_items').select('code, name, kind, unit, active'),
+    sb.from('hinge_models').select('name, active'),
+    erp.from('batches').select('forecast').not('status', 'in', '(concluido,cancelado)').not('forecast', 'is', null).limit(300),
+    erp.from('purchase_orders').select('item_key, name, cat, unit, quantity').eq('status', 'pedido').is('batch_id', null).limit(1000)
+  ]);
+  q.forEach(function (r) { if (r.error) throw r.error; });
+  return MAT.ferMonta(q[0].data || [], q[1].data || [], q[2].data || [], q[3].data || [], q[4].data || []);
+};
+
+MAT.ferMonta = function (saldos, cadastro, dobradicas, lotes, compras) {
+  const it = {}, nomes = {};
+  const poe = function (o) {
+    if (!o || it[o.k] || /^(ch|ft|fn|f40|cor|esp)\|/.test(o.k)) return;
+    it[o.k] = { k: o.k, nome: o.nome, cat: o.cat, un: o.un || 'un', qtd: 0, contado: null, caminho: 0 };
+    nomes[String(o.nome).toLowerCase()] = true;
+  };
+  saldos.forEach(function (s) {
+    poe({ k: s.item_key, nome: s.name, cat: s.cat, un: s.unit });
+    if (it[s.item_key]) { it[s.item_key].qtd = Number(s.quantity) || 0; it[s.item_key].contado = s.counted_at; }
+  });
+  lotes.forEach(function (b) { ((b.forecast && b.forecast.itens) || []).forEach(function (o) { PROG.iguais(o).forEach(poe); }); });
+  // dobradiça baixa pelo NOME do modelo; a do cadastro com o mesmo nome seria repetida
+  dobradicas.forEach(function (h) { if (h.active !== false) poe({ k: 'it|' + h.name, nome: h.name, cat: 'ferragem', un: 'un' }); });
+  cadastro.forEach(function (p) {
+    if (p.active === false || (p.kind === 'dobradica' && nomes[String(p.name).toLowerCase()])) return;
+    poe(MAT.ferDoCadastro(p));
+  });
+  compras.forEach(function (c) {
+    poe({ k: c.item_key, nome: c.name, cat: c.cat, un: c.unit });
+    if (it[c.item_key]) it[c.item_key].caminho += Number(c.quantity) || 0;
+  });
+  return Object.keys(it).map(function (k) {
+    if (!MAT.FER_CATS.some(function (c) { return c[0] === it[k].cat; })) it[k].cat = 'ferragem';
+    return it[k];
+  }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }); });
+};
+
+MAT.ferN = function (n) { return (Math.round(n * 100) / 100).toLocaleString('pt-BR'); };
+MAT.ferUn = function (un) { return { un: 'unidades', par: 'pares', barra: 'barras', m: 'metros', jogo: 'jogos' }[un] || un; };
+MAT.ferSit = function (i) {
+  if (!i.contado) return '<span class="erp-pill erp-pill-warn">falta contar</span>' +
+    (i.qtd ? '<div class="erp-xs erp-muted">saldo hoje: ' + MAT.ferN(i.qtd) + '</div>' : '');
+  return (i.qtd < 0 ? '<span class="erp-pill erp-pill-danger">negativo</span>' : '') +
+    '<div class="erp-xs erp-muted">contado em ' + UI.date(i.contado) + '</div>';
+};
+
+MAT.tabFerragens = function (d) {
+  const l = d.ferragens || [];
+  const falta = l.filter(function (i) { return !i.contado; }).length;
+  return '<div class="erp-toolbar">' +
+      '<input type="search" id="fer-busca" placeholder="Buscar ferragem" oninput="MAT.ferBusca(this.value)">' +
+      '<span class="erp-muted erp-small">Digite o <b>total contado</b> e aperte Enter: salva e vai pro próximo. ' +
+      'O lote dá baixa sozinho, e o que chega entra pelo Recebimento. <b id="fer-falta">' + falta + '</b> de ' + l.length + ' sem contagem.</span>' +
+    '</div>' +
+    MAT.FER_CATS.map(function (c) {
+      const rows = l.filter(function (i) { return i.cat === c[0]; });
+      if (!rows.length) return '';
+      return UI.panel(c[1], UI.table([
+        { key: 'nome', label: 'Item' }, { key: 'qtd', label: 'Estoque', align: 'right', width: '130px' },
+        { key: 'un', label: 'Conta em', width: '110px' }, { key: 'cam', label: 'A caminho', align: 'right', width: '120px' },
+        { key: 'sit', label: 'Situação', width: '190px' }
+      ], rows.map(function (i) {
+        const n = l.indexOf(i), cod = i.k.slice(i.k.indexOf('|') + 1);
+        return {
+          nome: '<span class="erp-strong">' + UI.esc(i.nome) + '</span>' + (cod !== i.nome ? '<div class="erp-xs erp-muted">' + UI.esc(cod) + '</div>' : ''),
+          qtd: '<input type="text" inputmode="decimal" autocomplete="off" class="fer-q" data-n="' + n + '" aria-label="Estoque de ' + UI.esc(i.nome) + '" value="' + (i.contado ? MAT.ferN(i.qtd) : '') + '" placeholder="—" ' +
+            'style="width:96px;text-align:right" onfocus="this.select()" onchange="MAT.ferSalva(this)" onkeydown="if(event.key===\'Enter\')MAT.ferProximo(this)">',
+          un: MAT.ferUn(i.un),
+          cam: i.caminho ? MAT.ferN(i.caminho) : '<span class="erp-muted erp-xs">—</span>',
+          sit: '<div id="fer-s-' + n + '">' + MAT.ferSit(i) + '</div>'
+        };
+      })), true);
+    }).join('');
+};
+
+MAT.ferBusca = function (txt) {
+  const lim = function (s) { return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }, t = lim(txt).trim();
+  document.querySelectorAll('.fer-q').forEach(function (el) {
+    const i = MAT._d.ferragens[Number(el.dataset.n)];
+    el.closest('tr').style.display = !t || lim(i.nome + ' ' + i.k).indexOf(t) >= 0 ? '' : 'none';
+  });
+};
+MAT.ferProximo = function (el) {
+  const vis = Array.prototype.filter.call(document.querySelectorAll('.fer-q'), function (x) { return x.closest('tr').style.display !== 'none'; });
+  const p = vis[vis.indexOf(el) + 1];
+  if (p) p.focus(); else el.blur();   // sair do campo dispara o onchange
+};
+MAT.ferLe = function (txt) {   // 1.200 = mil e duzentos; 10,5 = dez e meio
+  const t = String(txt).trim();
+  return t === '' ? NaN : Number(/,/.test(t) || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t);
+};
+MAT.ferSalva = async function (el) {
+  const n = Number(el.dataset.n), i = MAT._d.ferragens[n], q = MAT.ferLe(el.value);
+  const volta = function () { el.value = i.contado ? MAT.ferN(i.qtd) : ''; };
+  if (el.value.trim() === '') { volta(); return; }
+  if (!isFinite(q) || q < 0 || (i.un !== 'm' && q % 1)) {
+    volta(); MAT.toast(i.nome + ': quantidade inválida. ' + (i.un === 'm' ? 'Use só números.' : 'Conte em ' + MAT.ferUn(i.un) + ' inteiros.'), true); return;
+  }
+  el.readOnly = true;
+  try {
+    const r = await LOTES.erp().rpc('item_count', { p_key: i.k, p_name: i.nome, p_cat: i.cat, p_unit: i.un, p_qty: q });
+    if (r.error) throw r.error;
+    i.qtd = q; i.contado = new Date().toISOString(); el.value = MAT.ferN(q);
+    const s = document.getElementById('fer-s-' + n); if (s) s.innerHTML = '<span class="erp-pill erp-pill-ok">salvo</span>';
+    const f = document.getElementById('fer-falta'); if (f) f.textContent = MAT._d.ferragens.filter(function (x) { return !x.contado; }).length;
+  } catch (err) { console.error('[ferragens]', err); volta(); MAT.toast(i.nome + ' não foi salvo: ' + ((err && err.message) || err), true); }
+  el.readOnly = false;
 };
 
 /* ============================================================
