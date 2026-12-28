@@ -107,6 +107,11 @@ PROG.params = function (lista, id) {
   const p = (lista || []).find(function (x) { return x.id === id; }) || (lista || []).find(function (x) { return x.is_default; }) || (lista || [])[0] || LOTES.PARAM_DEFAULTS;
   return Object.assign({ trim_retalho_mm: NESTING.RETALHO_TRIM_DEFAULT_MM, label_prefix: 'PC' }, p, { stack_mode: 'material', deep_search: false, offcut_big_m2: 1 });
 };
+/* Envio direto e botão Plano de corte (28/12, Matt: "usar sempre o modo mais avançado"):
+   igual à tela Gerar plano com o perfil PADRÃO + "Cálculo demorado", sempre com retalhos,
+   e retalho mínimo 400 × 350 (o do print dele; no perfil salvo está 300 × 150).
+   A previsão da fila continua no cálculo rápido (roda sozinha pra todos os lotes). */
+PROG.paramsEnvio = function (lista) { return Object.assign(PROG.params(lista), { deep_search: true, use_offcuts: true, min_offcut_width_mm: 400, min_offcut_height_mm: 350 }); };
 PROG.prever = function (batchId, sig) {
   if (!PROG._prev[batchId]) PROG._prev[batchId] = PROG._prever(batchId, sig).finally(function () { delete PROG._prev[batchId]; });
   return PROG._prev[batchId];
@@ -529,20 +534,19 @@ PROG.conferir = async function (batchId) {
   if (PROG._ocup) return;
   const b = PROG.S.fila[0]; if (!b || b.id !== batchId) return;
   PROG._ocup = true; PROG._conf = null;
-  const trava = UI.trava('Conferindo as chapas do ' + b.code, [{ k: 'ler', label: 'Lendo o lote e os retalhos', peso: 1, seg: 5 }, { k: 'nest', label: 'Plano de corte com os retalhos', peso: 5, seg: 40 }]);
+  const trava = UI.trava('Conferindo as chapas do ' + b.code, [{ k: 'ler', label: 'Lendo o lote e os retalhos', peso: 1, seg: 5 }, { k: 'nest', label: 'Plano de corte com os retalhos', peso: 5, seg: 120 }]);
   try {
     trava.etapa('ler');
     const erp = PROG.erp(), sig = PROG.sig(b);
     const [batch, cores, sizes, plist, est, dupEst] = await Promise.all([LOTES.batch(batchId), LOTES.colors(), LOTES.sheetSizes(), LOTES.params(),
       erp.from('sheet_stock').select('color_id, sheet_size_id, quantity'), DUPLADOS.estoque()]);
     if (est.error) throw est.error;
-    const par = PROG.params(plist, batch.params_id), avisos = [], linhas = [];
+    const par = PROG.paramsEnvio(plist), avisos = [], linhas = [];
     const gs = LOTES.groupPieces(await PROG._aPlanejar(batch, await DUPLADOS.jaNoPlano(batch), dupEst.slice()), cores);
-    if (!par.use_offcuts) avisos.push('os parâmetros deste lote estão com "usar retalhos" desligado');
     trava.etapa('nest');
     for (let i = 0; i < gs.length; i++) {
       const g = gs[i];
-      trava.msg((g.color_name || 'sem cor') + ' (' + (i + 1) + ' de ' + gs.length + ')…'); trava.parcial(i / gs.length);
+      trava.msg('Cálculo demorado: ' + (g.color_name || 'sem cor') + ' (' + (i + 1) + ' de ' + gs.length + ')…'); trava.parcial(i / gs.length);
       const size = sizes.find(function (x) { return g.color && x.id === g.color.default_sheet_size_id; });
       if (!g.color_id) { avisos.push(g.qty + ' peça(s) sem cor: o envio vai parar'); continue; }
       if (g.barra) { avisos.push(g.color_name + ': countertop sai em plano separado, o envio vai parar'); continue; }
@@ -594,7 +598,7 @@ PROG.enviar = async function (batchId) {
   if (!confirm('Enviar o ' + b.code + ' ' + (b.name || '') + ' para a máquina?\n\n' + (sem.length ? 'ATENÇÃO, FALTA CHAPA:\n' + sem.join('\n') + '\n\nDando OK o lote é liberado mesmo assim. O que falta continua na lista de compras.\n\n' : 'Tem chapa para o lote todo.\n\n') +
       'O sistema gera o plano definitivo (usando os retalhos), dá baixa no estoque, manda o corte para a seccionadora, os .ban para a furadeira e as folhas de separação para a impressora.')) return;
   PROG._ocup = true;
-  let trava = UI.trava('Enviando ' + b.code + ' para a máquina', [{ k: 'ler', label: 'Lendo o lote e os duplados', peso: 1, seg: 6 }, { k: 'nest', label: 'Plano de corte definitivo', peso: 5, seg: 40 }, { k: 'salva', label: 'Salvando e dando baixa', peso: 2, seg: 25 }]);
+  let trava = UI.trava('Enviando ' + b.code + ' para a máquina', [{ k: 'ler', label: 'Lendo o lote e os duplados', peso: 1, seg: 6 }, { k: 'nest', label: 'Plano de corte definitivo', peso: 5, seg: 120 }, { k: 'salva', label: 'Salvando e dando baixa', peso: 2, seg: 25 }]);
   let salvo = false;
   try {
     trava.etapa('ler');
@@ -607,11 +611,11 @@ PROG.enviar = async function (batchId) {
       else if (!d.sizes.some(function (s) { return g.color && s.id === g.color.default_sheet_size_id; })) ruins.push(g.color_name + ': cor sem chapa padrão');
     });
     if (ruins.length) throw new Error('Resolva antes no lote:\n' + ruins.join('\n'));
-    const par = PROG.params(d.paramList, d.batch.params_id), out = [];
+    const par = PROG.paramsEnvio(d.paramList), out = [];
     trava.etapa('nest');
     for (let i = 0; i < gs.length; i++) {
       const g = gs[i], size = d.sizes.find(function (s) { return s.id === g.color.default_sheet_size_id; });
-      trava.msg('Otimizando ' + g.color_name + ' (' + (i + 1) + ' de ' + gs.length + ')…'); trava.parcial(i / gs.length);
+      trava.msg('Cálculo demorado: ' + g.color_name + ' (' + (i + 1) + ' de ' + gs.length + ')…'); trava.parcial(i / gs.length);
       const ps = LOTES.expandForNesting(g.rows), gr = ps.filter(function (p) { return !NESTING.pieceFitsSheet(p, size.width_mm, size.height_mm, par); });
       if (gr.length) throw new Error(g.color_name + ': ' + gr.length + ' peça(s) maior(es) que a chapa (' + gr[0].label + ').');
       const ret = par.use_offcuts ? (await LOTES.availableOffcutsFor(g.color_id, g.espessura_mm, par.offcut_priority)).map(function (o) { return { id: o.id, code: o.code, w: Number(o.width_mm), h: Number(o.height_mm), location: o.location }; }) : [];

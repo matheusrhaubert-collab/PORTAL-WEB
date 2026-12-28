@@ -59,7 +59,7 @@
       termo: 'Declaro que este material é uma CHAPA ESPECIAL, fora do portfólio padrão da fábrica. As condições de preço e de entrega dependem da disponibilidade do fornecedor e podem impactar o preço e o prazo do pedido. A fábrica não se responsabiliza por problemas decorrentes do material especial, inclusive o descumprimento de prazos de entrega.',
       assinatura: 'Nome completo (assinatura)', concordo: 'Li e concordo com o termo acima.',
       cancelar: 'Cancelar', salvar: 'Cadastrar e aplicar', salvando: 'Salvando…',
-      errNome: 'Preencha o nome da cor.', errTex: 'Escolha a imagem da textura.', errChapa: 'Tamanho da chapa inválido.',
+      errNome: 'Preencha o nome da cor.', errTex: 'Escolha a imagem da textura.', errMedida: 'A chapa ficaria com {m}. Confira: a tela está em {u}. Mude a unidade ou digite a medida nessa unidade.', errChapa: 'Tamanho da chapa inválido.',
       errPreco: 'Valor da chapa inválido.', errRolo: 'Preencha o valor e a metragem do rolo.', errTermo: 'Assine o termo (nome completo) e marque "Li e concordo".',
       errBanco: 'Não salvou: ', semMigration: 'Falta rodar a migration 408 no SQL Editor.',
       resumo: 'Material especial', chapas: 'chapa(s) no plano de corte', rolos: 'rolo(s) de fita', aprov: 'aproveitamento', usado: 'custo usado (com margem)', sobra: 'sobra (custo)', seguro: 'seguro 20% (custo)', naoCabe: 'peça(s) maior(es) que a chapa — confira', semMotor: 'plano de corte indisponível — conta por área',
@@ -77,7 +77,7 @@
       termo: 'I declare that this material is a SPECIAL BOARD, outside the factory\'s standard portfolio. Price and delivery conditions depend on supplier availability and may affect the order price and lead time. The factory is not responsible for any problems arising from the special material, including missed delivery deadlines.',
       assinatura: 'Full name (signature)', concordo: 'I have read and agree to the terms above.',
       cancelar: 'Cancel', salvar: 'Register and apply', salvando: 'Saving…',
-      errNome: 'Fill in the color name.', errTex: 'Choose the texture image.', errChapa: 'Invalid board size.',
+      errNome: 'Fill in the color name.', errTex: 'Choose the texture image.', errMedida: 'The sheet would be {m}. Check it: the screen is set to {u}. Change the unit or enter the size in that unit.', errChapa: 'Invalid board size.',
       errPreco: 'Invalid board price.', errRolo: 'Fill in the roll price and length.', errTermo: 'Sign the terms (full name) and check "I agree".',
       errBanco: 'Not saved: ', semMigration: 'Migration 408 has not been run yet.',
       resumo: 'Special material', chapas: 'board(s) in the cutting plan', rolos: 'edge roll(s)', aprov: 'yield', usado: 'used cost (with margin)', sobra: 'leftover (cost)', seguro: '20% insurance (cost)', naoCabe: 'piece(s) larger than the board — check', semMotor: 'cutting plan unavailable — counted by area',
@@ -95,7 +95,7 @@
       termo: 'Declaro que este material es un TABLERO ESPECIAL, fuera del portafolio estándar de la fábrica. Las condiciones de precio y entrega dependen de la disponibilidad del proveedor y pueden afectar el precio y el plazo del pedido. La fábrica no se responsabiliza por problemas derivados del material especial, incluido el incumplimiento de los plazos de entrega.',
       assinatura: 'Nombre completo (firma)', concordo: 'Leí y acepto los términos anteriores.',
       cancelar: 'Cancelar', salvar: 'Registrar y aplicar', salvando: 'Guardando…',
-      errNome: 'Completa el nombre del color.', errTex: 'Elige la imagen de la textura.', errChapa: 'Tamaño de tablero inválido.',
+      errNome: 'Completa el nombre del color.', errTex: 'Elige la imagen de la textura.', errMedida: 'La placa quedaría de {m}. Revise: la pantalla está en {u}. Cambie la unidad o escriba la medida en esa unidad.', errChapa: 'Tamaño de tablero inválido.',
       errPreco: 'Precio del tablero inválido.', errRolo: 'Completa el precio y el largo del rollo.', errTermo: 'Firma los términos (nombre completo) y marca "Acepto".',
       errBanco: 'No se guardó: ', semMigration: 'Falta ejecutar la migration 408.',
       resumo: 'Material especial', chapas: 'tablero(s) en el plan de corte', rolos: 'rollo(s) de canto', aprov: 'aprovechamiento', usado: 'costo usado (con margen)', sobra: 'sobrante (costo)', seguro: 'seguro 20% (costo)', naoCabe: 'pieza(s) más grande(s) que el tablero — revisa', semMotor: 'plan de corte no disponible — calculado por área',
@@ -545,6 +545,8 @@
       if (!nome) { err.textContent = t('errNome'); return; }
       if (!file) { err.textContent = t('errTex'); return; }
       if (!(h > 0) || !(w > 0)) { err.textContent = t('errChapa'); return; }
+      // 28/12: 2750 × 1830 digitado com a tela em polegadas virou 69.850 × 46.482 mm (Milkshake)
+      if (Math.max(h, w) > 4000 || Math.min(h, w) < 300) { err.textContent = t('errMedida').replace('{m}', Math.round(h) + ' × ' + Math.round(w) + ' mm').replace('{u}', uTxt); return; }
       if (!(preco > 0)) { err.textContent = t('errPreco'); return; }
       if (!(rp > 0) || !(rm > 0)) { err.textContent = t('errRolo'); return; }
       if (!ass || !$('pe-ok').checked) { err.textContent = t('errTermo'); return; }
