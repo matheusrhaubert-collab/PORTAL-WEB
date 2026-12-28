@@ -31,16 +31,16 @@ CEL.pgCarrega = async function () {
   const cortado = function (b) { return b._planos.length > 0 && b._planos.every(function (p) { const j = jobs[p.id]; return p.status === 'cortado' || (j && j.cut_status === 'cortado'); }); };
   let serra = lotes.filter(function (b) { return b._ativos.length || (b.queue_sent_at && !cortado(b)); });
   let fila = lotes.filter(function (b) { return serra.indexOf(b) < 0 && !b.queue_sent_at && !b.queue_out && (b.queue_pos != null || (!b._planos.length && (b.batch_pieces || []).length)); });
-  // finalizado (entregue, coleta liberada ou 100% apontado) não aparece: mesma regra da Programação Master
+  // finalizado (entregue ou 100% apontado; coleta liberada = só pago) não aparece: mesma regra da Programação Master
   const cand = serra.concat(fila), ids = Array.from(new Set(cand.reduce(function (l, b) { return l.concat((b.batch_orders || []).map(function (o) { return o.order_id; })); }, []).filter(Boolean)));
   const fim = {}, sai = new Set();
   for (let i = 0; i < ids.length; i += 150) {
-    ck(await DATA.sb().from('orders').select('id, status, delivered_at, pickup_released_at').in('id', ids.slice(i, i + 150)))
-      .forEach(function (o) { fim[o.id] = (o.delivered_at || o.status === 'delivered') ? true : (o.pickup_released_at || false); });
+    ck(await DATA.sb().from('orders').select('id, status, delivered_at').in('id', ids.slice(i, i + 150)))
+      .forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.status === 'delivered'); });
   }
   await Promise.all(cand.map(async function (b) {
     const os = (b.batch_orders || []).map(function (o) { return o.order_id; }).filter(Boolean);
-    if (os.length && os.every(function (id) { const f = fim[id]; return f === true || (!!f && !(new Date(f) < new Date(b.created_at))); })) { sai.add(b.id); return; }
+    if (os.length && os.every(function (id) { return fim[id]; })) { sai.add(b.id); return; }
     if (!b._pecas) return;
     const c = await erp.from('piece_scans').select('id', { count: 'exact', head: true }).eq('batch_id', b.id);
     if (!c.error && c.count >= b._pecas) sai.add(b.id);

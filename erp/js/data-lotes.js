@@ -1651,34 +1651,26 @@ LOTES.savePlan = async function (opts) {
    corrediça, lift, kits de suporte, itens comprados como lixeira/puxador/LED,
    vidros e gavetas dovetail) e grava em erp.batch_hardware.
    NÃO mexe em pedido que já tem peça apontada neste lote (lote que já estava
-   rodando antes disto), nem em pedido com coleta liberada/entregue.
+   rodando antes disto), nem em pedido entregue.
    Ferragem de montagem (minifix, cavilha, tambor) não entra: nasce da
    furação, não do pedido. Quantidade não inteira (cabide em metros) vira 1
    linha com o texto da medida.
    ============================================================ */
-/* PEDIDO FINALIZADO PRA ESTE LOTE? (27/12, L0057): f = true (entregue) ou a data
-   da coleta liberada. Coleta liberada ANTES de o lote nascer NÃO finaliza: as
-   peças ainda vão ser cortadas. Usado em Lotes, Programação e ferragens; o app
-   do celular (celular-programacao.js) tem a mesma conta escrita lá. */
-LOTES.pedidoFim = function (f, loteCriado) { return f === true || (!!f && !(new Date(f) < new Date(loteCriado))); };
-
 LOTES.gerarFerragens = async function (batchId) {
   const erp = LOTES.erp(), sb = DATA.sb();
-  const [bo, ja, sc, lt] = await Promise.all([
+  const [bo, ja, sc] = await Promise.all([
     erp.from('batch_orders').select('order_id').eq('batch_id', batchId),
     erp.from('batch_hardware').select('order_id').eq('batch_id', batchId),
-    erp.from('piece_scans').select('order_id').eq('batch_id', batchId).limit(5000),
-    erp.from('batches').select('created_at').eq('id', batchId).maybeSingle()
+    erp.from('piece_scans').select('order_id').eq('batch_id', batchId).limit(5000)
   ]);
   if (ja.error) throw ja.error;
-  if (lt.error) throw lt.error;
   if (bo.error) throw bo.error;
   const tem = new Set((ja.data || []).map(function (r) { return r.order_id; }));
   const rodando = new Set(((sc && sc.data) || []).map(function (r) { return r.order_id; }));
   let ids = (bo.data || []).map(function (r) { return r.order_id; }).filter(function (id) { return id && !tem.has(id) && !rodando.has(id); });
   if (!ids.length) return { linhas: 0 };
   const [ordRes, itRes, piRes] = await Promise.all([
-    sb.from('orders').select('id, client_name, po_name, status, pickup_released_at, delivered_at').in('id', ids),
+    sb.from('orders').select('id, client_name, po_name, status, delivered_at').in('id', ids),
     sb.from('order_items').select('id, order_id, module_name, quantity, breakdown, sort_order').in('order_id', ids).order('sort_order'),
     sb.from('purchased_items').select('id, code, name, kind, unit, attrs')
   ]);
@@ -1687,7 +1679,7 @@ LOTES.gerarFerragens = async function (batchId) {
   const orderById = {}, piById = {};
   (ordRes.data || []).forEach(function (o) { orderById[o.id] = o; });
   (piRes.error ? [] : (piRes.data || [])).forEach(function (p) { piById[p.id] = p; });
-  ids = ids.filter(function (id) { const o = orderById[id]; return o && !o.delivered_at && o.status !== 'delivered' && !LOTES.pedidoFim(o.pickup_released_at, lt.data && lt.data.created_at); });
+  ids = ids.filter(function (id) { const o = orderById[id]; return o && !o.delivered_at && o.status !== 'delivered'; });   // coleta liberada = pago, não produzido (27/12)
   const INTEIRA = /^(un|und|unid|unidade|pc|pç|pc\.|peça|peca|par|pares|kit|jogo|cx|caixa|barra)$/i;
   const rows = [];
   ids.forEach(function (oid) {

@@ -116,7 +116,8 @@ LOTES_UI.listLoad = async function () {
   /* ABAS Em produção / Finalizados (30/11, Matt: "separa o que ta finalizado e
      entregue do que esta em producao" + "nao quero ver os finalizados quando
      abro"). Lote FINALIZADO = status concluido/cancelado OU tem pedido e TODOS
-     os pedidos estão entregues ou com coleta liberada. Lote sem pedido fica em
+     os pedidos estão ENTREGUES. Coleta liberada NÃO conta (27/12, Matt:
+     "coleta liberada significa que tá pago", não produzido). Lote sem pedido fica em
      produção. Leitura de public.orders com select('*') (coluna pendente não
      derruba); falhou = tudo fica em produção. */
   const ids = [];
@@ -125,12 +126,12 @@ LOTES_UI.listLoad = async function () {
   try {
     for (let i = 0; i < ids.length; i += 150) {
       const r = await DATA.sb().from('orders').select('*').in('id', ids.slice(i, i + 150));
-      (r.data || []).forEach(function (o) { fim[o.id] = (o.delivered_at || o.status === 'delivered') ? true : (o.pickup_released_at || false); if (o.finance_released_at) lib[o.id] = o.finance_released_at; });
+      (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.status === 'delivered'); if (o.finance_released_at) lib[o.id] = o.finance_released_at; });
     }
   } catch (e) { console.warn('[lotes] situação dos pedidos', e); }
   batches.forEach(function (b) {
     const os = (b.batch_orders || []).map(function (r) { return r.order_id; }).filter(Boolean);
-    b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return LOTES.pedidoFim(fim[id], b.created_at); }));
+    b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return fim[id]; }));
     /* LIBERADO PRA PRODUÇÃO (30/11): a data mais ANTIGA entre os pedidos do
        lote (finance_released_at) — é dela que contam os dias corridos. */
     let menor = null;
@@ -2946,12 +2947,14 @@ LOTES_UI.abreLinha = function (batchId) {
    cortado    = plano de corte do lote marcado como Cortado
    embalando  = peça apontada (Produção › Apontar peças) OU volume em andamento
    embalado   = todas as peças apontadas OU todos os volumes embalados
-   finalizado = coleta liberada / entregue (orders) */
+   finalizado = entregue, ou embalado com coleta liberada. Coleta liberada
+   sozinha é só PAGO (27/12): segue mostrando a etapa real. */
 LOTES_UI.etapaDoPedido = function (r) {
   const o = r.order || {};
   const barra = function (a, t) { return t > 0 ? '<span class="ll-bar"><i style="width:' + Math.round(Math.min(1, a / t) * 100) + '%"></i></span>' : ''; };
   if (o.delivered_at) return UI.pill('Finalizado · entregue', 'erp-pill-ok');
-  if (o.pickup_released_at) return UI.pill('Finalizado · liberado pra coleta', 'erp-pill-ok');
+  const pronto = (r.volumes > 0 && r.embalados >= r.volumes) || (r.pecas > 0 && r.cortadas >= r.pecas);
+  if (o.pickup_released_at && pronto) return UI.pill('Finalizado · liberado pra coleta', 'erp-pill-ok');
   if (r.volumes > 0 && r.embalados >= r.volumes) return UI.pill('Embalado', 'erp-pill-ok') + ' <span class="erp-muted erp-small">' + r.volumes + ' vol.</span>';
   if (r.pecas > 0 && r.cortadas >= r.pecas) return UI.pill('Embalado', 'erp-pill-ok') + ' <span class="erp-muted erp-small">' + r.pecas + '/' + r.pecas + ' peças</span>';
   if (r.cortadas > 0) return UI.pill('Embalando', 'erp-pill-accent') + ' <span class="erp-muted erp-small">' + r.cortadas + '/' + r.pecas + ' peças</span>' + barra(r.cortadas, r.pecas);
