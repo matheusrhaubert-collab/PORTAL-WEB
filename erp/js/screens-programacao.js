@@ -234,12 +234,12 @@ PROG.tiraFinalizados = async function (S) {
   for (let i = 0; i < ids.length; i += 150) {
     const r = await DATA.sb().from('orders').select('id, status, delivered_at, pickup_released_at').in('id', ids.slice(i, i + 150));
     if (r.error) { console.warn('[programacao] pedidos', r.error); return; }
-    (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); });
+    (r.data || []).forEach(function (o) { fim[o.id] = (o.delivered_at || o.status === 'delivered') ? true : (o.pickup_released_at || false); });
   }
   const fora = new Set();
   for (const b of cand) {
     const os = (b.batch_orders || []).map(function (o) { return o.order_id; }).filter(Boolean);
-    if (os.length && os.every(function (id) { return fim[id]; })) { fora.add(b.id); continue; }
+    if (os.length && os.every(function (id) { return LOTES.pedidoFim(fim[id], b.created_at); })) { fora.add(b.id); continue; }
     const pc = (b.batch_pieces || []).reduce(function (n, p) { return n + (Number(p.quantity) || 0); }, 0);
     const c = await PROG.erp().from('piece_scans').select('id', { count: 'exact', head: true }).eq('batch_id', b.id);
     if (pc > 0 && !c.error && c.count >= pc) fora.add(b.id);
@@ -251,7 +251,7 @@ PROG.tiraFinalizados = async function (S) {
 PROG.load = async function () {
   const erp = PROG.erp();
   const q = await Promise.all([
-    erp.from('batches').select('id, code, name, status, target_date, params_id, queue_pos, queue_out, queue_sent_at, forecast, forecast_sig, consumed_at, batch_pieces(quantity), batch_orders(order_id), cut_plans(id, code, version, status, kind)')
+    erp.from('batches').select('id, code, name, status, created_at, target_date, params_id, queue_pos, queue_out, queue_sent_at, forecast, forecast_sig, consumed_at, batch_pieces(quantity), batch_orders(order_id), cut_plans(id, code, version, status, kind)')
       .not('status', 'in', '(concluido,cancelado)').order('created_at').limit(300),
     LOTES.sheetStock(), LOTES.edgeTapes(), LOTES.colors(), LOTES.sheetSizes(),
     erp.from('item_stock').select('*'),

@@ -1656,14 +1656,22 @@ LOTES.savePlan = async function (opts) {
    furação, não do pedido. Quantidade não inteira (cabide em metros) vira 1
    linha com o texto da medida.
    ============================================================ */
+/* PEDIDO FINALIZADO PRA ESTE LOTE? (27/12, L0057): f = true (entregue) ou a data
+   da coleta liberada. Coleta liberada ANTES de o lote nascer NÃO finaliza: as
+   peças ainda vão ser cortadas. Usado em Lotes, Programação e ferragens; o app
+   do celular (celular-programacao.js) tem a mesma conta escrita lá. */
+LOTES.pedidoFim = function (f, loteCriado) { return f === true || (!!f && !(new Date(f) < new Date(loteCriado))); };
+
 LOTES.gerarFerragens = async function (batchId) {
   const erp = LOTES.erp(), sb = DATA.sb();
-  const [bo, ja, sc] = await Promise.all([
+  const [bo, ja, sc, lt] = await Promise.all([
     erp.from('batch_orders').select('order_id').eq('batch_id', batchId),
     erp.from('batch_hardware').select('order_id').eq('batch_id', batchId),
-    erp.from('piece_scans').select('order_id').eq('batch_id', batchId).limit(5000)
+    erp.from('piece_scans').select('order_id').eq('batch_id', batchId).limit(5000),
+    erp.from('batches').select('created_at').eq('id', batchId).maybeSingle()
   ]);
   if (ja.error) throw ja.error;
+  if (lt.error) throw lt.error;
   if (bo.error) throw bo.error;
   const tem = new Set((ja.data || []).map(function (r) { return r.order_id; }));
   const rodando = new Set(((sc && sc.data) || []).map(function (r) { return r.order_id; }));
@@ -1679,7 +1687,7 @@ LOTES.gerarFerragens = async function (batchId) {
   const orderById = {}, piById = {};
   (ordRes.data || []).forEach(function (o) { orderById[o.id] = o; });
   (piRes.error ? [] : (piRes.data || [])).forEach(function (p) { piById[p.id] = p; });
-  ids = ids.filter(function (id) { const o = orderById[id]; return o && !o.pickup_released_at && !o.delivered_at && o.status !== 'delivered'; });
+  ids = ids.filter(function (id) { const o = orderById[id]; return o && !o.delivered_at && o.status !== 'delivered' && !LOTES.pedidoFim(o.pickup_released_at, lt.data && lt.data.created_at); });
   const INTEIRA = /^(un|und|unid|unidade|pc|pç|pc\.|peça|peca|par|pares|kit|jogo|cx|caixa|barra)$/i;
   const rows = [];
   ids.forEach(function (oid) {

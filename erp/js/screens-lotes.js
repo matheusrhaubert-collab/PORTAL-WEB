@@ -125,12 +125,12 @@ LOTES_UI.listLoad = async function () {
   try {
     for (let i = 0; i < ids.length; i += 150) {
       const r = await DATA.sb().from('orders').select('*').in('id', ids.slice(i, i + 150));
-      (r.data || []).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); if (o.finance_released_at) lib[o.id] = o.finance_released_at; });
+      (r.data || []).forEach(function (o) { fim[o.id] = (o.delivered_at || o.status === 'delivered') ? true : (o.pickup_released_at || false); if (o.finance_released_at) lib[o.id] = o.finance_released_at; });
     }
   } catch (e) { console.warn('[lotes] situação dos pedidos', e); }
   batches.forEach(function (b) {
     const os = (b.batch_orders || []).map(function (r) { return r.order_id; }).filter(Boolean);
-    b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return fim[id]; }));
+    b._finalizado = b.status === 'concluido' || b.status === 'cancelado' || (os.length > 0 && os.every(function (id) { return LOTES.pedidoFim(fim[id], b.created_at); }));
     /* LIBERADO PRA PRODUÇÃO (30/11): a data mais ANTIGA entre os pedidos do
        lote (finance_released_at) — é dela que contam os dias corridos. */
     let menor = null;

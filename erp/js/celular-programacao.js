@@ -36,11 +36,11 @@ CEL.pgCarrega = async function () {
   const fim = {}, sai = new Set();
   for (let i = 0; i < ids.length; i += 150) {
     ck(await DATA.sb().from('orders').select('id, status, delivered_at, pickup_released_at').in('id', ids.slice(i, i + 150)))
-      .forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.pickup_released_at || o.status === 'delivered'); });
+      .forEach(function (o) { fim[o.id] = (o.delivered_at || o.status === 'delivered') ? true : (o.pickup_released_at || false); });
   }
   await Promise.all(cand.map(async function (b) {
     const os = (b.batch_orders || []).map(function (o) { return o.order_id; }).filter(Boolean);
-    if (os.length && os.every(function (id) { return fim[id]; })) { sai.add(b.id); return; }
+    if (os.length && os.every(function (id) { const f = fim[id]; return f === true || (!!f && !(new Date(f) < new Date(b.created_at))); })) { sai.add(b.id); return; }
     if (!b._pecas) return;
     const c = await erp.from('piece_scans').select('id', { count: 'exact', head: true }).eq('batch_id', b.id);
     if (!c.error && c.count >= b._pecas) sai.add(b.id);
