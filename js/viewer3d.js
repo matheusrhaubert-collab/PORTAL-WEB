@@ -1528,6 +1528,14 @@ const Viewer3D = (function () {
     // ESPELHO (2026-12-14): frente (+Z) espelhada, verso e bordas cinza opaco
     const espelho = materiaisEspelho(THREE, contentOrGeometry, color);
     if (espelho) materiais = espelho;
+    // TAMPA CURVA (28/12, canto-curvo.js): nenhuma borda leva fita — faces com a cor,
+    // bordas em MDP cru. UV dessa geometria é em METROS: uma casa do miolo = 19,5 mm.
+    if (!materiais && contentOrGeometry && contentOrGeometry.userData && contentOrGeometry.userData.bordaCrua) {
+      const sub = color && color.substrato;
+      materiais = [makeMaterial(color, rotateTexture), new THREE.MeshStandardMaterial({
+        map: coreTexture(sub === 'plywood' || sub === 'mdf' ? sub : 'mdp', 51, 51, false), roughness: 0.95, metalness: 0.0
+      })];
+    }
     // Sem receita de fita (todo componente antes da 088) é UM material nos 6
     // lados — aí o repeat sai da face grande (ver dimensoesDaFaceMm), agora
     // pré-escalado direto no UV dos 6 lados (scaleAllFacesUV) em vez de

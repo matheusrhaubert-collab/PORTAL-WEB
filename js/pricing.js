@@ -900,7 +900,7 @@
     }
     const usinagemM = usinagemBase + ledMetros(piece, pieceDims);
     const usinagem = usinagemM > 0
-      ? processLabor.usinagem_peca + usinagemM * processLabor.usinagem_metro
+      ? processLabor.usinagem_peca + usinagemM * processLabor.usinagem_metro * ((global.CantoCurvo && global.CantoCurvo.ehPainel(piece)) ? global.CantoCurvo.RANHURA_FATOR : 1)   // tampa curva: preço próprio da ranhura
       : 0;
 
     return {

@@ -33,6 +33,9 @@
   'use strict';
   const RAIO_MM = 150, PELE_MM = 1.5, FRESA_MM = 6, DESLOCA_MM = 2.5, PASSO_ALVO_MM = 16;
   const RISCO_FATOR = 2;   // Matt, 28/12: "muito fácil craquelar... cobrar pelo menos duas vezes"
+  // Ranhura da curva: ~30 m por ponta, tudo reto e repetido. O preço por metro da tabela ($5)
+  // é de entalhe pequeno; aqui vale 10% dele. Matt, 28/12: "o custo do curvado forçou a barra".
+  const RANHURA_FATOR = 0.1;
   const SOBRA_MM = 100, PONTA_MIN_MM = 20;
   const TAMBOR = { recuo: 24, diametro: 12, prof: 13 }, CANAL = { diametro: 8, prof: 22 }, PINO = { diametro: 5, prof: 12 };
   // painel: até 1050 de altura ele passa deitado (largura até a chapa em pé, 1550
@@ -108,18 +111,25 @@
   }
 
   function malha(T) {
-    const pos = [], nor = [], uv = [];
+    // grupo 0 = faces com cor; grupo 1 = bordas (cima, baixo e pontas), que não levam
+    // fita: o viewer3d pinta de MDP cru (Matt, 28/12: "pra não acharem que vai laminado")
+    const partes = [{ pos: [], nor: [], uv: [] }, { pos: [], nor: [], uv: [] }];
+    let pos = partes[0].pos, nor = partes[0].nor, uv = partes[0].uv;
     return {
+      borda: function (sim) { const q = partes[sim ? 1 : 0]; pos = q.pos; nor = q.nor; uv = q.uv; },
       quad: function (a, b, c, d, na, nb, nc, nd, ta, tb, tc, td) {
         [[a, na, ta], [b, nb, tb], [c, nc, tc], [a, na, ta], [c, nc, tc], [d, nd, td]].forEach(function (v) { pos.push(v[0][0], v[0][1], v[0][2]); nor.push(v[1][0], v[1][1], v[1][2]); uv.push(v[2][0], v[2][1]); });
       },
       fim: function () {
         const g = new T.BufferGeometry();
-        g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-        g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
-        g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+        const a = partes[0], b = partes[1], na = a.pos.length / 3, nb = b.pos.length / 3;
+        g.setAttribute('position', new T.Float32BufferAttribute(a.pos.concat(b.pos), 3));
+        g.setAttribute('normal', new T.Float32BufferAttribute(a.nor.concat(b.nor), 3));
+        g.setAttribute('uv', new T.Float32BufferAttribute(a.uv.concat(b.uv), 2));
+        g.addGroup(0, na, 0); g.addGroup(na, nb, 1);
         g.computeBoundingBox(); g.computeBoundingSphere();
         g.userData = g.userData || {};
+        g.userData.bordaCrua = true;
         g.userData.anguloAresta = 20;   // as facetas da curva não viram risco no contorno
         return g;
       }
@@ -140,9 +150,12 @@
       const na = [a.nx, 0, a.nz], nb = [b.nx, 0, b.nz], ia = [-a.nx, 0, -a.nz], ib = [-b.nx, 0, -b.nz];
       m.quad([X(a.x), y0, Z(a.z)], [X(b.x), y0, Z(b.z)], [X(b.x), y1, Z(b.z)], [X(a.x), y1, Z(a.z)], na, nb, nb, na, [ua, 0], [ub, 0], [ub, v1], [ua, v1]);
       m.quad([X(b.xi), y0, Z(b.zi)], [X(a.xi), y0, Z(a.zi)], [X(a.xi), y1, Z(a.zi)], [X(b.xi), y1, Z(b.zi)], ib, ia, ia, ib, [ub, 0], [ua, 0], [ua, v1], [ub, v1]);
+      m.borda(true);
       m.quad([X(a.x), y1, Z(a.z)], [X(b.x), y1, Z(b.z)], [X(b.xi), y1, Z(b.zi)], [X(a.xi), y1, Z(a.zi)], cima, cima, cima, cima, [ua, 0], [ub, 0], [ub, e], [ua, e]);
       m.quad([X(b.x), y0, Z(b.z)], [X(a.x), y0, Z(a.z)], [X(a.xi), y0, Z(a.zi)], [X(b.xi), y0, Z(b.zi)], baixo, baixo, baixo, baixo, [ub, 0], [ua, 0], [ua, e], [ub, e]);
+      m.borda(false);
     }
+    m.borda(true);
     const ponta = function (q, sinal) {
       const n = [sinal * q.nz, 0, -sinal * q.nx], A = [X(q.x), y0, Z(q.z)], B = [X(q.xi), y0, Z(q.zi)], C = [X(q.xi), y1, Z(q.zi)], F = [X(q.x), y1, Z(q.z)];
       const e = Em / su, v1 = hm / sv;
@@ -169,13 +182,13 @@
     s.closePath();
     const g = new T.ExtrudeGeometry(s, { depth: esp, bevelEnabled: false, steps: 1 });
     g.translate(0, 0, -esp / 2); g.rotateX(Math.PI / 2);
-    g.userData = g.userData || {}; g.userData.anguloAresta = 20;
+    g.userData = g.userData || {}; g.userData.anguloAresta = 20; g.userData.bordaCrua = true;
     if (normalizada) g.userData.dimsMm = { w: faceA * 1000, h: esp * 1000, d: faceB * 1000 };
     return g;
   }
 
   global.CantoCurvo = {
-    RAIO_MM: RAIO_MM, PELE_MM: PELE_MM, FRESA_MM: FRESA_MM, DESLOCA_MM: DESLOCA_MM, SOBRA_MM: SOBRA_MM, RISCO_FATOR: RISCO_FATOR, PONTA_MIN_MM: PONTA_MIN_MM,
+    RAIO_MM: RAIO_MM, PELE_MM: PELE_MM, FRESA_MM: FRESA_MM, DESLOCA_MM: DESLOCA_MM, SOBRA_MM: SOBRA_MM, RISCO_FATOR: RISCO_FATOR, RANHURA_FATOR: RANHURA_FATOR, PONTA_MIN_MM: PONTA_MIN_MM,
     TAMBOR: TAMBOR, CANAL: CANAL, PINO: PINO,
     forma: forma, ehPainel: ehPainel, ehCostela: ehCostela, arcoDesenvolvido: arcoDesenvolvido, trechos: trechos, canais: canais,
     alturasMinifix: alturasMinifix, larguraMaxPainel: larguraMaxPainel, limiteEixo: limiteEixo,

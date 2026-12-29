@@ -391,7 +391,12 @@ function bancadaRunsCalc(cfg, paredes) {
     });
     // lava-louças: a frente da pedra segue a dos gabinetes vizinhos (a porta
     // do eletro fica alinhada com as portas — não é "caixa sem porta")
-    const frenteGab = gabs.length ? Math.max(...gabs.map((m) => m.frente)) : null;
+    // tampa curva (28/12): não decide a frente — segue os gabinetes; sozinha,
+    // a sobra é a de porta (a mesma da ponta), pra pedra passar igual na volta toda
+    r.membros.forEach((m) => { m.curva = banCurvaDe(m.slot); if (m.curva) m.frente = m.f.d + balPorta; });
+    const gabsRetos = gabs.filter((m) => !m.curva);
+    const frenteGab = gabsRetos.length ? Math.max(...gabsRetos.map((m) => m.frente)) : null;
+    if (frenteGab != null) r.membros.forEach((m) => { if (m.curva) m.frente = Math.max(m.frente, frenteGab); });
     // painel lateral/filler: idem — a frente da pedra é a mesma dos gabinetes
     if (frenteGab != null) r.membros.forEach((m) => { if (m.tipo === 'painel' || (m.slot.module && m.slot.module.is_decoration)) m.frente = frenteGab; });
     const fx = Number((cfg.frente_ext || {})[r.membros[0].slot.id]) || 0;   // seta da frente
@@ -550,6 +555,55 @@ function bancadaPoligono(r) {
   });
   return out;
 }
+// TAMPA CURVA (28/12, Matt: "o countertop deve seguir a curvatura"): peça
+// curva_* do módulo (js/canto-curvo.js) → { lado: 'dir'|'esq', n: 1|2 } ou null.
+function banCurvaDe(slot) {
+  if (typeof CantoCurvo === 'undefined') return null;
+  let c = null;
+  banShapes(banPecas(slot), new Set()).forEach((sh) => { const f = CantoCurvo.forma({ shape_type: sh }); if (f && f.tipo === 'painel') c = f; });
+  return c;
+}
+// Quinas do trecho que ficam redondas: [{ u, v, raio }]. Só a ponta LIVRE onde a
+// tampa está (sem canto em L nem waterfall). Raio = o de fora do painel + a sobra
+// da pedra (a menor das duas), então a pedra passa igual em toda a volta.
+function banQuinasRedondas(r) {
+  const out = [], M = r.membros, temCanto = !!(r.canto && (r.canto.E || r.canto.D));
+  const RO = (typeof CantoCurvo === 'undefined') ? 0 : (CantoCurvo.RAIO_MM + 19.5) / 1000;
+  [['E', M[0]], ['D', M[M.length - 1]]].forEach(([l, m]) => {
+    if (!m.curva || m.curva.lado !== (l === 'D' ? 'dir' : 'esq')) return;
+    if (l === 'E' ? (r.aparadoE || r.wfE) : (r.aparadoD || r.wfD)) return;
+    const u = l === 'E' ? r.uE : r.uD, lado = l === 'E' ? (m.cu - m.f.w / 2) - r.uE : r.uD - (m.cu + m.f.w / 2);
+    const fv = temCanto ? Math.max(...M.map((x) => x.frente)) : m.frente;
+    const poe = (v, sobra) => { const raio = RO + Math.min(lado, sobra); if (raio > 0.02) out.push({ u, v, raio }); };
+    poe(fv, fv - (m.v0 || 0) - m.f.d);
+    if (m.curva.n === 2) poe(-(r.tras || 0), (r.tras || 0) + (m.v0 || 0));
+  });
+  return out;
+}
+// Troca o vértice da quina pelo arco. pts e quinas: { x, z } (mundo).
+function banArredonda(pts, quinas) {
+  let out = pts.slice();
+  quinas.forEach((q) => {
+    const i = out.findIndex((p) => Math.hypot(p.x - q.x, p.z - q.z) < 1e-4);
+    if (i < 0) return;
+    const n = out.length, V = out[i], A = out[(i + n - 1) % n], B = out[(i + 1) % n];
+    const la = Math.hypot(A.x - V.x, A.z - V.z), lb = Math.hypot(B.x - V.x, B.z - V.z), R = Math.min(q.raio, la, lb);
+    if (!(R > 0.005)) return;
+    const a = { x: (A.x - V.x) / la, z: (A.z - V.z) / la }, b = { x: (B.x - V.x) / lb, z: (B.z - V.z) / lb };
+    const arco = [], N = 24;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N * Math.PI / 2, ka = R * (1 - Math.sin(t)), kb = R * (1 - Math.cos(t));
+      arco.push({ x: V.x + a.x * ka + b.x * kb, z: V.z + a.z * ka + b.z * kb });
+    }
+    if (la - R < 1e-5) arco.shift();
+    if (lb - R < 1e-5) arco.pop();
+    out = out.slice(0, i).concat(arco, out.slice(i + 1));
+  });
+  return out;
+}
+const banQuinasMundo = (r) => banQuinasRedondas(r).map((q) => Object.assign(banMundo(r, q.u, q.v), { raio: q.raio }));
+// Contorno do trecho no mundo, já arredondado (planta e área).
+function banPoliMundo(r) { return banArredonda(r.poli.map(([u, v]) => banMundo(r, u, v)), banQuinasMundo(r)); }
 // Cadeias de trechos ligados pelo canto: [{ r, ent, sai }] — ent = ponta que
 // vem do trecho anterior (ou ponta livre no 1º), sai = ponta pro próximo.
 function bancadaCadeias(runs) {
@@ -846,7 +900,7 @@ function bancadaMontar(THREE, ctx) {
   // contorno no chão do mundo (x, z) e UV em metros do mundo: o veio corre
   // contínuo de uma parede pra outra, sem emenda (Matt, 25/10).
   bancadaCadeias(runs).forEach((cad) => {
-    const poli = bancadaPoligonoCadeia(cad);
+    const poli = banArredonda(bancadaPoligonoCadeia(cad), cad.reduce((l, c) => l.concat(banQuinasMundo(c.r)), []));
     if (poli.length < 3) return;
     runAtual = cad[0].r;
     const topo = Math.max(...cad.map((c) => c.r.topo)), esp = cad[0].r.esp;
@@ -1008,7 +1062,7 @@ function bancadaAreaM2() {
   if (!cfg) return 0;
   let a = 0;
   runs.forEach((r) => {
-    const p = r.poli;
+    const p = banPoliMundo(r).map((q) => [q.x, q.z]);
     let s = 0;
     for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]);
     a += Math.abs(s) / 2;
@@ -1092,7 +1146,7 @@ function bancadaPlantaSvg() {
   const pts = [];
   paredes.forEach((w) => { pts.push({ x: w.originX, z: w.originZ }, { x: w.originX + w.alongDirX * w.widthM, z: w.originZ + w.alongDirZ * w.widthM }); });
   itens.forEach((it) => pts.push(...it.cs));
-  const polis = runs.map((r) => r.poli.map(([u, v]) => banMundo(r, u, v)));
+  const polis = runs.map((r) => banPoliMundo(r));
   polis.forEach((p) => pts.push(...p));
   if (!pts.length) return '';
   const minX = Math.min(...pts.map((p) => p.x)) - 0.2, maxX = Math.max(...pts.map((p) => p.x)) + 0.2;
