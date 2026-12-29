@@ -594,7 +594,8 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
     function desenhaSpec(spec, nomeProj) {
       const lg = (typeof I18n !== 'undefined' && I18n.getLanguage) ? I18n.getLanguage() : 'en';
       const S = PROPOSAL_SPEC_TXT[lg] || PROPOSAL_SPEC_TXT.en;
-      newPage(S.titulo + (nomeProj ? ' — ' + nomeProj : ''));
+      if (spec.qr3d) proposalSpecTopoComQr(S, nomeProj, spec.qr3d);
+      else newPage(S.titulo + (nomeProj ? ' — ' + nomeProj : ''));
       const sub = (tit) => { ensureSpace(14); y += 2; doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK); doc.text(tit.toUpperCase(), PROPOSAL_MARGIN_MM, y); doc.setDrawColor.apply(doc, PROPOSAL_COLOR_BORDER); doc.setLineWidth(0.2); doc.line(PROPOSAL_MARGIN_MM, y + 1.8, PROPOSAL_MARGIN_MM + contentWidth, y + 1.8); y += 7; doc.setFont('helvetica', 'normal'); doc.setTextColor(0); };
       const linha = (rot, val) => {
         const larg = contentWidth - 50;
@@ -710,6 +711,31 @@ async function generateOrderProposalPDF(order, items, multi, opts) {
       if (!accs.length) linha('', S.nenhum);
       accs.forEach((k) => { linha(qtdTxt(spec.comprados[k]), k); });
       y += 4;
+    }
+    // Topo da Especificação técnica com o QR do 3D no canto direito (29/12)
+    function proposalSpecTopoComQr(S, nomeProj, qr) {
+      const lado = 22, topo = PROPOSAL_MARGIN_MM - 4, qx = pageWidth - PROPOSAL_MARGIN_MM - lado;
+      const largTit = contentWidth - lado - 5;
+      doc.addPage('a4', 'portrait');
+      // nome de projeto comprido não pode passar por cima do QR
+      let tit = S.titulo + (nomeProj ? ' — ' + nomeProj : '');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+      if (doc.getTextWidth(tit.toUpperCase()) > largTit) {
+        while (tit.length > 10 && doc.getTextWidth(tit.toUpperCase() + '...') > largTit) tit = tit.slice(0, -1);
+        tit = tit.trim() + '...';
+      }
+      proposalSectionHeader(doc, tit, PROPOSAL_MARGIN_MM, PROPOSAL_MARGIN_MM + 4, largTit);
+      proposalDrawQr(doc, qr.mods, qx, topo, lado);
+      const tx = qx - 4;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor.apply(doc, PROPOSAL_COLOR_ACCENT_DARK);
+      doc.text(S.qr_tit, tx, topo + 14.5, { align: 'right' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor.apply(doc, PROPOSAL_COLOR_MUTED);
+      doc.text(S.qr_txt, tx, topo + 18.7, { align: 'right' });
+      const lw = doc.getTextWidth(S.qr_txt);
+      doc.link(tx - lw, topo + 11, lw + 4, lado - 11, { url: qr.link });
+      doc.link(qx, topo, lado, lado, { url: qr.link });
+      doc.setTextColor(0);
+      y = topo + lado + 3;
     }
     function newPage(sectionTitle) {
       doc.addPage('a4', 'portrait');
@@ -1760,18 +1786,61 @@ async function proposalTexturaDataUrl(url) {
     return cv.toDataURL('image/jpeg', 0.85);
   } catch (e) { return null; }
 }
+// ============================================================================
+// QR DO 3D NA ESPECIFICAÇÃO TÉCNICA (29/12, Matt: "bota um QR Code mostrando o
+// 3D View, a pessoa entrar para olhar o 3D View... sem pesar muito").
+// Mesmo link público do "Ver em 3D" (generateOrGetView3DLink, portal-09): só
+// olhar, sem login, sem validade. O QR sai em VETOR (retângulos), não em
+// imagem. Qualquer falha = a folha sai como antes, sem QR.
+// ============================================================================
+function proposalLoadQrLib() {
+  if (typeof window.qrcode === 'function') return Promise.resolve();
+  return new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'erp/js/vendor/qrcode.js'; // a mesma lib MIT da etiqueta do ERP
+    s.onload = ok; s.onerror = () => no(new Error('qrcode.js'));
+    document.head.appendChild(s);
+  });
+}
+async function proposalQr3D(row) {
+  try {
+    if (!row || !row.id || typeof generateOrGetView3DLink !== 'function') return null;
+    await proposalLoadQrLib();
+    // o código JÁ gravado sempre vale: a linha da lista pode vir sem ele, e
+    // gerar outro por cima mataria o link e o QR já entregues ao cliente
+    const { data, error } = await supabaseClient.from('user_projects').select('id, view3d_code, view3d_expires_at').eq('id', row.id).single();
+    if (error || !data) throw (error || new Error('projeto'));
+    const { link } = await generateOrGetView3DLink(data);
+    const q = window.qrcode(0, 'M'); q.addData(link); q.make();
+    const n = q.getModuleCount(), mods = [];
+    for (let r = 0; r < n; r++) { mods.push([]); for (let c = 0; c < n; c++) mods[r].push(q.isDark(r, c)); }
+    return { link, mods };
+  } catch (e) { console.warn('[proposta] sem QR do 3D:', e && e.message ? e.message : e); return null; }
+}
+function proposalDrawQr(doc, mods, x, y, lado) {
+  const n = mods.length, m = lado / n;
+  doc.setFillColor(0, 0, 0);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!mods[r][c]) continue;
+      let fim = c; while (fim + 1 < n && mods[r][fim + 1]) fim++;
+      doc.rect(x + c * m, y + r * m, (fim - c + 1) * m, m + 0.02, 'F'); // 0,02: sem risco branco entre as linhas
+      c = fim;
+    }
+  }
+}
 const PROPOSAL_SPEC_TXT = {
-  pt: { titulo: 'Especificação técnica', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', pux: 'Puxadores', acc: 'Acessórios', fix: 'Fixação',
+  pt: { titulo: 'Especificação técnica', qr_tit: 'Ver o projeto em 3D', qr_txt: 'Aponte a câmera do celular ou clique aqui', cores: 'Cores e acabamentos', material: 'Material e construção', ferr: 'Ferragens', acess: 'Puxadores e acessórios', pux: 'Puxadores', acc: 'Acessórios', fix: 'Fixação',
     chapa: 'Chapa', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Fita de borda', fita_v: 'PVC 1 mm, aplicada em todas as bordas (inclusive as que não aparecem), selando o substrato',
     caixa: 'Caixa', caixa_v: 'Estrutura em 3/4" (19 mm) com fundo estrutural em 3/4"', fix_v: 'Sistema de fixação com minifix e cavilhas',
     corr: 'Corrediças', corr_v: 'Corrediça oculta (undermount) Häfele, extração total, amortecimento soft close integrado, aço galvanizado — capacidade de carga 35 kg (75 lb) por par', dob: 'Dobradiças', gav: 'Gavetas', pares: 'pares', un: 'un', m: 'm', nenhum: 'Nenhum item neste projeto.', vidro: 'vidro', metal: 'alumínio',
     pv: 'Porta de vidro', pv_v: 'Perfil de alumínio anodizado {perfil} com vidro 1/8" (3 mm) {vidro}', p_black: 'preto', p_champ: 'champagne', v_inc: 'incolor', v_brz: 'bronze', v_fum: 'fumê' },
-  en: { titulo: 'Technical specification', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', pux: 'Handles', acc: 'Accessories', fix: 'Assembly',
+  en: { titulo: 'Technical specification', qr_tit: 'View this project in 3D', qr_txt: 'Scan with your phone camera or click here', cores: 'Colors and finishes', material: 'Material and construction', ferr: 'Hardware', acess: 'Handles and accessories', pux: 'Handles', acc: 'Accessories', fix: 'Assembly',
     chapa: 'Panels', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Edge banding', fita_v: '1 mm PVC, applied on all edges (including non-visible ones), sealing the substrate',
     caixa: 'Cabinet box', caixa_v: '3/4" (19 mm) structure with 3/4" structural back', fix_v: 'Minifix cam-lock and dowel assembly system',
     corr: 'Drawer slides', corr_v: 'Häfele concealed undermount slide, full extension, integrated soft close, galvanized steel — load capacity 35 kg (75 lb) per pair', dob: 'Hinges', gav: 'Drawers', pares: 'pairs', un: 'pcs', m: 'm', nenhum: 'No items in this project.', vidro: 'glass', metal: 'aluminum',
     pv: 'Glass doors', pv_v: '{perfil} anodized aluminum frame with 1/8" (3 mm) {vidro} glass', p_black: 'Black', p_champ: 'Champagne', v_inc: 'clear', v_brz: 'bronze', v_fum: 'smoked' },
-  es: { titulo: 'Especificación técnica', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', pux: 'Tiradores', acc: 'Accesorios', fix: 'Fijación',
+  es: { titulo: 'Especificación técnica', qr_tit: 'Ver el proyecto en 3D', qr_txt: 'Escanee con la cámara del celular o haga clic aquí', cores: 'Colores y acabados', material: 'Material y construcción', ferr: 'Herrajes', acess: 'Tiradores y accesorios', pux: 'Tiradores', acc: 'Accesorios', fix: 'Fijación',
     chapa: 'Tablero', chapa_v: 'TFL particleboard EGGER 3/4" (19 mm) — CARB2 compliant (TSCA Title VI)', fita: 'Canto', fita_v: 'PVC 1 mm, aplicado en todos los cantos (incluso los no visibles), sellando el sustrato',
     caixa: 'Caja', caixa_v: 'Estructura en 3/4" (19 mm) con fondo estructural de 3/4"', fix_v: 'Sistema de fijación con minifix y tarugos',
     corr: 'Correderas', corr_v: 'Corredera oculta (undermount) Häfele, extracción total, cierre suave integrado, acero galvanizado — capacidad de carga 35 kg (75 lb) por par', dob: 'Bisagras', gav: 'Cajones', pares: 'pares', un: 'un', m: 'm', nenhum: 'Ningún ítem en este proyecto.', vidro: 'vidrio', metal: 'aluminio',
@@ -1845,6 +1914,7 @@ async function generateClientProposalPDF(folderName, rows, statusEl, opts) {
         spec: await (async () => {
           try {
             const sp = proposalSpecDoProjeto();
+            sp.qr3d = await proposalQr3D(row);
             sp.fotosData = {};
             for (const nome of Object.keys(sp.fotos || {})) { const d = await proposalFotoDataUrl(sp.fotos[nome]); if (d) sp.fotosData[nome] = d; }
             for (const c of (sp.cores || [])) { if (c.tex) c.texData = await proposalTexturaDataUrl(c.tex); }
