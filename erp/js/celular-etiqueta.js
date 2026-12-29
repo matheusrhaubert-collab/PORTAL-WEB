@@ -9,7 +9,7 @@
  * ERP aberta no computador da impressora (erp/js/estacao-etiquetas.js): a etiqueta
  * sai com o MESMO desenho e o MESMO código da original.
  */
-CEL.ET_TOL = 5;   // mm: diferença aceita entre a medida da trena e a do plano (fita, trena)
+CEL.ET_TOL = 3;   // mm pra mais ou pra menos em cada lado (Matt, 29/12: a trena diverge). Nada em 3 mm = mostra as mais parecidas
 CEL.et = { lotes: null, busca: '', lote: null, pecas: null, cor: '', c: '', l: '', todas: false, fila: {} };
 
 CEL.etCk = function (r) { if (r.error) throw r.error; return r.data || []; };
@@ -122,8 +122,8 @@ CEL.etDesenha = function () {
 };
 CEL.etCor = function (i) { CEL.et.cor = CEL.et._cores[i]; CEL.etDesenha(); };
 /* distância entre a medida digitada e a peça, nos dois sentidos; null = não serve */
-CEL.etDist = function (p, a, b) {
-  const T = CEL.ET_TOL, d = function (x, y) { const z = Math.abs(x - y); return z <= T ? z : null; };
+CEL.etDist = function (p, a, b, tol) {
+  const T = tol || CEL.ET_TOL, d = function (x, y) { const z = Math.abs(x - y); return z <= T ? z : null; };
   if (a && b) {
     const v = [[d(p.c, a), d(p.l, b)], [d(p.c, b), d(p.l, a)]].filter(function (x) { return x[0] != null && x[1] != null; }).map(function (x) { return x[0] + x[1]; });
     return v.length ? Math.min.apply(null, v) : null;
@@ -136,11 +136,14 @@ CEL.etLista = function () {
   const el = CEL.$('et-res'), E = CEL.et; if (!el) return;
   if (!E.cor) { el.innerHTML = '<div class="cel-msg">Escolha a cor.</div>'; return; }
   const a = Number(E.c) || 0, b = Number(E.l) || 0;
-  const bate = E.pecas.filter(function (p) { return (p.color_name || 'sem cor') === E.cor; }).map(function (p) { return { p: p, d: CEL.etDist(p, a, b) }; }).filter(function (x) { return x.d != null; });
-  const fora = bate.filter(function (x) { return x.p.apontada; }).length;
-  const l = bate.filter(function (x) { return E.todas || !x.p.apontada; }).sort(function (x, y) { return x.d - y.d || String(x.p.piece_code).localeCompare(String(y.p.piece_code)); });
+  const busca = function (tol) { return E.pecas.filter(function (p) { return (p.color_name || 'sem cor') === E.cor; }).map(function (p) { return { p: p, d: CEL.etDist(p, a, b, tol) }; }).filter(function (x) { return x.d != null; }); };
+  const abre = function (x) { return x.filter(function (y) { return E.todas || !y.p.apontada; }).sort(function (x, y) { return x.d - y.d || String(x.p.piece_code).localeCompare(String(y.p.piece_code)); }); };
+  const bate = busca(), fora = bate.filter(function (x) { return x.p.apontada; }).length;
+  let l = abre(bate);
+  const perto = !l.length && a >= 20 && (!b || b >= 20) ? abre(busca(30)).slice(0, 6) : [];   // nada em 3 mm: as 6 mais parecidas, até 30 mm
+  if (perto.length) l = perto;
   const ver = l.slice(0, 40);
-  el.innerHTML = '<div class="cel-msg"><b>' + (a || b ? l.length + (l.length === 1 ? ' opção' : ' opções') : 'Digite a medida pra filtrar. ' + l.length + ' peças') + '</b>' +
+  el.innerHTML = '<div class="cel-msg"><b>' + (perto.length ? 'Nada com essa medida (aceito 3 mm em cada lado). As mais parecidas:' : a || b ? l.length + (l.length === 1 ? ' opção' : ' opções') : 'Digite a medida pra filtrar. ' + l.length + ' peças') + '</b>' +
       (fora ? '. ' + fora + (fora > 1 ? ' já apontadas' : ' já apontada') + (E.todas ? ' (aparecendo). ' : ', fora da lista. ') + '<button class="et-ver" onclick="CEL.et.todas=!CEL.et.todas;CEL.etLista()">' + (E.todas ? 'esconder' : 'ver também') + '</button>' : '') + '</div>' +
     ver.map(function (x) {
       const p = x.p, st = E.fila[p.piece_code];
@@ -194,6 +197,7 @@ CEL.etAcompanha = function (code, id, n) {
     try {
       const j = CEL.etCk(await CEL.erp().from('print_jobs').select('status, detail').eq('id', id).limit(1))[0];
       if (j && j.status === 'impresso') { CEL.bip(); return CEL.etSt(code, '✓ Mandada pra impressora'); }
+      if (j && j.status === 'imprimindo') CEL.etSt(code, 'Imprimindo…');
       if (j && j.status === 'erro') return CEL.etSt(code, '✕ Não saiu: ' + CEL.esc(j.detail || ''));
     } catch (e) { /* tenta de novo */ }
     if (n < 60) CEL.etAcompanha(code, id, n + 1);

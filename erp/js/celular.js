@@ -454,7 +454,7 @@ CEL.refazEsperaHtml = function () {
   if (!l.length) return '';
   return '<div class="cel-card warn"><div class="s"><b>Esperando pra refazer: ' + l.length + '</b></div>' + l.map(function (w) {
       return '<div class="k rf-esp">' + CEL.esc(w.orig_piece_code) + ' · ' + CEL.esc(w.reason || '') + ' · ' + CEL.hora(w.created_at) + ' <button onclick="CEL.refazEsperaTira(\'' + w.id + '\')">tirar</button>' +
-        (w._ret ? '<br>✓ No estoque de retalhos: ' + CEL.mm(w._ret.width_mm) + ' × ' + CEL.mm(w._ret.height_mm) : '<br><button style="padding-left:0" onclick="CEL.refazViraRet(\'' + CEL.esc(w.orig_piece_code) + '\')">Dar entrada como retalho</button>') + '</div>';
+        (w._ret ? '<br>✓ No estoque de retalhos: ' + CEL.mm(w._ret.width_mm) + ' × ' + CEL.mm(w._ret.height_mm) : '') + '</div>';
     }).join('') + (CEL.rfEspVe && CEL.rfEspVe.sig === CEL.rfEspera.map(function (w) { return w.id; }).join() ? '<div class="rf-ve">' + CEL.rfEspVe.html + '</div>' : '') +
     '<button class="cel-go gray" style="width:100%;margin:10px 0 0;font-size:18px;padding:14px" onclick="CEL.refazJunta(this)">Juntar com esta lista</button></div>';
 };
@@ -463,30 +463,6 @@ CEL.refazEsperaTira = async function (id) {
   const { data, error } = await CEL.erp().from('piece_rework').delete().eq('id', id).is('new_batch_id', null).select('id');
   if (error || !(data || []).length) CEL.card('rf-res', 'err', '<div class="s">Não consegui tirar' + (error ? ': ' + CEL.esc(CEL.erro(error)) : '. Ela pode já ter sido enviada.') + '</div>');
   CEL.refazEsperaCarrega();
-};
-/* peça que já está esperando também pode virar retalho agora, sem mexer na espera */
-CEL.refazViraRet = async function (code) {
-  try {
-    const p = await CEL.peca(code), w = CEL.rfEspera.find(function (x) { return x.orig_piece_code === code; }) || {};
-    if (!p.bp) throw new Error('Etiqueta sem a peça do lote ligada.');
-    p._motivo = w.reason || ''; p._apr = { on: true, c: Math.round(Number(p.bp.comprimento_mm)), l: Math.round(Number(p.bp.largura_mm)) };
-    CEL.rfRet = p; CEL.tela = 'refazer-vira'; CEL._religa = null;
-    CEL.render(CEL.topo('Dar entrada como retalho') + '<div class="cel-card">' + CEL.descPeca(p) + '<div class="cel-form" style="margin:10px 0 0"><div class="k">Medida só da parte boa, sem o estrago e sem furo:</div><div class="cel-row">' +
-      '<label>Comprimento (veio) mm<input type="number" inputmode="numeric" value="' + p._apr.c + '" oninput="CEL.rfRet._apr.c=Number(this.value)"></label>' +
-      '<label>Largura mm<input type="number" inputmode="numeric" value="' + p._apr.l + '" oninput="CEL.rfRet._apr.l=Number(this.value)"></label></div></div>' +
-      '<div class="k">A etiqueta ' + CEL.esc(code) + ' fica na peça. Ela continua esperando pra ser refeita.</div></div><div id="rf-res" class="cel-card" style="display:none"></div>' +
-      '<button class="cel-go" onclick="CEL.refazViraSalva(this)">Colocar no estoque</button><button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar</button>');
-  } catch (e) { CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
-};
-CEL.refazViraSalva = async function (btn) {
-  const p = CEL.rfRet, a = p._apr; btn.disabled = true;
-  try {
-    if (!(a.c > 0) || !(a.l > 0)) throw new Error('Preencha as duas medidas.');
-    if (a.c > Number(p.bp.comprimento_mm) + 1 || a.l > Number(p.bp.largura_mm) + 1) throw new Error('O retalho não pode ser maior que a peça.');
-    if (!(await CEL.retDaPeca([p.cpp.piece_code]))[p.cpp.piece_code]) await CEL.refazGuardaRetalhos([p]);
-    CEL.rfEspVe = null; CEL.telaRefazer(true);
-    CEL.card('rf-res', 'ok', '<div class="s"><b>✓ A peça ' + CEL.esc(p.cpp.piece_code) + ' já consta no estoque de retalhos</b></div><div class="k">Continua esperando pra ser refeita. Pode deixar a mesma etiqueta.</div>');
-  } catch (e) { btn.disabled = false; CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
 };
 CEL.refazJunta = async function (btn) {
   btn.disabled = true; btn.textContent = 'Juntando…';
@@ -530,7 +506,7 @@ CEL.refazLista = function () {
           return '<button class="cel-chip' + (p._motivo === m ? ' on' : '') + '" onclick="CEL.refazMotivo(' + i + ',' + k + ')">' + m + '</button>';
         }).join('') + '</div></div>';
     }).join('') +
-    '<button class="cel-go red" ' + (falta ? 'disabled' : '') + ' onclick="CEL.refazPergunta()">Refazer ' + n + ' peça' + (n > 1 ? 's' : '') + '</button>' +
+    '<button class="cel-go red" ' + (falta ? 'disabled' : '') + ' onclick="CEL.rfPerg=false;CEL.refazPrevia(this)">Refazer ' + n + ' peça' + (n > 1 ? 's' : '') + '</button>' +
     (falta ? '<div class="cel-msg" style="text-align:center">' + (n === 1 ? 'Escolha o motivo.' : 'Escolha o motivo de cada peça. Falta' + (falta > 1 ? 'm ' : ' ') + falta + '.') + '</div>' : '') + CEL.refazEsperaHtml();
 };
 CEL.refazMotivo = function (i, k) { CEL.refazer[i]._motivo = CEL.MOTIVOS[k]; CEL.refazLista(); };
@@ -561,12 +537,15 @@ CEL.paramsPadrao = async function () {
 
 /* 29/12 (Matt: "já que a peça tá morta, pergunta se dá pra usar como retalho…
    muitas vezes quebra uma grande e uma pequena, já tira a pequena da grande").
-   Começa tudo em "Não". A medida é só da parte BOA, por isso dá pra mudar. */
+   Começa tudo em "Não". A medida é só da parte BOA, por isso dá pra mudar.
+   Só pergunta na hora de mandar pra máquina (Matt, 29/12 11h30: "deixa ele tomar a
+   decisão quando realmente for pra máquina; enquanto isso não coloca em retalho"). */
 CEL.refazPergunta = function () {
   if (!CEL.refazer.length || CEL.refazer.some(function (p) { return !p._motivo; })) return;
-  CEL.tela = 'refazer-retalho'; CEL._religa = null; CEL.rfPrevia = null;
+  CEL.tela = 'refazer-retalho'; CEL._religa = null;
+  const algum = CEL.refazer.some(function (p) { return p._apr && p._apr.on && !p._retCode; });
   CEL.render(CEL.topo('Aproveitar como retalho?') +
-    '<div class="cel-msg">Alguma peça estragada ainda serve? O que você marcar entra no estoque de retalhos e já pode ser usado agora.</div>' +
+    '<div class="cel-msg">Alguma peça estragada ainda serve? O que você marcar entra no estoque de retalhos agora e já pode ser usado neste corte.</div>' +
     CEL.refazer.map(function (p, i) {
       const a = p._apr = p._apr || { on: false, c: Math.round(Number(p.bp.comprimento_mm)), l: Math.round(Number(p.bp.largura_mm)) };
       return '<div class="cel-card"><div class="s"><b>' + CEL.esc(p.cpp.reference || 'Peça') + '</b></div><div class="k">' + CEL.esc(p.cpp.piece_code) + ' · ' +
@@ -578,8 +557,15 @@ CEL.refazPergunta = function () {
           '<label>Comprimento (veio) mm<input type="number" inputmode="numeric" value="' + a.c + '" oninput="CEL.refazer[' + i + ']._apr.c=Number(this.value)"></label>' +
           '<label>Largura mm<input type="number" inputmode="numeric" value="' + a.l + '" oninput="CEL.refazer[' + i + ']._apr.l=Number(this.value)"></label></div></div>' : '')) + '</div>';
     }).join('') + '<div id="rf-res" class="cel-card" style="display:none"></div>' +
-    '<button class="cel-go" onclick="CEL.refazPrevia(this)">Continuar</button>' +
-    '<button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar pra lista</button>');
+    '<button class="cel-go' + (algum ? '' : ' red') + '" onclick="CEL.refazResp(this)">' + (algum ? 'Refazer a conta com o retalho' : 'Mandar pra máquina') + '</button>' +
+    '<button class="cel-link" onclick="CEL.refazPrevia(this)">Voltar</button>');
+};
+CEL.refazResp = function (btn) {   // marcou alguma: mostra a conta nova antes de mandar
+  CEL.rfPerg = true;
+  return CEL.refazer.some(function (p) { return p._apr && p._apr.on && !p._retCode; }) ? CEL.refazPrevia(btn) : CEL.refazGerar(btn);
+};
+CEL.refazManda = function (btn) {   // botão "Enviar pra máquina" da prévia
+  return CEL.rfPerg || CEL.refazer.every(function (p) { return p._retCode; }) ? CEL.refazGerar(btn) : CEL.refazPergunta();
 };
 CEL.RET_DE = 'peça estragada ';   // offcuts.location = RET_DE + código da peça
 /* 29/12 (Matt: "vou deixar a mesma etiqueta da peça, ela vai entrar como retalho"):
@@ -770,13 +756,15 @@ CEL.refazEsperaVe = async function () {
 /* 29/12 (Matt: "uma mensagem antes de enviar, mostrando se vai precisar pegar chapa
    nova ou se tem retalho… e um botão de enviar pra máquina ou não"). */
 CEL.refazPrevia = async function (btn, mudou) {
-  if (CEL._rfOcup || !CEL.refazer.length) return;
+  if (CEL._rfOcup || !CEL.refazer.length || CEL.refazer.some(function (p) { return !p._motivo; })) return;
   CEL._rfOcup = true;
+  const rot = btn ? btn.textContent : '', de = CEL.tela;
   if (btn) { btn.disabled = true; btn.textContent = 'Vendo chapa e retalho…'; }
   try {
     await new Promise(function (r) { setTimeout(r, 30); });
     const c = await CEL.refazCalc(CEL.refazer);
-    if (CEL.tela !== 'refazer-retalho' && CEL.tela !== 'refazer-previa') return;
+    if (CEL.tela !== de) return;
+    CEL.pararCamera(); CEL._religa = null;
     CEL.rfPrevia = { novas: c.novas };
     CEL.tela = 'refazer-previa';
     const n = CEL.refazer.length;
@@ -787,17 +775,17 @@ CEL.refazPrevia = async function (btn, mudou) {
         c.out.filter(function (o) { return o._tem != null && o.result.summary.sheets_new > o._tem; }).map(function (o) { return '<div class="k">⚠ ' + CEL.esc(o.group.color_name) + ': o estoque mostra ' + o._tem + ' chapa(s)</div>'; }).join('') + '</div>' +
       (c.novas ? '<div id="rf-fut" class="cel-card"><div class="k">Vendo se algum plano vai gerar retalho que serve…</div></div>' : '') +
       '<div id="rf-res" class="cel-card" style="display:none"></div>' +
-      '<button class="cel-go red" onclick="CEL.refazGerar(this)">Enviar pra máquina</button>' +
+      '<button class="cel-go red" onclick="CEL.refazManda(this)">Enviar pra máquina</button>' +
       '<button class="cel-go gray" onclick="CEL.refazEsperar(this)">Deixar esperando</button>' +
-      (CEL.refazer.some(function (p) { return p._apr && p._apr.on && !p._retCode; }) ? '<div class="cel-msg" style="text-align:center">Esperando ou não, o que você marcou já entra no estoque de retalhos.</div>' : '') +
-      '<button class="cel-link" onclick="CEL.refazPergunta()">Voltar</button>');
+      (CEL.refazer.some(function (p) { return p._apr && p._apr.on && !p._retCode; }) ? '<div class="cel-msg" style="text-align:center">O retalho que você marcou só entra no estoque se mandar pra máquina.</div>' : CEL.rfPerg ? '' : '<div class="cel-msg" style="text-align:center">Se alguma peça estragada servir de retalho, eu pergunto na hora de mandar.</div>') +
+      '<button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar pra lista</button>');
     // não trava: os botões já funcionam enquanto procura
     const alvo = CEL.$('rf-fut');
     if (alvo) CEL.refazFuturo(c).then(function (f) { alvo.innerHTML = CEL.refazFuturoHtml(f); if (f.itens.length) alvo.className = 'cel-card rf-tem'; },
       function (e) { console.warn('[refazer] futuro', e); alvo.innerHTML = '<div class="k">Não consegui ver os retalhos que vão sair: ' + CEL.esc(CEL.erro(e)) + '</div>'; });
   } catch (e) {
     console.error(e);
-    if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+    if (btn) { btn.disabled = false; btn.textContent = rot; }
     CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
   } finally { CEL._rfOcup = false; }
 };
@@ -831,8 +819,7 @@ CEL.refazEsperar = async function (btn) {
   if (CEL._rfOcup) return;
   CEL._rfOcup = true; btn.disabled = true; btn.textContent = 'Guardando…';
   const itens = CEL.refazer.slice();
-  try {
-    await CEL.refazGuardaRetalhos(itens);
+  try {   // esperando = NADA vira retalho; decide quando for pra máquina
     for (const p of itens) {
       if (p._rwId) {   // já estava esperando: só o motivo pode ter mudado
         const u = await CEL.erp().from('piece_rework').update({ reason: p._motivo }).eq('id', p._rwId).is('new_batch_id', null);
@@ -846,11 +833,6 @@ CEL.refazEsperar = async function (btn) {
     CEL.refazer = [];
     CEL.tela = 'refazer-guardou';
     CEL.render(CEL.topo('Refazer peça') + '<div class="cel-card ok"><div class="t">✓ Guardado</div><div class="s">' + itens.length + (itens.length > 1 ? ' peças esperando' : ' peça esperando') + '. Nada foi pra máquina.</div>' +
-      (function (r) {   // 29/12 (Matt: "quando eu clicar, diz assim: as peças já estão constando como estoque de retalho")
-        return !r.length ? '' : '<div class="s" style="margin-top:12px"><b>✓ ' + (r.length > 1 ? 'As ' + r.length + ' peças já constam' : 'A peça já consta') + ' no estoque de retalhos</b></div>' +
-          r.map(function (p) { return '<div class="k">' + CEL.esc(p.cpp.piece_code) + (p._retNovo ? ' · ' + Math.round(p._apr.c) + ' × ' + Math.round(p._apr.l) : '') + ' · ' + CEL.esc(p._retCode) + '</div>'; }).join('') +
-          '<div class="k">Pode deixar a mesma etiqueta na peça.</div>';
-      })(itens.filter(function (p) { return p._retCode; })) +
       '<div class="k">No fim, abra Refazer peça e toque em "Juntar com esta lista".</div></div>' +
       '<button class="cel-go red" onclick="CEL.telaRefazer()">Refazer outra</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
   } catch (e) {

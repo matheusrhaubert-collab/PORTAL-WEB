@@ -27,10 +27,11 @@ ESTETQ.lista = async function () {
 };
 ESTETQ.render = function (params, l) {
   const cfg = /[?&]config=1/.test(location.hash);
+  const parada = ESTETQ.auto() ? '' : '<div class="erp-alert" style="background:#a33;color:#fff;font-weight:700;font-size:18px;padding:14px;border-radius:8px;margin:8px 0">ESTA JANELA NÃO IMPRIME SOZINHA. Os pedidos do celular ficam esperando. <button style="margin-left:10px" onclick="ESTETQ.liga()">Ligar aqui agora</button></div>';
   return UI.head('Impressora de etiquetas', ESTETQ.auto() ? 'Ligada. Deixe esta janela aberta: a etiqueta pedida no celular sai sozinha.'
       : cfg ? 'Primeira vez neste computador: imprima o teste e escolha a impressora de etiquetas, papel 3 × 2 pol, margens "Nenhuma". Saiu certo, feche esta janela.'
       : 'Só consulta. Pra imprimir sozinho, abra pelo atalho "impressora-etiquetas" no computador da impressora.',
-    '<button onclick="ESTETQ.teste()">Imprimir teste</button>') + '<div id="estetq-av" class="erp-alert" style="display:none;color:#a33;font-weight:700;margin:8px 0"></div>' + '<div id="estetq">' + ESTETQ.tabela(l) + '</div>';
+    '<button onclick="ESTETQ.teste()">Imprimir teste</button>') + '<div id="estetq-av" class="erp-alert" style="display:none;color:#a33;font-weight:700;margin:8px 0"></div>' + parada + '<div id="estetq">' + ESTETQ.tabela(l) + '</div>';
 };
 ESTETQ.tabela = function (l) {
   const st = { fila: ['na fila', 'erp-pill-warn'], imprimindo: ['imprimindo', 'erp-pill-warn'], impresso: ['mandada', 'erp-pill-ok'], erro: ['não saiu', 'erp-pill-danger'], montando: ['montando', 'erp-pill-warn'] };
@@ -41,6 +42,7 @@ ESTETQ.tabela = function (l) {
       (j.status === 'fila' ? '<button class="erp-btn-secondary erp-btn-sm" onclick="ESTETQ.muda(&quot;' + j.id + '&quot;,&quot;cancelado&quot;)">Tirar</button>' : j.status === 'imprimindo' ? '' : '<button class="erp-btn-secondary erp-btn-sm" onclick="ESTETQ.muda(&quot;' + j.id + '&quot;,&quot;fila&quot;)">Imprimir de novo</button>') + '</td></tr>';
   }).join('') + '</tbody></table>';
 };
+ESTETQ.liga = function () { history.replaceState(null, '', '#/impressora-etiquetas?auto=1'); location.reload(); };   // sem o atalho o Chrome pergunta a impressora a cada etiqueta
 ESTETQ.aviso = function (t) { const el = document.getElementById('estetq-av'); if (el && el.textContent !== t) { el.textContent = t; el.style.display = t ? '' : 'none'; } };
 ESTETQ.muda = async function (id, st) {
   const r = await ESTETQ.erp().from('print_jobs').update({ status: st, detail: null }).eq('id', id);
@@ -50,9 +52,36 @@ ESTETQ.pinta = async function () {
   try { const h = ESTETQ.tabela(await ESTETQ.lista()), el = document.getElementById('estetq'); if (el && el._h !== h) { el.innerHTML = h; el._h = h; } } catch (e) { console.warn('[etiquetas]', e); }
 };
 ESTETQ.after = function () {
-  clearInterval(ESTETQ._t); ESTETQ._n = 0;
-  if (ESTETQ.auto()) ESTETQ.erp().from('print_jobs').update({ status: 'erro', detail: 'a tela da impressora fechou no meio; veja se saiu' }).eq('printer', 'etiquetas').eq('status', 'imprimindo').then(function () {});
-  ESTETQ._t = setInterval(ESTETQ.passo, 3000); ESTETQ.passo();
+  clearInterval(ESTETQ._t); clearInterval(ESTETQ._tb);
+  ESTETQ._tb = setInterval(ESTETQ.batida, 25000); ESTETQ.batida();
+  ESTETQ._t = setInterval(ESTETQ.passo, 3000);
+  ESTETQ.retoma().then(ESTETQ.passo, ESTETQ.passo);
+};
+/* Ficou no meio quando a tela fechou: se nem chegou na impressora, volta pra fila sozinha;
+   se já tinha ido pra impressão, não repete (pode ter saído) e diz isso. */
+ESTETQ.retoma = async function () {
+  if (!ESTETQ.auto()) return;
+  const erp = ESTETQ.erp(), l = ESTETQ.ck(await erp.from('print_jobs').select('id, detail').eq('printer', 'etiquetas').eq('status', 'imprimindo'));
+  for (const j of l) ESTETQ.ck(await erp.from('print_jobs').update(j.detail === ESTETQ.NA_IMP ? { status: 'erro', detail: 'a tela fechou com a etiqueta já na impressão; veja se saiu' } : { status: 'fila', detail: null }).eq('id', j.id).eq('status', 'imprimindo'));
+};
+ESTETQ.NA_IMP = 'indo pra impressora';
+/* sinal de vida separado da fila: etiqueta demorada não faz o celular dizer "desligada" */
+ESTETQ.batida = async function () {
+  if (!ESTETQ.naTela()) { clearInterval(ESTETQ._tb); return; }
+  if (!ESTETQ.auto()) return;
+  try { ESTETQ.ck(await ESTETQ.erp().from('print_printers').update({ updated_at: new Date().toISOString() }).eq('id', 'etiquetas')); }
+  catch (e) { console.warn('[etiquetas] sinal', e); ESTETQ.aviso('Sem ligação com o sistema: ' + String((e && e.message) || e)); }
+};
+ESTETQ.limite = function (p, seg, msg) { return Promise.race([p, new Promise(function (x, ruim) { setTimeout(function () { ruim(new Error(msg)); }, seg * 1000); })]); };
+/* Bolinha F: a lista do que já foi mandado pra furadeira responde na hora. A conta completa
+   (a de Etiquetas do ERP) leva minutos em lote grande e travava a etiqueta (29/12, 1º uso). */
+ESTETQ.furacao = async function (plan) {
+  const pr = typeof FURADOS !== 'undefined' ? await FURADOS.precisa(plan.batch_id) : null;
+  if (pr) {
+    const tem = new Set(pr.codigos);
+    if (plan._pieces.some(function (p) { return tem.has(p.piece_code); })) { plan._pieces.forEach(function (p) { p._furado = tem.has(p.piece_code); }); return; }
+  }
+  await FURACAO_LOTE.marcarPecasFuradas(plan.batch_id, plan._pieces);
 };
 ESTETQ.passo = async function () {
   if (!ESTETQ.naTela()) { clearInterval(ESTETQ._t); return; }
@@ -60,13 +89,16 @@ ESTETQ.passo = async function () {
   try {
     const erp = ESTETQ.erp();
     if (ESTETQ.auto()) {
-      if (ESTETQ._n++ % 10 === 0) ESTETQ.ck(await erp.from('print_printers').update({ updated_at: new Date().toISOString() }).eq('id', 'etiquetas'));   // o app vê que está ligada
       const f = ESTETQ.ck(await erp.from('print_jobs').select('id, title, plan_id').eq('printer', 'etiquetas').eq('status', 'fila').order('seq').limit(10));
       for (const j of f) {
-        const u = ESTETQ.ck(await erp.from('print_jobs').update({ status: 'imprimindo', started_at: new Date().toISOString() }).eq('id', j.id).eq('status', 'fila').select('id'));
+        const u = ESTETQ.ck(await erp.from('print_jobs').update({ status: 'imprimindo', started_at: new Date().toISOString(), detail: 'montando a etiqueta' }).eq('id', j.id).eq('status', 'fila').select('id'));
         if (!u.length) continue;   // outra janela pegou
         let fim = { status: 'impresso', printed_at: new Date().toISOString(), detail: null };
-        try { const e = await ESTETQ.svg(j); await ESTETQ.imprime(e.svg); if (e.aviso) fim.detail = e.aviso; }
+        await ESTETQ.pinta();
+        try {
+          const e = await ESTETQ.limite(ESTETQ.svg(j), 60, 'demorou demais pra montar a etiqueta; tente de novo');
+          await erp.from('print_jobs').update({ detail: ESTETQ.NA_IMP }).eq('id', j.id);
+          await ESTETQ.imprime(e.svg); if (e.aviso) fim.detail = e.aviso; }
         catch (e) { console.error('[etiquetas]', j.title, e); fim = { status: 'erro', detail: String((e && e.message) || e).slice(0, 300) }; }
         ESTETQ.ck(await erp.from('print_jobs').update(fim).eq('id', j.id));
       }
@@ -82,7 +114,7 @@ ESTETQ.svg = async function (j) {
   if (!c || Date.now() - c.t > 600000) {
     const plan = await LOTES.plan(j.plan_id); if (!plan) throw new Error('o plano desta etiqueta foi apagado');
     let aviso = '';
-    try { await FURACAO_LOTE.marcarPecasFuradas(plan.batch_id, plan._pieces); } catch (e) { console.error('[etiquetas] furação', e); aviso = 'saiu sem conferir o F de furação'; }
+    try { await ESTETQ.limite(ESTETQ.furacao(plan), 25, 'conta da furação passou de 25 s'); } catch (e) { console.error('[etiquetas] furação', e); aviso = 'saiu sem conferir o F de furação'; }
     c = { t: aviso ? 0 : Date.now(), plan: plan, num: MAQUINA_EXPORT._numerarPecas(plan), chapa: LOTES.sheetMachineNo(plan), aviso: aviso };
     ESTETQ._planos = {}; ESTETQ._planos[j.plan_id] = c;
   }
