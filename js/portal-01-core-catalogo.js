@@ -1026,12 +1026,17 @@ function moduleCardImage(m) {
   return drawModuleSvg(m);
 }
 
+// Módulo SÓ DO ADMINISTRADOR (modules.so_admin, migration 454, 28/12 — Matt, tampa curva:
+// "deixa só liberado pra administrador"). Só some da vitrine/busca de quem não é admin; um
+// projeto que já tem o módulo abre e calcula normal pra todo mundo. As IAs nunca pegam.
+function moduloSoAdminEscondido(m) { return !!(m && m.so_admin) && window.LEGNO_IS_ADMIN !== true; }
+
 function renderModuleGallery() {
   const search = moduleSearchText.trim().toLowerCase();
   // oculto_catalogo (migration 238, 25/10 — Matt: "sink corner deixa
   // oculta, pode servir só se vem algum desenho do 2020"): fora da vitrine,
   // mas continua em allModules pra importação do 2020/Promob achar.
-  modules = allModules.filter((m) => !m.oculto_catalogo &&
+  modules = allModules.filter((m) => !m.oculto_catalogo && !moduloSoAdminEscondido(m) &&
     (!selectedFamilyId || m.family_id === selectedFamilyId) &&
     (!selectedCategoryId || m.category_id === selectedCategoryId) &&
     (!selectedSubcategoryId || m.subcategory_id === selectedSubcategoryId) &&

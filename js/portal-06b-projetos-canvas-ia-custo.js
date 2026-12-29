@@ -291,7 +291,7 @@ function buildProjectAiCatalog() {
   // pegar esses modulos", Kitchens › Classic Base): fora da vitrine = fora
   // da IA também. Mesmo filtro do catálogo da foto (portal-11).
   return allModules
-    .filter((m) => m.function_id && !m.oculto_catalogo && !m.project_copy_of)
+    .filter((m) => m.function_id && !m.oculto_catalogo && !m.so_admin && !m.project_copy_of)
     .map((m) => {
       const fn = projectAiFunctionById(m.function_id);
       return {

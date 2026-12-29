@@ -5059,7 +5059,7 @@ function createViewerComposition3D() {
     if (_edgesLocalCache.has(geometry)) return _edgesLocalCache.get(geometry);
     let edges = [];
     try {
-      const eg = new THREE.EdgesGeometry(geometry);
+      const eg = new THREE.EdgesGeometry(geometry, (geometry.userData && geometry.userData.anguloAresta) || 1);
       const pos = eg.attributes && eg.attributes.position;
       if (pos) {
         for (let i = 0; i < pos.count; i += 2) {

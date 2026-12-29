@@ -44,7 +44,7 @@ const NM_ESCONDER_RE = /^drawer\b/i;
 function nmModulos() {
   const cats = nmCategorias().map((c) => c.id);
   const q = projLibNorm(nmBusca).trim();
-  return (allModules || []).filter((m) => m && m.active !== false && !m.is_invisible && !m.project_copy_of
+  return (allModules || []).filter((m) => m && m.active !== false && !m.is_invisible && !m.project_copy_of && !(m.so_admin && window.LEGNO_IS_ADMIN !== true)
     && cats.includes(m.category_id) && !NM_ESCONDER_RE.test(String(m.name || '').trim())
     && (!nmFiltroCat || m.category_id === nmFiltroCat)
     && (!q || projLibNorm(m.name).indexOf(q) >= 0));

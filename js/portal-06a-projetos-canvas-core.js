@@ -1211,7 +1211,7 @@ function projectLibraryModules() {
   // que tem em móveis" — geometria de parede mora no menu Paredes → Geometria
   // (js/portal-29-geometria.js). Projeto antigo com Bloco continua abrindo.
   // + sem os oculto_catalogo (migration 238): só entram pela importação do 2020.
-  return (allModules || []).filter((m) => m && !m.wall_structure && !m.visual_only && !m.oculto_catalogo);
+  return (allModules || []).filter((m) => m && !m.wall_structure && !m.visual_only && !m.oculto_catalogo && !moduloSoAdminEscondido(m));
 }
 
 function renderProjectLibraryFilterBars() {

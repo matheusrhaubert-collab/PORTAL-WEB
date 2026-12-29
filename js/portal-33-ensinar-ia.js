@@ -160,7 +160,7 @@ function teachFillModuleSelect() {
   const sel = document.getElementById('po-teach-module');
   const f = aiLessonNorm((document.getElementById('po-teach-module-filter') || {}).value || '');
   const cur = sel.value;
-  const mods = (typeof allModules !== 'undefined' ? allModules : []).filter((m) => m && m.active !== false && !m.is_invisible && !m.project_copy_of)
+  const mods = (typeof allModules !== 'undefined' ? allModules : []).filter((m) => m && m.active !== false && !m.is_invisible && !m.project_copy_of && !m.so_admin)
     .filter((m) => !f || aiLessonNorm(m.name).includes(f)).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   sel.innerHTML = mods.map((m) => `<option value="${teachEsc(m.name)}"${m.name === cur ? ' selected' : ''}>${teachEsc(m.name)}</option>`).join('');
 }

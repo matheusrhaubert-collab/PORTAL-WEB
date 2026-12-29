@@ -22,6 +22,7 @@
 (function () {
   const DIC = `
 sink, pia > sink pia cuba lavatorio lavabo fregadero lavamanos lavaplatos tarja basin
+curved end, curved > curved rounded round curva curvo arredondado redondo redondeado tampa lateral cover panel ponta ilha
 farm sink, farmhouse sink, farm pia > farm farmhouse apron sink pia cuba fazenda avental fregadero granja lavaplatos
 sink base, base sink, base de pia > sink pia cuba base balcao gabinete fregadero lavaplatos mueble bajo
 faucet, torneira > faucet tap torneira misturador grifo llave mezcladora

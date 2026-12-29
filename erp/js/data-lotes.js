@@ -315,7 +315,7 @@ LOTES.flattenBreakdown = function (breakdown, multiplier, out, nomeDoPai, emGave
         // com veio horizontal escolhido no projeto (grain_forced). Sempre no
         // FIM do nome — furacao-lote.js tira o sufixo pra casar peça × furo.
         const inv = (p.grain_forced && (p.origin || 'fabricacao') !== 'comprado') ? ' INVERTIDA' : '';
-        const ref = ref0;
+        const ref = ref0 + (Number(p.refilar_mm) > 0 ? ' REFILAR ' + Math.round(p.refilar_mm) : '');   // tampa curva (28/12)
         if (!emGaveta || nomeDoPai || (p.origin || 'fabricacao') === 'comprado') return ref + inv;
         return (RE_GAVETA.test(ref) ? ref : ref + ' (drawer)') + inv;
       })(),

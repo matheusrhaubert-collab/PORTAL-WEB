@@ -800,6 +800,8 @@ const Photoreal = (() => {
   // cada trecho reto encurta 20·√2. Base/topo continuam 'chanfro45'.
   const CHANFRO45_LATERAL_MM_PH = 305;
   function buildChanfroGeometryPh(part, faceA, thickness, faceB) {
+    const curva = window.CantoCurvo && window.CantoCurvo.geometriaCostela(T, part, faceA, thickness, faceB, true);
+    if (curva) return curva;
     if (!part || (part.shape_type !== 'chanfro45' && part.shape_type !== 'chanfro45_reg')) return null;
     if (typeof T.Shape !== 'function' || typeof T.ExtrudeGeometry !== 'function') return null;
     const recuo = part.shape_type === 'chanfro45_reg' ? (20 * Math.SQRT2) / 1000 : 0;
@@ -2318,6 +2320,10 @@ const Photoreal = (() => {
       });
       if (rotYr) rod.rotation.y = rotYr * Math.PI / 180;
       emitInto(parentGroup, rod, null, -W / 2 + (swapR ? d : w) / 2 + offX, h / 2 + offY + legH, -D / 2 + (swapR ? w : d) / 2 + offZ, false);
+    } else if (role === 'free' && window.CantoCurvo && window.CantoCurvo.ehPainel(part)) {
+      // painel da tampa curva, dobrado — igual viewer3d.js
+      const dobrado = window.CantoCurvo.geometriaPainel(T, part, W, h, D, Math.min(w, h, d), true);
+      if (dobrado) emitInto(parentGroup, dobrado, part.color, 0, h / 2 + offY + legH, 0, false);
     } else if (role === 'free' && DECOR_BUILDERS[part.shape_type]) {
       // Itens de decoração com geometria própria (migration 141) — cópia
       // fiel do dispatch por shape_type em js/viewer3d.js (ver comentário

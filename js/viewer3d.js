@@ -1496,7 +1496,7 @@ const Viewer3D = (function () {
     // onde a linha tem que dominar. Os outros modos seguem o cinza de sempre.
     const preto = est === 'grosso';
     const opacidade = est === 'suave' ? 0.16 : (preto ? 1 : EDGE_OPACITY);
-    const eg = new THREE.EdgesGeometry(geometria);
+    const eg = new THREE.EdgesGeometry(geometria, (geometria.userData && geometria.userData.anguloAresta) || 1);
     const mat = new THREE.LineBasicMaterial({
       color: preto ? 0x000000 : EDGE_COLOR,
       transparent: !preto, opacity: opacidade
@@ -2298,6 +2298,9 @@ const Viewer3D = (function () {
   const CHANFRO45_RECUO_REG_MM = 20;
   function buildHorizontalPanelGeometry(part, faceA, thickness, faceB) {
     const box = function () { return new THREE.BoxGeometry(faceA, thickness, faceB); };
+    // costela da tampa curva (28/12, js/canto-curvo.js)
+    const curva = window.CantoCurvo && window.CantoCurvo.geometriaCostela(THREE, part, faceA, thickness, faceB);
+    if (curva) return curva;
     if (!part || (part.shape_type !== 'chanfro45' && part.shape_type !== 'chanfro45_reg')) return box();
     if (typeof THREE.Shape !== 'function' || typeof THREE.ExtrudeGeometry !== 'function') return box();
     const recuo = part.shape_type === 'chanfro45_reg' ? (CHANFRO45_RECUO_REG_MM * Math.SQRT2) / 1000 : 0;
@@ -4219,6 +4222,10 @@ const Viewer3D = (function () {
       const rodContent = buildOvalRodContent(w, h, d, ROD_COLOR, part.rod_finish);
       if (rotYDeg) rodContent.rotation.y = rotYDeg * Math.PI / 180;
       emit(rodContent, null, x, y, z, false, null);
+    } else if (role === 'free' && window.CantoCurvo && window.CantoCurvo.ehPainel(part)) {
+      // Painel da tampa curva: cadastrado aberto, desenhado DOBRADO pelo W/D do módulo.
+      const dobrado = window.CantoCurvo.geometriaPainel(THREE, part, W, h, D, Math.min(w, h, d));
+      if (dobrado) emit(dobrado, part.color, 0, h / 2 + offY + legH, 0, false, null);
     } else if (role === 'free' && DECOR_BUILDERS[part.shape_type]) {
       // Itens de decoração com geometria própria (migration 141) — mesmo
       // padrão de dispatch por shape_type do cabide oval_rod acima, só que

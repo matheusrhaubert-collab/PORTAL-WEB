@@ -1412,6 +1412,10 @@
       edge_cost = pieceDims.edge_band_m * r.edge_m * qty;
       especialInfo = { color_id: color.id };
     }
+    // TAMPA CURVA (28/12, js/canto-curvo.js): o painel ranhurado racha fácil — material e
+    // mão de obra DELE entram 2× (RISCO_FATOR). As outras peças do módulo cobram normal.
+    const risco = (global.CantoCurvo && !comprado && global.CantoCurvo.ehPainel(piece)) ? global.CantoCurvo.RISCO_FATOR : 1;
+    if (risco > 1) { sheet_cost *= risco; edge_cost *= risco; }
     // Mão de obra: por processo (migration 090) ou pela labor do componente,
     // NUNCA as duas. Os 62 componentes antigos apontam pra uma labor que já
     // embute cortar+fitar+furar; somar processos em cima cobraria duas vezes.
@@ -1422,6 +1426,7 @@
     // ressalva, marcar "por processo" num pé zeraria o preço dele.
     const proc = (piece.labor_por_processo && piece.origin !== 'comprado')
       ? processLaborFor(piece, pieceDims, dims) : null;
+    if (proc && risco > 1) ['corte', 'fita', 'furacao', 'usinagem', 'total'].forEach(function (k) { proc[k] *= risco; });
     // LED em peça do cadastro ANTIGO (sem mão de obra por processo): a labor
     // do componente não sabe do rasgo, então a usinagem dele entra à parte —
     // senão o LED sairia de graça justamente nas peças antigas.
@@ -1432,7 +1437,7 @@
       ? (processLabor.duplagem_peca + processLabor.duplagem_m2 * num(pieceDims.area_m2)) * qty : 0;
     const custoUnitario = (proc
       ? proc.total * qty
-      : ((piece.labor_cost_per_unit || 0) + ledAntigo) * qty) + duplagem_cost;
+      : ((piece.labor_cost_per_unit || 0) + ledAntigo) * qty * risco) + duplagem_cost;
 
     // COMPRADO x FABRICADO (migration 119). A peça comprada (um pé, um
     // puxador — peça de verdade, com posição e desenho, mas que a fábrica
@@ -1622,6 +1627,9 @@
       // calculateModulePrice soma e manda as BARRAS de 2 m (ver ledBarrasDoModulo).
       led_m: piece.led ? (ledMetros(piece, pieceDims) * qty || undefined) : undefined,
       led_m_por_modelo: piece.led ? ledMetrosPorModelo(piece, pieceDims, qty) : undefined,
+      // Painel da tampa curva: sai 100 mm maior da máquina; a etiqueta diz onde refilar.
+      refilar_mm: (global.CantoCurvo && global.CantoCurvo.ehPainel(piece)) ? arredondaMm(pieceDims.width_mm) - global.CantoCurvo.SOBRA_MM : undefined,
+      risco_fator: risco > 1 ? risco : undefined,
       duplado: ehDuplado ? true : undefined,
       duplado_area_chapa_m2: dupladoInfo ? dupladoInfo.area_chapa_m2 : undefined,
       duplado_fita_sem_preco: dupladoInfo && dupladoInfo.fita_sem_preco ? true : undefined,

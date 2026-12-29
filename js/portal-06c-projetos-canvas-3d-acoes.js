@@ -252,6 +252,15 @@ function projectSlotClampedDimensionMm(slot, axis, mm) {
       }
     } catch (e) { /* segue com o mínimo do cadastro */ }
   }
+  // TAMPA CURVA (28/12): o painel aberto (com a sobra de 100) tem que passar na
+  // furadeira — acima de 1050 de altura, no máximo 1050 de largura.
+  if (window.CantoCurvo) {
+    const painel = (slot.pieces || []).find((p) => window.CantoCurvo.ehPainel(p));
+    if (painel) {
+      const lim = window.CantoCurvo.limiteEixo(painel, axis, Number(slot.width_mm), Number(slot.height_mm), Number(slot.depth_mm), Pricing.DEFAULT_THICKNESS_MM || 19.5);
+      maxMm = Math.max(minMm, Math.min(maxMm, Math.floor(lim)));
+    }
+  }
   return clamp(Number(mm) || 0, minMm, maxMm);
 }
 

@@ -328,6 +328,9 @@
       // comprado, parafusado embaixo da prateleira — não é chapa, não entra
       // em contato nenhum.
       if (part.shape_type === 'suporte_cabide_canto') return null;
+      // Painel da tampa curva (28/12): cadastrado ABERTO e montado dobrado — não tem
+      // caixa; os furos dele saem de collectCantoCurvo.
+      if (global.CantoCurvo && global.CantoCurvo.ehPainel(part)) return null;
       // Cabide GIRADO 90°/270° (asa em Z do closet canto 90°): o tubo corre
       // em Z. Mesma troca de pegada do viewer3d (swapFootprint): w vai pra Z,
       // d pra X. Só pro cabide — o resto das peças 'free' giradas segue como
@@ -2259,6 +2262,45 @@
   //
   // `ctx` = { origem:{x,y,z} deste nível no frame da raiz, todas } — ausente
   // na raiz; null num nível sem posição reconstituível (cai no local).
+  // TAMPA CURVA (2026-12-28, js/canto-curvo.js): minifix das 2 PONTAS do painel (pino
+  // nele; canal na borda e TAMBOR NA FACE DE FORA do apoio e do fundo — Matt: "o minifix
+  // bota sempre pra fora") e do apoio no fundo. As ranhuras saem em curvaSlots, que lê
+  // W/D de part._curvaMod. Painel na máquina: Face A = lado de DENTRO, X = u, Y = altura
+  // a partir do chão (é rotação, não reflexo — ver espelhaNaMaquina).
+  function collectCantoCurvo(store, parts, boxes, W, H, D) {
+    const CC = global.CantoCurvo;
+    if (!CC) return;
+    (parts || []).filter(function (p) { return p && !p.is_module && CC.ehPainel(p); }).forEach(function (part) {
+      const f = CC.forma(part), dir = f.lado === 'dir';
+      part._curvaMod = { W: W, D: D };
+      const t = splitThickness(part.width_mm, part.height_mm, part.depth_mm, part.positioning);
+      const total = CC.trechos(f, W, D, t.thickness).total, meia = t.thickness / 2;
+      const hs = CC.alturasMinifix(t.faceB);
+      [meia, total - meia].forEach(function (u) {
+        hs.forEach(function (y) {
+          const p = localToMachine(t, u, y);
+          addHole(store, part, { face: 'face', x: p.x, y: p.y, diameter: CC.PINO.diametro, depth: CC.PINO.prof, tipo: 'contrafuro_face' });
+        });
+      });
+      // canal na borda + tambor na face de fora
+      const junta = function (box, borda, y, foraPositivo) {
+        const deU = borda === 'u0' || borda === 'u1', face = deU ? box.t.faceA : box.t.faceB;
+        const rec = (borda === 'u0' || borda === 'v0') ? CC.TAMBOR.recuo : face - CC.TAMBOR.recuo;
+        emitLocalHole(store, box, { u: deU ? rec : y, v: deU ? y : rec, edge: null, entersPositive: foraPositivo, diameter: CC.TAMBOR.diametro, depth: CC.TAMBOR.prof, tipo: 'copo_tambor' });
+        emitLocalHole(store, box, { u: deU ? 0 : y, v: deU ? y : 0, edge: borda, diameter: CC.CANAL.diametro, depth: CC.CANAL.prof, tipo: 'contrafuro_borda' });
+      };
+      const apoio = boxes.find(function (b) { return b.role === (dir ? 'left' : 'right'); });
+      const fundo = f.n === 1 ? boxes.find(function (b) { return b.role === 'back'; }) : null;
+      hs.forEach(function (y) {
+        if (apoio) { junta(apoio, 'v1', y, !dir); junta(apoio, 'v0', y, !dir); }  // frente: painel · trás: painel (2) ou fundo (1)
+        if (fundo) {
+          junta(fundo, dir ? 'u1' : 'u0', y, false);
+          emitLocalHole(store, fundo, { u: dir ? meia : fundo.t.faceA - meia, v: y, edge: null, entersPositive: true, diameter: CC.PINO.diametro, depth: CC.PINO.prof, tipo: 'contrafuro_face' });
+        }
+      });
+    });
+  }
+
   function collectAssembly(store, parts, W, H, D, config, ctx) {
     marcaFrentePorta(parts); // antes de qualquer furo (ver espelhaNaMaquina)
     marcaViradas(parts, config && config.holesByPattern); // idem: pieceBox lê a marca
@@ -2280,6 +2322,7 @@
     collectGlassShelfClipHoles(store, todasLocal, config.settings); // migration 387
     collectCabideSupportHoles(store, todasLocal);
     collectSuporteCantoMarks(store, parts, todasLocal);
+    collectCantoCurvo(store, parts, built.boxes, W, H, D);
     const caixas = caixasDasPecasModulo(parts, W, H, D);
     (parts || []).forEach(function (part) {
       if (part.is_module && part.child_pieces && part.child_pieces.length) {
@@ -2501,7 +2544,31 @@
     };
   }
 
+  // Cantos redondos da costela da tampa curva: mesmo formato do chanfro, com
+  // `arco: true` — contornoComRecortes troca a diagonal pelo quarto de círculo.
+  function costelaRects(part) {
+    const CC = global.CantoCurvo, f = CC && CC.forma(part);
+    if (!f || f.tipo !== 'costela') return [];
+    const t = splitThickness(part.width_mm || 0, part.height_mm || 0, part.depth_mm || 0, part.positioning);
+    const R = CC.RAIO_MM, m = machineDims(t), out = [];
+    if (t.faceA < R - 0.5 || t.faceB < R * f.n - 0.5) return [];
+    const u0 = f.lado === 'dir' ? t.faceA - R : 0;
+    const canto = function (v0) {
+      const p0 = localToMachine(t, u0, v0), p1 = localToMachine(t, u0 + R, v0 + R);
+      out.push({
+        x0: Math.max(0, Math.min(p0.x, p1.x)), x1: Math.min(m.C, Math.max(p0.x, p1.x)),
+        y0: Math.max(0, Math.min(p0.y, p1.y)), y1: Math.min(m.L, Math.max(p0.y, p1.y)),
+        depth: t.thickness, passante: true, canto: 'curva', chanfro: true, arco: true
+      });
+    };
+    canto(t.faceB - R);
+    if (f.n === 2) canto(0);
+    return out;
+  }
+
   function recorteRects(part) {
+    const curvas = costelaRects(part);
+    if (curvas.length) return curvas;
     const lista = (part && Array.isArray(part.recortes)) ? part.recortes : [];
     const chanfro = chanfroRect(part);
     if (!lista.length) return chanfro ? [chanfro] : [];
@@ -2784,8 +2851,26 @@
     return out;
   }
 
+  // Ranhuras do painel da tampa curva: rasgo CEGO na Face A, 2 passadas da Ø6 por
+  // canal, de ponta a ponta na altura, só no trecho da curva.
+  function curvaSlots(part) {
+    const CC = global.CantoCurvo, f = CC && CC.forma(part);
+    if (!f || f.tipo !== 'painel' || !part._curvaMod) return [];
+    const t = splitThickness(part.width_mm, part.height_mm, part.depth_mm, part.positioning), m = machineDims(t), out = [];
+    const lim = function (v, max) { return Math.min(Math.max(v, 0), max); };
+    CC.canais(f, part._curvaMod.W, part._curvaMod.D, t.thickness).forEach(function (u) {
+      [-CC.DESLOCA_MM, CC.DESLOCA_MM].forEach(function (dx) {
+        const a = localToMachine(t, u + dx, 0), b = localToMachine(t, u + dx, t.faceB);
+        out.push({ x0: lim(a.x, m.C), y0: lim(a.y, m.L), x1: lim(b.x, m.C), y1: lim(b.y, m.L), width: CC.FRESA_MM, depth: t.thickness - CC.PELE_MM, passante: false, face: 'A', curva: true });
+      });
+    });
+    return out;
+  }
+
   // Todos os passes de uma peça, prontos pro .ban.
   function slotsDaPeca(part) {
+    const curva = curvaSlots(part);
+    if (curva.length) return curva;
     // o chanfro NÃO vira SlotL: ele só existe no contorno (<Outline>), que é
     // o que a máquina de fato corta (ver outlineBan)
     const rects = recorteRects(part).filter(function (r) { return !r.chanfro; });
@@ -2967,14 +3052,23 @@
       return out;
     };
     const pts = [];
+    // quina: reta (chanfro 45°) ou redonda (r.arco, 1 ponto a cada 1,5°). K = o canto vivo.
+    const quina = function (r, P, Q, K) {
+      if (!r.arco) { pts.push(P, Q); return; }
+      const c = [P[0] + Q[0] - K[0], P[1] + Q[1] - K[1]];
+      for (let g = 0; g <= 60; g++) {
+        const k = g * Math.PI / 120;
+        pts.push([c[0] + (P[0] - c[0]) * Math.cos(k) + (Q[0] - c[0]) * Math.sin(k), c[1] + (P[1] - c[1]) * Math.cos(k) + (Q[1] - c[1]) * Math.sin(k)]);
+      }
+    };
     let r;
-    r = noCanto(0, 0);   if (r) { if (r.chanfro) pts.push([0, r.y1], [r.x1, 0]); else pts.push([0, r.y1], [r.x1, r.y1], [r.x1, 0]); } else pts.push([0, 0]);
+    r = noCanto(0, 0);   if (r) { if (r.chanfro) quina(r, [0, r.y1], [r.x1, 0], [0, 0]); else pts.push([0, r.y1], [r.x1, r.y1], [r.x1, 0]); } else pts.push([0, 0]);
     naAresta('y0').forEach(function (p) { pts.push(p); });
-    r = noCanto(C, 0);   if (r) { if (r.chanfro) pts.push([r.x0, 0], [C, r.y1]); else pts.push([r.x0, 0], [r.x0, r.y1], [C, r.y1]); } else pts.push([C, 0]);
+    r = noCanto(C, 0);   if (r) { if (r.chanfro) quina(r, [r.x0, 0], [C, r.y1], [C, 0]); else pts.push([r.x0, 0], [r.x0, r.y1], [C, r.y1]); } else pts.push([C, 0]);
     naAresta('xC').forEach(function (p) { pts.push(p); });
-    r = noCanto(C, L);   if (r) { if (r.chanfro) pts.push([C, r.y0], [r.x0, L]); else pts.push([C, r.y0], [r.x0, r.y0], [r.x0, L]); } else pts.push([C, L]);
+    r = noCanto(C, L);   if (r) { if (r.chanfro) quina(r, [C, r.y0], [r.x0, L], [C, L]); else pts.push([C, r.y0], [r.x0, r.y0], [r.x0, L]); } else pts.push([C, L]);
     naAresta('yL').forEach(function (p) { pts.push(p); });
-    r = noCanto(0, L);   if (r) { if (r.chanfro) pts.push([r.x1, L], [0, r.y0]); else pts.push([r.x1, L], [r.x1, r.y0], [0, r.y0]); } else pts.push([0, L]);
+    r = noCanto(0, L);   if (r) { if (r.chanfro) quina(r, [r.x1, L], [0, r.y0], [0, L]); else pts.push([r.x1, L], [r.x1, r.y0], [0, r.y0]); } else pts.push([0, L]);
     naAresta('x0').forEach(function (p) { pts.push(p); });
     return pts;
   }
@@ -3141,7 +3235,7 @@
               // Só os rasgos do LED vão como <SlotL> pro .ban (os do L do
               // toe/gola saíram pro <Outline>, ver outlineBan); `slots`
               // inteiro continua indo pro DESENHO (screens-furacao).
-              ledSlots: slots.filter(function (sl) { return sl.led; }),
+              ledSlots: slots.filter(function (sl) { return sl.led || sl.curva; }),   // + ranhuras da tampa curva (28/12)
               // cor NÃO entra na assinatura de propósito: a furação de duas
               // peças iguais em cores diferentes é a MESMA, e separar os
               // arquivos por cor faria a máquina furar duas vezes o que é um
