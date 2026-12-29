@@ -4996,6 +4996,7 @@ body.po-view3d-guest #po-proj-3d-wrap,
    fica. Ver .po-proj-layout logo abaixo pro grid virar 1 coluna só. */
 body.po-view3d-guest .po-proj-library,
 body.po-view3d-guest .po-proj-resize-handle,
+body.po-view3d-guest .po-proj-canvas-name,
 body.po-view3d-guest .po-proj-config-col,
 body.po-view3d-guest .po-proj-bottom {
   display: none !important;

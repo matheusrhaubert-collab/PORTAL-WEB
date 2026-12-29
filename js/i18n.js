@@ -7754,7 +7754,19 @@
 
   // Idioma FORÇADO por um instante (28/11, proposta do cliente — portal-55):
   // o PDF sai inteiro no idioma do cliente, sem trocar o idioma salvo da tela.
-  let forcedLang = null;
+  // Link público do 3D (?view3d=, 29/12): abre no idioma da proposta (&lang=en
+  // no QR). Sem &lang, vale o do aparelho; se não for pt/en/es, inglês — o
+  // visitante é o cliente final nos EUA, não cai no pt padrão do site.
+  let forcedLang = (() => {
+    try {
+      const q = new URLSearchParams(window.location.search);
+      if (!q.get('view3d')) return null;
+      const l = String(q.get('lang') || '').toLowerCase().slice(0, 2);
+      if (SUPPORTED.includes(l)) return l;
+      const nav = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ''];
+      return nav.some((x) => SUPPORTED.includes(String(x || '').toLowerCase().slice(0, 2))) ? null : 'en';
+    } catch (e) { return null; }
+  })();
   function forceLanguage(lang) { forcedLang = SUPPORTED.includes(lang) ? lang : null; }
   function getLanguage() {
     if (forcedLang) return forcedLang;

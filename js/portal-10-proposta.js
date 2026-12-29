@@ -1810,7 +1810,10 @@ async function proposalQr3D(row) {
     // gerar outro por cima mataria o link e o QR já entregues ao cliente
     const { data, error } = await supabaseClient.from('user_projects').select('id, view3d_code, view3d_expires_at').eq('id', row.id).single();
     if (error || !data) throw (error || new Error('projeto'));
-    const { link } = await generateOrGetView3DLink(data);
+    const u = new URL((await generateOrGetView3DLink(data)).link);
+    // o 3D abre no mesmo idioma em que a proposta está saindo
+    try { u.searchParams.set('lang', I18n.getLanguage()); } catch (e) { /* idioma do aparelho */ }
+    const link = u.toString();
     const q = window.qrcode(0, 'M'); q.addData(link); q.make();
     const n = q.getModuleCount(), mods = [];
     for (let r = 0; r < n; r++) { mods.push([]); for (let c = 0; c < n; c++) mods[r].push(q.isDark(r, c)); }

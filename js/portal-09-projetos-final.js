@@ -2735,6 +2735,9 @@ async function bootView3DGuestView(code) {
   // (a que todo projeto salvo já desenha certo, ao contrário do painel
   // aposentado) sem abrir edição nenhuma pro visitante.
   window.PO_VIEW3D_READONLY = true;
+  // barra de carregamento do link (portal.html); a pausa curta deixa a tela pintar
+  const passo = async (de, ate) => { if (window.poView3dProgresso) { window.poView3dProgresso(de, ate); await new Promise((r) => setTimeout(r, 30)); } };
+  await passo(70, 80);
   // Modo leve do renderer (ver viewer3d_composition.js init) — precisa
   // estar setado ANTES da 1ª montagem da cena.
   window.PO_VIEW3D_LIGHT = true;
@@ -2761,6 +2764,7 @@ async function bootView3DGuestView(code) {
       endView3DBootOverlay();
       return;
     }
+    await passo(80, 97);
     await restoreFavoriteProject({
       id: null,
       name: source.name,
