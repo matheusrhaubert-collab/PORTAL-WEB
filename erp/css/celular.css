@@ -95,3 +95,4 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 .rf-esp button{background:none;border:0;color:inherit;text-decoration:underline;font-size:13px;padding:6px}
 #rf-faixa{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:9999;padding:16px;border-radius:14px;background:#1f7a4d;color:#fff;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 #rf-faixa.warn{background:#8a6313}#rf-faixa.err{background:#a3362e}#rf-faixa b{display:block;font-size:22px}#rf-faixa small{display:block;opacity:.75;margin-top:4px}
+.rf-pc{padding:4px 4px 8px}.rf-pc .cel-item{background:none;margin:0}.rf-pc .cel-chips{margin:2px 10px 4px}.rf-pc .cel-chip{padding:9px 12px;font-size:15px}

@@ -20,7 +20,7 @@
  * Apontar a peça refeita aponta também a original.
  * Banco: migration 355.
  */
-const CEL = { tela: 'home', scan: null, ultimo: null, refazer: [], motivo: '', ret: null, _apCont: 0 };
+const CEL = { tela: 'home', scan: null, ultimo: null, refazer: [], ret: null, _apCont: 0 };
 
 CEL.esc = function (s) { return UI.esc(s); };
 CEL.$ = function (id) { return document.getElementById(id); };
@@ -387,7 +387,7 @@ CEL.desfazApont = async function (id) {
 CEL.MOTIVOS = ['Peça quebrada', 'Mancha de melamina', 'Fora do tamanho', 'Peça riscada', 'Fita', 'Furação', 'Outro'];   // 29/12: os 4 primeiros são os principais
 CEL.telaRefazer = function (volta) {
   CEL.tela = 'refazer';
-  if (volta !== true) { CEL.refazer = []; CEL.motivo = ''; }
+  if (volta !== true) CEL.refazer = [];
   CEL.render(CEL.topo('Refazer peça') + '<div id="rf-na"></div>' + CEL.leitorHtml() + '<div id="rf-res" class="cel-card" style="display:none"></div>' +
     '<div id="rf-lista"></div>');
   CEL._religa = function () { CEL.ligarCamera(CEL.refazAdd); };
@@ -471,7 +471,7 @@ CEL.refazAdd = async function (code) {
     const ja = await CEL.erp().from('piece_rework').select('id, created_at, reason, new_batch_id').eq('orig_piece_code', code).order('created_at', { ascending: false }).limit(20);
     if (ja.error) throw ja.error;
     const esp = ja.data.find(function (x) { return !x.new_batch_id; }), foi = ja.data.find(function (x) { return x.new_batch_id; });
-    if (esp) { p._rwId = esp.id; p._motivo = esp.reason; if (!CEL.motivo) CEL.motivo = esp.reason || ''; }
+    if (esp) { p._rwId = esp.id; p._motivo = esp.reason || ''; }
     if (foi) p._ja = foi.created_at;
     if (CEL.refazer.some(function (x) { return x.cpp.piece_code === code; })) return;
     CEL.refazer.push(p);
@@ -485,19 +485,22 @@ CEL.refazLista = function () {
   const el = CEL.$('rf-lista'); if (!el) return;
   const n = CEL.refazer.length;
   if (!n) { el.innerHTML = '<div class="cel-msg">Leia a etiqueta da peça estragada. Pode ler várias.</div>' + CEL.refazEsperaHtml(); return; }
-  el.innerHTML = '<div class="cel-lista">' + CEL.refazer.map(function (p, i) {
+  // 29/12 (Matt: "quero botar um motivo por peça"): cada peça com o seu
+  const falta = CEL.refazer.filter(function (p) { return !p._motivo; }).length;
+  el.innerHTML = CEL.refazer.map(function (p, i) {
       const c = p.cpp;
-      return '<div class="cel-item"><div><b>' + CEL.esc(c.reference || 'Peça') + '</b><small>' + CEL.esc(c.piece_code) + ' · ' +
+      return '<div class="cel-card rf-pc"><div class="cel-item"><div><b>' + CEL.esc(c.reference || 'Peça') + '</b><small>' + CEL.esc(c.piece_code) + ' · ' +
         CEL.mm(p.bp.comprimento_mm) + '×' + CEL.mm(p.bp.largura_mm) + ' · ' + CEL.esc(c.color_name || '') + '</small>' +
         (p._ja ? '<small class="rf-ja">⚠ Já mandaram refazer em ' + CEL.hora(p._ja) + '</small>' : '') + '</div>' +
-        '<button onclick="CEL.refazTira(' + i + ')">×</button></div>';
-    }).join('') + '</div>' +
-    '<div class="cel-chips">' + CEL.MOTIVOS.map(function (m) {
-      return '<button class="cel-chip' + (CEL.motivo === m ? ' on' : '') + '" onclick="CEL.motivo=\'' + m + '\';CEL.refazLista()">' + m + '</button>';
-    }).join('') + '</div>' +
-    '<button class="cel-go red" ' + (CEL.motivo ? '' : 'disabled') + ' onclick="CEL.refazPergunta()">Refazer ' + n + ' peça' + (n > 1 ? 's' : '') + '</button>' +
-    (CEL.motivo ? '' : '<div class="cel-msg" style="text-align:center">Escolha o motivo.</div>') + CEL.refazEsperaHtml();
+        '<button onclick="CEL.refazTira(' + i + ')">×</button></div>' +
+        '<div class="cel-chips">' + CEL.MOTIVOS.map(function (m, k) {
+          return '<button class="cel-chip' + (p._motivo === m ? ' on' : '') + '" onclick="CEL.refazMotivo(' + i + ',' + k + ')">' + m + '</button>';
+        }).join('') + '</div></div>';
+    }).join('') +
+    '<button class="cel-go red" ' + (falta ? 'disabled' : '') + ' onclick="CEL.refazPergunta()">Refazer ' + n + ' peça' + (n > 1 ? 's' : '') + '</button>' +
+    (falta ? '<div class="cel-msg" style="text-align:center">' + (n === 1 ? 'Escolha o motivo.' : 'Escolha o motivo de cada peça. Falta' + (falta > 1 ? 'm ' : ' ') + falta + '.') + '</div>' : '') + CEL.refazEsperaHtml();
 };
+CEL.refazMotivo = function (i, k) { CEL.refazer[i]._motivo = CEL.MOTIVOS[k]; CEL.refazLista(); };
 CEL.refazTira = function (i) { CEL.refazer.splice(i, 1); CEL.refazLista(); };
 
 /* Perfil padrão de parâmetros do plano (ERP › Parâmetros de corte), no mesmo
@@ -527,7 +530,7 @@ CEL.paramsPadrao = async function () {
    muitas vezes quebra uma grande e uma pequena, já tira a pequena da grande").
    Começa tudo em "Não". A medida é só da parte BOA, por isso dá pra mudar. */
 CEL.refazPergunta = function () {
-  if (!CEL.refazer.length || !CEL.motivo) return;
+  if (!CEL.refazer.length || CEL.refazer.some(function (p) { return !p._motivo; })) return;
   CEL.tela = 'refazer-retalho'; CEL._religa = null; CEL.rfPrevia = null;
   CEL.render(CEL.topo('Aproveitar como retalho?') +
     '<div class="cel-msg">Alguma peça estragada ainda serve? O que você marcar entra no estoque de retalhos e já pode ser usado agora.</div>' +
@@ -641,7 +644,7 @@ CEL.refazGuardaRetalhos = async function (itens) {
     const r = await CEL.erp().from('offcuts').insert({
       color_id: p.bp.color_id, color_name: p.bp.color_name || p.cpp.color_name, espessura_mm: p.bp.espessura_mm,
       width_mm: Math.round(p._apr.c), height_mm: Math.round(p._apr.l), status: 'disponivel', location: CEL.RET_DE + p.cpp.piece_code,
-      notes: 'Peça ' + p.cpp.piece_code + ' estragada (' + (p._motivo || CEL.motivo) + '), aproveitada no celular por ' + CEL.quem()
+      notes: 'Peça ' + p.cpp.piece_code + ' estragada (' + p._motivo + '), aproveitada no celular por ' + CEL.quem()
     }).select('id, code').maybeSingle();
     if (r.error) throw r.error;
     p._retId = r.data.id; p._retCode = r.data.code; p._retNovo = true;
@@ -656,7 +659,7 @@ CEL.refazRaiz = async function (p) {
   const ant = await CEL.erp().from('piece_rework').select('orig_batch_id, orig_batch_piece_id, orig_unit_idx, order_id').eq('new_batch_piece_id', p.bp.id).limit(1);
   if (ant.error) throw /piece_rework/.test(ant.error.message || '') ? new Error('Falta rodar a migration 355 no Supabase.') : ant.error;
   const z = (ant.data || [])[0] || { orig_batch_id: p.bp.batch_id, orig_batch_piece_id: p.bp.id, orig_unit_idx: p.unit, order_id: p.bp.order_id || null };
-  return { created_by_name: CEL.quem(), reason: p._motivo || CEL.motivo, orig_piece_code: p.cpp.piece_code,
+  return { created_by_name: CEL.quem(), reason: p._motivo, orig_piece_code: p.cpp.piece_code,
     orig_batch_id: z.orig_batch_id, orig_batch_piece_id: z.orig_batch_piece_id, orig_unit_idx: z.orig_unit_idx, order_id: z.order_id };
 };
 CEL.refazEsperar = async function (btn) {
@@ -666,12 +669,16 @@ CEL.refazEsperar = async function (btn) {
   try {
     await CEL.refazGuardaRetalhos(itens);
     for (const p of itens) {
-      if (p._rwId) continue;   // já estava esperando
+      if (p._rwId) {   // já estava esperando: só o motivo pode ter mudado
+        const u = await CEL.erp().from('piece_rework').update({ reason: p._motivo }).eq('id', p._rwId).is('new_batch_id', null);
+        if (u.error) throw u.error;
+        continue;
+      }
       const r = await CEL.erp().from('piece_rework').insert(await CEL.refazRaiz(p)).select('id').maybeSingle();
       if (r.error) throw r.error;
       p._rwId = r.data.id;
     }
-    CEL.refazer = []; CEL.motivo = '';
+    CEL.refazer = [];
     CEL.tela = 'refazer-guardou';
     CEL.render(CEL.topo('Refazer peça') + '<div class="cel-card ok"><div class="t">✓ Guardado</div><div class="s">' + itens.length + (itens.length > 1 ? ' peças esperando' : ' peça esperando') + '. Nada foi pra máquina.</div>' +
       CEL.refazRetTxt(itens).map(function (t) { return '<div class="k">' + CEL.esc(t) + '</div>'; }).join('') +
@@ -688,11 +695,11 @@ CEL.refazApr = function (i, on) { if (CEL._rfOcup) return; CEL.refazer[i]._apr.o
    máquina"): confere TUDO antes de criar o lote (agora ninguém olha o plano antes
    de cortar), cria lote no topo da fila, plano com retalho e envia sozinho. */
 CEL.refazGerar = async function (btn) {
-  if (!CEL.refazer.length || !CEL.motivo || CEL._rfOcup) return;
+  if (!CEL.refazer.length || CEL.refazer.some(function (p) { return !p._motivo; }) || CEL._rfOcup) return;
   CEL._rfOcup = true;
   btn.disabled = true; btn.textContent = 'Gerando plano…';
   const erp = CEL.erp();
-  const itens = CEL.refazer.slice(), motivo = CEL.motivo;
+  const itens = CEL.refazer.slice();
   let batch = null, planId = null, resumo = '';
   try {
     const antes = await CEL.refazCalc(itens);
@@ -708,7 +715,7 @@ CEL.refazGerar = async function (btn) {
     const cods = itens.map(function (p) { return p.cpp.piece_code; });
     batch = await LOTES.createBatch({
       name: 'Refazer · ' + (origLotes.join(', ') || cods[0]),
-      notes: 'Celular (' + CEL.quem() + ') — motivo: ' + motivo + '. Peças: ' + cods.join(', ')
+      notes: 'Celular (' + CEL.quem() + ') — ' + itens.map(function (p) { return p.cpp.piece_code + ': ' + p._motivo; }).join('; ')
     });
     const topo = await erp.from('batches').update({ queue_pos: 0 }).eq('id', batch.id);   // na frente de todo mundo
     if (topo.error) throw topo.error;
@@ -729,7 +736,7 @@ CEL.refazGerar = async function (btn) {
       if (error) throw error;
       novos.push(data);
       const liga = { new_batch_id: batch.id, new_batch_piece_id: data.id };
-      const rw = p._rwId ? await erp.from('piece_rework').update(liga).eq('id', p._rwId) : await erp.from('piece_rework').insert(Object.assign(raiz, liga));
+      const rw = p._rwId ? await erp.from('piece_rework').update(Object.assign({ reason: p._motivo }, liga)).eq('id', p._rwId) : await erp.from('piece_rework').insert(Object.assign(raiz, liga));
       if (rw.error) throw rw.error;
     }
     const c = await CEL.refazCalc(itens, novos), out = c.out, params = c.params;   // mesmo otimizador do ERP, por material
@@ -747,7 +754,7 @@ CEL.refazGerar = async function (btn) {
       (batch ? ' (o lote ' + CEL.esc(batch.code) + ' já foi criado: apague ele no ERP antes de tentar de novo, senão a peça sai duas vezes)' : '') + '</div>');
     return;
   } finally { CEL._rfOcup = false; }
-  CEL.refazer = []; CEL.motivo = ''; CEL._religa = null;
+  CEL.refazer = []; CEL._religa = null;
   CEL.rfEnvio = { planId: planId, resumo: resumo };
   return CEL.refazEnviar();
 };
