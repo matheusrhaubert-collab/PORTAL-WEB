@@ -42,7 +42,7 @@
 //  1 · panel   — Painel 3/4 (como antes): costas no fundo, profundidade + 25.
 //  2 · filler  — Filler 3" (como antes): frente no plano da CAIXA.
 //  3 · panel15 — Painel 1 1/2" (duplado, migration 385): mesma regra do 1.
-//  4 · edge    — "Filler 3/4 · Vertical" (19,5 de frente × 76 de fundo):
+//  4 · edge    — "Filler 4 1/2 · Vertical" (19,5 de frente × 114,3 de fundo):
 //                frente = frente da caixa + 25 (linha do tampo/bancada).
 //                Só nas laterais (não existe a versão horizontal no catálogo).
 // Cada lado aceita UMA opção. Tampo superior/inferior de qualquer opção cobre
@@ -55,7 +55,7 @@
 const TAMP_EXTRA_DEPTH_MM = 25;
 const TAMP_TOL_MM = 3;
 const TAMP_FILLER_MM = 76;
-const TAMP_EDGE_DEPTH_MM = 76;
+const TAMP_EDGE_DEPTH_MM = 114.3; // 4 1/2" = toe kick (28/12, Matt: "deixa padrão 4 1/2"; era 76)
 const TAMP_MIN_PECA_MM = 100;
 const TAMP_TIPOS = [
   { key: 'panel', place: 'back', over: 1, cls: 'po-tamp-panel',
@@ -68,8 +68,10 @@ const TAMP_TIPOS = [
     ids: { vertical: 'c5eb1f9a-41a9-442f-92ae-1f9983e21ad2', horizontal: '77344c22-72c8-4d2b-aeda-2fb3808fab74' },
     names: { vertical: 'Painel 1 1/2 · Vertical', horizontal: 'Painel 1 1/2 · Horizontal' } },
   { key: 'edge', place: 'front', frontExtra: TAMP_EXTRA_DEPTH_MM, over: 0, sidesOnly: true, depth: TAMP_EDGE_DEPTH_MM, cls: 'po-tamp-edge',
-    ids: { vertical: 'cfd76be4-cb49-40be-9d2c-d4e144df841e' },
-    names: { vertical: 'Filler 3/4 · Vertical' } }
+    ids: { vertical: '4e3e6f27-89a9-4fc1-bfda-176b9fdc8b37' },
+    names: { vertical: 'Filler 4 1/2 · Vertical' },
+    // filler de borda antigo (76 de fundo): projeto já feito continua reconhecido
+    idsAntigos: { vertical: ['cfd76be4-cb49-40be-9d2c-d4e144df841e'] } }
 ];
 const TAMP_LADOS = ['left', 'right', 'top', 'bottom'];
 
@@ -79,7 +81,7 @@ const TAMP_FX_TXT = {
     h_panel: 'Painel nas laterais: altura do móvel, profundidade + 1". Em cima/embaixo 1 mm a mais de cada lado, cobrindo as laterais.',
     h_filler: 'Filler de 3" alinhado com a CAIXA (altura e frente da caixa, não da porta). Em cima/embaixo cobre as laterais.',
     h_panel15: 'Igual ao painel 3/4, mas com 1 1/2" (39 mm, duas chapas coladas). Visual mais robusto.',
-    h_edge: 'Filler de 3/4" virado com a BORDA pra frente: de frente só aparece 3/4". A frente fica no alinhamento do tampo (caixa + 1"). Só nas laterais.',
+    h_edge: 'Filler de 3/4" × 4 1/2" virado com a BORDA pra frente: de frente só aparece 3/4", com 4 1/2" de fundo. A frente fica no alinhamento do tampo (caixa + 1"). Só nas laterais.',
     sem: 'SEM', com: 'COM', v_frente: 'de frente', v_cima: 'visto de cima', bancada: 'tampo',
     left_panel: 'Lateral esq.', right_panel: 'Lateral dir.', top_panel: 'Tampo superior', bottom_panel: 'Tampo inferior',
     left_filler: 'Filler esq.', right_filler: 'Filler dir.', top_filler: 'Filler superior', bottom_filler: 'Filler inferior',
@@ -96,7 +98,7 @@ const TAMP_FX_TXT = {
     h_panel: 'Panel on the sides: cabinet height, depth + 1". Top/bottom: 1 mm extra on each side, covering the side panels.',
     h_filler: '3" filler aligned with the BOX (box height and front, not the door). Top/bottom covers the sides.',
     h_panel15: 'Same as the 3/4" panel, but 1 1/2" thick (39 mm, two boards glued). A heavier look.',
-    h_edge: '3/4" filler turned EDGE forward: only 3/4" shows from the front. Its front lines up with the countertop (box + 1"). Sides only.',
+    h_edge: '3/4" × 4 1/2" filler turned EDGE forward: only 3/4" shows from the front, 4 1/2" deep. Its front lines up with the countertop (box + 1"). Sides only.',
     sem: 'WITHOUT', com: 'WITH', v_frente: 'front', v_cima: 'top view', bancada: 'countertop',
     left_panel: 'Left side', right_panel: 'Right side', top_panel: 'Top panel', bottom_panel: 'Bottom panel',
     left_filler: 'Left filler', right_filler: 'Right filler', top_filler: 'Top filler', bottom_filler: 'Bottom filler',
@@ -113,7 +115,7 @@ const TAMP_FX_TXT = {
     h_panel: 'Panel en los lados: altura del mueble, profundidad + 1". Arriba/abajo 1 mm más de cada lado, cubriendo los laterales.',
     h_filler: 'Filler de 3" alineado con la CAJA (altura y frente de la caja, no de la puerta). Arriba/abajo cubre los laterales.',
     h_panel15: 'Igual al panel 3/4, pero de 1 1/2" (39 mm, dos tableros pegados). Aspecto más robusto.',
-    h_edge: 'Filler de 3/4" con el CANTO al frente: de frente solo se ve 3/4". El frente queda alineado con la encimera (caja + 1"). Solo en los lados.',
+    h_edge: 'Filler de 3/4" × 4 1/2" con el CANTO al frente: de frente solo se ve 3/4", con 4 1/2" de fondo. El frente queda alineado con la encimera (caja + 1"). Solo en los lados.',
     sem: 'SIN', com: 'CON', v_frente: 'de frente', v_cima: 'visto desde arriba', bancada: 'encimera',
     left_panel: 'Lateral izq.', right_panel: 'Lateral der.', top_panel: 'Tapa superior', bottom_panel: 'Tapa inferior',
     left_filler: 'Filler izq.', right_filler: 'Filler der.', top_filler: 'Filler superior', bottom_filler: 'Filler inferior',
@@ -239,7 +241,8 @@ function tampFindAll(f, ids) {
   const porMod = {};
   TAMP_TIPOS.forEach((t) => {
     out[t.key] = { left: null, right: null, top: [], bottom: [] };
-    ['vertical', 'horizontal'].forEach((k) => { const m = tampMod(t, k); if (m) porMod[m.id] = { t: t.key, k }; });
+    ['vertical', 'horizontal'].forEach((k) => { const m = tampMod(t, k); if (m) porMod[m.id] = { t: t.key, k };
+      ((t.idsAntigos && t.idsAntigos[k]) || []).forEach((id) => { if (!porMod[id]) porMod[id] = { t: t.key, k }; }); });
   });
   const cruzaY = (b) => Math.min(b.y1, f.Y1) - Math.max(b.y0, f.Y0) > 10;
   const cruzaA = (b) => Math.min(b.a1, f.A1) - Math.max(b.a0, f.A0) > 10;
@@ -710,12 +713,13 @@ function tampDemoSvg(key) {
     add += r(PX0 - W, PF - E, W, E, 'td-f') + r(PX1, PF - E, W, E, 'td-f');
     add += `<text class="td-dim" x="${FX1 + W + 3}" y="${(FY0 + FY1) / 2}">3"</text>`;
   } else if (key === 'edge') {
-    const T = 6, D = 14;
+    const T = 6, D = 21;
     add += r(FX0 - T, FY0, T, FY1 - FY0, 'td-e') + r(FX1, FY0, T, FY1 - FY0, 'td-e');
     add += r(PX0 - T, PF + POL - D, T, D, 'td-e') + r(PX1, PF + POL - D, T, D, 'td-e');
     add += `<text class="td-dim" x="${FX1 + T + 3}" y="${(FY0 + FY1) / 2}">3/4"</text>`;
     add += `<line class="td-guide" x1="${PX0 - 26}" y1="${PF + POL}" x2="${PX1 + 26}" y2="${PF + POL}"/>`
-      + `<text class="td-dim" text-anchor="middle" x="${(PX0 + PX1) / 2}" y="${PF + POL + 12}">${tampFx('bancada')} (+1")</text>`;
+      + `<text class="td-dim" text-anchor="middle" x="${(PX0 + PX1) / 2}" y="${PF + POL + 12}">${tampFx('bancada')} (+1")</text>`
+      + `<text class="td-dim" x="${PX1 + T + 3}" y="${PF + POL - D / 2}">4 1/2"</text>`;
   }
   return `<svg class="po-tamp-demo-svg" viewBox="0 0 320 172" aria-hidden="true">`
     + base + add

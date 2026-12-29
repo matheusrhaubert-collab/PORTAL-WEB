@@ -264,6 +264,7 @@ blind corner > blind corner canto cego esquina ciega
 lazy susan > lazy susan canto giratorio esquina giratoria
 filler > filler acabamento fechamento enchimento relleno
 panel, painel, cover > panel painel tamponamento lateral costado
+filler 4 1/2 > filler toekick toe kick rodape zocalo acabamento fechamento enchimento relleno
 toe, toe kick, toekick > toekick toe kick rodape zocalo
 niche, nicho > niche nicho hueco
 open > open aberto aberta abierto
