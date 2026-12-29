@@ -81,6 +81,20 @@
 .psb-go{font-size:13px;font-weight:600;color:#8a6a3b;white-space:nowrap}
 .psb-fixo{cursor:default}.psb-fixo .psb-go-fixo{color:#9a958d;font-weight:500;font-size:12px}
 .psb-cofre{display:none}
+.psb-pux{display:flex;flex-direction:column;gap:8px;padding:8px 10px 10px;border:1px solid #e6e2dc;border-radius:12px;background:#fff;color:#1d1b18}
+.psb-pux .po-proj-handle-so-peca{margin:0!important}
+.psb-pux .po-proj-handle-peca-reset{width:auto!important;flex:none;margin:0!important}
+.psb-pux .po-proj-handle-opts{gap:2px}
+.psb-pux .po-proj-handle-opt svg[viewBox="0 0 30 42"]{width:28px;height:39px}
+.psb-pux .po-proj-handle-quadro{flex-direction:column;margin:0;padding:0;border:0}
+.psb-pux .po-proj-handle-col+.po-proj-handle-col{border-left:0;padding-left:0;border-top:1px solid #f0ece6;padding-top:8px}
+.psb-pux-usados .hint{display:block;font-size:11px;margin:0 0 3px}
+.psb-pux-usados>div{display:flex;flex-wrap:wrap;gap:6px}
+.psb-pux-usados button{width:46px;height:46px;min-width:0;min-height:0;margin:0;padding:2px;border-radius:8px;border:1px solid #e2ddd6;background:#fff;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.psb-pux-usados button:hover{border-color:#c3a679}
+.psb-pux-usados button.on{border:2px solid #8a6a3b}
+.psb-pux-usados .po-proj-handle-foto{display:flex!important;align-items:center;justify-content:center;width:100%;height:100%}
+.psb-pux-usados img,.psb-pux-usados svg{width:100%!important;height:100%!important;object-fit:contain!important}
 .psb-fly{position:fixed;z-index:1200;background:#fff;color:#1d1b18;border-radius:16px;box-shadow:0 14px 44px rgba(40,30,15,.26);display:flex;flex-direction:column;overflow:hidden}
 .psb-hd{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f0ece6}
 .psb-hd h3{margin:0;flex:1;font-size:18px;line-height:1.2;color:#1d1b18}
@@ -327,6 +341,68 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     });
   }
 
+  // PUXADOR À MÃO NA COLUNA (29/12, Matt: "quando eu seleciono um módulo eu
+  // preciso escolher o puxador e o posicionamento dele... tem que ficar do
+  // ladinho, uma coisa mais rápida"). O quadro de posição/sentido/quantidade
+  // só aparecia no FIM do painel grande, embaixo de todas as fotos. Agora ele
+  // é movido (com os cliques do portal-06c) pra logo abaixo da linha Puxador,
+  // mais uma fileira com os puxadores já usados no projeto (1 clique troca).
+  // Duplo clique numa porta segue valendo só pra ela (o quadro vira o dela).
+  const TXT_PUX = { pt: 'Usados neste projeto', en: 'Used in this project', es: 'Usados en este proyecto' };
+  function tiposDeFrente(slot) {
+    const r = { porta: false, gaveta: false };
+    if (!slot || typeof handleFrontKind !== 'function') return r;
+    let pecas = null;
+    try { pecas = projectSlotAllPiecesBeforeRemoval(slot); } catch (e) { pecas = slot.pieces; }
+    (function anda(lista, dentroGaveta) {
+      (lista || []).forEach((p) => {
+        if (!p) return;
+        const k = handleFrontKind(p, dentroGaveta);
+        if (k === 'drawer') r.gaveta = true; else if (k) r.porta = true;
+        if (p.is_module && Array.isArray(p.child_pieces)) anda(p.child_pieces, dentroGaveta || p.opening_type === 'slide_out');
+      });
+    })(pecas, false);
+    return r;
+  }
+  function puxadorNaColuna(rows, bloco) {
+    if (!bloco) return;
+    const linha = rows.querySelector('[data-psb="handle"]');
+    if (!linha) return;
+    const slot = projectSlots.find((s) => s.id === selectedProjectSlotId);
+    const caixa = document.createElement('div');
+    caixa.className = 'psb-pux';
+    const faixa = bloco.el.querySelector('.po-proj-handle-so-peca');
+    if (faixa) caixa.appendChild(faixa);
+    // puxadores já usados no projeto
+    const cartoes = [...bloco.el.querySelectorAll('.po-proj-handle-card[data-handle-id]')];
+    const usados = new Map();
+    projectSlots.forEach((s) => {
+      const h = s.handle; if (!h) return;
+      [h.itemId].concat(Object.values(h.porPeca || {})).forEach((id) => { if (id) usados.set(String(id), (usados.get(String(id)) || 0) + 1); });
+    });
+    const lista = [...usados.entries()].sort((a, b) => b[1] - a[1])
+      .map(([id]) => cartoes.find((c) => c.dataset.handleId === id)).filter(Boolean).slice(0, 6);
+    if (lista.some((c) => !c.classList.contains('selected'))) {
+      const l = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en';
+      const f = document.createElement('div');
+      f.className = 'psb-pux-usados';
+      f.innerHTML = `<span class="hint">${esc(TXT_PUX[l] || TXT_PUX.en)}</span><div>${lista.map((c, i) => `<button type="button" data-i="${i}" class="${c.classList.contains('selected') ? 'on' : ''}" title="${esc(c.title)}" aria-label="${esc(c.title)}">${thumbPux(c)}</button>`).join('')}</div>`;
+      f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-i]'); if (b) lista[Number(b.dataset.i)].click(); });
+      caixa.appendChild(f);
+    }
+    // posição, sentido e quantidade
+    const quadro = bloco.el.querySelector('.po-proj-handle-quadro');
+    if (quadro) {
+      const cols = quadro.querySelectorAll(':scope > .po-proj-handle-col');
+      if (cols.length === 2) {   // módulo inteiro: só o que ele tem (porta e/ou gaveta)
+        const tp = tiposDeFrente(slot);
+        if (tp.porta !== tp.gaveta) (tp.porta ? cols[1] : cols[0]).remove();
+      }
+      caixa.appendChild(quadro);
+    }
+    if (caixa.childNodes.length) linha.after(caixa);
+  }
+
   function fecha() {
     aberto = null; busca = '';
     const panel = document.getElementById('po-proj-config-panel');
@@ -360,6 +436,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     rows.innerHTML = `<h4>${esc(t('finish'))}</h4>` + bs.map((b) => linhaHtml(b, 'data-psb', aberto === b.key)).join('');
     panel.appendChild(cofre);
     bs.forEach((b) => cofre.appendChild(b.el));
+    try { puxadorNaColuna(rows, bs.find((b) => b.key === 'handle')); } catch (e) { console.warn('[seletor B] puxador', e); }
     // o quadro "Cores" ficou vazio: some
     const cores = panel.querySelector(':scope > .po-proj-config-colors');
     if (cores && !cores.querySelector('.po-proj-color-role-group')) cores.style.display = 'none';
