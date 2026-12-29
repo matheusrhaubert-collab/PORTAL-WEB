@@ -26,19 +26,45 @@ CEL.telaEtiqueta = async function () {
   CEL.render(CEL.topo('Reimprimir etiqueta') + '<div id="et-imp"></div><div class="cel-form"><label>Qual é o lote?<input id="et-b" placeholder="número ou nome" autocomplete="off" oninput="CEL.et.busca=this.value;CEL.etLotes()"></label></div><div id="et-l"><div class="cel-msg">Carregando os lotes…</div></div>');
   CEL.etImpressora();
   try {
-    const l = CEL.etCk(await CEL.erp().from('batches').select('id, code, name, created_at, cut_plans(id, status)').neq('status', 'cancelado').order('created_at', { ascending: false }).limit(200));
+    const l = CEL.etCk(await CEL.erp().from('batches').select('id, code, name, created_at, cut_plans(id, status), batch_pieces(quantity, duplado_role), batch_orders(order_id)').not('status', 'in', '(concluido,cancelado)').order('created_at', { ascending: false }).limit(200));
+    const ab = await CEL.etAbertos(l.filter(function (b) { return (b.cut_plans || []).some(function (p) { return p.status !== 'cancelado'; }); }));
     if (CEL.tela !== 'etiqueta') return;
-    CEL.et.lotes = l.filter(function (b) { return (b.cut_plans || []).some(function (p) { return p.status !== 'cancelado'; }); });
+    CEL.et.lotes = ab;
     CEL.etLotes();
   } catch (e) { const el = CEL.$('et-l'); if (el) el.innerHTML = '<div class="cel-card err"><div class="s">' + CEL.esc(CEL.erro(e)) + '</div></div>'; }
+};
+/* Matt, 29/12: lote já coletado (todos os pedidos entregues) ou 100% apontado não aparece aqui,
+ * e nem o que ainda não começou a cortar (nenhuma chapa cortada nem peça apontada). */
+CEL.etAbertos = async function (l) {
+  const erp = CEL.erp(), fim = {}, ids = [];
+  const peds = function (b) { return (b.batch_orders || []).map(function (o) { return o.order_id; }).filter(Boolean); };
+  l.forEach(function (b) { peds(b).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
+  for (let i = 0; i < ids.length; i += 150) CEL.etCk(await DATA.sb().from('orders').select('id, status, delivered_at').in('id', ids.slice(i, i + 150))).forEach(function (o) { fim[o.id] = !!(o.delivered_at || o.status === 'delivered'); });
+  const r = l.filter(function (b) { const os = peds(b); return !(os.length && os.every(function (id) { return fim[id]; })); });
+  for (let i = 0; i < r.length; i += 10) await Promise.all(r.slice(i, i + 10).map(async function (b) {
+    const pc = (b.batch_pieces || []).reduce(function (n, p) { return n + (p.duplado_role === 'blank' ? 0 : Number(p.quantity) || 0); }, 0);
+    const c = await erp.from('piece_scans').select('id', { count: 'exact', head: true }).eq('batch_id', b.id); if (c.error) throw c.error;
+    b._tudo = pc > 0 && (c.count || 0) >= pc;
+    if (b._tudo) return;
+    const pl = (b.cut_plans || []).filter(function (p) { return p.status !== 'cancelado'; }), ids = pl.map(function (p) { return p.id; });
+    b._comecou = (c.count || 0) > 0 || pl.some(function (p) { return p.status === 'cortado'; }); b._pc = pc; b._ap = c.count || 0;
+    const q = await Promise.all([
+      erp.from('machine_jobs').select('cut_status, sheets_cut').eq('machine', 'seccionadora').in('plan_id', ids).neq('status', 'cancelado'),
+      erp.from('cut_plan_sheets').select('id').in('plan_id', ids).not('cut_at', 'is', null).limit(1)
+    ]);
+    const js = CEL.etCk(q[0]);
+    b._agora = js.some(function (j) { return j.cut_status === 'cortando'; });   // na serra agora = primeiro da lista
+    b._comecou = b._comecou || js.some(function (j) { return j.cut_status === 'cortando' || j.cut_status === 'cortado' || Number(j.sheets_cut) > 0; }) || CEL.etCk(q[1]).length > 0;
+  }));
+  return r.filter(function (b) { return !b._tudo && b._comecou; }).sort(function (x, y) { return (y._agora ? 1 : 0) - (x._agora ? 1 : 0) || (x.created_at < y.created_at ? 1 : -1); });
 };
 CEL.etLotes = function () {
   const el = CEL.$('et-l'); if (!el || !CEL.et.lotes) return;
   const q = CEL.et.busca.toLowerCase().trim();
-  const l = CEL.et.lotes.filter(function (b) { return !q || (b.code + ' ' + (b.name || '')).toLowerCase().indexOf(q) >= 0; }).slice(0, 30);
+  const l = CEL.et.lotes.filter(function (b) { return !q || (b.code + ' ' + (b.name || '')).toLowerCase().indexOf(q) >= 0; });
   el.innerHTML = l.map(function (b) {
-    return '<button class="cel-card et-bt" onclick="CEL.etLote(\'' + b.id + '\')"><b>' + CEL.esc(b.code) + '</b><span>' + CEL.esc(b.name || '') + '</span></button>';
-  }).join('') || '<div class="cel-msg">Nenhum lote com esse nome.</div>';
+    return '<button class="cel-card et-bt" onclick="CEL.etLote(\'' + b.id + '\')"><b>' + CEL.esc(b.code) + '</b><span>' + CEL.esc(b.name || '') + '<br><small>' + (b._agora ? '✂ cortando agora · ' : '') + b._ap + ' de ' + b._pc + ' apontadas</small></span></button>';
+  }).join('') || '<div class="cel-msg">' + (q ? 'Nenhum lote em corte com esse nome.' : 'Nenhum lote em corte.') + ' Só aparece o que já começou a ser cortado e ainda não foi coletado nem 100% apontado.</div>';
 };
 
 /* ---------------- 2) cor e medida ---------------- */
@@ -134,11 +160,18 @@ CEL.etGarante = async function () {   // a impressora na tabela da 432 (a equipe
   const i = await erp.from('print_printers').insert({ id: 'etiquetas', machine: 'escritorio', name: 'Etiquetas do escritório', ip: 'local', updated_at: '2000-01-01T00:00:00Z' });
   if (i.error && i.error.code !== '23505') throw i.error;
 };
+/* Ligada = deu sinal há menos de 2 min OU o sinal mudou desde a última olhada (relógio
+   errado no computador ou no celular não engana). Relê a cada 15 s com a tela aberta. */
 CEL.etImpressora = async function () {
+  clearTimeout(CEL._etImpT);
+  CEL._etImpT = setTimeout(function () { if (CEL.tela === 'etiqueta' || CEL.tela === 'etiqueta-peca') CEL.etImpressora(); }, 15000);
   let h = '';
   try {
     const r = CEL.etCk(await CEL.erp().from('print_printers').select('updated_at').eq('id', 'etiquetas').limit(1));
-    if (!r.length || Date.now() - new Date(r[0].updated_at).getTime() > 120000) h = '<div class="cel-card warn"><div class="s">A impressora de etiquetas está desligada ou a tela dela está fechada no computador. Pode mandar: a etiqueta sai quando ela voltar.</div></div>';
+    const v = r.length ? r[0].updated_at : null;
+    if (v && CEL._etSinal && CEL._etSinal !== v) CEL._etVivo = Date.now();
+    CEL._etSinal = v;
+    if (!(v && Math.abs(Date.now() - new Date(v).getTime()) < 120000) && !(CEL._etVivo && Date.now() - CEL._etVivo < 120000)) h = '<div class="cel-card warn"><div class="s">A impressora de etiquetas está desligada ou a tela dela está fechada no computador. Pode mandar: a etiqueta sai quando ela voltar.</div></div>';
   } catch (e) { h = '<div class="cel-card err"><div class="s">' + CEL.esc(CEL.erro(e)) + '</div></div>'; }
   const el = CEL.$('et-imp'); if (el) el.innerHTML = h;
 };

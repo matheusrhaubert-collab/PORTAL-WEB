@@ -30,7 +30,7 @@ ESTETQ.render = function (params, l) {
   return UI.head('Impressora de etiquetas', ESTETQ.auto() ? 'Ligada. Deixe esta janela aberta: a etiqueta pedida no celular sai sozinha.'
       : cfg ? 'Primeira vez neste computador: imprima o teste e escolha a impressora de etiquetas, papel 3 × 2 pol, margens "Nenhuma". Saiu certo, feche esta janela.'
       : 'Só consulta. Pra imprimir sozinho, abra pelo atalho "impressora-etiquetas" no computador da impressora.',
-    '<button onclick="ESTETQ.teste()">Imprimir teste</button>') + '<div id="estetq">' + ESTETQ.tabela(l) + '</div>';
+    '<button onclick="ESTETQ.teste()">Imprimir teste</button>') + '<div id="estetq-av" class="erp-alert" style="display:none;color:#a33;font-weight:700;margin:8px 0"></div>' + '<div id="estetq">' + ESTETQ.tabela(l) + '</div>';
 };
 ESTETQ.tabela = function (l) {
   const st = { fila: ['na fila', 'erp-pill-warn'], imprimindo: ['imprimindo', 'erp-pill-warn'], impresso: ['mandada', 'erp-pill-ok'], erro: ['não saiu', 'erp-pill-danger'], montando: ['montando', 'erp-pill-warn'] };
@@ -41,6 +41,7 @@ ESTETQ.tabela = function (l) {
       (j.status === 'fila' ? '<button class="erp-btn-secondary erp-btn-sm" onclick="ESTETQ.muda(&quot;' + j.id + '&quot;,&quot;cancelado&quot;)">Tirar</button>' : j.status === 'imprimindo' ? '' : '<button class="erp-btn-secondary erp-btn-sm" onclick="ESTETQ.muda(&quot;' + j.id + '&quot;,&quot;fila&quot;)">Imprimir de novo</button>') + '</td></tr>';
   }).join('') + '</tbody></table>';
 };
+ESTETQ.aviso = function (t) { const el = document.getElementById('estetq-av'); if (el && el.textContent !== t) { el.textContent = t; el.style.display = t ? '' : 'none'; } };
 ESTETQ.muda = async function (id, st) {
   const r = await ESTETQ.erp().from('print_jobs').update({ status: st, detail: null }).eq('id', id);
   if (r.error) alert(r.error.message); ESTETQ.pinta();
@@ -59,7 +60,7 @@ ESTETQ.passo = async function () {
   try {
     const erp = ESTETQ.erp();
     if (ESTETQ.auto()) {
-      if (ESTETQ._n++ % 10 === 0) await erp.from('print_printers').update({ updated_at: new Date().toISOString() }).eq('id', 'etiquetas');   // o app vê que está ligada
+      if (ESTETQ._n++ % 10 === 0) ESTETQ.ck(await erp.from('print_printers').update({ updated_at: new Date().toISOString() }).eq('id', 'etiquetas'));   // o app vê que está ligada
       const f = ESTETQ.ck(await erp.from('print_jobs').select('id, title, plan_id').eq('printer', 'etiquetas').eq('status', 'fila').order('seq').limit(10));
       for (const j of f) {
         const u = ESTETQ.ck(await erp.from('print_jobs').update({ status: 'imprimindo', started_at: new Date().toISOString() }).eq('id', j.id).eq('status', 'fila').select('id'));
@@ -71,7 +72,8 @@ ESTETQ.passo = async function () {
       }
     }
     await ESTETQ.pinta();
-  } catch (e) { console.warn('[etiquetas]', e); }
+    ESTETQ.aviso('');
+  } catch (e) { console.warn('[etiquetas]', e); ESTETQ.aviso('Sem ligação com o sistema: ' + String((e && e.message) || e)); }
   finally { ESTETQ._ocup = false; }
 };
 /* mesmo desenho e mesma numeração da etiqueta que a seccionadora imprimiu */
