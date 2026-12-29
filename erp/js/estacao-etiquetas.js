@@ -5,12 +5,12 @@
  * erp/js/celular-etiqueta.js → erp.print_jobs, impressora 'etiquetas').
  *
  * Esta tela fica aberta no computador da impressora. Com ?auto=1 (o atalho
- * scripts/maquina/impressora-etiquetas.bat abre assim, com o Chrome em
- * --kiosk-printing) ela pega a fila a cada 3 s e imprime sem perguntar nada.
+ * scripts/maquina/impressora-etiquetas.bat abre assim, ESCONDIDA e junto com o
+ * Windows, com o Chrome em --kiosk-printing) ela pega a fila a cada 3 s e imprime sem perguntar nada.
  * Sem ?auto=1 só mostra a fila. Funciona com qualquer impressora instalada no
  * Windows. 'impresso' = o Windows recebeu; o Chrome não diz se o papel saiu.
  */
-const ESTETQ = { _t: null, _ocup: false, _planos: {} };
+const ESTETQ = { _t0: Date.now(), _t: null, _ocup: false, _planos: {} };
 ESTETQ.ck = function (r) { if (r.error) throw r.error; return r.data || []; };
 ESTETQ.erp = function () { return LOTES.erp(); };
 ESTETQ.naTela = function () { return (location.hash || '').split('?')[0] === '#/impressora-etiquetas'; };
@@ -69,6 +69,7 @@ ESTETQ.NA_IMP = 'indo pra impressora';
 ESTETQ.batida = async function () {
   if (!ESTETQ.naTela()) { clearInterval(ESTETQ._tb); return; }
   if (!ESTETQ.auto()) return;
+  if (Date.now() - ESTETQ._t0 > 4 * 3600000 && !ESTETQ._ocup) { location.reload(); return; }   // roda escondida: a cada 4 h pega a versão nova sozinha
   try { ESTETQ.ck(await ESTETQ.erp().from('print_printers').update({ updated_at: new Date().toISOString() }).eq('id', 'etiquetas')); }
   catch (e) { console.warn('[etiquetas] sinal', e); ESTETQ.aviso('Sem ligação com o sistema: ' + String((e && e.message) || e)); }
 };

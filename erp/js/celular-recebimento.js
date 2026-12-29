@@ -19,6 +19,13 @@ CEL.rcUuid = function () {
 };
 CEL.rcErro = function (e) { const m = CEL.erro(e); return /receive_goods|goods_receipts|receiving-photos|Bucket not found/i.test(m) ? 'Falta rodar a migration 431 no Supabase.' : m; };
 
+/* nome + código da EGGER ("White Classic - W960"): a chapa e a nota vêm pelo código.
+ * Só na tela: o nome gravado no estoque continua o mesmo. */
+CEL.rcCod = function (c) { const m = String(c || '').match(/^[HUWF]\d{3,4}\b.*/); return m ? m[0] : ''; };
+CEL.rcComCod = function (nome, cod) { cod = CEL.rcCod(cod); return cod && String(nome).toUpperCase().indexOf(cod.split(' ')[0]) < 0 ? nome + ' - ' + cod : nome; };
+CEL.rcCorNome = function (c) { return CEL.rcComCod(c.name, CEL.rc.cod[c.id]); };
+CEL.rcNome = function (l) { return CEL.rcComCod(l.nome, l.code || (l.cor && CEL.rc.cod[l.cor.id])); };
+
 CEL.telaRecebimento = async function () {
   CEL.tela = 'recebimento'; CEL._religa = null; CEL.rc = null;
   CEL.render(CEL.topo('Recebimento') + '<div class="cel-msg">Carregando ordens de compra…</div>');
@@ -31,12 +38,15 @@ CEL.telaRecebimento = async function () {
       e.from('item_stock').select('item_key, name, cat, unit'),
       DATA.sb().from('purchased_items').select('code, name, kind, unit').order('name'),
       e.from('supplier_orders').select('id, supplier, order_no, ref, total, status, ack_at, lines').order('ack_at', { ascending: false }).limit(100),
-      DATA.sb().from('hinge_models').select('name')
+      DATA.sb().from('hinge_models').select('name'),
+      e.from('supplier_codes').select('code, color_id').order('code')
     ]);
     [q[0], q[4], q[5], q[6], q[7]].forEach(function (r) { if (r.error) throw r.error; });
     if (CEL.tela !== 'recebimento') return;
     const cor = {}, tam = {}; q[1].forEach(function (c) { cor[c.id] = c; }); q[2].forEach(function (s) { tam[s.id] = s; });
-    const R = CEL.rc = { id: CEL.rcUuid(), cor: cor, cores: q[1].filter(function (c) { return c.active !== false && !LOTES.ehPedraDecor(c); }), tam: tam, tams: q[2], fitas: q[3], fotos: [], obs: '', tipo: '', hist: q[4].data || [] };
+    const R = CEL.rc = { id: CEL.rcUuid(), cor: cor, cores: q[1].filter(function (c) { return c.active !== false && !LOTES.ehPedraDecor(c); }), tam: tam, tams: q[2], fitas: q[3], fotos: [], obs: '', tipo: '', hist: q[4].data || [], cod: {} };
+    // cor → código EGGER; o de 3/4 (sem medida no código) tem preferência
+    (q[9].data || []).forEach(function (x) { if (CEL.rcCod(x.code) && (!R.cod[x.color_id] || x.code.length < R.cod[x.color_id].length)) R.cod[x.color_id] = x.code; });
     // itens avulsos: cadastro (menos os comprados por lote) + o que já tem saldo
     const it = {};
     (q[6].data || []).forEach(function (p) { if (!/^(puxador|vidro)$/.test(p.kind || '')) { const k = 'it|' + (p.code || p.name); it[k] = { k: k, nome: p.name, un: p.unit || 'un', cat: 'ferragem' }; } });
@@ -91,9 +101,9 @@ CEL.rcLista = function () {
     const g = l.fo ? l.fo.id : l.po ? 'x' : 'a', ant = i && R.linhas[i - 1], ga = ant && (ant.fo ? ant.fo.id : ant.po ? 'x' : 'a');
     const cab = g !== ga && (l.fo || i) ? '<div class="rc-gr">' + (l.fo ? CEL.esc(l.fo.supplier) + ' · pedido ' + CEL.esc(l.fo.ref || l.fo.order_no) + ' <button onclick="CEL.rcGrupo(\'' + l.fo.id + '\')">marcar</button>' : l.po ? 'Outras ordens' : 'Sem ordem de compra') + '</div>' : '';
     return cab + '<div class="rc-l' + (l.on ? ' on' : '') + '"><button class="rc-m" onclick="CEL.rcMarca(' + i + ')"><span class="rc-ck">' + (l.on ? '✓' : '') + '</span>' + sw +
-      '<div><b>' + CEL.esc(l.nome) + '</b><small>' + (l.po ? 'Pedido: ' + CEL.rcN(l.ped / (l.rolo || 1)) + ' ' + CEL.esc(l.un) + ' · ' + new Date(l.quando).toLocaleDateString('pt-BR') : 'Sem ordem de compra') +
+      '<div><b>' + CEL.esc(CEL.rcNome(l)) + '</b><small>' + (l.po ? 'Pedido: ' + CEL.rcN(l.ped / (l.rolo || 1)) + ' ' + CEL.esc(l.un) + ' · ' + new Date(l.quando).toLocaleDateString('pt-BR') : 'Sem ordem de compra') +
       (l.det ? ' · ' + CEL.esc(l.det) : '') + (l.esp ? '<br>Só pro lote ' + CEL.esc(l.lote) + ' (não vira estoque)' : '') + (l.nota ? '<br>📷 lido da nota' : '') + '</small></div></button>' +
-      (l.on && l.semCor ? '<div class="cel-form" style="margin:0 12px 10px"><label>Qual cor é esta? (aprende pra próxima)<select onchange="CEL.rcCor(' + i + ',this.value)"><option value="">— escolha —</option>' + R.cores.map(function (c) { return '<option value="' + c.id + '">' + CEL.esc(c.name) + '</option>'; }).join('') + '</select></label></div>' : '') +
+      (l.on && l.semCor ? '<div class="cel-form" style="margin:0 12px 10px"><label>Qual cor é esta? (aprende pra próxima)<select onchange="CEL.rcCor(' + i + ',this.value)"><option value="">— escolha —</option>' + R.cores.map(function (c) { return '<option value="' + c.id + '">' + CEL.esc(CEL.rcCorNome(c)) + '</option>'; }).join('') + '</select></label></div>' : '') +
       (l.on && /^(hf|dx)\|/.test(l.key) && l.item ? '<div class="cel-form" style="margin:0 12px 10px"><label>É qual item do cadastro? (opcional, aprende pra próxima)<select onchange="CEL.rcArtigo(' + i + ',this.value)"><option value="">— só este mesmo —</option>' + R.itens.map(function (x, n) { return '<option value="' + n + '">' + CEL.esc(x.nome) + '</option>'; }).join('') + '</select></label></div>' : '') +
       (l.on && l.nova ? '<div class="rc-q"><span>Metros por rolo</span><input inputmode="decimal" value="' + CEL.rcN(l.rolo).replace(/\./g, '') + '" onchange="CEL.rcRolo(' + i + ',this.value)"></div>' : '') +
       (l.on ? '<div class="rc-q"><span>Chegou</span><button onclick="CEL.rcMais(' + i + ',-1)">−</button><input inputmode="decimal" value="' + CEL.esc(l.q) + '" oninput="CEL.rcQtd(' + i + ',this.value)"><button onclick="CEL.rcMais(' + i + ',1)">+</button><span>' + CEL.esc(l.un) + '</span></div><div class="rc-av" id="rc-a' + i + '">' + CEL.rcAviso(l) + '</div>' : '') + '</div>';
@@ -132,11 +142,11 @@ CEL.rcAbre = async function (id, btn) {
   CEL.rcRecarrega();
 };
 CEL.rcCor = async function (i, cid) {
-  const l = CEL.rc.linhas[i], c = CEL.rc.cor[cid]; if (!c || !confirm('"' + l.nome + '" é ' + c.name + '?\n\nDaqui pra frente este código entra sempre nessa cor.')) { CEL.rcLista(); return; }
+  const l = CEL.rc.linhas[i], c = CEL.rc.cor[cid]; if (!c || !confirm('"' + l.nome + '" é ' + CEL.rcCorNome(c) + '?\n\nDaqui pra frente este código entra sempre nessa cor.')) { CEL.rcLista(); return; }
   const r = await CEL.erp().rpc('supplier_code_set', { p_code: l.key.split('|')[1], p_color: cid });
   if (r.error) { CEL.card2('rc-res', CEL.rcErro(r.error)); return; }
   if (l.po) return CEL.rcRecarrega();
-  const k = l.key.split('|'); l.key = [k[2], cid].concat(k.slice(3)).join('|'); l.cor = c; l.nome = (k[2] === 'ch' ? '' : 'Fita ') + c.name; l.semCor = false; CEL.rcLista();
+  const k = l.key.split('|'); l.key = [k[2], cid].concat(k.slice(3)).join('|'); CEL.rc.cod[cid] = CEL.rc.cod[cid] || k[1]; l.cor = c; l.nome = (k[2] === 'ch' ? '' : 'Fita ') + c.name; l.semCor = false; CEL.rcLista();
 };
 CEL.rcArtigo = async function (i, n) {
   const l = CEL.rc.linhas[i], x = n === '' ? null : CEL.rc.itens[Number(n)]; if (!x) return;
@@ -159,7 +169,7 @@ CEL.rcAvulso = function (tipo) {
   R.tipo = tipo = tipo || 'ch';
   const chip = function (k, t) { return '<button class="cel-chip' + (tipo === k ? ' on' : '') + '" onclick="CEL.rcAvulso(\'' + k + '\')">' + t + '</button>'; };
   const op = function (l) { return '<option value="">— escolha —</option>' + l.map(function (x) { return '<option value="' + CEL.esc(x[0]) + '">' + CEL.esc(x[1]) + '</option>'; }).join(''); };
-  const cores = R.cores.map(function (c) { return [c.id, c.name]; });
+  const cores = R.cores.map(function (c) { return [c.id, CEL.rcCorNome(c)]; });
   let f = '';
   if (tipo === 'ch') f = '<label>Cor<select id="ra-cor" onchange="CEL.rcTam()">' + op(cores) + '</select></label><label>Tamanho da chapa<select id="ra-tam">' + op(R.tams.map(function (s) { return [s.id, s.name + ' · ' + CEL.mm(s.width_mm) + ' × ' + CEL.mm(s.height_mm)]; })) + '</select></label>';
   else if (tipo === 'ft') f = '<label>Cor<select id="ra-cor" onchange="CEL.rcFitas()">' + op(cores) + '</select></label><div id="ra-ft"></div>';
@@ -232,7 +242,7 @@ CEL.rcCasa = function (d) {
     const c = R.linhas.filter(livre(function (l) { return doPed(l) && mesmo(l); })), c2 = c.length ? c : R.linhas.filter(livre(mesmo));
     const l = c2.find(function (y) { return Math.abs(y.ped / (y.rolo || 1) - q) < 0.02; }) || c2[0];
     if (l) { l.on = true; l.nota = true; l.q = CEL.rcN(q).replace(/\./g, ''); achou++; return; }
-    const k = x.key.split('|'), n = { item: x.item, key: x.key, nome: x.name, un: x.unit, base: x.unit, cat: x.cat, on: true, nota: true, q: CEL.rcN(q).replace(/\./g, '') };
+    const k = x.key.split('|'), n = { item: x.item, code: x.code, key: x.key, nome: x.name, un: x.unit, base: x.unit, cat: x.cat, on: true, nota: true, q: CEL.rcN(q).replace(/\./g, '') };
     if (k[0] === 'cor') { n.semCor = true; k.splice(0, 2); } else if (/^(ch|ft|fn)$/.test(k[0])) n.cor = R.cor[k[1]];
     if (k[0] === 'ch') n.un = 'chapa(s)'; if (k[0] === 'ft' || k[0] === 'fn') { n.un = 'rolo(s)'; n.rolo = Number(x.roll_m); n.det = 'rolo de ' + CEL.rcN(n.rolo) + ' m'; }
     R.linhas.push(n); fora++;
@@ -264,7 +274,7 @@ CEL.rcSalvar = async function (btn) {
   const sc = on.find(function (l) { return l.semCor; });
   if (sc) { CEL.card2('rc-res', 'Escolha a cor de ' + sc.nome + '.'); return; }
   const txt = function (l) { return l.q.trim() + ' ' + l.un; };
-  if (!confirm('Dar entrada no estoque?\n\n' + on.map(function (l) { return '• ' + txt(l) + ' ' + l.nome; }).join('\n'))) return;
+  if (!confirm('Dar entrada no estoque?\n\n' + on.map(function (l) { return '• ' + txt(l) + ' ' + CEL.rcNome(l); }).join('\n'))) return;
   R.indo = true; btn.disabled = true; CEL.$('rc-res').innerHTML = '';
   try {
     const fotos = [];
@@ -285,7 +295,7 @@ CEL.rcSalvar = async function (btn) {
     if (r.error) throw r.error;
     CEL.render(CEL.topo('Recebimento') + '<div class="cel-card ok"><div class="t">✓ Entrou no estoque</div>' + (r.data || []).map(function (x, i) {
       const l = on[i], s = Number(x.saldo);
-      return '<div class="s"><b>' + CEL.esc(x.txt + ' ' + x.name) + '</b><br>' + (x.special ? 'Recebido pro lote ' + CEL.esc(l.lote) : 'Saldo agora: ' + (l.rolo ? CEL.rcN(s / l.rolo) + ' rolo(s) · ' + CEL.rcN(s) + ' m' : CEL.rcN(s) + ' ' + CEL.esc(l.un))) + '</div>';
+      return '<div class="s"><b>' + CEL.esc(x.txt + ' ' + CEL.rcNome(l)) + '</b><br>' + (x.special ? 'Recebido pro lote ' + CEL.esc(l.lote) : 'Saldo agora: ' + (l.rolo ? CEL.rcN(s / l.rolo) + ' rolo(s) · ' + CEL.rcN(s) + ' m' : CEL.rcN(s) + ' ' + CEL.esc(l.un))) + '</div>';
     }).join('') + '</div><button class="cel-go gray" onclick="CEL.telaRecebimento()">Outro recebimento</button><button class="cel-link" onclick="CEL.home()">início</button>');
     CEL.rc = null;
   } catch (e) {
