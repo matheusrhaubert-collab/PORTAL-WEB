@@ -64,8 +64,7 @@ CEL.cpTopo = async function () {
       }).join('') || '<div class="cel-msg">Nada em produção agora.</div>') +
       '<h2 class="pg-h">Próximos <small>' + D.fila.length + (D.fila.length === 1 ? ' lote, ' : ' lotes, ') + CEL.cpN(soma(D.fila)) + ' peças</small></h2>' +
       (D.fila.length ? '<div class="cel-card">' + (function () {
-        const max = Math.max.apply(null, D.fila.map(function (b) { return b._pecas; }).concat([1]));
-        return D.fila.map(function (b, i) { return '<div class="cp-f"><div class="cp-l"><div><span class="cp-i">' + (i + 1) + '</span> <b>' + CEL.esc(b.code) + '</b> ' + CEL.esc(b.name || '') + '</div><b>' + CEL.cpN(b._pecas) + '</b></div><i style="width:' + Math.max(2, 100 * b._pecas / max) + '%"></i></div>'; }).join('');
+        return D.fila.map(function (b, i) { return '<div class="cp-f"><div class="cp-l"><div><span class="cp-i">' + (i + 1) + '</span> <b>' + CEL.esc(b.code) + '</b> ' + CEL.esc(b.name || '') + '</div><b>' + CEL.cpN(b._pecas) + '</b></div></div>'; }).join('');
       })() + '</div>' : '<div class="cel-msg">Nenhum lote na fila.</div>');
     CEL.CP.topo = h; CEL.cpPoe('cp-topo', h);
   } catch (e) { CEL.cpErro('cp-topo', e); } finally { CEL.CP._lt = false; }
