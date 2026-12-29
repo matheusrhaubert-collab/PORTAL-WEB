@@ -425,11 +425,29 @@
     });
   }
 
+  // Cartão "+ Nova cor" da troca em TODOS os módulos (28/12, Matt com o print de "Panels ·
+  // On all cabinets": "independe da categoria de cores quero que essa ferramenta funcione").
+  // O portal-70 pede o cartão e diz o que fazer com a cor criada. null = não cabe aqui.
+  ESP.cartaoTodos = function (roleId, slotIds, aoCriar) {
+    if (!souAdmin()) return null;
+    const ids = new Set(Array.from(slotIds || []));
+    if (!slots().some((s) => ids.has(s.id) && papelEhChapa(s, roleId))) return null;
+    css();
+    const b = document.createElement('div');
+    b.className = 'po-esp-nova';
+    b.title = t('novaTip');
+    b.dataset.roleId = roleId;
+    b._aoCriar = aoCriar;
+    b.innerHTML = '<div class="po-esp-tile">+</div><small>' + esc(t('nova')) + '</small>';
+    return b;
+  };
+
   document.addEventListener('click', (ev) => {
     const b = ev.target && ev.target.closest && ev.target.closest('.po-esp-nova');
     if (!b) return;
     ev.preventDefault(); ev.stopPropagation();
     if (!souAdmin()) return;
+    if (b._aoCriar) { abreJanela(null, b.dataset.roleId, b._aoCriar); return; }
     const slot = slots().find((x) => typeof selectedProjectSlotId !== 'undefined' && x.id === selectedProjectSlotId);
     abreJanela(slot ? slot.id : null, b.dataset.roleId);
   }, true);
@@ -490,7 +508,7 @@
     });
   }
 
-  function abreJanela(slotId, roleId) {
+  function abreJanela(slotId, roleId, aoCriar) {
     css();
     const velho = document.getElementById('po-esp-ov'); if (velho) velho.remove();
     const u = unidadeTela();
@@ -572,6 +590,7 @@
         if (!cor || !cor.id) throw new Error('?');
         ESP.lista.push(cor);
         ov.remove();
+        if (aoCriar) { slots().forEach(injeta); await aoCriar(cor); return; }
         const slot = slots().find((x) => x.id === slotId);
         if (slot) {
           injeta(slot);

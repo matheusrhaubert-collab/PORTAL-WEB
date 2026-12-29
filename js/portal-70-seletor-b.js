@@ -543,6 +543,16 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
         }
         Promise.resolve(applyColorRoleToAllProjectSlots(g, c)).then(() => montaTodos(), () => montaTodos());
       });
+      // "+ Nova cor" (só admin, portal-77): cria e já aplica igual a clicar numa cor daqui
+      const nova = (window.LegnoCorEspecial && LegnoCorEspecial.cartaoTodos) ? LegnoCorEspecial.cartaoTodos(g.roleId, g.slotIds, async (cor) => {
+        const g2 = (await loadProjectColorRoleGroups()).find((x) => x.roleId === g.roleId);
+        if (g2) {
+          if (subCor) { aplicaSoDaCor(g2, subCor.c.id, cor); abertoTodos = it.key + '|' + cor.id; }
+          else applyColorRoleToAllProjectSlots(g2, cor);
+        }
+        montaTodos();
+      }) : null;
+      if (nova) bd.querySelector('.psb-grid').prepend(nova);
       const flt = document.createElement('div'); flt.className = 'psb-flt';
       flt.innerHTML = [['all', t('all')], ['s', t('solid')], ['w', t('wood')]].map((f) => `<button type="button" data-psb-f="${f[0]}" class="${filtroCor === f[0] ? 'on' : ''}">${esc(f[1])}</button>`).join('');
       fly.insertBefore(flt, bd);
