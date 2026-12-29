@@ -82,6 +82,8 @@ CEL.home = function () {
       '<button class="cel-big c-cl" onclick="CEL.telaColeta()"><span>🚚</span>Coleta</button>' +
       '<button class="cel-big c-rc" onclick="CEL.telaRecebimento()"><span>📦</span>Recebimento</button>' +
       '<button class="cel-big c-pg" onclick="CEL.telaProgramacao()"><span>☰</span>Programação<b id="pg-badge" class="cel-badge" style="display:none"></b></button>' +
+      '<button class="cel-big c-cp" onclick="CEL.telaControle()"><span>📈</span>Controle de produção</button>' +
+      '<button class="cel-big c-et" onclick="CEL.telaEtiqueta()"><span>🏷</span>Reimprimir etiqueta</button>' +
       (DATA.isAdmin ? '<button class="cel-big c-fin" onclick="CEL.telaFinanceiro()"><span>💵</span>Financeiro<b id="fin-badge" class="cel-badge" style="display:none"></b></button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-dia" onclick="CEL.telaDia()"><span>📊</span>Acompanhamento</button>' : '') +
       (DATA.isAdmin ? '<button class="cel-big c-ld" onclick="CEL.telaLeads()"><span>🔔</span>Leads<b id="ld-badge" class="cel-badge" style="display:none"></b></button>' : '') +
@@ -309,6 +311,7 @@ CEL.aponta = async function (code) {
   try {
     const p = await CEL.peca(code);
     if (!p.bp) throw new Error('A peça ' + code + ' não está ligada a nenhuma linha do lote.');
+    if ((await CEL.retDaPeca([code]))[code]) throw new Error('Esta peça estragou e virou retalho. Aponte a peça nova, com a etiqueta nova.');
     const erp = CEL.erp();
     const reg = { batch_id: p.bp.batch_id, batch_piece_id: p.bp.id, unit_idx: p.unit, order_id: p.bp.order_id || null, piece_code: code, scanned_by_name: CEL.quem() };
     const { data, error } = await erp.from('piece_scans').insert(reg).select('id, scanned_at').maybeSingle();
@@ -441,21 +444,49 @@ setInterval(function () { if (CEL.tela === 'refazer' && !document.hidden) CEL.rf
 CEL.refazEsperaCarrega = async function () {
   const { data, error } = await CEL.erp().from('piece_rework').select('id, orig_piece_code, reason, created_at, created_by_name').is('new_batch_id', null).order('created_at').limit(100);
   if (error) { console.warn('[refazer] espera', error); return; }
-  CEL.rfEspera = data || [];
+  let ret = {}; try { ret = await CEL.retDaPeca((data || []).map(function (w) { return w.orig_piece_code; })); } catch (e) { console.warn('[refazer] retalho da espera', e); }
+  CEL.rfEspera = (data || []).map(function (w) { w._ret = ret[w.orig_piece_code] || null; return w; });
   if (CEL.tela === 'refazer') CEL.refazLista();
+  CEL.refazEsperaVe();
 };
 CEL.refazEsperaHtml = function () {
   const l = (CEL.rfEspera || []).filter(function (w) { return !CEL.refazer.some(function (p) { return p.cpp.piece_code === w.orig_piece_code; }); });
   if (!l.length) return '';
   return '<div class="cel-card warn"><div class="s"><b>Esperando pra refazer: ' + l.length + '</b></div>' + l.map(function (w) {
-      return '<div class="k rf-esp">' + CEL.esc(w.orig_piece_code) + ' · ' + CEL.esc(w.reason || '') + ' · ' + CEL.hora(w.created_at) + ' <button onclick="CEL.refazEsperaTira(\'' + w.id + '\')">tirar</button></div>';
-    }).join('') + '<button class="cel-go gray" style="width:100%;margin:10px 0 0;font-size:18px;padding:14px" onclick="CEL.refazJunta(this)">Juntar com esta lista</button></div>';
+      return '<div class="k rf-esp">' + CEL.esc(w.orig_piece_code) + ' · ' + CEL.esc(w.reason || '') + ' · ' + CEL.hora(w.created_at) + ' <button onclick="CEL.refazEsperaTira(\'' + w.id + '\')">tirar</button>' +
+        (w._ret ? '<br>✓ No estoque de retalhos: ' + CEL.mm(w._ret.width_mm) + ' × ' + CEL.mm(w._ret.height_mm) : '<br><button style="padding-left:0" onclick="CEL.refazViraRet(\'' + CEL.esc(w.orig_piece_code) + '\')">Dar entrada como retalho</button>') + '</div>';
+    }).join('') + (CEL.rfEspVe && CEL.rfEspVe.sig === CEL.rfEspera.map(function (w) { return w.id; }).join() ? '<div class="rf-ve">' + CEL.rfEspVe.html + '</div>' : '') +
+    '<button class="cel-go gray" style="width:100%;margin:10px 0 0;font-size:18px;padding:14px" onclick="CEL.refazJunta(this)">Juntar com esta lista</button></div>';
 };
 CEL.refazEsperaTira = async function (id) {
   if (!confirm('Tirar da espera? Esta peça não vai ser refeita.')) return;
   const { data, error } = await CEL.erp().from('piece_rework').delete().eq('id', id).is('new_batch_id', null).select('id');
   if (error || !(data || []).length) CEL.card('rf-res', 'err', '<div class="s">Não consegui tirar' + (error ? ': ' + CEL.esc(CEL.erro(error)) : '. Ela pode já ter sido enviada.') + '</div>');
   CEL.refazEsperaCarrega();
+};
+/* peça que já está esperando também pode virar retalho agora, sem mexer na espera */
+CEL.refazViraRet = async function (code) {
+  try {
+    const p = await CEL.peca(code), w = CEL.rfEspera.find(function (x) { return x.orig_piece_code === code; }) || {};
+    if (!p.bp) throw new Error('Etiqueta sem a peça do lote ligada.');
+    p._motivo = w.reason || ''; p._apr = { on: true, c: Math.round(Number(p.bp.comprimento_mm)), l: Math.round(Number(p.bp.largura_mm)) };
+    CEL.rfRet = p; CEL.tela = 'refazer-vira'; CEL._religa = null;
+    CEL.render(CEL.topo('Dar entrada como retalho') + '<div class="cel-card">' + CEL.descPeca(p) + '<div class="cel-form" style="margin:10px 0 0"><div class="k">Medida só da parte boa, sem o estrago e sem furo:</div><div class="cel-row">' +
+      '<label>Comprimento (veio) mm<input type="number" inputmode="numeric" value="' + p._apr.c + '" oninput="CEL.rfRet._apr.c=Number(this.value)"></label>' +
+      '<label>Largura mm<input type="number" inputmode="numeric" value="' + p._apr.l + '" oninput="CEL.rfRet._apr.l=Number(this.value)"></label></div></div>' +
+      '<div class="k">A etiqueta ' + CEL.esc(code) + ' fica na peça. Ela continua esperando pra ser refeita.</div></div><div id="rf-res" class="cel-card" style="display:none"></div>' +
+      '<button class="cel-go" onclick="CEL.refazViraSalva(this)">Colocar no estoque</button><button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar</button>');
+  } catch (e) { CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
+};
+CEL.refazViraSalva = async function (btn) {
+  const p = CEL.rfRet, a = p._apr; btn.disabled = true;
+  try {
+    if (!(a.c > 0) || !(a.l > 0)) throw new Error('Preencha as duas medidas.');
+    if (a.c > Number(p.bp.comprimento_mm) + 1 || a.l > Number(p.bp.largura_mm) + 1) throw new Error('O retalho não pode ser maior que a peça.');
+    if (!(await CEL.retDaPeca([p.cpp.piece_code]))[p.cpp.piece_code]) await CEL.refazGuardaRetalhos([p]);
+    CEL.rfEspVe = null; CEL.telaRefazer(true);
+    CEL.card('rf-res', 'ok', '<div class="s"><b>✓ A peça ' + CEL.esc(p.cpp.piece_code) + ' já consta no estoque de retalhos</b></div><div class="k">Continua esperando pra ser refeita. Pode deixar a mesma etiqueta.</div>');
+  } catch (e) { btn.disabled = false; CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
 };
 CEL.refazJunta = async function (btn) {
   btn.disabled = true; btn.textContent = 'Juntando…';
@@ -473,6 +504,8 @@ CEL.refazAdd = async function (code) {
     const esp = ja.data.find(function (x) { return !x.new_batch_id; }), foi = ja.data.find(function (x) { return x.new_batch_id; });
     if (esp) { p._rwId = esp.id; p._motivo = esp.reason || ''; }
     if (foi) p._ja = foi.created_at;
+    const ret = (await CEL.retDaPeca([code]))[code];   // já virou retalho: não entra duas vezes
+    if (ret) { p._retId = ret.id; p._retCode = ret.code; }
     if (CEL.refazer.some(function (x) { return x.cpp.piece_code === code; })) return;
     CEL.refazer.push(p);
     CEL.$('rf-res').style.display = 'none';
@@ -549,6 +582,15 @@ CEL.refazPergunta = function () {
     '<button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar pra lista</button>');
 };
 CEL.RET_DE = 'peça estragada ';   // offcuts.location = RET_DE + código da peça
+/* 29/12 (Matt: "vou deixar a mesma etiqueta da peça, ela vai entrar como retalho"):
+   a etiqueta PC-… da peça estragada passa a valer como etiqueta do retalho. */
+CEL.retDaPeca = async function (codes) {
+  if (!codes.length) return {};
+  const { data, error } = await CEL.erp().from('offcuts').select('*').in('location', codes.map(function (c) { return CEL.RET_DE + c; })).neq('status', 'descartado').order('created_at');
+  if (error) throw error;
+  const m = {}; (data || []).forEach(function (o) { m[String(o.location).slice(CEL.RET_DE.length)] = o; });
+  return m;
+};
 /* Confere tudo e calcula o corte SEM gravar nada (peça marcada como retalho entra na
    conta como se já estivesse no estoque). `novos` = linhas já gravadas do lote. */
 CEL.refazCalc = async function (itens, novos) {
@@ -596,7 +638,7 @@ CEL.refazCalc = async function (itens, novos) {
     const st = estoque.find(function (x) { return x.color_id === g.color_id && x.sheet_size_id === size.id; });
     out.push({ group: g, result: r, sheetSize: size, _tem: st ? Number(st.quantity) || 0 : null });
   }
-  return { out: out, params: params, novas: out.reduce(function (n, o) { return n + o.result.summary.sheets_new; }, 0) };
+  return { out: out, params: params, de: de, novas: out.reduce(function (n, o) { return n + o.result.summary.sheets_new; }, 0) };
 };
 CEL.refazUsa = function (out) {
   const l = [];
@@ -606,6 +648,123 @@ CEL.refazUsa = function (out) {
     o.result.sheets.forEach(function (s) { if (s.offcut) l.push(o.group.color_name + ': retalho ' + [s.offcut.code, s.offcut.location ? '(' + s.offcut.location + ')' : ''].filter(Boolean).join(' ')); });
   });
   return l;
+};
+
+/* RETALHOS A SEREM GERADOS (29/12, Matt: "tem um plano que vai gerar um retalho pra
+   fazer essas peças? só avisa, não linka, pra gente tomar uma decisão"). Só leitura:
+   nada é reservado. Pega as peças que iam pra chapa inteira e testa em cada sobra
+   'aguardando' (plano salvo, chapa ainda não confirmada como cortada) da mesma cor e
+   espessura, com o mesmo refile e veio do plano de verdade. */
+CEL.nest = function (o) {   // conta fora da tela (igual LOTES_UI.nestRun do ERP): o app não trava
+  const aqui = function () { return new Promise(function (ok, ruim) { setTimeout(function () { try { ok(NESTING.run(o)); } catch (e) { ruim(e); } }, 30); }); };
+  let w; try {
+    const sc = Array.prototype.find.call(document.scripts, function (x) { return /\/nesting\.js/.test(x.src || ''); });
+    w = new Worker(URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(sc.src) + ');onmessage=function(e){postMessage(NESTING.run(e.data));};'], { type: 'application/javascript' })));
+  } catch (e) { return aqui(); }
+  return new Promise(function (ok, ruim) {
+    w.onmessage = function (e) { w.terminate(); ok(e.data); };
+    w.onerror = function (e) { try { e.preventDefault(); } catch (x) { /* ok */ } w.terminate(); aqui().then(ok, ruim); };
+    w.postMessage(o);
+  });
+};
+CEL.refazFuturo = async function (c) {
+  const erp = CEL.erp(), ck = function (r) { if (r.error) throw r.error; return r.data || []; };
+  const res = { itens: [], firme: true, tudo: true, fila: [] };   // firme = só com plano salvo; tudo = contando a previsão
+  const gs = c.out.filter(function (o) { return o.result.summary.sheets_new > 0; });
+  if (!gs.length) return res;
+  let porLote = null;
+  for (const o of gs) {
+    const g = o.group, size = o.sheetSize;
+    const pecas = o.result.sheets.filter(function (s) { return !s.offcut; }).reduce(function (l, s) { return l.concat(s.placed.map(function (x) { return x.piece; })); }, []);
+    const ret = ck(await erp.from('offcuts').select('id, code, width_mm, height_mm, origin_plan_id').eq('status', 'aguardando').eq('color_id', g.color_id).eq('espessura_mm', g.espessura_mm).limit(500));
+    const pids = Array.from(new Set(ret.map(function (x) { return x.origin_plan_id; }).filter(Boolean))), plano = {}, lote = {}, job = {};
+    for (let i = 0; i < pids.length; i += 100) {
+      const q = await Promise.all([
+        erp.from('cut_plans').select('id, code, status, batch_id').in('id', pids.slice(i, i + 100)).eq('status', 'salvo'),
+        erp.from('machine_jobs').select('plan_id, status, cut_status, created_at').eq('machine', 'seccionadora').in('plan_id', pids.slice(i, i + 100)).neq('status', 'cancelado').order('created_at', { ascending: false })
+      ]);
+      ck(q[0]).forEach(function (p) { plano[p.id] = p; });
+      ck(q[1]).forEach(function (j) { if (!job[j.plan_id]) job[j.plan_id] = j; });
+    }
+    const bids = Array.from(new Set(Object.values(plano).map(function (p) { return p.batch_id; })));
+    if (bids.length) ck(await erp.from('batches').select('id, code, name').in('id', bids)).forEach(function (b) { lote[b.id] = b; });
+    const roda = function (bins) {
+      return NESTING.run({ pieces: pecas.slice(), params: c.params, offcutBins: bins, newSheet: { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) } });
+    };
+    const bins = ret.filter(function (x) { return plano[x.origin_plan_id]; }).map(function (x) { return { id: x.id, code: x.code, w: Number(x.width_mm), h: Number(x.height_mm), _p: x.origin_plan_id }; })
+      .sort(function (a, b) { return a.w * a.h - b.w * b.h; });
+    const servem = [];
+    bins.forEach(function (b) {
+      const dentro = roda([b]).sheets.filter(function (s) { return s.offcut; }).reduce(function (l, s) { return l.concat(s.placed.map(function (x) { return x.piece; })); }, []);
+      if (!dentro.length) return;
+      servem.push(b);
+      const p = plano[b._p], j = job[b._p];
+      res.itens.push({ cor: g.color_name, w: b.w, h: b.h, code: b.code, plano: p.code, lote: lote[p.batch_id] || {}, todas: dentro.length === pecas.length,
+        pecas: dentro.map(function (x) { return c.de[x.batch_piece_id] + ' ' + (x.label || ''); }),
+        onde: j && j.cut_status === 'cortando' ? 'cortando agora' : j && j.status === 'na_maquina' ? 'já na seccionadora' : j && j.status === 'enviado' ? 'enviado, esperando a seccionadora' : 'ainda não foi pra máquina' });
+    });
+    /* Lote da fila com peça desta cor AINDA SEM PLANO (ex.: esperando a chapa chegar):
+       faz a conta do plano só pra ver a sobra, sem gravar nada. É previsão. */
+    if (!porLote) porLote = ck(await erp.from('batches').select('id, code, name, queue_out, forecast').not('status', 'in', '(concluido,cancelado)').order('queue_pos').limit(200));
+    const cand = porLote.filter(function (b) { return !b.queue_out && ((b.forecast && b.forecast.chapas) || []).some(function (y) { return y.color_id === g.color_id; }); }).slice(0, 5);
+    const prev = [];
+    for (const b of cand) {
+      const bp = ck(await erp.from('batch_pieces').select('*').eq('batch_id', b.id).eq('color_id', g.color_id).eq('espessura_mm', g.espessura_mm).limit(1000)).filter(function (x) { return x.duplado_role !== 'final'; });
+      const pls = ck(await erp.from('cut_plans').select('id').eq('batch_id', b.id).neq('status', 'cancelado')).map(function (x) { return x.id; }), feitas = new Set();
+      if (pls.length) for (let de = 0; ; de += 1000) {
+        const q = ck(await erp.from('cut_plan_pieces').select('batch_piece_id').in('plan_id', pls).order('id').range(de, de + 999));
+        q.forEach(function (x) { feitas.add(x.batch_piece_id); }); if (q.length < 1000) break;
+      }
+      const falta = LOTES.expandForNesting(bp.filter(function (x) { return !feitas.has(x.id); })).filter(function (x) { return NESTING.pieceFitsSheet(x, size.width_mm, size.height_mm, c.params); });
+      if (!falta.length) continue;
+      const par = Object.assign({}, c.params, { use_offcuts: true, min_offcut_width_mm: 400, min_offcut_height_mm: 350 });   // = envio da Programação Master
+      const est = (await LOTES.availableOffcutsFor(g.color_id, g.espessura_mm, par.offcut_priority)).map(function (x) { return { id: x.id, code: x.code, w: Number(x.width_mm), h: Number(x.height_mm) }; });
+      const n = await CEL.nest({ pieces: falta, params: par, offcutBins: est, newSheet: { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) } });
+      let achou = null;
+      n.sheets.forEach(function (sh) { (sh.offcuts || []).forEach(function (o2) {
+        const m = NESTING.offcutCleanSize(sh, o2, par), bin = { id: 'prev' + prev.length + b.id + Math.random(), w: LOTES.mmCorte(m.w), h: LOTES.mmCorte(m.h) };
+        const dentro = roda([bin]).sheets.filter(function (z) { return z.offcut; }).reduce(function (l, z) { return l.concat(z.placed.map(function (y) { return y.piece; })); }, []);
+        if (!dentro.length) return;
+        prev.push(bin);
+        if (!achou || dentro.length > achou.d.length || (dentro.length === achou.d.length && bin.w * bin.h < achou.b.w * achou.b.h)) achou = { b: bin, d: dentro };   // um por lote: o melhor
+      }); });
+      if (!achou) { res.fila.push(b.code); continue; }
+      const semChapa = o._tem != null && n.summary.sheets_new > o._tem;
+      res.itens.push({ prev: true, cor: g.color_name, w: achou.b.w, h: achou.b.h, lote: b, todas: achou.d.length === pecas.length,
+        pecas: achou.d.map(function (x) { return c.de[x.batch_piece_id] + ' ' + (x.label || ''); }), onde: semChapa ? 'na fila, falta chapa no estoque' : 'na fila' });
+    }
+    if (!servem.length || roda(servem).summary.sheets_new) res.firme = false;
+    const todosBins = servem.concat(prev);
+    if (!todosBins.length || roda(todosBins).summary.sheets_new) res.tudo = false;
+  }
+  res.itens.sort(function (a, b) { return (a.prev ? 1 : 0) - (b.prev ? 1 : 0) || b.pecas.length - a.pecas.length; });
+  return res;
+};
+CEL.refazFuturoHtml = function (f) {
+  if (!f.itens.length) return '<div class="k">Nenhum lote pra cortar vai gerar retalho que sirva.' + (f.fila.length ? ' Olhei também a previsão de: ' + CEL.esc(Array.from(new Set(f.fila)).join(', ')) + '.' : '') + '</div>';
+  return (f.itens.length ? '<div class="s"><b>⚠ Atenção: ' + (f.itens.some(function (x) { return !x.prev; }) ? 'vai sair retalho que serve' : 'deve sair retalho que serve') + '</b></div><div class="k">' + (f.firme ? 'Se esperar esses cortes, não precisa pegar chapa.' : f.tudo ? 'Pela previsão, se esperar não deve precisar de outra chapa.' : 'Resolve só parte. O resto ainda precisa de chapa.') + '</div>' +
+      f.itens.slice(0, 8).map(function (x) {
+        return '<div class="s rf-fut">Lote ' + CEL.esc(x.lote.code || '') + (x.prev ? ', ainda sem plano (previsão)' : ', plano ' + CEL.esc(x.plano || '')) + '<small>Retalho de ' + CEL.mm(x.w) + ' × ' + CEL.mm(x.h) + ', ' + CEL.esc(x.cor) + ' · ' + x.onde + '</small>' +
+          '<small>Dá pra fazer ' + (x.todas && x.pecas.length > 1 ? 'as ' + x.pecas.length + ': ' : '') + CEL.esc(x.pecas.join(', ')) + '</small></div>';
+      }).join('') + (f.itens.length > 8 ? '<div class="k">e mais ' + (f.itens.length - 8) + '</div>' : '') + '<div class="k">É só aviso: nenhum retalho foi reservado.</div>' : '') +
+    '';
+};
+/* peças que estão esperando: o que já dá pra fazer com retalho do estoque e o que vai sair */
+CEL.refazEsperaVe = async function () {
+  const l = CEL.rfEspera || [], sig = l.map(function (w) { return w.id; }).join();
+  if (!l.length || CEL._rfVendo || (CEL.rfEspVe && CEL.rfEspVe.sig === sig && Date.now() - CEL.rfEspVe.t < 60000)) return;
+  CEL._rfVendo = true;
+  try {
+    const itens = [];
+    for (const w of l.slice(0, 40)) { const p = await CEL.peca(w.orig_piece_code); if (p.bp) itens.push(p); }
+    const c = await CEL.refazCalc(itens);
+    const ja = CEL.refazUsa(c.out).filter(function (t) { return /: retalho /.test(t); });
+    const f = c.novas ? await CEL.refazFuturo(c) : null;
+    CEL.rfEspVe = { sig: sig, t: Date.now(), html: (!c.novas ? '<div class="s"><b>✓ Já tem retalho no estoque pra todas</b></div>' : ja.length ? '<div class="s"><b>Já tem retalho no estoque pra parte</b></div>' : '') +
+      ja.map(function (t) { return '<div class="k">' + CEL.esc(t) + '</div>'; }).join('') + (f ? CEL.refazFuturoHtml(f) : '') };
+  } catch (e) { console.warn('[refazer] retalho pra espera', e); CEL.rfEspVe = { sig: sig, t: Date.now(), html: '<div class="k">Não consegui ver os retalhos: ' + CEL.esc(CEL.erro(e)) + '</div>' }; }
+  finally { CEL._rfVendo = false; }
+  if (CEL.tela === 'refazer') CEL.refazLista();
 };
 
 /* 29/12 (Matt: "uma mensagem antes de enviar, mostrando se vai precisar pegar chapa
@@ -626,10 +785,16 @@ CEL.refazPrevia = async function (btn, mudou) {
       '<div class="cel-card ' + (c.novas ? 'warn' : 'ok') + '"><div class="t">' + (c.novas ? 'Precisa de ' + c.novas + (c.novas > 1 ? ' chapas inteiras' : ' chapa inteira') : 'Tem retalho pra tudo') + '</div>' +
         '<div class="s">' + CEL.refazUsa(c.out).map(CEL.esc).join('<br>') + '</div>' +
         c.out.filter(function (o) { return o._tem != null && o.result.summary.sheets_new > o._tem; }).map(function (o) { return '<div class="k">⚠ ' + CEL.esc(o.group.color_name) + ': o estoque mostra ' + o._tem + ' chapa(s)</div>'; }).join('') + '</div>' +
+      (c.novas ? '<div id="rf-fut" class="cel-card"><div class="k">Vendo se algum plano vai gerar retalho que serve…</div></div>' : '') +
       '<div id="rf-res" class="cel-card" style="display:none"></div>' +
       '<button class="cel-go red" onclick="CEL.refazGerar(this)">Enviar pra máquina</button>' +
-      '<button class="cel-go gray" onclick="CEL.refazEsperar(this)">Agora não, deixar esperando</button>' +
+      '<button class="cel-go gray" onclick="CEL.refazEsperar(this)">Deixar esperando</button>' +
+      (CEL.refazer.some(function (p) { return p._apr && p._apr.on && !p._retCode; }) ? '<div class="cel-msg" style="text-align:center">Esperando ou não, o que você marcou já entra no estoque de retalhos.</div>' : '') +
       '<button class="cel-link" onclick="CEL.refazPergunta()">Voltar</button>');
+    // não trava: os botões já funcionam enquanto procura
+    const alvo = CEL.$('rf-fut');
+    if (alvo) CEL.refazFuturo(c).then(function (f) { alvo.innerHTML = CEL.refazFuturoHtml(f); if (f.itens.length) alvo.className = 'cel-card rf-tem'; },
+      function (e) { console.warn('[refazer] futuro', e); alvo.innerHTML = '<div class="k">Não consegui ver os retalhos que vão sair: ' + CEL.esc(CEL.erro(e)) + '</div>'; });
   } catch (e) {
     console.error(e);
     if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
@@ -652,7 +817,7 @@ CEL.refazGuardaRetalhos = async function (itens) {
 };
 CEL.refazRetTxt = function (itens, out) {
   return itens.filter(function (p) { return p._retNovo && !(out || []).some(function (o) { return o.result.sheets.some(function (s) { return s.offcut && s.offcut.id === p._retId; }); }); })
-    .map(function (p) { return 'No estoque: ' + p._retCode + ', ' + Math.round(p._apr.c) + ' × ' + Math.round(p._apr.l) + ' (escreva o código na peça)'; });
+    .map(function (p) { return 'No estoque: ' + p._retCode + ', ' + Math.round(p._apr.c) + ' × ' + Math.round(p._apr.l) + ' (pode deixar a etiqueta ' + p.cpp.piece_code + ' na peça, o app reconhece)'; });
 };
 /* de onde a peça veio; refazendo uma que já era refeita, liga na ORIGINAL (é ela que o pedido espera) */
 CEL.refazRaiz = async function (p) {
@@ -681,11 +846,15 @@ CEL.refazEsperar = async function (btn) {
     CEL.refazer = [];
     CEL.tela = 'refazer-guardou';
     CEL.render(CEL.topo('Refazer peça') + '<div class="cel-card ok"><div class="t">✓ Guardado</div><div class="s">' + itens.length + (itens.length > 1 ? ' peças esperando' : ' peça esperando') + '. Nada foi pra máquina.</div>' +
-      CEL.refazRetTxt(itens).map(function (t) { return '<div class="k">' + CEL.esc(t) + '</div>'; }).join('') +
+      (function (r) {   // 29/12 (Matt: "quando eu clicar, diz assim: as peças já estão constando como estoque de retalho")
+        return !r.length ? '' : '<div class="s" style="margin-top:12px"><b>✓ ' + (r.length > 1 ? 'As ' + r.length + ' peças já constam' : 'A peça já consta') + ' no estoque de retalhos</b></div>' +
+          r.map(function (p) { return '<div class="k">' + CEL.esc(p.cpp.piece_code) + (p._retNovo ? ' · ' + Math.round(p._apr.c) + ' × ' + Math.round(p._apr.l) : '') + ' · ' + CEL.esc(p._retCode) + '</div>'; }).join('') +
+          '<div class="k">Pode deixar a mesma etiqueta na peça.</div>';
+      })(itens.filter(function (p) { return p._retCode; })) +
       '<div class="k">No fim, abra Refazer peça e toque em "Juntar com esta lista".</div></div>' +
       '<button class="cel-go red" onclick="CEL.telaRefazer()">Refazer outra</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
   } catch (e) {
-    console.error(e); btn.disabled = false; btn.textContent = 'Agora não, deixar esperando';
+    console.error(e); btn.disabled = false; btn.textContent = 'Deixar esperando';
     CEL.card('rf-res', 'err', '<div class="t">Não guardou</div><div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
   } finally { CEL._rfOcup = false; }
 };
@@ -923,8 +1092,14 @@ CEL.telaRetalho = function () {
 };
 CEL.retLe = async function (code) {
   CEL.$('rt-acao').innerHTML = '';
-  if (!/^RET-/.test(code)) { CEL.card('rt-res', 'err', '<div class="s">' + CEL.esc(code) + ' não é etiqueta de retalho (RET-…).</div>'); return; }
-  const { data: o, error } = await CEL.erp().from('offcuts').select('*').eq('code', code).maybeSingle();
+  let o = null, error = null;
+  if (/^PC-/.test(code)) {   // peça estragada que virou retalho e ficou com a etiqueta dela
+    try { o = (await CEL.retDaPeca([code]))[code] || null; } catch (e) { error = e; }
+    if (!o && !error) { CEL.card('rt-res', 'err', '<div class="s">A peça ' + CEL.esc(code) + ' não está no estoque de retalhos.</div>'); return; }
+  } else {
+    if (!/^RET-/.test(code)) { CEL.card('rt-res', 'err', '<div class="s">' + CEL.esc(code) + ' não é etiqueta de retalho (RET-…).</div>'); return; }
+    const q = await CEL.erp().from('offcuts').select('*').eq('code', code).maybeSingle(); o = q.data; error = q.error;
+  }
   if (error || !o) { CEL.card('rt-res', 'err', '<div class="s">' + (error ? CEL.esc(error.message) : 'Retalho ' + CEL.esc(code) + ' não encontrado.') + '</div>'); return; }
   CEL.ret = o;
   CEL.card('rt-res', o.status === 'disponivel' ? '' : 'warn', '<div class="t">' + CEL.mm(o.width_mm) + ' × ' + CEL.mm(o.height_mm) + ' mm</div>' +
