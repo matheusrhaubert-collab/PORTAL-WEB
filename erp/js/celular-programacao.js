@@ -109,7 +109,7 @@ CEL.pgMat = function (D, x, txt) {
 };
 CEL.pgCab = function (b) {
   const n = (b.batch_orders || []).length;
-  return '<div class="t">' + CEL.esc(b.code) + (b.created_at > CEL.pg.desde ? ' <span class="pg-novo">NOVO</span>' : '') + '</div>' +
+  return '<div class="t">' + CEL.esc(b.code) + (b.created_at > CEL.pg.desde ? ' <span class="pg-novo">NOVO</span>' : '') + (LOTES.ehRefazer(b) ? ' <span class="pg-novo pg-urg">URGENTE</span>' : '') + '</div>' +
     (b.name ? '<div class="pg-nm">' + CEL.esc(b.name) + '</div>' : '') +
     '<div class="s">' + (n ? n + (n > 1 ? ' pedidos, ' : ' pedido, ') : '') + b._pecas.toLocaleString('pt-BR') + ' peças' + (b.target_date ? ', entrega ' + b.target_date.slice(8, 10) + '/' + b.target_date.slice(5, 7) : '') + '</div>';
 };

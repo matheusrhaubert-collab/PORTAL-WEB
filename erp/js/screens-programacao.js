@@ -430,7 +430,7 @@ PROG.desenha = function () {
     const tot = js.reduce(function (t, j) { return t + (j.sheets_total || 0); }, 0), cut = js.reduce(function (t, j) { return t + Math.min(j.sheets_cut || 0, j.sheets_total || 0); }, 0);
     const ruim = !js.length || js.some(function (j) { return j.status === 'erro'; });
     const esp = js.some(function (j) { return j.status === 'enviado' || j.status === 'montando'; });
-    return '<span class="m"><a href="#/lotes/' + b.id + '"><b>' + E(b.code) + '</b></a> ' + E(b.name || '') +
+    return '<span class="m"><a href="#/lotes/' + b.id + '"><b>' + E(b.code) + '</b></a> ' + E(b.name || '') + (LOTES.ehRefazer(b) ? ' ' + UI.pill('urgente', 'erp-pill-danger') : '') +
       (ruim ? ' ' + UI.pill('envio não chegou', 'erp-pill-danger') + '<button class="erp-btn-secondary erp-btn-sm" data-volta="' + b.id + '">Voltar para a fila</button>'
         : esp ? ' ' + UI.pill('esperando a máquina', 'erp-pill-warn') : '<span class="bar"><i style="width:' + (tot ? 100 * cut / tot : 0) + '%"></i></span>' + cut + ' de ' + tot + ' chapas') + '</span>';
   }).join('');
@@ -444,7 +444,7 @@ PROG.desenha = function () {
       return '<span class="pm-mat' + (ff ? ' f' : ww ? ' w' : '') + '">' + LOTES_UI.corQuadro(S.cor[x.color_id], 26) + E(x.nome) + ' <b>' + x.q + '</b>' + (ff || ww ? ' (' + [ff ? 'faltam ' + n(ff) : '', ww ? n(ww) + ' a caminho' : ''].filter(Boolean).join(', ') + ')' : '') + '</span>';
     }).join('') || '<span class="erp-muted">Todas as chapas já têm plano salvo.</span>';
     return '<div class="pm-lot' + (i ? '' : ' first') + '" data-id="' + b.id + '"><span class="num">' + (i + 1) + '</span>' +
-      '<div><a href="#/lotes/' + b.id + '" draggable="false"><b class="c">' + E(b.code) + '</b></a> ' + E(b.name || '') + '<br><span class="erp-muted">' +
+      '<div><a href="#/lotes/' + b.id + '" draggable="false"><b class="c">' + E(b.code) + '</b></a> ' + E(b.name || '') + (LOTES.ehRefazer(b) ? ' ' + UI.pill('urgente', 'erp-pill-danger') : '') + '<br><span class="erp-muted">' +
         (b.batch_orders || []).length + ' pedido(s)' + (f ? ', ' + n(f.pecas) + ' peças' : '') + (b.target_date ? ', entrega ' + UI.date(b.target_date + 'T12:00:00') : '') + (b._planos.length ? ', plano ' + b._planos.map(function (p) { return E(p.code || ''); }).join(' + ') : '') + '</span></div>' +
       '<div class="pm-ups"><button class="erp-btn-secondary" data-mv="' + b.id + '" data-d="-1" title="Subir"' + (i ? '' : ' disabled') + '>↑</button><button class="erp-btn-secondary" data-mv="' + b.id + '" data-d="1" title="Descer"' + (i < S.fila.length - 1 ? '' : ' disabled') + '>↓</button>' +
         '<button class="erp-btn-secondary" data-tira="' + b.id + '" title="Tirar da fila (o lote continua em Lotes)">✕</button></div>' +

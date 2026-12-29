@@ -88,3 +88,10 @@ html,body{margin:0;height:100%;background:#1f1d1a;color:#f4f1ea;font:16px/1.35 s
 .pg-bar{height:10px;border-radius:5px;background:#12202c;overflow:hidden;margin-top:12px}.pg-bar i{display:block;height:100%;background:#8fd6ae}
 .pg-mats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.pg-mats:empty{display:none}
 .pg-mat{background:rgba(255,255,255,.09);border-radius:9px;padding:6px 10px 6px 6px;font-size:15px}.pg-mat b{margin-left:3px}
+/* 29/12: refazer peça vai sozinho pra máquina */
+.pg-urg{background:#a3362e;color:#fff}
+.cel-item small.rf-ja{color:#ffcf70;opacity:1;display:block}
+.cel-frame{position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;visibility:hidden}
+.rf-esp button{background:none;border:0;color:inherit;text-decoration:underline;font-size:13px;padding:6px}
+#rf-faixa{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:9999;padding:16px;border-radius:14px;background:#1f7a4d;color:#fff;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#rf-faixa.warn{background:#8a6313}#rf-faixa.err{background:#a3362e}#rf-faixa b{display:block;font-size:22px}#rf-faixa small{display:block;opacity:.75;margin-top:4px}

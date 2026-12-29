@@ -3,9 +3,9 @@
  * Plano gerado pelo app do celular (erp/celular.html → "Refazer peça") fica
  * com cut_plans.origem = 'celular' e machine_sent_at vazio (migration 355).
  * Aqui, no PC da seccionadora, aparece um quadro no topo da lista de planos com
- * "Mandar pra máquina" = o mesmo MAQUINA_EXPORT.gerar do plano (escolhe a pasta
- * da SawBean, grava XML + etiquetas). Gravou → marca machine_sent_at e sai da
- * fila. A lista se atualiza sozinha a cada 30 s enquanto a tela está aberta.
+ * "Mandar pra máquina". 29/12: o app já manda sozinho (MAQ_ENVIO.enviarRefazer);
+ * aqui só sobra o plano cujo envio falhou no meio, e o botão manda pelo mesmo
+ * caminho. Mandou → marca machine_sent_at e sai da fila. A lista se atualiza sozinha a cada 30 s enquanto a tela está aberta.
  *
  * Não edita screens-lotes.js: embrulha LOTES_UI.plansLoad / plansList. Tem que
  * carregar DEPOIS de screens-lotes.js e ANTES de app.js (APP.routes guarda as
@@ -39,7 +39,7 @@ CELFILA.html = function (fila) {
   if (!fila || !fila.length) return '';
   return '<div class="erp-card" id="celfila" style="border:2px solid #a3362e;margin-bottom:16px">' +
     '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><b style="font-size:16px">📱 Fila do celular — esperando a máquina (' + fila.length + ')</b>' +
-    '<span class="erp-muted erp-xs">peças refeitas pelo app; "Mandar pra máquina" grava a pasta da SawBean</span></div>' +
+    '<span class="erp-muted erp-xs">peças refeitas pelo app que ainda não chegaram na máquina</span></div>' +
     '<table class="erp-table"><thead><tr><th>Plano</th><th>Lote</th><th>Peças</th><th>Motivo / quem</th><th>Gerado</th><th></th></tr></thead><tbody>' +
     fila.map(function (p) {
       const rw = p._rw || [];
@@ -67,14 +67,13 @@ CELFILA.marcarNoBanco = async function (planId) {
 };
 
 CELFILA.mandar = async function (planId, btn) {
-  await MAQUINA_EXPORT.gerar(planId, btn);
-  const st = btn && btn.parentNode && btn.parentNode.querySelector('.erp-maquina-status');
-  const txt = st ? st.textContent : '';
-  if (!/gravados|baixado/.test(txt)) return;   // cancelou ou deu erro: fica na fila
+  btn.disabled = true;
   try {
-    await CELFILA.marcarNoBanco(planId);
-    const tr = btn.closest('tr'); if (tr) { tr.style.opacity = '.45'; btn.textContent = '✓ mandado'; btn.disabled = true; }
-  } catch (e) { if (st) st.textContent += ' (não consegui tirar da fila: ' + (e.message || e) + ')'; }
+    const r = await MAQ_ENVIO.enviarRefazer(planId, function (t) { btn.textContent = t; });
+    const tr = btn.closest('tr'); if (tr) tr.style.opacity = '.45';
+    btn.textContent = '✓ mandado';
+    if (r.avisos.length) alert('O corte foi pra máquina. Atenção:\n\n' + r.avisos.join('\n'));
+  } catch (e) { btn.disabled = false; btn.textContent = 'Mandar pra máquina'; alert('Não enviou: ' + (e.message || e)); }
 };
 
 CELFILA.marcar = async function (planId, btn) {

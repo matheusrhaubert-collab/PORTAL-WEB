@@ -447,7 +447,7 @@ MAQD.casaComPlano = async function (chapas) {
 
 MAQD.resumos = function (d) {
   const dias = {};
-  const dia = function (k) { return dias[k] = dias[k] || { dia: k, inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0, primeira: null, ultima: null, porHora: {}, etqHora: {}, chapas: [] }; };
+  const dia = function (k) { return dias[k] = dias[k] || { dia: k, inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, retrab: 0, chRetrab: 0, oc: 0, etq: 0, alarmes: 0, primeira: null, ultima: null, porHora: {}, etqHora: {}, chapas: [] }; };
   const vistos = {};
   d.chapas.forEach(function (c) {
     const r = dia(MAQD.diaDe(c.t)); const h = new Date(c.t).getHours();
@@ -455,7 +455,10 @@ MAQD.resumos = function (d) {
     c.repetida = false; // contada pela serra: passou de novo = cortou de novo
     r.chapas.push(c);
     const k = c.sheet ? (c.k || 1) : 1;
-    r[tipo] += k; r.pecas += c.pecas || 0; r.oc += c.oc || 0;
+    r[tipo] += k;
+    // 29/12 (Matt: "não contabilizam como produção, é retrabalho"): peça refeita à parte
+    if (LOTES.ehRefazer(c.batch)) { r.retrab += c.pecas || 0; r.chRetrab += k; } else r.pecas += c.pecas || 0;
+    r.oc += c.oc || 0;
     (r.porHora[h] = r.porHora[h] || { inteira: 0, retalho: 0, nao: 0 })[tipo] += k;
     if (!r.primeira || c.t < r.primeira) r.primeira = c.t;
     if (!r.ultima || c.t > r.ultima) r.ultima = c.t;
@@ -468,7 +471,7 @@ MAQD.resumos = function (d) {
 /* ---------------------------------------------------------------- tela */
 MAQD.render = function (params, x) {
   const d = x.d;
-  const r = d.dias[x.dia] || { inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0, porHora: {}, etqHora: {}, chapas: [] };
+  const r = d.dias[x.dia] || { inteira: 0, retalho: 0, nao: 0, repetidas: 0, pecas: 0, retrab: 0, chRetrab: 0, oc: 0, etq: 0, alarmes: 0, porHora: {}, etqHora: {}, chapas: [] };
   const hora = function (iso) { return iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; };
   const ehHoje = x.dia === x.hoje;
   const dt = new Date(x.dia + 'T12:00:00');
@@ -486,16 +489,16 @@ MAQD.render = function (params, x) {
       : UI.pill('Máquina sem sinal há ' + (seg < 3600 ? Math.round(seg / 60) + ' min' : Math.round(seg / 3600) + ' h'), 'erp-pill-neutral');
   }
   const total = r.inteira + r.retalho + r.nao;
-  const ident = r.inteira + r.retalho;
+  const ident = r.inteira + r.retalho, prod = ident - r.chRetrab, espEtq = r.pecas + r.retrab + r.oc;
   const kpis = '<div class="erp-grid erp-grid-4 mqd-kpis">' +
     UI.kpi('Chapas cortadas', String(total), total ? r.chapas.length + ' passadas da serra (pilha de 2+ chapas = 1 passada)' : 'nenhuma chapa') +
     UI.kpi('Inteiras / retalhos', '<span class="mqd-dot" style="background:' + MAQD.COR.inteira + '"></span>' + r.inteira + ' / <span class="mqd-dot" style="background:' + MAQD.COR.retalho + '"></span>' + r.retalho, r.nao ? r.nao + ' sem plano identificado (arquivo da máquina não informado)' : 'pelo plano de corte do ERP') +
-    UI.kpi('Peças cortadas', ident ? String(r.pecas) : '—', r.nao ? 'só das chapas identificadas no plano' : 'sem contar retalhos gerados') +
+    UI.kpi('Peças cortadas', ident ? String(r.pecas) : '—', r.retrab ? '+ ' + r.retrab + ' de retrabalho, fora desta conta' : r.nao ? 'só das chapas identificadas no plano' : 'sem contar retalhos gerados') +
     UI.kpi('Retalhos gerados', String(r.oc), 'sobras que viraram estoque (OC)') +
-    UI.kpi('Etiquetas impressas', String(r.etq), 'peças + retalhos gerados' + (r.pecas + r.oc ? ' · esperado ' + (r.pecas + r.oc) : '')) +
+    UI.kpi('Etiquetas impressas', String(r.etq), 'peças + retalhos gerados' + (espEtq ? ' · esperado ' + espEtq : '')) +
     UI.kpi('Primeira / última chapa', hora(r.primeira) + ' – ' + hora(r.ultima), r.primeira ? MAQD._horasAtivas(r) + ' com corte' : '—') +
     UI.kpi('Alarmes', String(r.alarmes), r.alarmes ? 'lista no fim da página' : 'nenhum') +
-    UI.kpi('Peças por chapa', ident ? MAQD.numTxt(Math.round(r.pecas / ident * 10) / 10) : '—', 'média das chapas identificadas') +
+    UI.kpi('Peças por chapa', prod ? MAQD.numTxt(Math.round(r.pecas / prod * 10) / 10) : '—', 'média das chapas identificadas') +
     '</div>';
   const lista = r.chapas.slice().reverse().map(function (c) {
     const lote = c.batch ? '<a href="#/lotes/' + UI.esc(c.batch.id) + '">' + UI.esc(c.batch.code) + '</a> v' + (c.arqLote ? c.arqLote.split(' v')[1] : c.arq.version)
@@ -505,7 +508,7 @@ MAQD.render = function (params, x) {
       : '<span class="erp-muted">não achei no plano</span>';
     return '<tr><td>' + hora(c.t) + '</td><td>' + lote + '</td><td>' + (c.arqDeduzido ? UI.esc(c.arqTxt) + ' <span class="erp-muted erp-small" title="A máquina não informou o arquivo: achado pelas etiquetas impressas nesta passada">(pelas etiquetas)</span>' : c.arqVelho ? '<span class="erp-muted" title="A máquina não avisou arquivo novo; o último foi de ' + UI.esc(new Date(c.arqEm).toLocaleString('pt-BR')) + '">não informado</span>' : UI.esc(c.arq ? c.arq.material : '—')) + (c.deduzido ? ' <span class="erp-muted erp-small" title="O monitor foi ligado com este arquivo já aberto: deduzido pelo próximo arquivo">(deduzido)</span>' : '') + '</td>' +
       '<td class="mqd-r">' + (c.nChapa != null ? (c.k > 1 ? c.nChapa + ' (pilha de ' + c.k + ')' : c.nChapa) : (c.painel == null ? '—' : c.painel)) + '</td><td class="mqd-r">' + c.tiras + '</td><td>' + tipo + (c.repetida ? ' <span class="erp-pill erp-pill-warn" title="Mesma chapa do mesmo arquivo de novo (operador voltou na lista). Não soma nos totais.">de novo</span>' : '') + '</td>' +
-      '<td class="mqd-r">' + (c.medida || '—') + '</td><td class="mqd-r">' + (c.sheet ? c.pecas : '—') + '</td><td class="mqd-r">' + (c.sheet ? c.oc : '—') + '</td>' +
+      '<td class="mqd-r">' + (c.medida || '—') + '</td><td class="mqd-r">' + (c.sheet ? c.pecas + (LOTES.ehRefazer(c.batch) ? ' <span class="erp-muted">retrabalho</span>' : '') : '—') + '</td><td class="mqd-r">' + (c.sheet ? c.oc : '—') + '</td>' +
       '<td class="mqd-r">' + MAQD._etqCel(c) + '</td></tr>';
   }).join('');
   const tabela = r.chapas.length
@@ -642,7 +645,7 @@ MAQD._historico = function (x) {
   const dias = [];
   const fim = new Date(x.hoje + 'T12:00:00');
   for (let i = MAQD.DIAS - 1; i >= 0; i--) { const y = new Date(fim); y.setDate(y.getDate() - i); dias.push(MAQD.diaDe(y)); }
-  const vazio = function (k) { return { dia: k, inteira: 0, retalho: 0, nao: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0 }; };
+  const vazio = function (k) { return { dia: k, inteira: 0, retalho: 0, nao: 0, pecas: 0, retrab: 0, oc: 0, etq: 0, alarmes: 0 }; };
   const rs = dias.map(function (k) { return x.d.dias[k] || vazio(k); });
   const max = Math.max(1, Math.max.apply(null, rs.map(function (r) { return r.inteira + r.retalho + r.nao; })));
   const W = 900, L = 34, H = 120, colW = (W - L) / rs.length, bw = Math.max(6, colW - 6);
@@ -666,14 +669,14 @@ MAQD._historico = function (x) {
   const linhas = comDado.map(function (r) {
     return '<tr class="mqd-dia' + (r.dia === x.dia ? ' on' : '') + '" data-dia="' + r.dia + '"><td>' +
       new Date(r.dia + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</td>' +
-      '<td class="mqd-r">' + r.inteira + '</td><td class="mqd-r">' + r.retalho + '</td><td class="mqd-r">' + r.pecas + '</td><td class="mqd-r">' + r.oc + '</td><td class="mqd-r">' + r.etq + '</td><td class="mqd-r">' + r.alarmes + '</td></tr>';
+      '<td class="mqd-r">' + r.inteira + '</td><td class="mqd-r">' + r.retalho + '</td><td class="mqd-r">' + r.pecas + '</td><td class="mqd-r">' + r.retrab + '</td><td class="mqd-r">' + r.oc + '</td><td class="mqd-r">' + r.etq + '</td><td class="mqd-r">' + r.alarmes + '</td></tr>';
   }).join('');
-  const ks = ['inteira', 'retalho', 'pecas', 'oc', 'etq', 'alarmes'];
-  const tot = comDado.reduce(function (a, r) { ks.forEach(function (k) { a[k] += r[k]; }); return a; }, { inteira: 0, retalho: 0, pecas: 0, oc: 0, etq: 0, alarmes: 0 });
+  const ks = ['inteira', 'retalho', 'pecas', 'retrab', 'oc', 'etq', 'alarmes'];
+  const tot = comDado.reduce(function (a, r) { ks.forEach(function (k) { a[k] += r[k]; }); return a; }, { inteira: 0, retalho: 0, pecas: 0, retrab: 0, oc: 0, etq: 0, alarmes: 0 });
   return '<svg viewBox="0 0 ' + W + ' ' + (H + 20) + '" class="mqd-svg" role="img" aria-label="Chapas por dia">' + g + '</svg>' +
     MAQD._grafPecas(x, rs, W, L, H, colW) +
     (comDado.length
-      ? '<table class="erp-table mqd-t"><thead><tr><th>Dia</th><th class="mqd-r">Chapas inteiras</th><th class="mqd-r">Retalhos usados</th><th class="mqd-r">Peças</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r">Etiquetas</th><th class="mqd-r">Alarmes</th></tr></thead><tbody>' + linhas + '</tbody>' +
+      ? '<table class="erp-table mqd-t"><thead><tr><th>Dia</th><th class="mqd-r">Chapas inteiras</th><th class="mqd-r">Retalhos usados</th><th class="mqd-r">Peças</th><th class="mqd-r">Retrabalho</th><th class="mqd-r">Retalhos gerados</th><th class="mqd-r">Etiquetas</th><th class="mqd-r">Alarmes</th></tr></thead><tbody>' + linhas + '</tbody>' +
         '<tfoot><tr><td><b>Total</b></td>' + ks.map(function (k) { return '<td class="mqd-r"><b>' + tot[k] + '</b></td>'; }).join('') + '</tr></tfoot></table>'
       : '');
 };

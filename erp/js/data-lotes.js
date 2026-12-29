@@ -1781,8 +1781,45 @@ LOTES.plan = async function (planId) {
         pc._orderId = oid || null; pc._letra = f ? f.letra : ''; pc._pedNum = f ? f.num : '';
       });
     }
+    if (batch && LOTES.ehRefazer(batch)) await LOTES._letraRefazer(plan);
   } catch (e) { console.warn('[plano] letra do pedido:', e); }
   return plan;
+};
+
+/* LOTE DE REFAZER (29/12, Matt: "a mesma etiqueta, com as informações todas"):
+   a peça copiada não tem order_id (pra não contar em dobro), então a letra e o
+   nº do pedido vêm do lote ORIGINAL, pelo piece_rework. */
+LOTES.ehRefazer = function (b) { return /^Refazer ·/.test(String((b && b.name) || '')); };
+LOTES.idsRefazer = async function () {   // lotes de retrabalho: não contam como produção
+  const r = await LOTES.erp().from('batches').select('id').like('name', 'Refazer ·%').limit(1000);
+  if (r.error) throw r.error;
+  return new Set((r.data || []).map(function (b) { return b.id; }));
+};
+LOTES._letraRefazer = async function (plan) {
+  const erp = LOTES.erp();
+  const rw = await erp.from('piece_rework').select('new_batch_piece_id, orig_batch_id, order_id').eq('new_batch_id', plan.batch_id);
+  if (rw.error) throw rw.error;
+  const linhas = (rw.data || []).filter(function (r) { return r.order_id && r.orig_batch_id; });
+  const info = {};   // lote original → pedido → { letra, num }
+  for (const bid of Array.from(new Set(linhas.map(function (r) { return r.orig_batch_id; })))) {
+    const bo = await erp.from('batch_orders').select('order_id').eq('batch_id', bid);
+    if (bo.error) throw bo.error;
+    const ids = Array.from(new Set((bo.data || []).map(function (x) { return x.order_id; })
+      .concat(linhas.filter(function (r) { return r.orig_batch_id === bid; }).map(function (r) { return r.order_id; })).filter(Boolean)));
+    const od = await DATA.sb().from('orders').select('id, factory_number').in('id', ids);
+    if (od.error) throw od.error;
+    info[bid] = {};
+    (od.data || []).slice().sort(function (a, b) {
+      return (Number(a.factory_number) || 1e12) - (Number(b.factory_number) || 1e12) || String(a.id).localeCompare(String(b.id));
+    }).forEach(function (o, i) {
+      info[bid][o.id] = { letra: typeof MAQUINA_EXPORT !== 'undefined' ? MAQUINA_EXPORT.letraDoPedido(i) : String.fromCharCode(65 + (i % 26)),
+        num: Number(o.factory_number) > 0 ? String(Number(o.factory_number)).padStart(5, '0') : '' };
+    });
+  }
+  plan._pieces.forEach(function (pc) {
+    const r = linhas.find(function (x) { return x.new_batch_piece_id === pc.batch_piece_id; }), f = r && info[r.orig_batch_id][r.order_id];
+    if (f) { pc._letra = f.letra; pc._pedNum = f.num; }
+  });
 };
 
 /* Pilhas num plano SALVO (empilhamento, ver NESTING._solveStacked): chapas

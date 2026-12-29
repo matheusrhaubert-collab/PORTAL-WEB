@@ -36,6 +36,7 @@ MAQ_ENVIO._nomePasta = function (plan) {
     if (txt.length > 60) txt = txt.slice(0, 57) + '...';
     if (txt) nome += ' - ' + txt;
   } catch (e) { /* sem cor no nome */ }
+  if (LOTES.ehRefazer(plan._batch)) nome = 'URGENTE REFAZER ' + nome;   // 29/12: o operador acha na hora
   return String(nome).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim();
 };
 
@@ -366,6 +367,56 @@ MAQ_ENVIO.enviar = async function (planId, btn, opts) {
     trava.fim();
     if (btn) { btn.disabled = false; btn.textContent = texto; }
   }
+};
+
+/* REFAZER PEÇA (29/12, Matt: "gerou, botou na programação, subiu lá na cabeça e
+   já manda pra máquina, independente se a máquina tiver outro plano"). Sem
+   pergunta e sem alert: quem chama é o app do celular (iframe do ERP) ou a Fila
+   do celular. Corte primeiro; furação e folhas que falharem só voltam em
+   `avisos`. Já enviado = não manda de novo, só completa as marcas. */
+MAQ_ENVIO.enviarRefazer = async function (planId, aviso) {
+  const erp = LOTES.erp(), diz = aviso || function () {}, avisos = [];
+  const txt = function (e) { return (e && e.message) || String(e); };
+  diz('Lendo o plano…');
+  const plan = await LOTES.plan(planId);
+  if (!plan) throw new Error('Plano não encontrado.');
+  if (plan.status === 'cancelado') throw new Error('Este plano foi cancelado.');
+  if (!plan._pieces.length) throw new Error('Este plano não tem peça nenhuma.');
+  const ja = await erp.from('machine_jobs').select('id, status, created_at').eq('plan_id', planId).in('status', ['montando', 'enviado', 'na_maquina']);
+  if (ja.error) throw ja.error;
+  const repetido = (ja.data || []).some(function (j) { return j.status !== 'montando'; });
+  if (!repetido && (ja.data || []).length) {   // o app fechou no meio do envio: a máquina nunca pega 'montando'
+    if (ja.data.some(function (j) { return Date.now() - new Date(j.created_at).getTime() < 120000; })) throw new Error('Este envio ainda está em andamento. Espere 2 minutos e tente de novo.');
+    const x = await erp.from('machine_jobs').update({ status: 'cancelado', detail: 'envio interrompido, mandado de novo' }).eq('plan_id', planId).eq('status', 'montando');
+    if (x.error) throw x.error;
+  }
+  if (!repetido) {
+    const oc = await erp.from('offcuts').select('id, code, origin_sheet_id, width_mm, height_mm').eq('origin_plan_id', planId);
+    if (oc.error) throw oc.error;
+    plan._offcutRows = oc.data || [];
+    try { plan._grainColorIds = new Set((await LOTES.colors()).filter(function (c) { return c.has_grain; }).map(function (c) { return c.id; })); } catch (e) { /* sem veio marcado */ }
+    diz('Vendo a furação…');
+    try { await FURACAO_LOTE.marcarPecasFuradas(plan.batch_id, plan._pieces); }
+    catch (e) { console.error('[refazer] furação', e); avisos.push('A etiqueta saiu sem conferir o F de furação: ' + txt(e)); }
+    diz('Mandando pra seccionadora…');
+    await MAQ_ENVIO._grava(plan, function () {});
+  }
+  // daqui pra baixo o corte já foi: nada pode virar "não enviou"
+  const agora = new Date().toISOString();
+  const m1 = await erp.from('cut_plans').update({ machine_sent_at: agora, machine_sent_by: DATA.user ? DATA.user.id : null }).eq('id', planId);
+  const m2 = await erp.from('batches').update({ queue_sent_at: agora }).eq('id', plan.batch_id);
+  if (m1.error || m2.error) avisos.push('Não consegui marcar como enviado na programação: ' + txt(m1.error || m2.error));
+  if (!repetido) {
+    diz('Mandando a furação…');
+    try { const f = await MAQ_ENVIO.enviarFuracao(plan.batch_id); if (f.aviso) avisos.push(f.aviso); }
+    catch (e) { console.error('[refazer] furadeira', e); avisos.push('A furação NÃO foi pra furadeira: ' + txt(e)); }
+    if (typeof FOLHAS !== 'undefined') {
+      diz('Folhas pra impressora…');
+      try { await FOLHAS.enfileira(plan.batch_id, function () {}); }
+      catch (e) { console.error('[refazer] folhas', e); avisos.push('As folhas não entraram na impressora: ' + txt(e)); }
+    }
+  }
+  return { repetido: repetido, avisos: avisos };
 };
 
 MAQ_ENVIO._dt = function (iso) {

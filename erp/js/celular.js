@@ -14,8 +14,9 @@
  * Refazer: cria lote novo "Refazer · …" com cópia das peças (sem order_id — o
  * Packing do portal não conta em dobro), roda o MESMO otimizador do ERP
  * (NESTING.run + LOTES.savePlan) com o perfil padrão de parâmetros, marca o
- * plano origem='celular' e ele cai na fila do PC da seccionadora (ERP › Plano
- * de corte › "Fila do celular" › Mandar pra máquina — erp/js/celular-fila.js).
+ * plano origem='celular', põe o lote no topo da Programação e manda sozinho pra
+ * máquina (29/12, CEL.refazEnviar). Se o envio falhar, o plano espera na "Fila do
+ * celular" (ERP › Plano de corte — erp/js/celular-fila.js).
  * Apontar a peça refeita aponta também a original.
  * Banco: migration 355.
  */
@@ -383,14 +384,82 @@ CEL.desfazApont = async function (id) {
 };
 
 /* ---------------- 2) Refazer peça ---------------- */
-CEL.MOTIVOS = ['Quebrou', 'Lascou', 'Medida errada', 'Fita', 'Furação', 'Outro'];
-CEL.telaRefazer = function () {
-  CEL.tela = 'refazer'; CEL.refazer = []; CEL.motivo = '';
-  CEL.render(CEL.topo('Refazer peça') + CEL.leitorHtml() + '<div id="rf-res" class="cel-card" style="display:none"></div>' +
+CEL.MOTIVOS = ['Peça quebrada', 'Mancha de melamina', 'Fora do tamanho', 'Peça riscada', 'Fita', 'Furação', 'Outro'];   // 29/12: os 4 primeiros são os principais
+CEL.telaRefazer = function (volta) {
+  CEL.tela = 'refazer';
+  if (volta !== true) { CEL.refazer = []; CEL.motivo = ''; }
+  CEL.render(CEL.topo('Refazer peça') + '<div id="rf-na"></div>' + CEL.leitorHtml() + '<div id="rf-res" class="cel-card" style="display:none"></div>' +
     '<div id="rf-lista"></div>');
   CEL._religa = function () { CEL.ligarCamera(CEL.refazAdd); };
   CEL._religa();
   CEL.refazLista();
+  CEL.refazEsperaCarrega();
+  CEL.rfMaqCarrega();
+};
+/* NA MÁQUINA (29/12, Matt: "enquanto ela não cortar ele fica pendente, na máquina tal,
+   e embaixo pode fazer mais um lote; some quando tiver cortado"). Todo celular vê.
+   Cortado = plano ou envio 'cortado' (vigia das etiquetas, MAQD.fechaPlanos, a cada
+   2 min). Peça única às vezes a máquina não confirma: daí o botão "Já cortou". */
+CEL.rfMaqCarrega = async function () {
+  if (CEL.tela !== 'refazer') return;
+  try {
+    const erp = CEL.erp(), ck = function (r) { if (r.error) throw r.error; return r.data || []; };
+    const rw = ck(await erp.from('piece_rework').select('new_plan_id, orig_piece_code').not('new_plan_id', 'is', null).gte('created_at', new Date(Date.now() - 14 * 86400000).toISOString()).limit(500));
+    const ids = Array.from(new Set(rw.map(function (r) { return r.new_plan_id; })));
+    let h = '';
+    if (ids.length) {
+      const q = await Promise.all([
+        erp.from('cut_plans').select('id, code, status, created_at').in('id', ids).eq('origem', 'celular').order('created_at'),
+        erp.from('machine_jobs').select('plan_id, status, cut_status, sheets_cut, sheets_total, created_at').eq('machine', 'seccionadora').in('plan_id', ids).neq('status', 'cancelado').order('created_at', { ascending: false })
+      ]);
+      const jobs = ck(q[1]);
+      h = ck(q[0]).filter(function (p) { return p.status !== 'cortado' && p.status !== 'cancelado'; }).map(function (p) {
+        const j = jobs.find(function (x) { return x.plan_id === p.id; });
+        if (j && j.cut_status === 'cortado') return '';
+        const pc = rw.filter(function (r) { return r.new_plan_id === p.id; }).map(function (r) { return r.orig_piece_code; });
+        const na = j && j.status === 'na_maquina';
+        const st = na ? (j.cut_status === 'cortando' ? 'Cortando na seccionadora, ' + (j.sheets_cut || 0) + ' de ' + (j.sheets_total || '?') : '✓ Na seccionadora, falta cortar')
+          : j && j.status !== 'erro' ? 'Enviado, esperando a seccionadora pegar' : '⚠ Não chegou na máquina';
+        return '<div class="cel-card ' + (na ? 'ok' : j && j.status !== 'erro' ? 'warn' : 'err') + '"><div class="s"><b>' + st + '</b></div><div class="k">' + CEL.esc(p.code || '') + ' · ' + pc.length + (pc.length > 1 ? ' peças: ' : ' peça: ') + CEL.esc(pc.join(', ')) + '</div>' +
+          (na ? '<button class="cel-link" style="margin:6px 0 0;padding:4px 0" onclick="CEL.rfJaCortou(\'' + p.id + '\')">Já cortou</button>'
+            : !j || j.status === 'erro' ? '<button class="cel-link" style="margin:6px 0 0;padding:4px 0" onclick="CEL.rfManda(\'' + p.id + '\',\'' + CEL.esc(p.code || '') + '\')">Mandar de novo</button>' : '') + '</div>';
+      }).join('');
+    }
+    const el = CEL.$('rf-na'); if (el && el._h !== h) { el._h = h; el.innerHTML = h; }
+  } catch (e) { console.warn('[refazer] na máquina', e); }
+};
+CEL.rfManda = function (planId, code) { CEL.pararCamera(); CEL._religa = null; CEL.rfEnvio = { planId: planId, resumo: 'Plano ' + CEL.esc(code) }; return CEL.refazEnviar(); };
+CEL.rfJaCortou = async function (planId) {
+  if (!confirm('A seccionadora já cortou este lote?')) return;
+  try { await LOTES.setPlanStatus(planId, 'cortado'); } catch (e) { CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>'); }
+  CEL.rfMaqCarrega();
+};
+setInterval(function () { if (CEL.tela === 'refazer' && !document.hidden) CEL.rfMaqCarrega(); }, 10000);
+/* ESPERANDO (29/12, Matt: "se for precisar pegar chapa nova eu espero até o final do
+   processo pra ver se não vai ter mais nenhum e fazer uma vez só"): fica no banco,
+   piece_rework sem lote novo (new_batch_id vazio), então todo celular enxerga. */
+CEL.refazEsperaCarrega = async function () {
+  const { data, error } = await CEL.erp().from('piece_rework').select('id, orig_piece_code, reason, created_at, created_by_name').is('new_batch_id', null).order('created_at').limit(100);
+  if (error) { console.warn('[refazer] espera', error); return; }
+  CEL.rfEspera = data || [];
+  if (CEL.tela === 'refazer') CEL.refazLista();
+};
+CEL.refazEsperaHtml = function () {
+  const l = (CEL.rfEspera || []).filter(function (w) { return !CEL.refazer.some(function (p) { return p.cpp.piece_code === w.orig_piece_code; }); });
+  if (!l.length) return '';
+  return '<div class="cel-card warn"><div class="s"><b>Esperando pra refazer: ' + l.length + '</b></div>' + l.map(function (w) {
+      return '<div class="k rf-esp">' + CEL.esc(w.orig_piece_code) + ' · ' + CEL.esc(w.reason || '') + ' · ' + CEL.hora(w.created_at) + ' <button onclick="CEL.refazEsperaTira(\'' + w.id + '\')">tirar</button></div>';
+    }).join('') + '<button class="cel-go gray" style="width:100%;margin:10px 0 0;font-size:18px;padding:14px" onclick="CEL.refazJunta(this)">Juntar com esta lista</button></div>';
+};
+CEL.refazEsperaTira = async function (id) {
+  if (!confirm('Tirar da espera? Esta peça não vai ser refeita.')) return;
+  const { data, error } = await CEL.erp().from('piece_rework').delete().eq('id', id).is('new_batch_id', null).select('id');
+  if (error || !(data || []).length) CEL.card('rf-res', 'err', '<div class="s">Não consegui tirar' + (error ? ': ' + CEL.esc(CEL.erro(error)) : '. Ela pode já ter sido enviada.') + '</div>');
+  CEL.refazEsperaCarrega();
+};
+CEL.refazJunta = async function (btn) {
+  btn.disabled = true; btn.textContent = 'Juntando…';
+  for (const w of (CEL.rfEspera || []).slice()) await CEL.refazAdd(w.orig_piece_code);
 };
 CEL.refazAdd = async function (code) {
   if (CEL.refazer.some(function (x) { return x.cpp.piece_code === code; })) { CEL.card('rf-res', 'warn', '<div class="s">' + CEL.esc(code) + ' já está na lista.</div>'); return; }
@@ -398,6 +467,13 @@ CEL.refazAdd = async function (code) {
   try {
     const p = await CEL.peca(code);
     if (!p.bp) throw new Error('Essa etiqueta não tem a peça do lote ligada — refaça pelo ERP.');
+    if (p.bp.duplado_role || p.cpp.duplado_code) throw new Error('Painel 1 1/2" duplado tem corte especial: refaça pelo ERP.');
+    const ja = await CEL.erp().from('piece_rework').select('id, created_at, reason, new_batch_id').eq('orig_piece_code', code).order('created_at', { ascending: false }).limit(20);
+    if (ja.error) throw ja.error;
+    const esp = ja.data.find(function (x) { return !x.new_batch_id; }), foi = ja.data.find(function (x) { return x.new_batch_id; });
+    if (esp) { p._rwId = esp.id; p._motivo = esp.reason; if (!CEL.motivo) CEL.motivo = esp.reason || ''; }
+    if (foi) p._ja = foi.created_at;
+    if (CEL.refazer.some(function (x) { return x.cpp.piece_code === code; })) return;
     CEL.refazer.push(p);
     CEL.$('rf-res').style.display = 'none';
     CEL.refazLista();
@@ -408,18 +484,19 @@ CEL.refazAdd = async function (code) {
 CEL.refazLista = function () {
   const el = CEL.$('rf-lista'); if (!el) return;
   const n = CEL.refazer.length;
-  if (!n) { el.innerHTML = '<div class="cel-msg">Leia a etiqueta da peça estragada. Pode ler várias.</div>'; return; }
+  if (!n) { el.innerHTML = '<div class="cel-msg">Leia a etiqueta da peça estragada. Pode ler várias.</div>' + CEL.refazEsperaHtml(); return; }
   el.innerHTML = '<div class="cel-lista">' + CEL.refazer.map(function (p, i) {
       const c = p.cpp;
       return '<div class="cel-item"><div><b>' + CEL.esc(c.reference || 'Peça') + '</b><small>' + CEL.esc(c.piece_code) + ' · ' +
-        CEL.mm(p.bp.comprimento_mm) + '×' + CEL.mm(p.bp.largura_mm) + ' · ' + CEL.esc(c.color_name || '') + '</small></div>' +
+        CEL.mm(p.bp.comprimento_mm) + '×' + CEL.mm(p.bp.largura_mm) + ' · ' + CEL.esc(c.color_name || '') + '</small>' +
+        (p._ja ? '<small class="rf-ja">⚠ Já mandaram refazer em ' + CEL.hora(p._ja) + '</small>' : '') + '</div>' +
         '<button onclick="CEL.refazTira(' + i + ')">×</button></div>';
     }).join('') + '</div>' +
     '<div class="cel-chips">' + CEL.MOTIVOS.map(function (m) {
       return '<button class="cel-chip' + (CEL.motivo === m ? ' on' : '') + '" onclick="CEL.motivo=\'' + m + '\';CEL.refazLista()">' + m + '</button>';
     }).join('') + '</div>' +
-    '<button class="cel-go red" ' + (CEL.motivo ? '' : 'disabled') + ' onclick="CEL.refazGerar(this)">Gerar plano (' + n + ' peça' + (n > 1 ? 's' : '') + ')</button>' +
-    (CEL.motivo ? '' : '<div class="cel-msg" style="text-align:center">Escolha o motivo.</div>');
+    '<button class="cel-go red" ' + (CEL.motivo ? '' : 'disabled') + ' onclick="CEL.refazPergunta()">Refazer ' + n + ' peça' + (n > 1 ? 's' : '') + '</button>' +
+    (CEL.motivo ? '' : '<div class="cel-msg" style="text-align:center">Escolha o motivo.</div>') + CEL.refazEsperaHtml();
 };
 CEL.refazTira = function (i) { CEL.refazer.splice(i, 1); CEL.refazLista(); };
 
@@ -446,87 +523,324 @@ CEL.paramsPadrao = async function () {
   };
 };
 
-CEL.refazGerar = async function (btn) {
+/* 29/12 (Matt: "já que a peça tá morta, pergunta se dá pra usar como retalho…
+   muitas vezes quebra uma grande e uma pequena, já tira a pequena da grande").
+   Começa tudo em "Não". A medida é só da parte BOA, por isso dá pra mudar. */
+CEL.refazPergunta = function () {
   if (!CEL.refazer.length || !CEL.motivo) return;
-  btn.disabled = true; btn.textContent = 'Gerando plano…';
-  const religa = CEL._religa; CEL.pararCamera();
-  const erp = CEL.erp();
-  const itens = CEL.refazer.slice();
-  let batch = null;
+  CEL.tela = 'refazer-retalho'; CEL._religa = null; CEL.rfPrevia = null;
+  CEL.render(CEL.topo('Aproveitar como retalho?') +
+    '<div class="cel-msg">Alguma peça estragada ainda serve? O que você marcar entra no estoque de retalhos e já pode ser usado agora.</div>' +
+    CEL.refazer.map(function (p, i) {
+      const a = p._apr = p._apr || { on: false, c: Math.round(Number(p.bp.comprimento_mm)), l: Math.round(Number(p.bp.largura_mm)) };
+      return '<div class="cel-card"><div class="s"><b>' + CEL.esc(p.cpp.reference || 'Peça') + '</b></div><div class="k">' + CEL.esc(p.cpp.piece_code) + ' · ' +
+          CEL.mm(p.bp.comprimento_mm) + ' × ' + CEL.mm(p.bp.largura_mm) + ' · ' + CEL.esc(p.cpp.color_name || '') + '</div>' +
+        (p._retCode ? '<div class="k">✓ Já está no estoque de retalhos: ' + CEL.esc(p._retCode) + '</div>' :
+        '<div class="cel-chips" style="margin:10px 0 0"><button class="cel-chip' + (a.on ? '' : ' on') + '" onclick="CEL.refazApr(' + i + ',false)">Não, descartar</button>' +
+          '<button class="cel-chip' + (a.on ? ' on' : '') + '" onclick="CEL.refazApr(' + i + ',true)">Sim, vira retalho</button></div>' +
+        (a.on ? '<div class="cel-form" style="margin:10px 0 0"><div class="k">Medida só da parte boa, sem o estrago e sem furo:</div><div class="cel-row">' +
+          '<label>Comprimento (veio) mm<input type="number" inputmode="numeric" value="' + a.c + '" oninput="CEL.refazer[' + i + ']._apr.c=Number(this.value)"></label>' +
+          '<label>Largura mm<input type="number" inputmode="numeric" value="' + a.l + '" oninput="CEL.refazer[' + i + ']._apr.l=Number(this.value)"></label></div></div>' : '')) + '</div>';
+    }).join('') + '<div id="rf-res" class="cel-card" style="display:none"></div>' +
+    '<button class="cel-go" onclick="CEL.refazPrevia(this)">Continuar</button>' +
+    '<button class="cel-link" onclick="CEL.telaRefazer(true)">Voltar pra lista</button>');
+};
+CEL.RET_DE = 'peça estragada ';   // offcuts.location = RET_DE + código da peça
+/* Confere tudo e calcula o corte SEM gravar nada (peça marcada como retalho entra na
+   conta como se já estivesse no estoque). `novos` = linhas já gravadas do lote. */
+CEL.refazCalc = async function (itens, novos) {
+  const [colors, sizes, params, estoque] = await Promise.all([LOTES.colors(), LOTES.sheetSizes(), CEL.paramsPadrao(), LOTES.sheetStock().catch(function () { return []; })]);
+  params.use_offcuts = true;   // refazer sempre tenta o retalho primeiro
+  const rows = novos || itens.map(function (p) { return Object.assign({}, p.bp, { quantity: 1, id: 'v' + p.cpp.piece_code }); });
+  const de = {}; rows.forEach(function (x, i) { de[x.id] = itens[i].cpp.piece_code; });
+  const chapaDe = function (g) { return sizes.find(function (s) { return g.color && s.id === g.color.default_sheet_size_id; }); };
+  const ruins = [], grupos = LOTES.groupPieces(rows, colors);
+  grupos.forEach(function (g) {
+    const size = chapaDe(g);
+    if (!g.color_id) ruins.push('peça sem cor');
+    else if (g.barra) ruins.push(g.color_name + ': countertop sai em plano separado, pelo ERP');
+    else if (!size) ruins.push(g.color_name + ': cor sem chapa padrão');
+    else LOTES.expandForNesting(g.rows).forEach(function (x) { if (!NESTING.pieceFitsSheet(x, size.width_mm, size.height_mm, params)) ruins.push(g.color_name + ': ' + x.label + ' não cabe na chapa'); });
+  });
+  itens.forEach(function (p) {
+    const a = p._apr; if (!a || !a.on || p._retCode) return;
+    const nome = (p.cpp.reference || 'peça') + ' ' + p.cpp.piece_code;
+    if (!(a.c > 0) || !(a.l > 0)) ruins.push(nome + ': preencha as duas medidas do retalho');
+    else if (a.c > Number(p.bp.comprimento_mm) + 1 || a.l > Number(p.bp.largura_mm) + 1) ruins.push(nome + ': o retalho não pode ser maior que a peça');
+  });
+  if (ruins.length) throw new Error(ruins.join('. ') + '.');
+  const out = [];
+  for (const g of grupos) {
+    const size = chapaDe(g);
+    const est = (await LOTES.availableOffcutsFor(g.color_id, g.espessura_mm, params.offcut_priority)).map(function (o) {
+      return { id: o.id, code: o.code, w: Number(o.width_mm), h: Number(o.height_mm), location: o.location };
+    });
+    const virt = novos ? [] : itens.filter(function (p) { return p._apr && p._apr.on && !p._retCode && p.bp.color_id === g.color_id && Number(p.bp.espessura_mm) === g.espessura_mm; }).map(function (p) {
+      return { id: 'v' + p.cpp.piece_code, code: '', w: Math.round(p._apr.c), h: Math.round(p._apr.l), location: CEL.RET_DE + p.cpp.piece_code };
+    });
+    const daPeca = function (o) { const l = String(o.location || ''); return l.indexOf(CEL.RET_DE) === 0 ? l.slice(CEL.RET_DE.length) : ''; };
+    const naMao = function (o) { const c = daPeca(o); return c && itens.some(function (p) { return p.cpp.piece_code === c; }) ? 1 : 0; };
+    let bins = est.concat(virt).sort(function (a, b) { return naMao(b) - naMao(a); }), r;   // a que está na mão vem primeiro
+    for (;;) {
+      r = NESTING.run({ pieces: LOTES.expandForNesting(g.rows), offcutBins: bins, params: params,
+        newSheet: { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) } });
+      // a peça nova não pode sair dela própria (o estrago está lá)
+      const nela = r.sheets.filter(function (s) { return s.offcut && s.placed.some(function (x) { return de[x.piece.batch_piece_id] === daPeca(s.offcut); }); }).map(function (s) { return s.offcut.id; });
+      if (!nela.length) break;
+      bins = bins.filter(function (o) { return nela.indexOf(o.id) < 0; });
+    }
+    if (r.summary.pieces_unplaced) throw new Error(g.color_name + ': ' + r.summary.pieces_unplaced + ' peça(s) sem lugar no plano.');
+    const st = estoque.find(function (x) { return x.color_id === g.color_id && x.sheet_size_id === size.id; });
+    out.push({ group: g, result: r, sheetSize: size, _tem: st ? Number(st.quantity) || 0 : null });
+  }
+  return { out: out, params: params, novas: out.reduce(function (n, o) { return n + o.result.summary.sheets_new; }, 0) };
+};
+CEL.refazUsa = function (out) {
+  const l = [];
+  out.forEach(function (o) {
+    const n = o.result.summary.sheets_new;
+    if (n) l.push(o.group.color_name + ': ' + n + (n > 1 ? ' chapas inteiras' : ' chapa inteira'));
+    o.result.sheets.forEach(function (s) { if (s.offcut) l.push(o.group.color_name + ': retalho ' + [s.offcut.code, s.offcut.location ? '(' + s.offcut.location + ')' : ''].filter(Boolean).join(' ')); });
+  });
+  return l;
+};
+
+/* 29/12 (Matt: "uma mensagem antes de enviar, mostrando se vai precisar pegar chapa
+   nova ou se tem retalho… e um botão de enviar pra máquina ou não"). */
+CEL.refazPrevia = async function (btn, mudou) {
+  if (CEL._rfOcup || !CEL.refazer.length) return;
+  CEL._rfOcup = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Vendo chapa e retalho…'; }
   try {
-    const [colors, sizes, params] = await Promise.all([LOTES.colors(), LOTES.sheetSizes(), CEL.paramsPadrao()]);
+    await new Promise(function (r) { setTimeout(r, 30); });
+    const c = await CEL.refazCalc(CEL.refazer);
+    if (CEL.tela !== 'refazer-retalho' && CEL.tela !== 'refazer-previa') return;
+    CEL.rfPrevia = { novas: c.novas };
+    CEL.tela = 'refazer-previa';
+    const n = CEL.refazer.length;
+    CEL.render(CEL.topo('Refazer ' + n + (n > 1 ? ' peças' : ' peça')) +
+      (mudou ? '<div class="cel-msg">⚠ O estoque de retalhos mudou agora. Confira de novo.</div>' : '') +
+      '<div class="cel-card ' + (c.novas ? 'warn' : 'ok') + '"><div class="t">' + (c.novas ? 'Precisa de ' + c.novas + (c.novas > 1 ? ' chapas inteiras' : ' chapa inteira') : 'Tem retalho pra tudo') + '</div>' +
+        '<div class="s">' + CEL.refazUsa(c.out).map(CEL.esc).join('<br>') + '</div>' +
+        c.out.filter(function (o) { return o._tem != null && o.result.summary.sheets_new > o._tem; }).map(function (o) { return '<div class="k">⚠ ' + CEL.esc(o.group.color_name) + ': o estoque mostra ' + o._tem + ' chapa(s)</div>'; }).join('') + '</div>' +
+      '<div id="rf-res" class="cel-card" style="display:none"></div>' +
+      '<button class="cel-go red" onclick="CEL.refazGerar(this)">Enviar pra máquina</button>' +
+      '<button class="cel-go gray" onclick="CEL.refazEsperar(this)">Agora não, deixar esperando</button>' +
+      '<button class="cel-link" onclick="CEL.refazPergunta()">Voltar</button>');
+  } catch (e) {
+    console.error(e);
+    if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+    CEL.card('rf-res', 'err', '<div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
+  } finally { CEL._rfOcup = false; }
+};
+
+/* peça estragada que ainda serve → estoque de retalhos (uma vez só, mesmo tentando de novo) */
+CEL.refazGuardaRetalhos = async function (itens) {
+  for (const p of itens) {
+    if (!p._apr || !p._apr.on || p._retCode) continue;
+    const r = await CEL.erp().from('offcuts').insert({
+      color_id: p.bp.color_id, color_name: p.bp.color_name || p.cpp.color_name, espessura_mm: p.bp.espessura_mm,
+      width_mm: Math.round(p._apr.c), height_mm: Math.round(p._apr.l), status: 'disponivel', location: CEL.RET_DE + p.cpp.piece_code,
+      notes: 'Peça ' + p.cpp.piece_code + ' estragada (' + (p._motivo || CEL.motivo) + '), aproveitada no celular por ' + CEL.quem()
+    }).select('id, code').maybeSingle();
+    if (r.error) throw r.error;
+    p._retId = r.data.id; p._retCode = r.data.code; p._retNovo = true;
+  }
+};
+CEL.refazRetTxt = function (itens, out) {
+  return itens.filter(function (p) { return p._retNovo && !(out || []).some(function (o) { return o.result.sheets.some(function (s) { return s.offcut && s.offcut.id === p._retId; }); }); })
+    .map(function (p) { return 'No estoque: ' + p._retCode + ', ' + Math.round(p._apr.c) + ' × ' + Math.round(p._apr.l) + ' (escreva o código na peça)'; });
+};
+/* de onde a peça veio; refazendo uma que já era refeita, liga na ORIGINAL (é ela que o pedido espera) */
+CEL.refazRaiz = async function (p) {
+  const ant = await CEL.erp().from('piece_rework').select('orig_batch_id, orig_batch_piece_id, orig_unit_idx, order_id').eq('new_batch_piece_id', p.bp.id).limit(1);
+  if (ant.error) throw /piece_rework/.test(ant.error.message || '') ? new Error('Falta rodar a migration 355 no Supabase.') : ant.error;
+  const z = (ant.data || [])[0] || { orig_batch_id: p.bp.batch_id, orig_batch_piece_id: p.bp.id, orig_unit_idx: p.unit, order_id: p.bp.order_id || null };
+  return { created_by_name: CEL.quem(), reason: p._motivo || CEL.motivo, orig_piece_code: p.cpp.piece_code,
+    orig_batch_id: z.orig_batch_id, orig_batch_piece_id: z.orig_batch_piece_id, orig_unit_idx: z.orig_unit_idx, order_id: z.order_id };
+};
+CEL.refazEsperar = async function (btn) {
+  if (CEL._rfOcup) return;
+  CEL._rfOcup = true; btn.disabled = true; btn.textContent = 'Guardando…';
+  const itens = CEL.refazer.slice();
+  try {
+    await CEL.refazGuardaRetalhos(itens);
+    for (const p of itens) {
+      if (p._rwId) continue;   // já estava esperando
+      const r = await CEL.erp().from('piece_rework').insert(await CEL.refazRaiz(p)).select('id').maybeSingle();
+      if (r.error) throw r.error;
+      p._rwId = r.data.id;
+    }
+    CEL.refazer = []; CEL.motivo = '';
+    CEL.tela = 'refazer-guardou';
+    CEL.render(CEL.topo('Refazer peça') + '<div class="cel-card ok"><div class="t">✓ Guardado</div><div class="s">' + itens.length + (itens.length > 1 ? ' peças esperando' : ' peça esperando') + '. Nada foi pra máquina.</div>' +
+      CEL.refazRetTxt(itens).map(function (t) { return '<div class="k">' + CEL.esc(t) + '</div>'; }).join('') +
+      '<div class="k">No fim, abra Refazer peça e toque em "Juntar com esta lista".</div></div>' +
+      '<button class="cel-go red" onclick="CEL.telaRefazer()">Refazer outra</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
+  } catch (e) {
+    console.error(e); btn.disabled = false; btn.textContent = 'Agora não, deixar esperando';
+    CEL.card('rf-res', 'err', '<div class="t">Não guardou</div><div class="s">' + CEL.esc(CEL.erro(e)) + '</div>');
+  } finally { CEL._rfOcup = false; }
+};
+CEL.refazApr = function (i, on) { if (CEL._rfOcup) return; CEL.refazer[i]._apr.on = on; CEL.refazPergunta(); };
+
+/* 29/12 (Matt: "gerou, botou na programação, subiu na cabeça e já manda pra
+   máquina"): confere TUDO antes de criar o lote (agora ninguém olha o plano antes
+   de cortar), cria lote no topo da fila, plano com retalho e envia sozinho. */
+CEL.refazGerar = async function (btn) {
+  if (!CEL.refazer.length || !CEL.motivo || CEL._rfOcup) return;
+  CEL._rfOcup = true;
+  btn.disabled = true; btn.textContent = 'Gerando plano…';
+  const erp = CEL.erp();
+  const itens = CEL.refazer.slice(), motivo = CEL.motivo;
+  let batch = null, planId = null, resumo = '';
+  try {
+    const antes = await CEL.refazCalc(itens);
+    if (!CEL.rfPrevia || antes.novas > CEL.rfPrevia.novas) { CEL._rfOcup = false; return CEL.refazPrevia(null, true); }   // alguém usou o retalho: pergunta de novo
+    const esp = itens.map(function (p) { return p._rwId; }).filter(Boolean);
+    if (esp.length) {
+      const v = await erp.from('piece_rework').select('id').in('id', esp).is('new_batch_id', null);
+      if (v.error) throw v.error;
+      if (v.data.length < esp.length) throw new Error('Alguma peça que estava esperando já foi enviada ou tirada por outro celular. Volte ao início e abra de novo.');
+    }
+    await CEL.refazGuardaRetalhos(itens);
     const origLotes = Array.from(new Set(itens.map(function (p) { return p.batch ? p.batch.code : ''; }).filter(Boolean)));
     const cods = itens.map(function (p) { return p.cpp.piece_code; });
     batch = await LOTES.createBatch({
       name: 'Refazer · ' + (origLotes.join(', ') || cods[0]),
-      notes: 'Celular (' + CEL.quem() + ') — motivo: ' + CEL.motivo + '. Peças: ' + cods.join(', ')
+      notes: 'Celular (' + CEL.quem() + ') — motivo: ' + motivo + '. Peças: ' + cods.join(', ')
     });
+    const topo = await erp.from('batches').update({ queue_pos: 0 }).eq('id', batch.id);   // na frente de todo mundo
+    if (topo.error) throw topo.error;
     // cópia das peças, 1 unidade cada, sem order_id (o Packing do portal não conta em dobro)
     const novos = [];
     for (let i = 0; i < itens.length; i++) {
       const p = itens[i];
+      const raiz = await CEL.refazRaiz(p), mot = raiz.reason;
       const copia = Object.assign({}, p.bp);
       ['id', 'created_at', 'updated_at'].forEach(function (k) { delete copia[k]; });
       copia.batch_id = batch.id; copia.source = 'manual'; copia.quantity = 1; copia.order_id = null;
-      copia.description = 'Refazer ' + p.cpp.piece_code + (p.batch ? ' (' + p.batch.code + ')' : '') + ' — ' + CEL.motivo;
+      copia.description = 'Refazer ' + p.cpp.piece_code + (p.batch ? ' (' + p.batch.code + ')' : '') + ' — ' + mot;
+      // linha de lote antigo com vários módulos ou várias unidades: vale o que está na ETIQUETA lida
+      copia.module_number = p.cpp.module_number || copia.module_number;
+      if ((p.cpp.order_item_ids || []).length) copia.order_item_ids = p.cpp.order_item_ids;
+      if (Number(p.bp.quantity) > 1 && copia.edge_band_m != null) copia.edge_band_m = Number(copia.edge_band_m) / Number(p.bp.quantity);
       const { data, error } = await erp.from('batch_pieces').insert(copia).select().maybeSingle();
       if (error) throw error;
       novos.push(data);
-      const rw = await erp.from('piece_rework').insert({
-        created_by_name: CEL.quem(), reason: CEL.motivo, orig_piece_code: p.cpp.piece_code,
-        orig_batch_id: p.bp.batch_id, orig_batch_piece_id: p.bp.id, orig_unit_idx: p.unit, order_id: p.bp.order_id || null,
-        new_batch_id: batch.id, new_batch_piece_id: data.id
-      });
-      if (rw.error && /piece_rework/.test(rw.error.message || '')) throw new Error('Falta rodar a migration 355 no Supabase.');
+      const liga = { new_batch_id: batch.id, new_batch_piece_id: data.id };
+      const rw = p._rwId ? await erp.from('piece_rework').update(liga).eq('id', p._rwId) : await erp.from('piece_rework').insert(Object.assign(raiz, liga));
       if (rw.error) throw rw.error;
     }
-    // mesmo otimizador do ERP, por material
-    const groups = LOTES.groupPieces(novos, colors);
-    const out = [], avisos = [];
-    for (let g = 0; g < groups.length; g++) {
-      const gr = groups[g];
-      if (!gr.color_id) { avisos.push(gr.color_name + ': peça sem cor — gere o plano desse material pelo ERP.'); continue; }
-      const def = gr.color && gr.color.default_sheet_size_id;
-      const size = sizes.find(function (s) { return s.id === def; }) || sizes[0];
-      if (!size) { avisos.push(gr.color_name + ': sem tamanho de chapa cadastrado.'); continue; }
-      const pecas = LOTES.expandForNesting(gr.rows);
-      const ok = pecas.filter(function (x) { return NESTING.pieceFitsSheet(x, size.width_mm, size.height_mm, params); });
-      if (ok.length < pecas.length) avisos.push(gr.color_name + ': ' + (pecas.length - ok.length) + ' peça(s) não cabem na chapa.');
-      if (!ok.length) continue;
-      const offcuts = params.use_offcuts
-        ? (await LOTES.availableOffcutsFor(gr.color_id, gr.espessura_mm, params.offcut_priority)).map(function (o) {
-            return { id: o.id, code: o.code, w: Number(o.width_mm), h: Number(o.height_mm), location: o.location };
-          })
-        : [];
-      const newSheet = { sheet_size_id: size.id, name: size.name, w: Number(size.width_mm), h: Number(size.height_mm) };
-      out.push({ group: gr, result: NESTING.run({ pieces: ok, offcutBins: offcuts, newSheet: newSheet, params: params }), sheetSize: size });
-    }
-    if (!out.length) throw new Error('Nenhuma peça entrou no plano. ' + avisos.join(' ') + ' O lote ' + batch.code + ' ficou criado — gere o plano pelo ERP.');
+    const c = await CEL.refazCalc(itens, novos), out = c.out, params = c.params;   // mesmo otimizador do ERP, por material
     const res = await LOTES.savePlan({ batchId: batch.id, batchCode: batch.code, groups: out, params: params });
-    const planId = res.plan.id;
+    planId = res.plan.id;
     const up = await erp.from('cut_plans').update({ origem: 'celular' }).eq('id', planId);
+    if (up.error) console.warn('[refazer] origem', up.error);
     await erp.from('piece_rework').update({ new_plan_id: planId }).eq('new_batch_id', batch.id);
-    let chapas = 0, retalhos = 0;
-    out.forEach(function (o) { chapas += o.result.summary.sheets_new; retalhos += o.result.summary.offcuts_used; });
-    const usa = [chapas ? chapas + ' chapa' + (chapas > 1 ? 's' : '') + ' nova' + (chapas > 1 ? 's' : '') : '',
-      retalhos ? retalhos + ' retalho' + (retalhos > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
-    CEL.refazer = []; CEL.motivo = ''; CEL._religa = null;
-    CEL.render(CEL.topo('Refazer peça') +
-      '<div class="cel-card ok"><div class="t">✓ Plano ' + CEL.esc(res.plan.code || '') + ' pronto</div>' +
-      '<div class="s">Lote ' + CEL.esc(batch.code) + ' · ' + itens.length + ' peça(s) · ' + CEL.esc(usa || '—') + '</div>' +
-      '<div class="k">' + (up.error ? '⚠ Rode a migration 355 pra ele aparecer na fila da máquina.' :
-        'Na fila da máquina: no PC da seccionadora, ERP › Plano de corte › "Fila do celular" › Mandar pra máquina.') + '</div>' +
-      (avisos.length ? '<div class="k">⚠ ' + CEL.esc(avisos.join(' ')) + '</div>' : '') + '</div>' +
-      '<button class="cel-go red" onclick="CEL.telaRefazer()">Refazer outra</button>' +
-      '<button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
+    const linhas = CEL.refazUsa(out).concat(CEL.refazRetTxt(itens, out));
+    resumo = 'Lote ' + batch.code + ' · ' + itens.length + (itens.length > 1 ? ' peças' : ' peça') + '<br>' + linhas.map(CEL.esc).join('<br>');
   } catch (e) {
     console.error(e);
     btn.disabled = false; btn.textContent = 'Tentar de novo';
     CEL.card('rf-res', 'err', '<div class="t">Não gerou</div><div class="s">' + CEL.esc(CEL.erro(e)) +
-      (batch && !/ficou criado/.test(String(e && e.message)) ? ' (o lote ' + CEL.esc(batch.code) + ' já foi criado — confira no ERP antes de tentar de novo)' : '') + '</div>');
-    CEL._religa = religa; if (religa) religa();
-  }
+      (batch ? ' (o lote ' + CEL.esc(batch.code) + ' já foi criado: apague ele no ERP antes de tentar de novo, senão a peça sai duas vezes)' : '') + '</div>');
+    return;
+  } finally { CEL._rfOcup = false; }
+  CEL.refazer = []; CEL.motivo = ''; CEL._religa = null;
+  CEL.rfEnvio = { planId: planId, resumo: resumo };
+  return CEL.refazEnviar();
 };
+
+/* O envio (XML, etiquetas .emf, furação) precisa dos módulos 3D/furação do ERP, que
+   não cabem no app: abre o ERP num quadro escondido, com o mesmo login, e chama
+   MAQ_ENVIO.enviarRefazer lá dentro. Falhou = o plano está salvo e o botão tenta
+   de novo; também aparece em ERP › Plano de corte › Fila do celular. */
+CEL.refazEnviar = async function () {
+  const E = CEL.rfEnvio; if (!E || CEL._rfOcup) return;
+  CEL._rfOcup = true;
+  CEL.tela = 'refazer-envio';
+  const na = function () { return CEL.tela === 'refazer-envio' && CEL.rfEnvio === E; };
+  const mostra = function (tipo, tit, extra, botoes) {
+    if (!na()) return;
+    CEL.render('<div class="cel-top"><h1>Refazer peça</h1></div><div class="cel-card ' + tipo + '"><div class="t">' + tit + '</div><div class="s">' + E.resumo + '</div>' + extra + '</div>' + (botoes || ''));
+  };
+  const diz = function (t) { const el = CEL.$('rf-passo'); if (el) el.textContent = t; };
+  const fim = '<button class="cel-go red" onclick="CEL.telaRefazer()">Refazer outra</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>';
+  mostra('warn', 'Mandando pra máquina…', '<div class="k" id="rf-passo">Preparando…</div><div class="k">Não feche o app até terminar.</div>');
+  let fr = null;
+  try {
+    fr = document.createElement('iframe');
+    fr.className = 'cel-frame'; fr.setAttribute('aria-hidden', 'true');
+    fr.src = 'index.html?refazer=' + Date.now() + '#/parametros-corte';
+    document.body.appendChild(fr);
+    const pronto = "typeof MAQ_ENVIO !== 'undefined' && !!MAQ_ENVIO.enviarRefazer && typeof FURACAO_LOTE !== 'undefined' && typeof FOLHAS !== 'undefined' && document.readyState === 'complete' && DATA.isEquipe";
+    const t0 = Date.now(); let ok = false;
+    while (!ok) {
+      if (Date.now() - t0 > 90000) throw new Error('o sistema demorou demais pra abrir. Confira a internet.');
+      await new Promise(function (r) { setTimeout(r, 300); });
+      try { ok = !!fr.contentWindow.eval(pronto); } catch (e) { ok = false; }
+    }
+    const r = await fr.contentWindow.eval('MAQ_ENVIO.enviarRefazer')(E.planId, diz);
+    CEL.rfVigia(E.planId, E.resumo.split('<br>')[0]);
+    mostra(r.avisos.length ? 'warn' : 'ok', '<span id="rf-maq">Enviado, esperando a máquina pegar…</span>', '<div class="k">Urgente, no topo da programação. Na seccionadora a pasta começa com "URGENTE REFAZER".</div>' +
+      r.avisos.map(function (a) { return '<div class="k">⚠ ' + CEL.esc(a) + '</div>'; }).join(''), fim);
+  } catch (e) {
+    console.error('[refazer] envio', e);
+    mostra('err', 'Plano pronto, mas não foi pra máquina', '<div class="k">' + CEL.esc(CEL.erro(e)) + '</div><div class="k">Não gere de novo: toque em Mandar de novo, ou use a Fila do celular em ERP › Plano de corte.</div>',
+      '<button class="cel-go red" onclick="CEL.refazEnviar()">Mandar de novo</button><button class="cel-link" onclick="CEL.home()">Voltar ao início</button>');
+  } finally { CEL._rfOcup = false; if (fr) fr.remove(); }
+};
+
+/* AVISO "JÁ ESTÁ NA MÁQUINA" (29/12, Matt): o monitor da seccionadora confirma quando
+   grava a pasta (machine_jobs 'na_maquina', ~10 s). O app pergunta a cada 5 s, em
+   qualquer tela, e avisa com som e faixa. Fica guardado neste celular: se o app for
+   fechado, avisa quando abrir de novo. */
+CEL.RF_VIGIA = 'legno_cel_rf_vigia';
+CEL.rfVigias = function (novo) {
+  try {
+    if (novo) localStorage.setItem(CEL.RF_VIGIA, JSON.stringify(novo));
+    return JSON.parse(localStorage.getItem(CEL.RF_VIGIA) || '[]') || [];
+  } catch (e) { return novo || []; }
+};
+CEL.rfVigia = function (planId, nome) {
+  CEL.rfVigias(CEL.rfVigias().filter(function (v) { return v.id !== planId; }).concat([{ id: planId, nome: nome, t: Date.now() }]));
+};
+CEL.rfFaixa = function (tipo, html) {
+  let el = CEL.$('rf-faixa');
+  if (!el) { el = document.createElement('div'); el.id = 'rf-faixa'; el.onclick = function () { el.remove(); }; document.body.appendChild(el); }
+  el.className = tipo; el.innerHTML = html + '<small>toque pra fechar</small>';
+};
+CEL.rfConfere = async function () {
+  const l = CEL.rfVigias();
+  if (!l.length || document.hidden || CEL._rfConf || !DATA.isEquipe) return;
+  CEL._rfConf = true;
+  try {
+    const { data, error } = await CEL.erp().from('machine_jobs').select('plan_id, status, detail, created_at').eq('machine', 'seccionadora')
+      .in('plan_id', l.map(function (v) { return v.id; })).order('created_at', { ascending: false });
+    if (error) return;
+    const fica = [];
+    l.forEach(function (v) {
+      const j = (data || []).find(function (x) { return x.plan_id === v.id; }), st = j ? j.status : '';
+      const el = CEL.tela === 'refazer-envio' && CEL.rfEnvio && CEL.rfEnvio.planId === v.id ? CEL.$('rf-maq') : null;
+      if (st === 'na_maquina') {
+        if (el) el.textContent = '✓ Já está na máquina';
+        CEL.rfFaixa('ok', '<b>✓ Já está na máquina</b>' + CEL.esc(v.nome));
+        CEL.bip(); try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* ok */ }
+      } else if (st === 'erro') {
+        if (el) el.textContent = 'A máquina não recebeu';
+        CEL.rfFaixa('err', '<b>A máquina não recebeu</b>' + CEL.esc(v.nome + (j.detail ? ' · ' + j.detail : '')));
+      } else if (st === 'cancelado' || Date.now() - v.t > 86400000) { if (el) el.textContent = 'Envio cancelado'; }
+      else {
+        if (!v.avisou && Date.now() - v.t > 180000) { v.avisou = true; CEL.rfFaixa('warn', '<b>A máquina ainda não pegou</b>' + CEL.esc(v.nome) + '. O computador da seccionadora está ligado?'); }
+        fica.push(v);
+      }
+    });
+    // junta com o que entrou enquanto perguntava
+    CEL.rfVigias(fica.concat(CEL.rfVigias().filter(function (v) { return !l.some(function (x) { return x.id === v.id; }); })));
+  } catch (e) { /* sem rede: tenta na próxima */ } finally { CEL._rfConf = false; }
+};
+setInterval(function () { CEL.rfConfere(); }, 5000);
 
 /* ---------------- 3) Laminação (por lote + cor) ---------------- */
 CEL.telaLaminacao = function () {
@@ -1068,10 +1382,15 @@ CEL.diaCarrega = async function (d) {
   try {
     let ap = []; for (let de = 0; de < 50000; de += 1000) { const r = await erp.from('piece_scans').select('batch_id').gte('scanned_at', a).lt('scanned_at', b).range(de, de + 999); if (r.error) throw r.error; ap = ap.concat(r.data || []); if ((r.data || []).length < 1000) break; }
     const por = {}; ap.forEach(function (x) { por[x.batch_id] = (por[x.batch_id] || 0) + 1; });
-    const ids = Object.keys(por); const cod = {};
-    if (ids.length) { const r = await erp.from('batches').select('id, code, name').in('id', ids); (r.data || []).forEach(function (x) { cod[x.id] = x.code + (x.name ? ' · ' + x.name : ''); }); }
-    html += '<div class="cel-card ok"><div class="k">PEÇAS APONTADAS</div><div class="t">' + ap.length + '</div>' +
-      ids.sort(function (x, y) { return por[y] - por[x]; }).map(function (id) { return '<div class="s">' + CEL.esc(cod[id] || 'lote') + ' — <b>' + por[id] + '</b></div>'; }).join('') + '</div>';
+    const todos = Object.keys(por); const cod = {}, rt = {};
+    if (todos.length) { const r = await erp.from('batches').select('id, code, name').in('id', todos); (r.data || []).forEach(function (x) { cod[x.id] = x.code + (x.name ? ' · ' + x.name : ''); if (LOTES.ehRefazer(x)) rt[x.id] = true; }); }
+    // 29/12 (Matt: "não contabilizam como produção, é retrabalho"): lote de refazer à parte
+    const cartao = function (tit, cls, ids) {
+      return '<div class="cel-card ' + cls + '"><div class="k">' + tit + '</div><div class="t">' + ids.reduce(function (n, id) { return n + por[id]; }, 0) + '</div>' +
+        ids.sort(function (x, y) { return por[y] - por[x]; }).map(function (id) { return '<div class="s">' + CEL.esc(cod[id] || 'lote') + ' — <b>' + por[id] + '</b></div>'; }).join('') + '</div>';
+    };
+    const idsRt = todos.filter(function (id) { return rt[id]; });
+    html += cartao('PEÇAS APONTADAS', 'ok', todos.filter(function (id) { return !rt[id]; })) + (idsRt.length ? cartao('RETRABALHO (peças refeitas, fora da produção)', 'err', idsRt) : '');
   } catch (e) { html += '<div class="cel-card err"><div class="s">Peças: ' + CEL.esc(CEL.erro(e)) + '</div></div>'; }
   // 2) pedidos pagos no dia (total ou entrada/50%)
   try {
@@ -1117,7 +1436,7 @@ CEL.diaValorCarrega = async function (d) {
   try {
     let sc = [];
     for (let de = 0; de < 300000; de += 1000) {
-      const r = await erp.from('piece_scans').select('order_id, batch_piece_id, scanned_at').gte('scanned_at', ini.toISOString()).lt('scanned_at', fim.toISOString()).range(de, de + 999);
+      const r = await erp.from('piece_scans').select('batch_id, order_id, batch_piece_id, scanned_at').gte('scanned_at', ini.toISOString()).lt('scanned_at', fim.toISOString()).range(de, de + 999);
       if (r.error) throw r.error; sc = sc.concat(r.data || []); if ((r.data || []).length < 1000) break;
     }
     const oids = Array.from(new Set(sc.map(function (x) { return x.order_id; }).filter(Boolean)));
@@ -1152,10 +1471,10 @@ CEL.diaValorCarrega = async function (d) {
       const fita = Number(p.edge_band_m) > 0 ? Number(p.edge_band_m) : (p.edge_banding === 4 ? 2 * (C + L) : p.edge_banding === 2 ? 2 * C : 0);
       return C * L * (Number(c.sheet_price_per_m2) || 0) + fita * (Number(c.edge_price_per_linear_m) || 0);
     };
-    const dias = {};
+    const dias = {}, rtb = await LOTES.idsRefazer();
     sc.forEach(function (x) {
       const t = new Date(x.scanned_at); const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
-      const dd = dias[k] || (dias[k] = { n: 0, v: 0, c: 0 }); dd.n += 1; dd.v += porPeca(x.order_id); dd.c += custoPeca(x.batch_piece_id);
+      const dd = dias[k] || (dias[k] = { n: 0, v: 0, c: 0 }); if (rtb.has(x.batch_id)) dd.r = (dd.r || 0) + 1; else dd.n += 1; dd.v += porPeca(x.order_id); dd.c += custoPeca(x.batch_piece_id);
     });
     // FERRAGENS saem com a COLETA (04/12, Matt): custo das ferragens do pedido inteiro
     // (dobradiça, corrediça, lift, suporte, itens comprados — do breakdown do pedido)
@@ -1192,6 +1511,7 @@ CEL.diaValorCarrega = async function (d) {
     if (ev) ev.innerHTML = '<div class="cel-card" style="background:#2f5d3f"><div class="k">VALOR PROCESSADO NO DIA (peças apontadas × valor da peça, sem tax)</div>' +
       '<div class="t">' + din(hoje.v) + '</div><div class="s">' + hoje.n + ' peça(s) · média ' + din(hoje.n ? hoje.v / hoje.n : 0) + ' por peça</div>' +
       '<div class="s" style="margin-top:8px">Custo de material (chapa + fita): <b>' + din(hoje.c) + '</b> · média ' + din(hoje.n ? hoje.c / hoje.n : 0) + ' por peça</div>' +
+      (hoje.r ? '<div class="s">Retrabalho: <b>' + hoje.r + ' peça(s)</b>, fora da conta de peças. O material delas entra no custo.</div>' : '') +
       '<div class="s">Ferragens dos pedidos coletados no dia: <b>' + din(hoje.f) + '</b></div>' +
       '<div class="t" style="margin-top:6px;color:' + (hoje.v - hoje.c - hoje.f >= 0 ? '#bff0cf' : '#ffb4ab') + '">Resto: ' + din(hoje.v - hoje.c - hoje.f) + (hoje.v > 0 ? ' <small style="font-size:14px">(' + Math.round((hoje.v - hoje.c - hoje.f) / hoje.v * 100) + '%)</small>' : '') + '</div>' +
       '<div class="k">Resto = vendido − material − ferragens (ferragem conta no dia da coleta do pedido). Mão de obra não entra. Pedido PROMOB não tem ferragem detalhada.</div></div>';
