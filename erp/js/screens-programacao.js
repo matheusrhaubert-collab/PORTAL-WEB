@@ -340,12 +340,17 @@ PROG.conta = function (S) {
   });
   Object.keys(S.item).forEach(function (k) { const s = S.item[k]; if (Number(s.quantity) < 0) item({ k: k, cat: s.cat, nome: s.name, un: s.unit }); });
   S.compras.forEach(function (c) { if (c.status !== 'pedido' || c.batch_id) return; const i = it[PROG.chaveCompra(S, c.item_key)]; if (i) i.caminho += Number(c.quantity) || 0; });
-  const resta = {}, falta = {}, usa = {};
-  Object.keys(it).forEach(function (k) { resta[k] = it[k].estoque + it[k].caminho; if (resta[k] < 0) it[k].onde = 'lote já enviado'; });
+  /* ESPERA (29/12, Matt: "quero que suma só quando a chapa chegar... isso aqui não está mostrando a realidade"):
+     espera[lote][item] = o que já foi COMPRADO e o lote precisa, mas ainda não deu entrada. Não é falta (não manda
+     comprar de novo) e também não é estoque: a linha e o aviso do lote só somem com a entrada no recebimento. */
+  const resta = {}, falta = {}, usa = {}, tem = {}, espera = {};
+  Object.keys(it).forEach(function (k) { tem[k] = it[k].estoque; resta[k] = it[k].estoque + it[k].caminho; if (resta[k] < 0) it[k].onde = 'lote já enviado'; });
   usos.forEach(function (x) {
-    falta[x.b.id] = {}; usa[x.b.id] = {};
+    falta[x.b.id] = {}; usa[x.b.id] = {}; espera[x.b.id] = {};
     x.u.forEach(function (p) {
       const i = p[0], q = Number(p[1]) || 0, f = Math.max(0, Math.round((q - Math.max(0, resta[i.k])) * 100) / 100);
+      const w = Math.round((Math.max(0, q - Math.max(0, tem[i.k])) - f) * 100) / 100; tem[i.k] -= q;
+      if (w > 0) espera[x.b.id][i.k] = (espera[x.b.id][i.k] || 0) + w;
       i.precisa += q; resta[i.k] -= q; usa[x.b.id][i.k] = (usa[x.b.id][i.k] || 0) + q;
       if (f > 0) { falta[x.b.id][i.k] = (falta[x.b.id][i.k] || 0) + f; if (!i.onde) i.onde = 'falta no ' + x.b.code; }
     });
@@ -359,7 +364,7 @@ PROG.conta = function (S) {
       esp.push({ k: o.k, cat: o.cat, nome: o.nome, un: o.un, precisa: o.q, pedido: ped, comprar: Math.max(0, Math.round((o.q - ped) * 100) / 100), b: b });
     });
   });
-  return { lista: lista, falta: falta, usa: usa, esp: esp, item: it };
+  return { lista: lista, falta: falta, espera: espera, usa: usa, esp: esp, item: it };
 };
 
 /* ---- DESENHO --------------------------------------------------------------- */
@@ -372,7 +377,7 @@ PROG.css = function () {
     '.pm-hd{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;min-height:40px;margin-bottom:8px}.pm-hd h2{margin:0;font-size:16px}' +
     '.pm-lot{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px 12px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#fff;margin-bottom:10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}' +
     '.pm-lot.first{border:2px solid #3d3d3d}.pm-lot.drag{cursor:grabbing;box-shadow:0 12px 30px rgba(0,0,0,.25);position:relative;z-index:9}.pm-lot .num{font-size:22px;font-weight:700;color:var(--muted);text-align:center}.pm-lot.first .num{color:var(--text)}' +
-    '.pm-lot b.c{font-size:18px}.pm-ups{display:flex;gap:4px}.pm-ups button{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}.pm-lot a,.pm-maq a,.pm-it a{color:inherit}.pm-mats{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px}.pm-mat{display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:8px;padding:4px 9px 4px 4px;font-size:13px}.pm-mat.f{border-color:var(--danger);color:var(--danger)}' +
+    '.pm-lot b.c{font-size:18px}.pm-ups{display:flex;gap:4px}.pm-ups button{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}.pm-lot a,.pm-maq a,.pm-it a{color:inherit}.pm-mats{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px}.pm-mat{display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:8px;padding:4px 9px 4px 4px;font-size:13px}.pm-mat.w{border-color:#d9b25f;color:#8a6318}.pm-mat.f{border-color:var(--danger);color:var(--danger)}' +
     '.pm-falta,.pm-falta:hover,.pm-falta:focus{background:#fbe3e1!important;color:var(--danger)!important;border:1px solid #f0b9b3;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700;cursor:pointer}.pm-flist{grid-column:2/-1;border:1px solid #f0b9b3;border-radius:10px;background:#fdf4f3;padding:4px 10px}.pm-flist>div{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px}.pm-flist>div+div{border-top:1px solid #f3d6d2}.pm-flist b{margin-left:auto;color:var(--danger)}' +
     '.pm-ir{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}.pm-conf{grid-column:2/-1;border:1px solid var(--border);border-radius:10px;background:#faf9f6;padding:10px 12px;cursor:default}.pm-conf .t{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px}.pm-conf table{width:100%;border-collapse:collapse;font-size:13px}.pm-conf th{font-weight:400;color:var(--muted);text-align:right;padding:3px 6px}.pm-conf td{text-align:right;padding:4px 6px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}.pm-conf th:first-child,.pm-conf td:first-child{text-align:left}.pm-conf td:first-child>*{vertical-align:middle}.pm-conf .r td{border-top:0;padding:0 6px 6px;font-size:12px;color:var(--muted)}.pm-conf summary{cursor:pointer}.pm-conf .f{color:var(--danger)}.pm-conf .ok{color:var(--ok)}' +
     '.pm-act{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.pm-box{border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden;margin-bottom:18px}.pm-cat{padding:8px 14px;font-weight:700;background:#f1efea;display:flex;justify-content:space-between}' +
@@ -432,11 +437,11 @@ PROG.desenha = function () {
   const chFila = S.fila.reduce(function (t, b) { return t + ((b.forecast && b.forecast.chapas) || []).reduce(function (m, x) { return m + x.q; }, 0); }, 0);
 
   const fila = S.fila.map(function (b, i) {
-    const f = b.forecast, vale = f && b.forecast_sig === PROG.sig(b), fl = c.falta[b.id] || {}, nf = Object.keys(fl).length;
+    const f = b.forecast, vale = f && b.forecast_sig === PROG.sig(b), fl = c.falta[b.id] || {}, nf = Object.keys(fl).length, wt = c.espera[b.id] || {}, nw = Object.keys(wt).length;
     const espF = c.esp.filter(function (x) { return x.b === b && x.comprar > 0; }).length;
     const mats = !f ? '' : (f.chapas || []).map(function (x) {
-      const ff = fl['ch|' + x.color_id + '|' + x.size_id];
-      return '<span class="pm-mat' + (ff ? ' f' : '') + '">' + LOTES_UI.corQuadro(S.cor[x.color_id], 26) + E(x.nome) + ' <b>' + x.q + '</b>' + (ff ? ' (faltam ' + n(ff) + ')' : '') + '</span>';
+      const ff = fl['ch|' + x.color_id + '|' + x.size_id], ww = wt['ch|' + x.color_id + '|' + x.size_id];
+      return '<span class="pm-mat' + (ff ? ' f' : ww ? ' w' : '') + '">' + LOTES_UI.corQuadro(S.cor[x.color_id], 26) + E(x.nome) + ' <b>' + x.q + '</b>' + (ff || ww ? ' (' + [ff ? 'faltam ' + n(ff) : '', ww ? n(ww) + ' a caminho' : ''].filter(Boolean).join(', ') + ')' : '') + '</span>';
     }).join('') || '<span class="erp-muted">Todas as chapas já têm plano salvo.</span>';
     return '<div class="pm-lot' + (i ? '' : ' first') + '" data-id="' + b.id + '"><span class="num">' + (i + 1) + '</span>' +
       '<div><a href="#/lotes/' + b.id + '" draggable="false"><b class="c">' + E(b.code) + '</b></a> ' + E(b.name || '') + '<br><span class="erp-muted">' +
@@ -445,7 +450,8 @@ PROG.desenha = function () {
         '<button class="erp-btn-secondary" data-tira="' + b.id + '" title="Tirar da fila (o lote continua em Lotes)">✕</button></div>' +
       '<div class="pm-mats">' + mats + '</div><div class="pm-act">' +
         (b._erroPrev ? UI.pill('previsão falhou: ' + b._erroPrev.slice(0, 90), 'erp-pill-danger') : !vale ? UI.pill('calculando a previsão…', 'erp-pill-warn')
-          : nf ? '<button class="pm-falta" data-falta="' + b.id + '" title="Ver o que falta">falta comprar ' + nf + (nf > 1 ? ' itens' : ' item') + ' ' + (PROG._faltaAb && PROG._faltaAb[b.id] ? '▴' : '▾') + '</button>' : UI.pill('material completo', 'erp-pill-ok')) +
+          : nf ? '<button class="pm-falta" data-falta="' + b.id + '" title="Ver o que falta">falta comprar ' + nf + (nf > 1 ? ' itens' : ' item') + ' ' + (PROG._faltaAb && PROG._faltaAb[b.id] ? '▴' : '▾') + '</button>' : nw ? '' : UI.pill('material completo', 'erp-pill-ok')) +
+        (nw && vale && !b._erroPrev ? '<span title="' + E(Object.keys(wt).map(function (k) { return (c.item[k] || {}).nome || k; }).join(', ')) + '">' + UI.pill('comprado, esperando chegar: ' + nw + (nw > 1 ? ' itens' : ' item'), 'erp-pill-warn') + '</span>' : '') +
         (espF ? UI.pill(espF + ' compra(s) especial(is)', 'erp-pill-warn') : '') +
         (f && f.semXml && f.semXml.length ? '<button class="erp-btn-secondary erp-btn-sm" data-xml="' + b.id + '" title="' + E(f.semXml.map(function (x) { return x.nome; }).join(', ')) + '">Ferragens não contadas: anexar ' + f.semXml.length + ' XML</button>' : '') +
         (f && f.avisos && f.avisos.length ? '<span class="erp-xs" style="color:var(--danger)">' + f.avisos.map(E).join(' · ') + '</span>' : '') +

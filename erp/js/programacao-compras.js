@@ -74,13 +74,13 @@ PROG.qtd = function (i, falta, pal) {
 /* ---- RECORTE: todos · um lote · lotes já enviados ('_env') ---- */
 PROG.recorte = function (c, lote) {
   const S = PROG.S;
-  if (!lote) return c.lista.map(function (i) { return { i: i, precisa: i.precisa, falta: i.comprar }; });
+  if (!lote) return c.lista.map(function (i) { return { i: i, precisa: i.precisa, falta: i.comprar, vem: i.caminho }; });
   if (lote === '_env') return c.lista.map(function (i) {
     const f = S.fila.reduce(function (t, b) { return t + ((c.falta[b.id] || {})[i.k] || 0); }, 0), r = Math.round((i.comprar - f) * 100) / 100;
     return { i: i, precisa: r, falta: r };
   }).filter(function (x) { return x.falta > 0.01; });
-  const u = c.usa[lote] || {}, f = c.falta[lote] || {};
-  return Object.keys(u).map(function (k) { return { i: c.item[k], precisa: u[k], falta: f[k] || 0 }; });
+  const u = c.usa[lote] || {}, f = c.falta[lote] || {}, w = (c.espera || {})[lote] || {};
+  return Object.keys(u).map(function (k) { return { i: c.item[k], precisa: u[k], falta: f[k] || 0, vem: w[k] || 0 }; });
 };
 PROG.recorteEsp = function (c, lote) {
   return c.esp.map(function (x, idx) { return { x: x, idx: idx }; }).filter(function (o) { return !lote || (lote === '_env' ? !!o.x.b.queue_sent_at : o.x.b.id === lote); });
@@ -133,8 +133,9 @@ PROG.comprasHtml = function (c, S, so) {
   const nec = PROG.total(c, V.lote, false), pal = PROG.total(c, V.lote, true), at = V.pal ? pal : nec;
   const modo = function (p, nome, sub, t) { return '<button data-modo="' + p + '" aria-pressed="' + (!!p === V.pal) + '"' + (!!p === V.pal ? ' class="on"' : '') + '>' + nome + (adm ? '<b>' + PROG.din(t.v) + '</b>' : '') + '<small>' + sub + '</small></button>'; };
   const chip = function (id, nome, sub) {
+    const w = id && id !== '_env' ? Object.keys((c.espera || {})[id] || {}).length : id ? 0 : c.lista.some(function (i) { return i.caminho > 0; });
     const t = PROG.total(c, id, V.pal), on = (V.lote || '') === (id || '');
-    return '<button data-vlote="' + (id || '') + '" aria-pressed="' + on + '"' + (on ? ' class="on"' : '') + '><b>' + E(nome) + '</b> ' + (t.itens ? adm ? PROG.din(t.v) : t.itens + (t.itens > 1 ? ' itens' : ' item') : 'completo') + '<small>' + E(sub) + '</small></button>';
+    return '<button data-vlote="' + (id || '') + '" aria-pressed="' + on + '"' + (on ? ' class="on"' : '') + '><b>' + E(nome) + '</b> ' + (t.itens ? adm ? PROG.din(t.v) : t.itens + (t.itens > 1 ? ' itens' : ' item') : w ? 'a caminho' : 'completo') + '<small>' + E(sub) + '</small></button>';
   };
   const cats = PROG.CATS.concat([['especial', 'Especiais']]).filter(function (x) { return at.cat[x[0]] > 0; });
   const topo = '<div class="pm-modo">' + modo(0, 'Só o necessário', 'chapa avulsa, fita em rolo inteiro', nec) + modo(1, 'Pallet fechado', PROG.PALLET + ' chapas por cor, fita 3/4 de ' + PROG.CAIXA_FITA + ' em ' + PROG.CAIXA_FITA + ' rolos, fita grossa de 1 em 1', pal) + '</div>' +
@@ -147,15 +148,15 @@ PROG.comprasHtml = function (c, S, so) {
   const rs = PROG.recorte(c, V.lote);
   let comp = '';
   PROG.CATS.forEach(function (ct) {
-    const xs = rs.filter(function (r) { return r.i.cat === ct[0] && (r.falta > 0 || !so); }).sort(function (a, b) { return (b.falta > 0) - (a.falta > 0) || a.i.nome.localeCompare(b.i.nome); });
+    const xs = rs.filter(function (r) { return r.i.cat === ct[0] && (r.falta > 0 || r.vem > 0 || !so); }).sort(function (a, b) { return (b.falta > 0) - (a.falta > 0) || (b.vem > 0) - (a.vem > 0) || a.i.nome.localeCompare(b.i.nome); });
     if (!xs.length) return;
-    comp += '<div class="pm-cat"><span>' + ct[1] + '</span><span>' + xs.filter(function (r) { return r.falta > 0; }).length + ' a comprar' + (at.cat[ct[0]] ? ', ' + PROG.din(at.cat[ct[0]]) : '') + '</span></div>' + xs.map(function (r) {
+    comp += '<div class="pm-cat"><span>' + ct[1] + '</span><span>' + xs.filter(function (r) { return r.falta > 0; }).length + ' a comprar' + (at.cat[ct[0]] ? ', ' + PROG.din(at.cat[ct[0]]) : '') + (xs.some(function (r) { return r.vem > 0; }) ? ' · ' + xs.filter(function (r) { return r.vem > 0; }).length + ' a caminho' : '') + '</span></div>' + xs.map(function (r) {
       const i = r.i, q = PROG.qtd(i, r.falta, V.pal), sobra = Math.round((q.base - r.falta) * 10) / 10;
       const sub = !(r.falta > 0) ? '' : V.pal && i.cat === 'chapa' && sobra > 0 ? 'falta ' + n(r.falta) + ', sobra ' + n(sobra) : i.rolo ? 'falta ' + n(r.falta) + ' m' : '';
       const onde = !V.lote && i.onde ? i.onde : V.lote && V.lote !== '_env' && r.falta > r.precisa - Math.max(0, i.estoque) - i.caminho + 0.01 ? 'estoque já reservado' : '';
       return '<div class="pm-it' + vc + '"><span class="nm">' + (i.cor ? LOTES_UI.corQuadro(i.cor, 28) : '') + '<span>' + E(i.nome) + (i.contado ? '' : '<small>estoque ainda não contado</small>') + '</span></span>' +
         '<span data-l="Precisa">' + n(r.precisa) + '</span><span data-l="Estoque">' + (i.manual ? '<button class="st" data-conta="' + E(i.k) + '" title="Digitar a contagem">' + n(i.estoque) + '</button>' : '<a href="#/materiais" title="Ajustar em Materiais">' + n(i.estoque) + '</a>') + '</span><span data-l="A caminho">' + n(i.caminho) + '</span>' +
-        '<span data-l="Comprar" class="buy" style="color:var(--' + (r.falta > 0 ? 'danger' : 'ok') + ')">' + (r.falta > 0 ? PROG.unidade(q.n, q.un) : 'ok') + (sub ? '<small>' + sub + '</small>' : '') + (onde && r.falta > 0 ? '<small>' + E(onde) + '</small>' : '') + '</span>' + PROG.celValor(i, q.n) +
+        '<span data-l="Comprar" class="buy" style="color:' + (r.falta > 0 ? 'var(--danger)' : r.vem > 0 ? '#8a6318' : 'var(--ok)') + '">' + (r.falta > 0 ? PROG.unidade(q.n, q.un) : r.vem > 0 ? 'comprado<small>esperando chegar</small>' : 'ok') + (sub ? '<small>' + sub + '</small>' : '') + (onde && r.falta > 0 ? '<small>' + E(onde) + '</small>' : '') + '</span>' + PROG.celValor(i, q.n) +
         '<span>' + (r.falta > 0 ? '<button class="erp-btn-secondary erp-btn-sm" data-ped="' + E(i.k) + '">Pedido feito</button>' : '') + '</span></div>';
     }).join('');
   });
@@ -170,7 +171,7 @@ PROG.comprasHtml = function (c, S, so) {
         '<span data-l="Comprar" class="buy" style="color:var(--' + (x.comprar ? 'danger' : 'ok') + ')">' + (x.comprar ? PROG.unidade(x.comprar, x.un) : 'pedido') + '</span>' + PROG.celValor(x, x.comprar) + '<span>' + (x.comprar ? '<button class="erp-btn-secondary erp-btn-sm" data-pesp="' + o.idx + '">Pedido feito</button>' : '') + '</span></div>';
     }).join('');
   });
-  return '<div class="pm-hd"><h2>Compras sugeridas</h2><label style="display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer"><input type="checkbox" id="prog-so"' + (so ? ' checked' : '') + '> Só o que precisa comprar</label></div>' + topo +
+  return '<div class="pm-hd"><h2>Compras sugeridas</h2><label style="display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer"><input type="checkbox" id="prog-so"' + (so ? ' checked' : '') + '> Só o que falta comprar ou chegar</label></div>' + topo +
     '<div class="pm-box">' + (comp ? '<div class="pm-it h' + vc + '"><span>Item</span><span>Precisa</span><span>Estoque</span><span>A caminho</span><span>Comprar</span>' + (adm ? '<span>Valor</span>' : '') + '<span></span></div>' + comp : '<div class="erp-empty">Nada para comprar. O estoque cobre ' + (V.lote ? 'este lote' : 'todos os lotes da fila') + '.</div>') + '</div>' +
     '<div class="pm-hd"><h2>Compras especiais</h2><span class="erp-muted">compradas para cada lote, sem estoque</span></div><div class="pm-box">' + (esp || '<div class="erp-empty">Nenhuma compra especial pendente.</div>') + '</div>';
 };
