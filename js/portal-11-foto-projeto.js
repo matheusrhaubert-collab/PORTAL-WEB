@@ -48,6 +48,63 @@ const PROJECT_PHOTO_QUALITY_KEY = 'legno_photo_quality';
 function tPhoto(key, vars) { return I18n.t('project_photo.' + key, vars); }
 
 // ---------- Catálogo compacto e cores ----------
+// SIGLA E FRENTE NA DICA (30/12, Matt: "não sei porque ele não pegou um B24
+// [...] era full high"): "Base Cabinet" não diz que tem gaveta em cima, e a IA
+// nunca recebeu as referências. Vai na dica do catálogo (campo já lido pela função).
+const PROJECT_PHOTO_FRENTE_BASE = {
+  'Base Cabinet': '1 gaveta em cima + porta(s) embaixo',
+  'Base Full High Cabinet': 'full high: SÓ porta(s) de altura inteira, sem gaveta',
+  'Base Sink Cabinet': 'pia com frente falsa em cima + porta(s)',
+  'Base Full High Sink Cabinet': 'pia full high: só porta(s), sem frente falsa',
+  'Base 2 Drawer Cabinet Cooktop': 'só 2 gavetas',
+  'Base 3 Drawer Cabinet': 'só 3 gavetas',
+  'Base 4 Drawers': 'só 4 gavetas'
+};
+function projectPhotoCatalogHint(m) {
+  const refs = ((typeof moduleSkuPresetsByModuleId !== 'undefined' && moduleSkuPresetsByModuleId && moduleSkuPresetsByModuleId[m.id]) || [])
+    .map((x) => x && x.reference).filter(Boolean);
+  const faixa = refs.length > 6 ? refs.slice(0, 3).join(', ') + '…' + refs[refs.length - 1] : refs.join(', ');
+  return [m.ai_hint, PROJECT_PHOTO_FRENTE_BASE[m.name], faixa ? 'ref. ' + faixa : null].filter(Boolean).join('; ') || null;
+}
+// Ambiente que usa os módulos de cozinha (30/12): lavanderia, bar, despensa,
+// adega e coffee bar são feitos com B/DB/W iguais aos da cozinha.
+const PROJECT_PHOTO_COZINHA_KINDS = ['kitchen', 'laundry', 'bar', 'pantry'];
+function projectPhotoComoCozinha(kind, nome) {
+  if (PROJECT_PHOTO_COZINHA_KINDS.includes(kind)) return true;
+  if (kind && kind !== 'other') return false;
+  return /kitchen|cozinha|cocina|laundry|lavand|pantry|despensa|\bbar\b|wine|adega/i.test(String(nome || ''));
+}
+// BASE PELO QUE A FRENTE MOSTRA (30/12): a escolha entre B, B-FH e DB é conta,
+// não palpite. Só mexe em base comum/gaveteiro com frente lida e uma caixa só;
+// pia, canto, lixeira, micro-ondas etc. ficam com o que a IA escolheu.
+const PROJECT_PHOTO_BASE_TROCA_RE = /^(base cabinet|base full high cabinet|base 1 drawer cabinet|base 2 drawer cabinet cooktop|base 3 drawer cabinet|base 4 drawers|(stretcher|bottom)\s*·.*)$/i;
+function projectPhotoBasePelaFrente(match, room, catalog, warnings) {
+  const nomeDe = (p, g) => (p > 0 ? (g === 0 ? 'Base Full High Cabinet' : (g <= 2 && g <= p ? 'Base Cabinet' : null))
+    : ({ 2: 'Base 2 Drawer Cabinet Cooktop', 3: 'Base 3 Drawer Cabinet', 4: 'Base 4 Drawers' })[g] || null);
+  const byId = new Map(catalog.map((m) => [m.id, m]));
+  match.items = match.items || [];
+  room.volumes.forEach((v) => {
+    if (!['base_cabinet', 'drawer_base'].includes(v.kind) || v.layer === 'floor' || projectPhotoOffFloor(v) || projectPhotoLessonFor(v)) return;
+    const nome = nomeDe(Math.round(Number(v.doors) || 0), Math.round(Number(v.drawers) || 0));
+    const alvo = nome && catalog.find((m) => m.name === nome);
+    if (!alvo) return;
+    const L = Number(v.width_mm) || 0;
+    if (L < (alvo.w[0] || 0) - 1 || L > (alvo.w[2] || Infinity) + 1) return;
+    // altura de base de verdade: banco/rack baixo não vira B24
+    const H = Number(v.height_mm) || 0;
+    if (alvo.h && (H < (alvo.h[0] || 0) - 40 || H > (alvo.h[2] || Infinity) + 40)) return;
+    const meus = match.items.filter((it) => it.volume_id === v.id);
+    if (meus.length > 1) return;
+    if (meus.length) {
+      const atual = byId.get(meus[0].module_id);
+      if (atual && (atual.id === alvo.id || !PROJECT_PHOTO_BASE_TROCA_RE.test(String(atual.name || '')))) return;
+      meus[0].module_id = alvo.id;
+      return;
+    }
+    match.items.push({ volume_id: v.id, module_id: alvo.id, label: v.label, x_mm: v.x_mm, width_mm: v.width_mm, height_mm: v.height_mm, depth_mm: v.depth_mm, floor_height_mm: 0, color_name: null });
+    match.unmatched = (match.unmatched || []).filter((u) => u.volume_id !== v.id);
+  });
+}
 async function buildProjectPhotoCatalog() {
   const [fam, cat, sub] = await Promise.all([
     supabaseClient.from('families').select('id,name'),
@@ -67,7 +124,7 @@ async function buildProjectPhotoCatalog() {
       subcategory: S[m.subcategory_id] || null,
       mount_type: m.mount_type || null,
       is_decoration: !!m.is_decoration,
-      hint: m.ai_hint || null,
+      hint: projectPhotoCatalogHint(m),
       w: [num(m.width_min_mm), num(m.width_default_mm), num(m.width_max_mm)],
       h: [num(m.height_min_mm), num(m.height_default_mm), num(m.height_max_mm)],
       d: [num(m.depth_min_mm), num(m.depth_default_mm), num(m.depth_max_mm)]
@@ -510,7 +567,28 @@ function projectPhotoCheckOpenings(items, openings, warnings, walls) {
 // Pra mudar o padrão (outra caixa, outro interno), é aqui. Se virar tabela
 // no ERP depois, esta constante vira o default de quando a tabela estiver
 // vazia.
+// FUNDO DE VERDADE (30/12, Matt: "tá botando módulo sem fundo"): o teste antigo
+// era /back/ e "… · No back" também passava. Único lugar que decide.
+function projectPhotoNomeComFundo(nome) {
+  const n = String(nome || '');
+  return /\bback\b|\bfundo\b/i.test(n) && !/\bno\s*back\b|without\s*back|sem\s*fundo/i.test(n);
+}
 const PROJECT_PHOTO_COMPOSITIONS = {
+  // MÓVEL BASE NO CHÃO (30/12, Matt: "móvel base tá botando sem rodapé [...]
+  // tem que ter o toe kick"). Só entra por _forceComp (projectPhotoBodyComp):
+  // em cozinha a base continua casando com o módulo pronto do catálogo.
+  base: {
+    kinds: [],
+    carcass: 'Stretcher · Toe 4½ · Back',
+    carcassMatch: (nome) => /^stretcher\s*·\s*toe\s*4/i.test(nome) && projectPhotoNomeComFundo(nome),
+    acc: {
+      split_x: 'Lateral Divisoria',
+      shelf: 'Prateleira fixa',
+      drawer: 'Drawer',
+      door: 'Porta Giro Externa',
+      flap: 'Basculante Inverso'
+    }
+  },
   // MÓVEL SUSPENSO (14/10, Matt, vanity suspenso do Promob: "quando temos um
   // movel que nao esta enconstado no chao, nunca usar pra substituir um movel
   // com rodape. de preferencia usar sempre um stretcher em cima e base
@@ -529,8 +607,8 @@ const PROJECT_PHOTO_COMPOSITIONS = {
     // hall entrada, qualquer ambiente que aparece isso") — rack/painel de TV,
     // aparador, gaveteiro de escritório/closet, base, pia, vanity.
     kinds: ['vanity', 'base_cabinet', 'sink_base', 'drawer_base', 'tv_unit', 'closet_drawer_unit', 'desk', 'other'],
-    carcass: 'Bottom · Stretcher · Back',
-    carcassMatch: (nome) => /stretcher/i.test(nome) && /back|fundo/i.test(nome) && /bottom|base/i.test(nome)
+    carcass: 'Stretcher · Bottom · Back',
+    carcassMatch: (nome) => /stretcher/i.test(nome) && projectPhotoNomeComFundo(nome) && /bottom|base/i.test(nome)
       && !/toe|feet|p[ée]s?\b|plinth|rodap/i.test(nome),
     acc: {
       split_x: 'Lateral Divisoria',
@@ -549,7 +627,7 @@ const PROJECT_PHOTO_COMPOSITIONS = {
   aereo: {
     kinds: [],
     carcass: 'Bottom · Bottom · Back',
-    carcassMatch: (nome) => /(bottom|stretcher)\s*·\s*bottom/i.test(nome) && /back|fundo/i.test(nome)
+    carcassMatch: (nome) => /(bottom|stretcher)\s*·\s*bottom/i.test(nome) && projectPhotoNomeComFundo(nome)
       && !/toe|feet|p[ée]s?\b|plinth|rodap/i.test(nome),
     acc: {
       split_x: 'Lateral Divisoria',
@@ -628,7 +706,23 @@ const PROJECT_PHOTO_BODY_KINDS = ['base_cabinet', 'sink_base', 'drawer_base', 'w
   'tv_unit', 'desk', 'bench', 'bookcase', 'shelf_unit', 'nightstand', 'dresser', 'shoe_rack', 'island', 'peninsula'];
 function projectPhotoBodyComp(v) {
   if (PROJECT_PHOTO_COMPOSITIONS.closet.kinds.includes(v.kind)) return projectPhotoOffFloor(v) ? projectPhotoOffFloorComp(v) : 'closet';
+  // 30/12: base/pia/gaveteiro/vanity/ilha NO CHÃO = toe kick 4½ (antes caía
+  // no casco do suspenso, sem rodapé). Móvel solto (rack, cômoda…) segue igual.
+  if (!projectPhotoOffFloor(v) && PROJECT_PHOTO_TOE_KINDS.includes(v.kind)) return 'base';
   return projectPhotoOffFloorComp(v);
+}
+const PROJECT_PHOTO_TOE_KINDS = ['base_cabinet', 'sink_base', 'drawer_base', 'vanity', 'island', 'peninsula'];
+// RODAPÉ LIDO COMO VÃO (30/12): a leitura às vezes põe a base do corpo em cima
+// do toe kick (~114 mm do chão) e o móvel virava "suspenso", sem rodapé.
+// Suspenso de verdade começa em ~150 mm. Desce até o chão, mantendo o topo.
+const PROJECT_PHOTO_TOE_READ_MAX_MM = 130;
+function projectPhotoFixToeRead(volumes) {
+  (volumes || []).forEach((v) => {
+    const fh = Number(v && v.floor_height_mm) || 0;
+    if (fh <= 0 || fh > PROJECT_PHOTO_TOE_READ_MAX_MM || !PROJECT_PHOTO_TOE_KINDS.includes(v.kind)) return;
+    v.height_mm = (Number(v.height_mm) || 0) + fh;
+    v.floor_height_mm = 0;
+  });
 }
 function projectPhotoCompositionOf(v) {
   // forçado pelo pipeline (módulo com rodapé escolhido pra volume fora do chão)
@@ -667,21 +761,84 @@ function projectPhotoDirectVolumes(room, catalog) {
 // Interior padrão de um CORPO genérico (caixa de Componentes) quando a
 // leitura não descreveu o interior: gavetas se leu gavetas, senão porta(s)
 // se leu porta, senão aberto com prateleira(s) a cada ~350 mm.
+// 30/12 (Matt: "ele não escolhe os internos coerente"): monta pelo que a
+// FRENTE mostra. Antes, 1 gaveta lida enchia o móvel inteiro de gavetas.
+//   gaveta + porta → gaveta em cima, porta embaixo (3+ gavetas com porta num
+//   móvel largo → coluna de gavetas ao lado da coluna de porta);
+//   só gaveta → distribui o total lido; só porta → 1 prateleira na base
+//   (pia sem prateleira); nada → aberto com prateleira a cada ~350.
+const PROJECT_PHOTO_COL_MAX_MM = 914;
+const PROJECT_PHOTO_TOP_DRAWER_MM = 160;
 function projectPhotoBodyDefaultInterior(v) {
-    const gav = Number(v.drawers) || 0, portas = Number(v.doors) || 0;
-    const h = Number(v.height_mm) || 600;
-    const nCols = Math.max(1, Math.round((Number(v.width_mm) || 600) / 900));
-    const colW = Math.round((Number(v.width_mm) || 600) / nCols);
-    const zones = gav ? [{ type: 'drawers', height_mm: h, count: Math.max(1, Math.round(gav / nCols)) }]
-      : [{ type: 'shelves', height_mm: h, count: portas ? Math.max(0, Math.round(h / 350) - 1) : Math.max(1, Math.round(h / 350) - 1) }];
-    return { columns: Array.from({ length: nCols }, () => ({ width_mm: colW, zones: JSON.parse(JSON.stringify(zones)), doors: portas ? 'hinged' : 'none', doors_cover: 'all' })) };
+  const gav = Math.max(0, Math.round(Number(v.drawers) || 0)), portas = Math.max(0, Math.round(Number(v.doors) || 0));
+  const w = Number(v.width_mm) || 600;
+  const toe = !projectPhotoOffFloor(v) && PROJECT_PHOTO_TOE_KINDS.includes(v.kind) ? 114 : 0;
+  const h = Math.max(200, (Number(v.height_mm) || 600) - toe);
+  const minCols = Math.max(1, Math.ceil((w - 1) / PROJECT_PHOTO_COL_MAX_MM));
+  const pia = v.kind === 'sink_base';
+  const nPrat = pia ? 0 : (h < 1100 ? (h < 450 ? 0 : 1) : Math.max(1, Math.round(h / 400) - 1));
+  const parte = (total, n, k) => Math.floor(total / n) + (k < total % n ? 1 : 0);
+  const colPorta = (cw, folhas, nGav) => {
+    const hg = nGav > 0 ? Math.min(h * 0.6, PROJECT_PHOTO_TOP_DRAWER_MM * nGav) : 0;
+    const zones = [{ type: 'shelves', height_mm: Math.round(h - hg), count: nPrat }];
+    if (hg) zones.push({ type: 'drawers', height_mm: Math.round(hg), count: nGav });
+    const c = { width_mm: Math.round(cw), zones, doors: 'hinged', doors_cover: 'all' };
+    if (folhas >= 2) c._folhas2 = true;
+    return c;
+  };
+  const colGav = (cw, n) => ({ width_mm: Math.round(cw), zones: [{ type: 'drawers', height_mm: h, count: Math.max(1, n) }], doors: 'none', doors_cover: 'all' });
+
+  if (gav && portas) {
+    if (gav >= 3 && gav > portas && w >= 600) {
+      const wg = Math.min(PROJECT_PHOTO_COL_MAX_MM, w / (portas + 1)), wp = w - wg;
+      const nP = Math.max(1, Math.ceil((wp - 1) / PROJECT_PHOTO_COL_MAX_MM));
+      return { columns: [colGav(wg, gav)].concat(Array.from({ length: nP }, (_, k) => colPorta(wp / nP, parte(portas, nP, k), 0))) };
+    }
+    const lado = gav > 1 && gav <= portas && w / gav >= 250 ? gav : 1;
+    const n = Math.max(minCols, lado);
+    return { columns: Array.from({ length: n }, (_, k) => colPorta(w / n, parte(portas, n, k), parte(gav, n, k))) };
+  }
+  if (gav) {
+    const n = Math.min(minCols, gav);
+    return { columns: Array.from({ length: n }, (_, k) => colGav(w / n, parte(gav, n, k))) };
+  }
+  if (portas) {
+    return { columns: Array.from({ length: minCols }, (_, k) => colPorta(w / minCols, parte(portas, minCols, k), 0)) };
+  }
+  return { columns: Array.from({ length: minCols }, () => ({
+    width_mm: Math.round(w / minCols), zones: [{ type: 'shelves', height_mm: h, count: Math.max(1, Math.round(h / 350) - 1) }], doors: 'none', doors_cover: 'all'
+  })) };
+}
+// A leitura do interior serve? Sem coluna, ou sem gaveta nenhuma quando a
+// frente tem gaveta = não serve (vai pelo que a frente mostra).
+function projectPhotoInteriorCoerente(v) {
+  const cols = (v && v.interior && Array.isArray(v.interior.columns) ? v.interior.columns : []).filter((c) => c && Array.isArray(c.zones) && c.zones.length);
+  if (!cols.length) return false;
+  if ((Number(v.drawers) || 0) > 0 && !cols.some((c) => c.zones.some((z) => z && z.type === 'drawers'))) return false;
+  return true;
 }
 
 // Interior de um módulo CASADO: o lido (projectPhotoMatchedInterior) ou,
 // se o módulo é um casco cru de Componentes, o padrão do corpo. Casco cru
 // não tem porta própria: se a leitura viu porta, as colunas ganham porta.
+// Frente com porta e nenhuma coluna com porta na leitura → põe nas colunas que
+// têm vão fora das gavetas (a árvore nunca cobre gaveta com porta).
+function projectPhotoPortasQueFaltam(v, interior) {
+  if (!((Number(v.doors) || 0) > 0) || interior.columns.some((c) => c && c.doors && c.doors !== 'none')) return;
+  interior.columns.forEach((c) => {
+    if (c && (c.zones || []).some((z) => z && z.type !== 'drawers')) { c.doors = 'hinged'; c.doors_cover = 'all'; }
+  });
+}
 function projectPhotoCarcassInterior(v, m, heightMm) {
   const casco = PROJECT_PHOTO_CARCASS_RE.test(String((m && m.name) || ''));
+  // casco lido com frente: vale a leitura inteira (portas por coluna) ou, se
+  // ela não bate com a frente, o que a frente mostra (30/12)
+  if (casco && ((Number(v.doors) || 0) + (Number(v.drawers) || 0)) > 0) {
+    if (!projectPhotoInteriorCoerente(v)) return projectPhotoBodyDefaultInterior(v);
+    const lido = JSON.parse(JSON.stringify(v.interior));
+    projectPhotoPortasQueFaltam(v, lido);
+    return lido;
+  }
   let interior = projectPhotoMatchedInterior(v, heightMm);
   if (!interior && casco) interior = projectPhotoBodyDefaultInterior(v);
   if (interior && casco && (Number(v.doors) || 0) > 0 && (interior.columns || []).every((c) => !c.doors || c.doors === 'none')) {
@@ -698,6 +855,8 @@ function projectPhotoDefaultInterior(v) {
   }
   // Suspenso sem interior lido: gavetas em colunas de ~600 mm (o mais comum
   // em vanity); porta de giro se a leitura viu porta e nenhuma gaveta.
+  // 30/12: com gaveta E porta lidas, ou móvel base no chão, vai pela frente
+  if (v._forceComp === 'base' || ((Number(v.drawers) || 0) > 0 && (Number(v.doors) || 0) > 0 && !PROJECT_PHOTO_COMPOSITIONS.closet.kinds.includes(v.kind))) return projectPhotoBodyDefaultInterior(v);
   if (projectPhotoCompositionOf(v) === 'suspenso') {
     const nCols = Math.max(1, Math.round((Number(v.width_mm) || 600) / 600));
     const gav = Number(v.drawers) || 0;
@@ -732,7 +891,7 @@ function projectPhotoDefaultInterior(v) {
 // oposto ao par). Só junta se as zonas forem do mesmo tipo, na mesma ordem.
 function projectPhotoMergeDoorColumns(cols, esp) {
   const E = Number(esp) || 19.5;
-  const soPorta = (c) => c && c.doors === 'hinged' && c.doors_cover !== 'above_drawers'
+  const soPorta = (c) => c && !c._folhas2 && c.doors === 'hinged' && c.doors_cover !== 'above_drawers'
     && (c.zones || []).every((z) => z && z.type !== 'drawers');
   const assinatura = (c) => (c.zones || []).filter((z) => z && Number(z.height_mm) > 0).map((z) => z.type).join('|');
   const out = [];
@@ -754,7 +913,7 @@ function projectPhotoMergeDoorColumns(cols, esp) {
   }
   // porta simples encostada num par: dobradiça do lado oposto ao par
   out.forEach((c, i) => {
-    if (!soPorta(c) || c._folhas2) return;
+    if (!soPorta(c)) return;
     const esq = out[i - 1], dir = out[i + 1];
     if (esq && soPorta(esq) && !(dir && soPorta(dir))) c._lado = 'right';
     else if (dir && soPorta(dir)) c._lado = 'left';
@@ -845,8 +1004,20 @@ function projectPhotoInteriorTree(spec, cat, zona, comp, warnings, label) {
           fr.params = Object.assign({}, fr.params || {}, c._folhas2 ? { folhas_escolha: '2' } : {}, c._lado ? { lado: c._lado } : {});
         }
       } else if (zonas.length > 1) {
-        const ini = zonas.findIndex((z, i) => z.type !== 'drawers' && zonas.slice(0, i).every((q) => q.type === 'drawers'));
-        if (ini >= 0) L.applyFront(node, porta, ini, zonas.length - 1, cat);
+        // PORTA NUNCA COBRE GAVETA (30/12): uma porta por trecho seguido sem
+        // gaveta. Antes ia do 1º vão até o topo, por cima da gaveta de cima.
+        const acimaDeGaveta = (i) => zonas.slice(0, i).some((q) => q.type === 'drawers');
+        for (let i = 0; i < zonas.length; i++) {
+          if (zonas[i].type === 'drawers') continue;
+          let f = i;
+          while (f + 1 < zonas.length && zonas[f + 1].type !== 'drawers') f++;
+          if (c.doors_cover !== 'above_drawers' || acimaDeGaveta(i)) {
+            L.applyFront(node, porta, i, f, cat);
+            const fr = node.fronts && node.fronts[node.fronts.length - 1];
+            if (fr && c._folhas2) fr.params = Object.assign({}, fr.params || {}, { folhas_escolha: '2' });
+          }
+          i = f;
+        }
       }
     }
   });
@@ -915,6 +1086,9 @@ function projectPhotoSanitizeInterior(interior, heightMm, espessura) {
 
 function projectPhotoMatchedInterior(v, heightMm) {
   if (!v || PROJECT_PHOTO_NO_INTERIOR_RE.test(String(v.kind || ''))) return null;
+  // módulo pronto de frente fechada já traz gaveta/porta/prateleira dele; o
+  // interior lido agora descreve a FRENTE (30/12) e dobraria as peças
+  if (((Number(v.doors) || 0) + (Number(v.drawers) || 0)) > 0 && !/vidr|glass|abert|open/i.test(String(v.front_style || ''))) return null;
   const cols = (v.interior && Array.isArray(v.interior.columns) ? v.interior.columns : [])
     .filter((c) => c && Array.isArray(c.zones) && c.zones.some((z) => z && z.type !== 'open' || (z && Number(z.count) > 0)));
   if (cols.length) {
@@ -1088,9 +1262,11 @@ function projectPhotoBuildItems(match, room, catalog, warnings, roomKind) {
     const wall = room.walls[v.wall_index] || room.walls[0];
     const width_mm = clampNum(v.width_mm, m.w[0], m.w[2]);
     const height_mm = clampNum(v.height_mm, m.h[0], m.h[2]);
-    const temInterior = v.interior && Array.isArray(v.interior.columns) && v.interior.columns.some((c) => c.zones && c.zones.length);
+    const temInterior = projectPhotoInteriorCoerente(v);
     if (!temInterior) warnings.push(tPhoto('warn_interior_default', { label: v.label }));
-    const interior = projectPhotoSanitizeInterior(JSON.parse(JSON.stringify(temInterior ? v.interior : projectPhotoDefaultInterior(v))), height_mm);
+    const base = JSON.parse(JSON.stringify(temInterior ? v.interior : projectPhotoDefaultInterior(v)));
+    if (temInterior) projectPhotoPortasQueFaltam(v, base);
+    const interior = projectPhotoSanitizeInterior(base, height_mm);
     // MÓVEL ALTO = UMA CAIXA POR COLUNA (01/10, Matt: "por uma questão de
     // montagem sempre separar módulos na largura. Esse módulo grande na
     // largura serve pra módulos baixos de living, escritório, mas ele fica
@@ -1138,7 +1314,10 @@ function projectPhotoBuildItems(match, room, catalog, warnings, roomKind) {
     const cozinha = roomKind === 'kitchen' || roomKind === 'bathroom';
     const painelH = catalog.find((mm) => mm.name === 'Painel 3/4 · Horizontal');
     const jaTemTampo = (match.items || []).some((it) => it.volume_id === v.id && /painel.*horizontal|panel.*horizontal/i.test(String((byId.get(it.module_id) || {}).name || '')));
-    if (comp === 'suspenso' && !cozinha && painelH && !jaTemTampo) {
+    // base no chão: se o desenho já traz a bancada por cima, não põe outra
+    const temBancada = comp === 'base' && room.volumes.some((o) => o !== v && o.kind === 'countertop' && o.wall_index === v.wall_index
+      && Number(o.x_mm) < Number(v.x_mm) + larguraLida - 20 && Number(o.x_mm) + Number(o.width_mm) > Number(v.x_mm) + 20);
+    if ((comp === 'suspenso' || comp === 'base') && !cozinha && painelH && !jaTemTampo && !temBancada) {
       const nT = Math.max(1, Math.ceil(larguraLida / (painelH.w[2] || 2700)));
       const largT = clampNum(larguraLida / nT, painelH.w[0], painelH.w[2]);
       const espT = clampNum(19, painelH.h[0], painelH.h[2]);
@@ -1507,30 +1686,31 @@ async function projectPhotoRunPipeline(opts, status) {
   if (paredesVetor) warnings.push(tPhoto('warn_vector_walls', { n: room.walls.length }));
   say(tPhoto('status_step2'));
   // casamento: a 1ª imagem basta pra estilo/cor (economiza payload)
+  projectPhotoFixToeRead(room.volumes);
   const diretos = projectPhotoDirectVolumes(room, catalog);
   // FORA DE COZINHA = SÓ COMPONENTES (01/11, Matt: "a IA não deve usar
   // nenhum módulo da Classic Kitchens quando não for cozinha. Ela deve usar
   // só módulos dos componentes, módulos com fundo"). O catálogo que vai pro
   // casamento perde as famílias de cozinha (e o canto 90°); o que a IA
   // mesmo assim casar com módulo de cozinha vira composição (abaixo).
+  // 30/12: lavanderia, bar, despensa… usam os módulos de cozinha também
   const ehCozinha = (opts.roomKind || null) === 'kitchen';
+  const comCozinha = projectPhotoComoCozinha(opts.roomKind || null, opts.roomName);
+  const tipoCasamento = comCozinha ? 'kitchen' : (opts.roomKind || null);
   // 2ª versão (Matt, 10:00: "a IA puxou módulo padrão de novo, ela não puxou
   // do componentes. isso é um erro!"): fora de cozinha vale LISTA PERMITIDA
   // — só família Componentes (caixas cruas) e Painéis/Panels. Qualquer outro
   // (Closets, Living Rooms, Kitchens…) é "módulo padrão" e não entra.
-  const RE_FAM_OK = /componente|pain[eé]is|panels?\b/i;
-  // VANITIES (01/11, migration 256): no banheiro a família Vanities também
-  // vale (vanity, linen, knee drawer, panel cover — 21" de fundo).
-  const ehBanheiro = (opts.roomKind || null) === 'bathroom';
-  const famOk = (m) => RE_FAM_OK.test(String(m.family || '')) || (ehBanheiro && /vanit/i.test(String(m.family || '')));
-  const modCozinha = (m) => !famOk(m) || /canto\s*90|corner/i.test(String(m.name || ''));
-  const catalogoMatch = catalog.filter((m) => !Object.values(PROJECT_PHOTO_COMPOSITIONS).some((c) => c.carcass === m.name))
-    .filter((m) => ehCozinha || !modCozinha(m))
+  // 3ª versão, VALE ESTA (30/12, Matt: "tudo que for importação, meio que não
+  // importa [o ambiente]. se tiver aquela configuração, ele tem que usar"): o
+  // catálogo inteiro vai pro casamento em qualquer ambiente. Caixa de
+  // Componentes + Construtor só quando não há módulo pronto com a configuração.
+  const catalogoMatch = catalog.filter((m) => !['closet', 'aereo'].some((k) => PROJECT_PHOTO_COMPOSITIONS[k].carcass === m.name))
     // COMPONENTES SEMPRE COM FUNDO (01/11, Matt: "pede pra IA buscar
     // prioritariamente os módulos com fundo nos componentes. sempre com
     // fundo. with back"): caixa de Componentes sem "Back" no nome não vai
     // pro casamento (nem em cozinha). Painéis seguem normais.
-    .filter((m) => !/componente/i.test(String(m.family || '')) || /\bback\b|fundo/i.test(String(m.name || '')));
+    .filter((m) => !/componente/i.test(String(m.family || '')) || projectPhotoNomeComFundo(m.name));
   const match = await invokeProjectPhotoStage({
     stage: 'match', images: images.slice(0, 2), lang, colors,
     // closet & cia. (caixa crua + configurador) não passam pelo casamento;
@@ -1546,24 +1726,9 @@ async function projectPhotoRunPipeline(opts, status) {
     room_kind: opts.roomKind || null,
     lessons: lessonsPayload
   });
-  // módulo de cozinha casado fora de cozinha → caixa crua (closet no chão,
-  // suspenso/aéreo fora do chão) com o interior lido
+  // no banheiro a base é vanity (família Vanities, 21") — fica com a IA
+  if (opts.roomKind !== 'bathroom') projectPhotoBasePelaFrente(match, room, catalog, warnings);
   if (!ehCozinha) {
-    const byIdK = new Map(catalog.map((m) => [m.id, m]));
-    room.volumes.forEach((v) => {
-      if (v.layer === 'floor') return;
-      const meus = (match.items || []).filter((it) => it.volume_id === v.id);
-      if (!meus.length || !meus.some((it) => modCozinha(byIdK.get(it.module_id) || {}))) return;
-      // painel/tampo/prateleira não vira caixa (é chapa) — o "painéis que
-      // faltam" cuida deles; só CORPO vira composição
-      if (['wall_panel', 'end_panel', 'headboard', 'floating_shelf', 'open_shelf', 'slat_panel', 'countertop'].includes(v.kind)) return;
-      const comp = projectPhotoBodyComp(v);
-      if (!projectPhotoCarcassModule(comp, catalog)) return;
-      v._forceComp = comp;
-      match.items = match.items.filter((it) => it.volume_id !== v.id);
-      if (meus[0].color_name) { match.direct_colors = match.direct_colors || []; match.direct_colors.push({ volume_id: v.id, color_name: meus[0].color_name, front_color_name: meus[0].color_name }); }
-      warnings.push(tPhoto('warn_kitchen_module_outside', { label: v.label || v.kind }));
-    });
     // CORPO SEM MÓDULO NUNCA SOME (01/11, Matt: "descobre por que ele não
     // colocou os módulos"): volume de corpo que a IA deixou em unmatched
     // vira caixa de Componentes pela posição, com o interior lido
@@ -1616,7 +1781,7 @@ async function projectPhotoRunPipeline(opts, status) {
     // estranhas nele. é só trocar por um painel horizontal mesmo lá da aba
     // painéis"): volume countertop (ou rotulado tampo/top) fora de cozinha
     // vai SEMPRE no painel de tampo, 19 mm, na profundidade lida.
-    if (P_TAMPO && (opts.roomKind || null) !== 'kitchen') {
+    if (P_TAMPO && !comCozinha) {
       room.volumes.forEach((v) => {
         const ehTampo = v.kind === 'countertop' || /\btampo\b|\btop\b|counter/i.test(String(v.label || ''));
         if (!ehTampo) return;
@@ -1702,7 +1867,7 @@ async function projectPhotoRunPipeline(opts, status) {
     (room.audit.remaining || []).slice(0, 8).forEach((p) => warnings.push(tPhoto('warn_audit', { msg: p })));
     if (room.audit.remaining && room.audit.remaining.length > 8) warnings.push(tPhoto('warn_audit_more', { n: room.audit.remaining.length - 8 }));
   }
-  const items = projectPhotoBuildItems(match, room, catalog, warnings, opts.roomKind || null);
+  const items = projectPhotoBuildItems(match, room, catalog, warnings, tipoCasamento);
   const volById = new Map(room.volumes.map((v) => [v.id, v]));
   const unmatched = (match.unmatched || []).map((u) => ({ volume: volById.get(u.volume_id), reason: u.reason })).filter((u) => u.volume);
   // pra tela "Ensinar a IA" (portal-33): último resultado, com o que ficou de fora
