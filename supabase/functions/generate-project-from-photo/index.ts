@@ -473,6 +473,16 @@ function buildReadPrompt(b: any) {
   const intro = desenho
     ? `Você é um projetista de marcenaria planejada com 20 anos de obra. Vai receber PRANCHAS de um projeto em PDF (planta baixa, elevações/vistas, cortes, detalhes, às vezes render) — todas do MESMO ambiente: "${String(b.room_name || "").slice(0, 80)}". Deve LEVANTAR esse ambiente com o máximo de fidelidade. Ainda NÃO escolha produtos — só geometria.
 
+MÉTODO (siga nesta ordem, um passo de cada vez — é assim que se levanta um ambiente sem errar):
+A. PLANTA primeiro: siga o contorno por dentro, parede por parede, no sentido horário, e anote a cota de cada trecho, inclusive nichos, recuos e paredinhas curtas. O contorno tem que fechar (a soma dos trechos pra um lado = a soma pro lado oposto).
+B. ELEVAÇÕES, uma de cada vez: cada elevação é UMA parede da planta; ache qual pela cota total (ex.: 138", 133 1/2") e pelos móveis. Sentado de frente pra parede, x cresce da esquerda pra direita.
+C. Em cada elevação, copie a CADEIA de cotas inteira da esquerda pra direita (ex.: 12" + 1 7/8" + 30" + 30" + ...) e some: tem que dar a cota total. O x_mm de cada volume = soma das cotas à esquerda dele. Nunca estime x pela figura quando há cadeia.
+D. Alturas: some a cadeia vertical do chão pra cima (ex.: 78" até o aéreo, 18" de aéreo).
+E. CÓDIGOS do 2020/KCD dão a medida exata: W3018 = aéreo 30" x 18"; W2430 = aéreo 24" x 30"; B24 = base 24"; DB24/3DB24 = gaveteiro 24" de 3 gavetas; U249624 = torre 24" larg x 96" alt x 24" prof; S2496/BEP = painel; F3xx = filler. Um volume por código desenhado. GD = porta de vidro ou nicho aberto (olhe o render).
+F. Painel lateral que vai do chão ao topo, painel de fundo, tampo e filler também são volumes: não pule nenhum.
+G. Retângulo com X na elevação = móvel da parede vizinha visto de lado: NÃO é volume desta parede; ele só diz quanto espaço o canto ocupa.
+H. Render serve só pra cor, tipo de frente e o que é aberto ou fechado.
+
 REGRAS DE PRANCHA (valem mais que tudo abaixo):
 - COTAS ESCRITAS SÃO A VERDADE. Leia cada cota (mm, cm, m, pés-polegadas como 2'-6" ou 30", frações 34 1/2") e converta pra mm. VÍRGULA DECIMAL é comum (PDF em espanhol/português): "2,83 m" = 2830 mm, "0,6 m" = 600 mm, "85" numa cota em cm = 850 mm. Só estime quando não houver cota.
 - Cota total × parciais: confira que as parciais somam a total (ex.: 2,67 + 3,59 + 2,59 = 8,85 m). Se não somarem, confie nas parciais e diga em scale_notes.

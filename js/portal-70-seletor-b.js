@@ -138,6 +138,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
 .psb-sw span{font-size:12.5px;font-weight:600;line-height:1.2}
 .psb-sw.on img,.psb-sw.on i{outline:3px solid #8a6a3b;outline-offset:-1px}
 .psb-sw:hover img,.psb-sw:hover i{outline:2px solid #c3a679}
+.psb-sw small{display:block;font-size:11px;font-weight:400;color:#6f675d;line-height:1.25;margin-top:2px}
 @media(max-width:1100px){.psb-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:1100px){.psb-bd .po-proj-color-swatches{grid-template-columns:repeat(3,minmax(0,1fr))}}
 `;
@@ -606,7 +607,7 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     const bd = fly.querySelector('.psb-bd');
     if (ehCor) {
       const g = it.grupo;
-      bd.innerHTML = `<div class="psb-grid">${g.colors.map((c) => `<button type="button" class="psb-sw${(subCor ? String(subCor.c.id) === String(c.id) : (it.comum && String(it.comum.id) === String(c.id))) ? ' on' : ''}" data-cid="${esc(c.id)}" title="${esc(c.name)}" data-psb-grain="${c.has_grain ? 'w' : 's'}">${c.texture_url ? `<img src="${esc(c.texture_url)}" alt="">` : `<i style="background:${esc(c.swatch_hex || '#ccc')}"></i>`}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
+      bd.innerHTML = `<div class="psb-grid">${g.colors.map((c) => `<button type="button" class="psb-sw${(subCor ? String(subCor.c.id) === String(c.id) : (it.comum && String(it.comum.id) === String(c.id))) ? ' on' : ''}" data-cid="${esc(c.id)}" title="${esc(c.name)}" data-psb-grain="${c.has_grain ? 'w' : 's'}">${c.texture_url ? `<img src="${esc(c.texture_url)}" alt="">` : `<i style="background:${esc(c.swatch_hex || '#ccc')}"></i>`}<span>${esc(c.name)}${window.legnoCorDica && legnoCorDica(c.name) ? `<small>${esc(legnoCorDica(c.name))}</small>` : ''}</span></button>`).join('')}</div>`;
       bd.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-cid]'); if (!b) return;
         const c = g.colors.find((x) => String(x.id) === b.dataset.cid);
@@ -705,4 +706,44 @@ body.psb-todos-on #po-proj-side-model-panel .po-proj-side-model>label,body.psb-t
     let n = 0;
     const iv = setInterval(() => { if (embrulha() || ++n > 60) clearInterval(iv); }, 500);
   }
+})();
+
+// AMOSTRA GRANDE + DICA (30/12, Matt: "o Vicenza e o Honey Carini estão muito
+// parecidos na hora de escolher"): na miniatura o veio some. Passar o mouse em
+// qualquer amostra de cor abre a textura grande com o nome e o que a diferencia.
+(function () {
+  const DICAS = {
+    'vicenza': { pt: 'Carvalho claro, mais amarelado, veio fino', en: 'Light oak, more yellow, fine grain', es: 'Roble claro, más amarillo, veta fina' },
+    'honey carini': { pt: 'Nogueira clara, mais rosada, veio largo', en: 'Light walnut, pinker, wide grain', es: 'Nogal claro, más rosado, veta ancha' },
+    'natural carini': { pt: 'Nogueira média', en: 'Medium walnut', es: 'Nogal medio' },
+    'chocolate carini': { pt: 'Nogueira escura', en: 'Dark walnut', es: 'Nogal oscuro' },
+    'natural halifax': { pt: 'Carvalho rústico, com nós', en: 'Rustic oak, with knots', es: 'Roble rústico, con nudos' }
+  };
+  window.legnoCorDica = function (nome) {
+    const d = DICAS[String(nome || '').toLowerCase().split('·')[0].trim()];
+    if (!d) return '';
+    const l = ((window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en').slice(0, 2);
+    return d[l] || d.en;
+  };
+  let cx = null;
+  const some = () => { if (cx) cx.style.display = 'none'; };
+  document.addEventListener('mouseover', (ev) => {
+    const el = ev.target.closest && ev.target.closest('.psb-sw,.color-swatch,.po-proj-color-swatch');
+    const img = el && el.querySelector('img');
+    if (!img) { some(); return; }
+    if (!cx) {
+      cx = document.createElement('div');
+      cx.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;width:300px;background:#fff;border-radius:12px;padding:8px;box-shadow:0 12px 40px rgba(0,0,0,.28);font-size:14px;color:#1d1b18';
+      cx.innerHTML = '<div style="height:260px;border-radius:8px;background-size:cover;background-position:center"></div><b style="display:block;margin:8px 4px 0"></b><span style="display:block;margin:2px 4px 4px;font-size:12.5px;color:#6f675d"></span>';
+      document.body.appendChild(cx);
+    }
+    const nome = el.title || img.alt || '', q = el.getBoundingClientRect(), L = 316, A = 340;
+    cx.children[0].style.backgroundImage = 'url("' + img.src.replace(/"/g, '%22') + '")';
+    cx.children[1].textContent = nome; cx.children[2].textContent = window.legnoCorDica(nome);
+    cx.style.display = 'block';
+    cx.style.left = Math.max(8, q.left - L - 10 > 8 ? q.left - L - 10 : Math.min(q.right + 10, innerWidth - L - 8)) + 'px';
+    cx.style.top = Math.max(8, Math.min(q.top - 40, innerHeight - A - 8)) + 'px';
+  });
+  document.addEventListener('mousedown', some, true);
+  document.addEventListener('scroll', some, true);
 })();

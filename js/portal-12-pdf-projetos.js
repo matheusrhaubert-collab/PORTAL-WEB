@@ -43,7 +43,8 @@ const PROJECT_PDF_THUMB_PX = 900;
 // 2200 (era 1800): PDF de apresentação em paisagem (ex.: RITU, 1440×810)
 // tem cota de "0,15 m" pequena num canto da elevação — com 1800 ficava ilegível.
 const PROJECT_PDF_HIRES_PX = 2200;
-const PROJECT_PDF_MAX_PAGES_PER_ROOM = 6;
+const PROJECT_PDF_MAX_PAGES_PER_ROOM = 8;
+const PROJECT_PDF_MAX_RENDERS_COM_DESENHO = 2; // com planta/elevação, render só mostra cor e frente
 // FASE 2 fidelidade (2026-11-01): recorte por vista em alta resolução.
 const PROJECT_PDF_CROP_PX = 2000;          // lado maior de cada recorte
 const PROJECT_PDF_MAX_CROPS_PER_ROOM = 10;
@@ -96,7 +97,33 @@ async function renderProjectPdfPage(pageNum, maxSidePx, quality) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport: vp }).promise;
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
-  return { dataUrl, base64: dataUrl.split(',')[1], mime: 'image/jpeg' };
+  let degrade = null;
+  if (maxSidePx <= PROJECT_PDF_THUMB_PX) { try { degrade = projectPdfDegrade(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height); } catch (e) { /* sem medida */ } }
+  return { dataUrl, base64: dataUrl.split(',')[1], mime: 'image/jpeg', degrade };
+}
+
+// PLANTA OU RENDER? (30/12, Mudroom do Stephen): PDF só de imagem não tem texto,
+// então todas as páginas empatavam em 0 cotas e iam as 6 PRIMEIRAS — a amostra de
+// cor e 5 renders. A planta e as elevações cotadas (p. 9 a 13) nunca chegavam na
+// IA, que inventava as paredes. Desenho de linha = cor chapada; render/foto =
+// degradê por todo lado. Medido nos 7 PDFs dele (76 páginas): desenho até 10%, ou
+// até 16% com metade da folha branca; render liso (parede vazia) chega a 12% sem branco.
+function projectPdfDegrade(d, w, h) {
+  let tot = 0, grad = 0, branco = 0;
+  for (let y = 1; y < h - 1; y += 2) for (let x = 1; x < w - 1; x += 2) {
+    const i = (y * w + x) * 4, j = i + 4, k = i + w * 4;
+    let m = 0;
+    for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(d[i + c] - d[j + c]), Math.abs(d[i + c] - d[k + c]));
+    tot++;
+    if (m > 1 && m < 40) grad++;
+    if (d[i] > 250 && d[i + 1] > 250 && d[i + 2] > 250) branco++;
+  }
+  return tot ? { grad: grad / tot, branco: branco / tot } : null;
+}
+function projectPdfEhDesenho(n) {
+  const p = projectPdfPages[n - 1] || {};
+  const g = p.degrade;
+  return !!g && (g.grad <= 0.10 || (g.grad <= 0.16 && g.branco >= 0.5));
 }
 
 // Itens de texto do pdf.js → [{ s, x, y }] em % da página (x pra direita,
@@ -308,7 +335,7 @@ async function runProjectPdfAttach(file) {
           } catch (e) { console.warn('[pdf-paredes-vetor] página ' + i, e); }
         }
       } catch (e) { /* PDF escaneado: sem texto, só imagem */ }
-      projectPdfPages.push({ page: i, thumb: r.dataUrl, base64: r.base64, mime: r.mime, text, textItems, vec });
+      projectPdfPages.push({ page: i, thumb: r.dataUrl, base64: r.base64, mime: r.mime, text, textItems, vec, degrade: r.degrade });
     }
     const fileLbl = document.getElementById('po-proj-pdf-file');
     if (fileLbl) {
@@ -551,7 +578,12 @@ function projectPdfPickPages(pages) {
   const resto = proprias.filter((n) => !tabelas.includes(n));
   const comCota = resto.filter((n) => projectPdfDimScore(n) >= 2).sort((a, b) => projectPdfDimScore(b) - projectPdfDimScore(a));
   const semCota = resto.filter((n) => projectPdfDimScore(n) < 2);
-  return [...geral.slice(0, 1), ...comCota, ...semCota, ...tabelas].slice(0, PROJECT_PDF_MAX_PAGES_PER_ROOM);
+  // desenho sem texto (imagem) passa na frente dos renders; do fim pro começo,
+  // porque a planta geral costuma fechar o conjunto (2020 Design)
+  const desenhos = semCota.filter(projectPdfEhDesenho).reverse();
+  let renders = semCota.filter((n) => !desenhos.includes(n));
+  if (desenhos.length + comCota.length >= 2) renders = renders.slice(0, PROJECT_PDF_MAX_RENDERS_COM_DESENHO);
+  return [...geral.slice(0, 1), ...comCota, ...desenhos, ...renders, ...tabelas].slice(0, PROJECT_PDF_MAX_PAGES_PER_ROOM);
 }
 
 // ---------- 2. Criar os projetos ----------
