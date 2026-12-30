@@ -165,9 +165,9 @@ function thinkingConfigFor(model: string, think: Thinking) {
   return { thinkingBudget: think === "deep" ? 8192 : (/pro/i.test(model) ? 256 : 512) };
 }
 
-async function callGemini(apiKey: string, tier: "pro" | "flash", parts: any[], schema: any, think: Thinking = "light") {
+async function callGemini(apiKey: string, tier: "pro" | "flash", parts: any[], schema: any, think: Thinking = "light", cancel?: AbortSignal, limiteMs = SOFT_LIMIT_MS) {
   tier = "flash";
-  const deadline = Date.now() + SOFT_LIMIT_MS;
+  const deadline = Date.now() + limiteMs;
   const timeout = () => new HttpError(504, "A IA demorou demais pra responder (limite da função).", "timeout");
   const models = await candidateModels(apiKey, tier);
   let lastErr = "";
@@ -192,7 +192,9 @@ async function callGemini(apiKey: string, tier: "pro" | "flash", parts: any[], s
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
-          signal: AbortSignal.timeout(Math.max(5_000, deadline - Date.now())),
+          signal: cancel
+            ? AbortSignal.any([cancel, AbortSignal.timeout(Math.max(5_000, deadline - Date.now()))])
+            : AbortSignal.timeout(Math.max(5_000, deadline - Date.now())),
         });
       } catch (e) {
         const nome = (e as Error).name;
@@ -235,6 +237,42 @@ async function callGemini(apiKey: string, tier: "pro" | "flash", parts: any[], s
     }
   }
   throw new HttpError(502, `A IA não devolveu uma resposta utilizável (${lastErr}).`, "no_result");
+}
+
+// LEITURA COM RESERVA (30/12, Matt: "tá demorando muito a importação por
+// PDF"): no log, 4 leituras seguidas estouraram os 135 s (504), e o portal
+// repetia do zero, com o MESMO raciocínio, 2-3 vezes = 7 minutos. Agora, se a
+// leitura caprichada não voltou em READ_HEDGE_MS, sai junto uma leitura com
+// pouco raciocínio e vale a que chegar primeiro. A caprichada nunca é
+// cortada antes da hora; se ela falhar cedo, a reserva sai na hora.
+const READ_HEDGE_MS = Number(Deno.env.get("READ_HEDGE_MS")) || 25_000;
+async function callGeminiRead(apiKey: string, tier: "pro" | "flash", parts: any[], schema: any) {
+  const t0 = Date.now();
+  const cDeep = new AbortController(), cLight = new AbortController();
+  let largar: () => void = () => {};
+  const espera = new Promise<void>((res) => { largar = res; });
+  const relogio = setTimeout(largar, READ_HEDGE_MS);
+  let venceu = false;
+  const deep = callGemini(apiKey, tier, parts, schema, "deep", cDeep.signal)
+    .then((r) => ({ ...r, think: "deep" }), (e) => { largar(); throw e; });
+  const light = espera.then(() => {
+    if (venceu) throw new Error("não precisou");
+    return callGemini(apiKey, tier, parts, schema, "light", cLight.signal);
+  }).then((r) => ({ ...r, think: "light" }));
+  try {
+    const r = await Promise.any([deep, light]);
+    console.log(`[read] ${r.model} ${r.think} ${Math.round((Date.now() - t0) / 1000)}s`);
+    return r;
+  } catch (e) {
+    const errs = (e as AggregateError).errors || [e];
+    console.log(`[read] falhou ${Math.round((Date.now() - t0) / 1000)}s: ${errs.map((x: any) => x?.message).join(" | ")}`);
+    throw errs[0];
+  } finally {
+    venceu = true;
+    clearTimeout(relogio);
+    largar();
+    cDeep.abort(); cLight.abort();
+  }
 }
 
 // ==========================================================================
@@ -896,11 +934,15 @@ async function auditAndFix(apiKey: string, b: any, imgs: any[], leitura: any, t0
   const audit: any = { before: antes, remaining: antes, corrected: false, model: null };
   if (!antes.length || b.audit === false) return { leitura, audit };
   // a leitura demorou demais: não arrisca o tempo da função numa 2ª chamada
-  if (Date.now() - t0 > 70_000) { audit.skipped = "tempo"; return { leitura, audit }; }
+  // (30/12: era 70 s; a leitura de reserva é a que mais precisa da correção e
+  // chegava aos 70 s sem ela. Agora a correção só tem o tempo que sobra.)
+  const sobra = SOFT_LIMIT_MS - (Date.now() - t0);
+  if (sobra < 35_000) { audit.skipped = "tempo"; console.log(`[audit] ${antes.length} problema(s), sem tempo pra corrigir`); return { leitura, audit }; }
   try {
-    const { data, model } = await callGemini(apiKey, "flash", [...imgs, { text: buildFixPrompt(b, leitura, antes) }], READ_SCHEMA);
+    const { data, model } = await callGemini(apiKey, "flash", [...imgs, { text: buildFixPrompt(b, leitura, antes) }], READ_SCHEMA, "light", undefined, sobra);
     const depois = auditRead(data, b.page_texts);
     audit.model = model;
+    console.log(`[audit] ${antes.length} -> ${depois.length} problema(s)`);
     // só aceita a correção se ela não piorou
     if (depois.length <= antes.length) { audit.corrected = true; audit.remaining = depois; return { leitura: data, audit }; }
     audit.rejected = depois;
@@ -1522,7 +1564,7 @@ Deno.serve(async (req) => {
       const tier = b.quality === "pro" ? "pro" : "flash";
       // imagem ANTES do texto: recomendação do Gemini pra prompt de visão
       const t0 = Date.now();
-      const { data, model } = await callGemini(apiKey, tier, [...imgs, { text: buildReadPrompt(b) }], READ_SCHEMA, "deep");
+      const { data, model } = await callGeminiRead(apiKey, tier, [...imgs, { text: buildReadPrompt(b) }], READ_SCHEMA);
       const { leitura, audit } = await auditAndFix(apiKey, b, imgs, data, t0);
       return json(200, { ...sanitizeRead(leitura, b), model, audit });
     }

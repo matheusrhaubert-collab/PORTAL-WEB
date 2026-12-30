@@ -5366,6 +5366,22 @@ body.po-view3d-guest #po-proj-canvas-3d-edit canvas { touch-action: none; }
 /* Duplicar LED nas peças iguais (22/10) */
 .po-led-actions { flex-wrap: wrap; }
 .po-led-actions .po-led-dup { order: 3; flex-basis: 100%; }
+/* TUDO NA MESMA TELA (30/12, Matt: "tem um scroll nesse LED… bota tudo na mesma
+   tela sem precisar baixar"): linhas mais juntas, dica na vista 2D (title) e
+   botões sempre à vista, mesmo quando o aviso de ferragem deixa a coluna comprida. */
+@media (min-width: 821px) {
+  .po-led-card { height: calc(100vh - 16px); max-height: calc(100vh - 16px); }
+  .po-led-form { width: 340px; gap: 5px; padding: 8px 14px 0; }
+  .po-led-form .po-led-row { min-height: 28px; }
+  .po-led-form .po-led-row input, .po-led-form .po-led-row select { height: 28px; min-height: 0; padding: 2px 8px; font-size: 13px; }
+  .po-led-form .po-led-seg button { padding: 4px 11px; min-height: 0; }
+  .po-led-form .po-led-side-row { min-height: 0; margin-top: -4px; }
+  .po-led-form .po-led-side-row:has(small:empty) { display: none; }
+  .po-led-form #po-led-hint { display: none; }
+  .po-led-form .po-led-actions { position: sticky; bottom: 0; gap: 6px; padding: 8px 0; background: var(--card, #fff); border-top: 1px solid var(--border); }
+  .po-led-form .po-led-actions button { margin: 0; min-height: 34px; padding: 5px 10px; font-size: 12.5px; }
+  .po-led-form .po-led-actions .po-led-remove, .po-led-form .po-led-actions #po-led-apply-btn { flex: 1; }
+}
 @media (max-width: 900px) {
   .po-led-body { flex-direction: column; }
   .po-led-list, .po-led-form { width: 100%; border: none; max-height: 34%; }

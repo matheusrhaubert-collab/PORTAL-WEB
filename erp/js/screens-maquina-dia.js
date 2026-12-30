@@ -41,6 +41,10 @@ MAQD.lerArquivo = function (path) {
   const p = String(path || '').replace(/\//g, '\\');
   const m = /Lote_([A-Za-z0-9-]+)_v(\d+)/i.exec(p);
   const nome = p.split('\\').pop().replace(/\.xml$/i, '');
+  // refilo dos duplados (30/12): "Duplados_Lote_L0052 - White Tossini" não tem _vN;
+  // a versão (negativa) vem do envio com esse nome de pasta (casaComPlano)
+  const dup = !m && /\\(Duplados?_[^\\]*?Lote_([A-Za-z0-9-]+)[^\\]*)\\/i.exec(p);
+  if (dup) return { code: dup[2].toUpperCase(), version: null, pastaDup: dup[1], material: nome, path: p };
   return m ? { code: m[1].toUpperCase(), version: Number(m[2]), material: nome, path: p } : { code: null, version: null, material: nome, path: p };
 };
 
@@ -353,6 +357,15 @@ MAQD.casaComPlano = async function (chapas) {
   chapas.forEach(function (c) { c.sheet = null; c.k = 1; });
   MAQD._usadas = {};
   // 1) arquivo informado pela máquina
+  const pastas = {};
+  chapas.forEach(function (c) { if (c.arq && c.arq.pastaDup && c.arq.version == null) (pastas[c.arq.pastaDup] = pastas[c.arq.pastaDup] || []).push(c.arq); });
+  for (const k of Object.keys(pastas)) {
+    try {
+      const j = ((await erp.from('machine_jobs').select('plan_id').eq('machine', MAQD.MAQ).eq('folder_name', k).neq('status', 'cancelado').order('created_at', { ascending: false }).limit(1)).data || [])[0];
+      const pd = j && j.plan_id ? (await erp.from('cut_plans').select('version').eq('id', j.plan_id).maybeSingle()).data : null;
+      pastas[k].forEach(function (a) { if (pd) a.version = pd.version; else a.code = null; });
+    } catch (e) { pastas[k].forEach(function (a) { a.code = null; }); console.warn('[maquina-dia] duplado', k, e); }
+  }
   const chaves = {};
   chapas.forEach(function (c) { if (c.arq && c.arq.code && !c.arqVelho) chaves[c.arq.code + '|' + c.arq.version] = c.arq; });
   const porChave = {};

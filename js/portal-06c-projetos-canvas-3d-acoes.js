@@ -5019,6 +5019,7 @@ function renderProjectLedForm(slot) {
   const rem = document.getElementById('po-led-remove-btn');
   if (rem) rem.style.visibility = (part && Pricing.ledLista(slot.ledConfigs && slot.ledConfigs[part.piece_id]).length) ? 'visible' : 'hidden';
   renderProjectLedDupBtn(slot, part);
+  renderProjectLedRepBtn(slot);
   renderProjectLed2D(part);
 }
 
@@ -5316,6 +5317,74 @@ function duplicarLedNasIguais(slot) {
   renderProjectLedPreview(slot);
 }
 
+// REPETIR O LED NOS MÓDULOS IGUAIS (30/12, Matt: "quando tem outros módulos
+// iguais, podia repetir pra todos os módulos… hoje é só do módulo"). Igual =
+// mesmo módulo do catálogo, mesmas medidas, e TODA peça que tem LED no de
+// origem existe no outro no mesmo lugar (tipo + medida + posição — o piece_id
+// das peças do Construtor muda de um módulo pro outro). Interior diferente =
+// não conta. Copia os LEDs já APLICADOS de todas as peças; o LED que o outro
+// tiver em outras peças fica.
+function ledAssinaturaPeca(p, grupo) {
+  const r = (v) => Math.round(Number(v) || 0);
+  return [grupo || '', p.position_role, p.component_id || '', r(p.width_mm), r(p.height_mm), r(p.depth_mm),
+    r(p.offset_x_mm), r(p.offset_y_mm), r(p.offset_z_mm)].join('|');
+}
+function ledPorAssinatura(slot) {
+  const m = new Map();
+  projectLedPecasElegiveis(slot).forEach(({ p, grupo }) => {
+    const base = ledAssinaturaPeca(p, grupo);
+    let k = base, i = 1;
+    while (m.has(k)) { i += 1; k = base + '#' + i; }
+    m.set(k, p);
+  });
+  return m;
+}
+// [{ slot, novo: { piece_id: [configs] } }] dos módulos iguais que ainda não estão com este LED
+function ledModulosIguais(slot) {
+  const cfgs = (slot && slot.ledConfigs) || {};
+  const origem = [];
+  ledPorAssinatura(slot).forEach((p, k) => { const l = Pricing.ledLista(cfgs[p.piece_id]); if (l.length) origem.push({ k, l }); });
+  if (!origem.length) return [];
+  const mod = (s) => String((s.module && s.module.id) || s.module_id || '');
+  const med = (s) => [s.width_mm, s.height_mm, s.depth_mm].map((v) => Math.round(Number(v) || 0)).join('x');
+  const out = [];
+  projectSlots.forEach((s) => {
+    if (s === slot || s.id === slot.id || mod(s) !== mod(slot) || med(s) !== med(slot)) return;
+    const pecas = ledPorAssinatura(s), novo = {};
+    const serve = origem.every(({ k, l }) => {
+      const p = pecas.get(k);
+      if (!p || l.some((c) => ledAvaliar(c, p).erro)) return false;
+      novo[p.piece_id] = JSON.parse(JSON.stringify(l));
+      return true;
+    });
+    if (!serve) return;
+    const jaTem = Object.keys(novo).every((id) => JSON.stringify(Pricing.ledLista(s.ledConfigs && s.ledConfigs[id])) === JSON.stringify(novo[id]));
+    if (!jaTem) out.push({ slot: s, novo });
+  });
+  return out;
+}
+function renderProjectLedRepBtn(slot) {
+  const b = document.getElementById('po-led-rep-btn');
+  if (!b) return;
+  let n = 0;
+  try { n = ledModulosIguais(slot).length; } catch (e) { console.warn('[led] módulos iguais', e); }
+  b.style.display = n ? '' : 'none';
+  b.textContent = I18n.t('led.rep_btn', { n });
+  b.title = I18n.t('led.rep_title');
+}
+function repetirLedNosModulosIguais(slot) {
+  const alvos = ledModulosIguais(slot);
+  if (!alvos.length) return;
+  alvos.forEach(({ slot: s, novo }) => {
+    s.ledConfigs = Object.assign({}, s.ledConfigs || {}, novo);
+    recomputeProjectSlotPricing(s);
+  });
+  renderProjectCanvas();
+  markProjectDirty();
+  renderProjectLedList(slot);
+  renderProjectLedForm(slot);
+}
+
 function removerLedDaPeca(slot) {
   const part = ledPecaSelecionada(slot);
   if (!part || !slot.ledConfigs || !slot.ledConfigs[part.piece_id]) return;
@@ -5497,6 +5566,8 @@ function removerLedDaPeca(slot) {
   if (rem) rem.addEventListener('click', () => { const slot = slotAtual(); if (slot) removerLedDaPeca(slot); });
   const dup = document.getElementById('po-led-dup-btn');
   if (dup) dup.addEventListener('click', () => { const slot = slotAtual(); if (slot) duplicarLedNasIguais(slot); });
+  const rep = document.getElementById('po-led-rep-btn');
+  if (rep) rep.addEventListener('click', () => { const slot = slotAtual(); if (slot) repetirLedNosModulosIguais(slot); });
 })();
 
 // ==========================================================================
