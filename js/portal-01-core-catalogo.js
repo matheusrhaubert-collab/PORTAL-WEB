@@ -1229,7 +1229,33 @@ async function fetchAllSkuPresetRows(dims) {
   return { data: out, error: null };
 }
 
+// PROFUNDIDADE TRAVADA (30/12, Matt: "móvel padrão, B, W, VB, não pode jamais
+// deixar editar na profundidade"): o cadastro já tinha modules.depth_locked, mas o
+// editor de projetos só olhava min ≠ máx. Valores cadastrados por módulo.
+let moduleDepthPresetsByModuleId = {};
+async function loadModuleDepthPresets() {
+  const out = {};
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseClient.from('module_dimension_presets')
+      .select('id, module_id, value_mm').eq('dimension', 'depth').order('id').range(from, from + 999);
+    if (error) return;
+    (data || []).forEach((r) => { const v = Number(r.value_mm); const l = out[r.module_id] = out[r.module_id] || []; if (v > 0 && !l.includes(v)) l.push(v); });
+    if (!data || data.length < 1000) break;
+  }
+  Object.keys(out).forEach((k) => out[k].sort((a, b) => a - b));
+  moduleDepthPresetsByModuleId = out;
+}
+// null = profundidade livre; senão a lista de valores permitidos (só os que
+// cabem no mín/máx do módulo; sem nenhum, o padrão do cadastro)
+function moduleDepthTravada(m) {
+  if (!m || !m.depth_locked || m.is_decoration) return null;
+  const min = Number(m.depth_min_mm) || 0, max = Number(m.depth_max_mm) || Infinity;
+  const l = (moduleDepthPresetsByModuleId[m.id] || []).filter((v) => v >= min - 0.5 && v <= max + 0.5);
+  return l.length ? l : (Number(m.depth_default_mm) > 0 ? [Number(m.depth_default_mm)] : null);
+}
+
 async function loadModuleSkuPresets() {
+  loadModuleDepthPresets().catch(() => {});
   const { data, error } = await fetchAllSkuPresetRows(['width', 'height']);
   if (error) { moduleSkuPresetsByModuleId = {}; return; }
   const byModule = {};

@@ -222,6 +222,10 @@ function projectSlotClampedDimensionMm(slot, axis, mm) {
     const presets = axis === 'width' ? (slot.widthPresetsMm || []) : (slot.heightPresetsMm || []);
     if (presets.length) return Pricing.pickNearestPreset(presets, Number(mm) || 0);
   }
+  if (axis === 'depth') {
+    const fixas = moduleDepthTravada(m);
+    if (fixas) return Pricing.pickNearestPreset(fixas, Number(mm) || 0);
+  }
   let minMm = Number(m[`${axis}_min_mm`] || 0);
   let maxMm = Number(m[`${axis}_max_mm`]);
   if (!(maxMm > 0)) maxMm = Infinity;
@@ -992,10 +996,20 @@ function renderProjectConfigPanel() {
   // trava, ou travado mas sem preset cadastrado ainda (admin não populou),
   // continua no campo de texto de sempre.
   const dimRow = (axis, label) => {
-    const isLockedAxis = (axis === 'width' && m.width_locked) || (axis === 'height' && m.height_locked);
+    const fixasProf = axis === 'depth' ? moduleDepthTravada(m) : null;
+    // uma profundidade só: mostra a medida, sem campo pra digitar
+    if (fixasProf && fixasProf.length === 1 && Math.abs(fixasProf[0] - Number(slot.depth_mm)) < 0.6) {
+      return `
+        <div class="po-proj-config-dim-row">
+          <label>${label}</label>
+          <span class="po-proj-dim-value-wrap"><span>${formatDimension(Number(slot.depth_mm), unit)} 🔒</span></span>
+        </div>
+      `;
+    }
+    const isLockedAxis = (axis === 'width' && m.width_locked) || (axis === 'height' && m.height_locked) || !!fixasProf;
     const labeledPresets = axis === 'width' ? (slot.widthPresetsLabeled || [])
       : axis === 'height' ? (slot.heightPresetsLabeled || [])
-      : [];
+      : (fixasProf || []).map((v) => ({ value_mm: v, label: null }));
     if (isLockedAxis && labeledPresets.length) {
       const currentMm = Number(slot[`${axis}_mm`]) || 0;
       // UMA opção por medida (29/10): a mesma altura aparece em vários SKUs
@@ -2799,11 +2813,11 @@ function projectSlotResizableAxes(slot) {
     height: slot.module.height_locked
       ? heightPresetsMm.length > 1
       : projectFaixaEsticavel(slot.module.height_min_mm, slot.module.height_max_mm),
-    // PROFUNDIDADE (2026-08-13, "nao tem seta pra profundidade"). Não tem
-    // trava própria no cadastro (não existe depth_locked), então o critério é
-    // só "o mín é diferente do máx" — módulo de profundidade única não ganha
-    // seta, igual às outras duas.
-    depth: projectFaixaEsticavel(slot.module.depth_min_mm, slot.module.depth_max_mm)
+    // PROFUNDIDADE: travada no cadastro (30/12) só ganha seta com 2+ valores;
+    // livre, o critério é "o mín é diferente do máx".
+    depth: moduleDepthTravada(slot.module)
+      ? moduleDepthTravada(slot.module).length > 1
+      : projectFaixaEsticavel(slot.module.depth_min_mm, slot.module.depth_max_mm)
   };
 }
 
@@ -4151,7 +4165,7 @@ async function replaceProjectSlotModule(slotId, novoModuleId, medidas) {
   };
   slot.width_mm = ajusta(antes.w, m.width_min_mm, m.width_max_mm, m.width_locked, slot.widthPresetsMm);
   slot.height_mm = ajusta(antes.h, m.height_min_mm, m.height_max_mm, m.height_locked, slot.heightPresetsMm);
-  slot.depth_mm = ajusta(antes.d, m.depth_min_mm, m.depth_max_mm, false, null);
+  slot.depth_mm = ajusta(antes.d, m.depth_min_mm, m.depth_max_mm, !!moduleDepthTravada(m), moduleDepthTravada(m));
 
   // A árvore do construtor era do módulo ANTIGO: os ids de agregado até
   // podem existir no novo, mas o casco (e portanto os vãos) é outro. Guardar

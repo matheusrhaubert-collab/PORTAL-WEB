@@ -2245,6 +2245,42 @@ function projectPhotoMirrorState(st) {
   return c;
 }
 
+// FILLER NA FRENTE DO MÓVEL (30/12, Matt: "ela tá botando os fillers laterais, ok,
+// mas posiciona errado, na profundidade errada"): entrava colado na parede do
+// fundo. Mesma régua do Tamponamento (portal-23): filler no plano = frente
+// alinhada com a CAIXA vizinha; filler de borda (3/4" de frente) = caixa + 25 mm.
+const PROJECT_PHOTO_FILLER_BORDA_MM = 25;
+function projectPhotoAlignFillers(slots) {
+  const nome = (s) => String((s.module && s.module.name) || '');
+  const ehFiller = (s) => /filler/i.test(nome(s)) && !/corner/i.test(nome(s));
+  const N = (v) => Number(v) || 0;
+  const recuo = (s) => (typeof projectSlotWallStandoffMm === 'function' ? N(projectSlotWallStandoffMm(s)) : 0);
+  const sobrep = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+  const chao = (s) => (typeof isFloorSlot === 'function' ? isFloorSlot(s) : s.placement === 'floor');
+  const caixas = slots.filter((s) => !chao(s) && !/filler|painel|panel|tampo|countertop|shelf|prateleira|moldura|crown/i.test(nome(s))
+    && !(s.module && (s.module.is_decoration || s.module.wall_structure)) && N(s.depth_mm) > 150);
+  let n = 0;
+  slots.forEach((f) => {
+    if (chao(f) || !ehFiller(f)) return;
+    const fx0 = N(f.x_mm), fx1 = fx0 + N(f.width_mm), fy0 = N(f.floor_height_mm), fy1 = fy0 + N(f.height_mm);
+    const deitado = N(f.width_mm) > N(f.height_mm);
+    let best = null;
+    caixas.forEach((c) => {
+      if (N(c.wall_index) !== N(f.wall_index)) return;
+      const cx0 = N(c.x_mm), cx1 = cx0 + N(c.width_mm), cy0 = N(c.floor_height_mm), cy1 = cy0 + N(c.height_mm);
+      const ox = sobrep(fx0, fx1, cx0, cx1), oy = sobrep(fy0, fy1, cy0, cy1);
+      const dist = deitado ? -oy : -ox, contato = deitado ? ox : oy; // dist ≤ 0 = encosta
+      if (contato <= 20 || dist > 200) return;
+      const k = { dist: Math.max(0, Math.round(dist / 40)), contato, frente: N(c.fineOffsetZMm) + recuo(c) + N(c.depth_mm) };
+      if (!best || k.dist < best.dist || (k.dist === best.dist && (k.contato > best.contato + 5 || (Math.abs(k.contato - best.contato) <= 5 && k.frente > best.frente)))) best = k;
+    });
+    if (!best) return;
+    const borda = N(f.width_mm) <= 25 && N(f.depth_mm) >= 50;
+    f.fineOffsetZMm = Math.max(0, Math.round((best.frente + (borda ? PROJECT_PHOTO_FILLER_BORDA_MM : 0) - N(f.depth_mm) - recuo(f)) * 10) / 10);
+    n++;
+  });
+  return n;
+}
 async function projectPhotoApplyState(st) {
   const chosen = st.items.filter((it) => it.include);
   const warnings = [];
@@ -2352,6 +2388,7 @@ async function projectPhotoApplyState(st) {
       clampProjectSlotPosition(slot);
     }
   }
+  try { projectPhotoAlignFillers(projectSlots); } catch (e) { console.warn('[foto/pdf] fillers', e); }
 
   return { created, warnings, chosen: chosen.length };
 }
