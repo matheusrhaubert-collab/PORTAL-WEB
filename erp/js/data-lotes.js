@@ -878,13 +878,15 @@ LOTES.createBatch = async function (opts) {
   if (!String((opts && opts.name) || '').trim()) throw new Error('Coloque o nome do lote antes de fechar.');   // 23/12: nome obrigatório
   const erp = LOTES.erp();
   const user = DATA.user;
-  const { data: batch, error } = await erp.from('batches').insert({
+  const linha = {
     name: opts.name || null,
     target_date: opts.target_date || null,
     notes: opts.notes || null,
     params_id: opts.params_id || null,
     created_by: user ? user.id : null
-  }).select().maybeSingle();
+  };
+  if (opts.code) linha.code = opts.code;   // retrabalho: L0052-R1 (sem código = próximo da sequência)
+  const { data: batch, error } = await erp.from('batches').insert(linha).select().maybeSingle();
   if (error) throw error;
 
   if (opts.orderIds && opts.orderIds.length) {
@@ -1794,6 +1796,46 @@ LOTES.idsRefazer = async function () {   // lotes de retrabalho: não contam com
   const r = await LOTES.erp().from('batches').select('id').like('name', 'Refazer ·%').limit(1000);
   if (r.error) throw r.error;
   return new Set((r.data || []).map(function (b) { return b.id; }));
+};
+/* 30/12: PEÇA REFEITA × LOTE ANTIGO. A peça nova mora no lote "Refazer", mas quem o
+   pedido espera é a ORIGINAL. Apontar a nova aponta a original (celular e computador);
+   desfazer a nova desfaz a original, só se foi a nova que a apontou. */
+/* Matt, 30/12: "teria que ser o mesmo lote… lote e retrabalho": o retrabalho leva o número
+   do PRÓPRIO lote (L0052-R1, L0052-R2…). Peças de 2 ou 3 lotes juntas: L0052-L0055-R1;
+   de mais de 3, número normal. Só letra, número e hífen: a pasta da máquina e a da furação
+   são lidas assim (MAQD.lerArquivo, monitor-furadeira.ps1). */
+LOTES.codigoRetrabalho = async function (batchIds) {
+  const ids = Array.from(new Set((batchIds || []).filter(Boolean)));
+  if (!ids.length) return null;
+  const erp = LOTES.erp(), r = await erp.from('batches').select('id, code').in('id', ids);
+  if (r.error) throw r.error;
+  const base = Array.from(new Set((r.data || []).map(function (b) { return String(b.code).replace(/-R\d+$/, ''); }))).sort();
+  if (!base.length || base.length > 3) return null;
+  const pre = base.join('-') + '-R', ja = await erp.from('batches').select('code').like('code', pre + '%').limit(1000);
+  if (ja.error) throw ja.error;
+  const n = (ja.data || []).reduce(function (m, b) { const x = /^\d+$/.exec(String(b.code).slice(pre.length)); return x ? Math.max(m, Number(x[0])) : m; }, 0);
+  return pre + (n + 1);
+};
+LOTES.origensRefeita = async function (novaBpId) {
+  const r = await LOTES.erp().from('piece_rework').select('*').eq('new_batch_piece_id', novaBpId).order('created_at').limit(50);
+  if (r.error) throw r.error;
+  return r.data || [];
+};
+LOTES.apontaOriginal = async function (novaBpId, unit, code, quem) {
+  const l = await LOTES.origensRefeita(novaBpId), o = l[Math.min(l.length, unit || 1) - 1];
+  if (!o || !o.orig_batch_piece_id || !o.orig_batch_id) return null;
+  const r = await LOTES.erp().from('piece_scans').insert({ batch_id: o.orig_batch_id, batch_piece_id: o.orig_batch_piece_id, unit_idx: o.orig_unit_idx || 1,
+    order_id: o.order_id, piece_code: code || null, scanned_by_name: quem || null });
+  if (r.error && r.error.code !== '23505') throw r.error;
+  return o;
+};
+LOTES.desapontaOriginal = async function (scan) {
+  if (!scan || !scan.batch_piece_id || !scan.piece_code) return;
+  for (const o of await LOTES.origensRefeita(scan.batch_piece_id)) {
+    if (!o.orig_batch_piece_id) continue;
+    const r = await LOTES.erp().from('piece_scans').delete().eq('batch_piece_id', o.orig_batch_piece_id).eq('unit_idx', o.orig_unit_idx || 1).eq('piece_code', scan.piece_code);
+    if (r.error) throw r.error;
+  }
 };
 LOTES._letraRefazer = async function (plan) {
   const erp = LOTES.erp();

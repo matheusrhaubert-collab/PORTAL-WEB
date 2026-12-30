@@ -191,7 +191,7 @@ MAQ_ENVIO.enviarFuracaoUI = async function (batchId, btn, calado) {
   try {
     const r = await MAQ_ENVIO.enviarFuracao(batchId, function (t) { trava.msg(t); });
     trava.fim();
-    if (!calado || r.aviso) alert((r.n ? r.n + ' arquivo(s) .ban na fila da furadeira.' : 'Nenhum .ban pra enviar neste lote.') + (r.aviso ? '\n\n' + r.aviso : ''));
+    if (!calado || r.aviso || !r.n) alert((r.n ? r.n + ' arquivo(s) .ban na fila da furadeira.' : 'Nenhum .ban pra enviar neste lote.') + (r.aviso ? '\n\n' + r.aviso : ''));
   } catch (e) {
     console.error('[maq-envio] furadeira', e);
     trava.fim(); alert('A furação NÃO foi pra furadeira: ' + ((e && e.message) || e) + '\n\nUse "Enviar pra furadeira" na tela do lote, ou baixe pelo botão Furação (.ban).');
@@ -347,7 +347,7 @@ MAQ_ENVIO.enviar = async function (planId, btn, opts) {
         trava.etapa('ban');
         try {
           const fu = await MAQ_ENVIO.enviarFuracao(plan.batch_id, function (t) { trava.msg(t); });
-          if (fu.aviso) alert('Plano e furação enviados. Atenção na furação:\n\n' + fu.aviso);
+          if (fu.aviso || !fu.n) alert('Plano enviado. Atenção na furação:\n\n' + [fu.n ? '' : MAQ_ENVIO.SEM_BAN, fu.aviso].filter(Boolean).join('\n\n'));
         } catch (e) {
           console.error('[maq-envio] furadeira', e);
           alert('O plano de corte foi enviado, mas a FURAÇÃO NÃO: ' + ((e && e.message) || e) + '\n\nUse "Enviar pra furadeira" na tela do lote.');
@@ -374,6 +374,7 @@ MAQ_ENVIO.enviar = async function (planId, btn, opts) {
    pergunta e sem alert: quem chama é o app do celular (iframe do ERP) ou a Fila
    do celular. Corte primeiro; furação e folhas que falharem só voltam em
    `avisos`. Já enviado = não manda de novo, só completa as marcas. */
+MAQ_ENVIO.SEM_BAN = 'NENHUMA furação foi pra furadeira: o sistema não achou peça com furo neste lote. Se alguma leva furo, avise antes de cortar.';
 MAQ_ENVIO.enviarRefazer = async function (planId, aviso) {
   const erp = LOTES.erp(), diz = aviso || function () {}, avisos = [];
   const txt = function (e) { return (e && e.message) || String(e); };
@@ -406,10 +407,21 @@ MAQ_ENVIO.enviarRefazer = async function (planId, aviso) {
   const m1 = await erp.from('cut_plans').update({ machine_sent_at: agora, machine_sent_by: DATA.user ? DATA.user.id : null }).eq('id', planId);
   const m2 = await erp.from('batches').update({ queue_sent_at: agora }).eq('id', plan.batch_id);
   if (m1.error || m2.error) avisos.push('Não consegui marcar como enviado na programação: ' + txt(m1.error || m2.error));
-  if (!repetido) {
+  // 30/12: "Mandar de novo" também manda a furação que falhou (antes só ia no 1º envio), e lote sem .ban avisa
+  let temFuro = false;
+  if (repetido) {
+    const fj = await erp.from('machine_jobs').select('id').eq('machine', 'furadeira').eq('batch_id', plan.batch_id).in('status', ['enviado', 'na_maquina']).limit(1);
+    temFuro = !fj.error && (fj.data || []).length > 0;
+  }
+  if (!temFuro) {
     diz('Mandando a furação…');
-    try { const f = await MAQ_ENVIO.enviarFuracao(plan.batch_id); if (f.aviso) avisos.push(f.aviso); }
-    catch (e) { console.error('[refazer] furadeira', e); avisos.push('A furação NÃO foi pra furadeira: ' + txt(e)); }
+    try {
+      const f = await MAQ_ENVIO.enviarFuracao(plan.batch_id);
+      if (f.aviso) avisos.push(f.aviso);
+      if (!f.n) avisos.push(MAQ_ENVIO.SEM_BAN);
+    } catch (e) { console.error('[refazer] furadeira', e); avisos.push('A furação NÃO foi pra furadeira: ' + txt(e) + '. Toque em "Mandar a furação de novo".'); }
+  }
+  if (!repetido) {
     if (typeof FOLHAS !== 'undefined') {
       diz('Folhas pra impressora…');
       try { await FOLHAS.enfileira(plan.batch_id, function () {}); }

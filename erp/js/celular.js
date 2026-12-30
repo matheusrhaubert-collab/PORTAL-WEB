@@ -314,7 +314,7 @@ CEL.aponta = async function (code) {
     if ((await CEL.retDaPeca([code]))[code]) throw new Error('Esta peça estragou e virou retalho. Aponte a peça nova, com a etiqueta nova.');
     const erp = CEL.erp();
     const reg = { batch_id: p.bp.batch_id, batch_piece_id: p.bp.id, unit_idx: p.unit, order_id: p.bp.order_id || null, piece_code: code, scanned_by_name: CEL.quem() };
-    const { data, error } = await erp.from('piece_scans').insert(reg).select('id, scanned_at').maybeSingle();
+    const { data, error } = await erp.from('piece_scans').insert(reg).select('id, scanned_at, batch_piece_id, piece_code').maybeSingle();
     let ja = null;
     if (error) {
       if (error.code !== '23505') throw error;
@@ -378,7 +378,8 @@ CEL.desfazFerragem = async function (id) {
   CEL.card('ap-res', '', '<div class="s">Apontamento desfeito.</div>');
 };
 CEL.desfazApont = async function (id) {
-  const { error } = await CEL.erp().from('piece_scans').delete().eq('id', id);
+  const { data: apagou, error } = await CEL.erp().from('piece_scans').delete().eq('id', id).select('batch_piece_id, piece_code');
+  if (!error) try { await LOTES.desapontaOriginal((apagou || [])[0]); } catch (e) { console.warn('[apontar] original', e); }
   if (error) { CEL.card('ap-res', 'err', '<div class="s">Não desfez: ' + CEL.esc(error.message) + '</div>'); return; }
   CEL._apCont = Math.max(0, CEL._apCont - 1);
   CEL.ultimo = null;
@@ -479,7 +480,16 @@ CEL.refazAdd = async function (code) {
     if (ja.error) throw ja.error;
     const esp = ja.data.find(function (x) { return !x.new_batch_id; }), foi = ja.data.find(function (x) { return x.new_batch_id; });
     if (esp) { p._rwId = esp.id; p._motivo = esp.reason || ''; }
-    if (foi) p._ja = foi.created_at;
+    /* 30/12 (Matt lançou a mesma peça duas vezes e o retalho entrou em dobro): refazer
+       de novo a mesma etiqueta só com um "sim" (a peça nova tem etiqueta própria). */
+    if (foi) {
+      const bt = await CEL.erp().from('batches').select('code').eq('id', foi.new_batch_id).maybeSingle();
+      if (bt.data && !confirm('ESTA PEÇA JÁ FOI MANDADA REFAZER em ' + CEL.hora(foi.created_at) + ', no lote ' + bt.data.code + '.\n\nSe mandar de novo, ela sai duas vezes. Se a peça NOVA também estragou, cancele e leia a etiqueta nova.\n\nMandar outra igual mesmo assim?')) {
+        CEL.card('rf-res', 'warn', '<div class="t">Já está sendo refeita</div><div class="s">' + CEL.esc(code) + ' · lote ' + CEL.esc(bt.data.code) + '. Não entrou na lista.</div>'); return;
+      }
+      p._ja = foi.created_at;
+    }
+    p._jaIds = ja.data.filter(function (x) { return x.new_batch_id; }).map(function (x) { return x.id; });
     const ret = (await CEL.retDaPeca([code]))[code];   // já virou retalho: não entra duas vezes
     if (ret) { p._retId = ret.id; p._retCode = ret.code; }
     if (CEL.refazer.some(function (x) { return x.cpp.piece_code === code; })) return;
@@ -861,10 +871,17 @@ CEL.refazGerar = async function (btn) {
       if (v.error) throw v.error;
       if (v.data.length < esp.length) throw new Error('Alguma peça que estava esperando já foi enviada ou tirada por outro celular. Volte ao início e abra de novo.');
     }
+    // outro celular (ou outro toque) mandou a mesma peça enquanto esta lista estava aberta
+    const dup = await erp.from('piece_rework').select('id, orig_piece_code').in('orig_piece_code', itens.map(function (p) { return p.cpp.piece_code; })).not('new_batch_id', 'is', null);
+    if (dup.error) throw dup.error;
+    const nova = (dup.data || []).filter(function (x) { return !itens.some(function (p) { return (p._jaIds || []).indexOf(x.id) >= 0; }); });
+    if (nova.length) throw new Error('Já mandaram refazer agora há pouco: ' + Array.from(new Set(nova.map(function (x) { return x.orig_piece_code; }))).join(', ') + '. Volte e tire da lista, senão sai em dobro.');
     await CEL.refazGuardaRetalhos(itens);
     const origLotes = Array.from(new Set(itens.map(function (p) { return p.batch ? p.batch.code : ''; }).filter(Boolean)));
     const cods = itens.map(function (p) { return p.cpp.piece_code; });
+    const raizes = []; for (const p of itens) raizes.push(await CEL.refazRaiz(p));
     batch = await LOTES.createBatch({
+      code: await LOTES.codigoRetrabalho(raizes.map(function (z) { return z.orig_batch_id; })),   // L0052-R1
       name: 'Refazer · ' + (origLotes.join(', ') || cods[0]),
       notes: 'Celular (' + CEL.quem() + ') — ' + itens.map(function (p) { return p.cpp.piece_code + ': ' + p._motivo; }).join('; ')
     });
@@ -942,7 +959,8 @@ CEL.refazEnviar = async function () {
     const r = await fr.contentWindow.eval('MAQ_ENVIO.enviarRefazer')(E.planId, diz);
     CEL.rfVigia(E.planId, E.resumo.split('<br>')[0]);
     mostra(r.avisos.length ? 'warn' : 'ok', '<span id="rf-maq">Enviado, esperando a máquina pegar…</span>', '<div class="k">Urgente, no topo da programação. Na seccionadora a pasta começa com "URGENTE REFAZER".</div>' +
-      r.avisos.map(function (a) { return '<div class="k">⚠ ' + CEL.esc(a) + '</div>'; }).join(''), fim);
+      r.avisos.map(function (a) { return '<div class="k">⚠ ' + CEL.esc(a) + '</div>'; }).join(''),
+      (r.avisos.some(function (a) { return /^A furação NÃO foi/.test(a); }) ? '<button class="cel-go" onclick="CEL.refazEnviar()">Mandar a furação de novo</button>' : '') + fim);
   } catch (e) {
     console.error('[refazer] envio', e);
     mostra('err', 'Plano pronto, mas não foi pra máquina', '<div class="k">' + CEL.esc(CEL.erro(e)) + '</div><div class="k">Não gere de novo: toque em Mandar de novo, ou use a Fila do celular em ERP › Plano de corte.</div>',

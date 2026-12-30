@@ -374,6 +374,14 @@ APONTAR.carrega = async function (batchId) {
       });
     });
     scans.forEach(function (s) { d.scans[(s._hw ? 'hw:' + s.hardware_id : s.batch_piece_id) + '|' + s.unit_idx] = s; });
+    // peças deste lote que foram mandadas refazer (selo na linha + aceita a etiqueta nova)
+    d.refeitas = {};
+    try {
+      const rw = await APONTAR._todas(function () { return erp.from('piece_rework').select('*').in('orig_batch_id', lotes.map(function (l) { return l.id; })).order('created_at'); });
+      const ids = Array.from(new Set(rw.map(function (r) { return r.new_batch_id; }).filter(Boolean)));
+      const nb = ids.length ? (await erp.from('batches').select('id, code').in('id', ids)).data || [] : [];
+      rw.forEach(function (r) { const b = nb.find(function (x) { return x.id === r.new_batch_id; }); if (r.new_batch_id && !b) return; r._lote = b ? b.code : ''; d.refeitas[r.orig_batch_piece_id + '|' + (r.orig_unit_idx || 1)] = r; });
+    } catch (eR) { console.warn('[apontar] refeitas', eR); }
     if (lotes.length > 1) APONTAR._marcaSubstituidas(d, lote.id);
     APONTAR._d = d;
     // filtro de pedido
@@ -433,7 +441,9 @@ APONTAR._rowHtml = function (u) {
     '<div class="ap-ck">' + (s ? '✓' : '') + '</div>' +
     '<div class="ap-ref"><b>' + UI.esc(p.reference || p.description || 'Peça') + '</b>' + (u.q > 1 ? ' <span class="erp-muted">(' + u.idx + '/' + u.q + ')</span>' : '') +
       '<small>' + UI.esc(APONTAR._med(p)) + ' mm · ' + UI.esc(p.color_name || '') + (u.code ? ' · ' + UI.esc(u.code) : '') + ((APONTAR._d.lotes || []).length > 1 && p._batchCode ? ' · ' + UI.esc(p._batchCode) : '') + '</small>' +
-      (u.fora === 'gaveta' ? '<small style="color:#b42318;font-weight:700">GAVETA ERRADA (lote original)</small>' : u.fora ? '<small style="color:#a15c07;font-weight:700">Substituída pelo complemento</small>' : '') + '</div>' +
+      (u.fora === 'gaveta' ? '<small style="color:#b42318;font-weight:700">GAVETA ERRADA (lote original)</small>' : u.fora ? '<small style="color:#a15c07;font-weight:700">Substituída pelo complemento</small>' : '') +
+      ((APONTAR._d.refeitas || {})[u.key] ? '<small style="color:' + (s ? '#2e7d32' : '#b42318') + ';font-weight:700">' + (s ? 'Refeita' : APONTAR._d.refeitas[u.key].new_batch_id ? 'Refazendo' : 'Esperando pra refazer') +
+        (APONTAR._d.refeitas[u.key]._lote ? ' no ' + UI.esc(APONTAR._d.refeitas[u.key]._lote) : '') + (s ? '' : ' · bipe a etiqueta nova') + '</small>' : '') + '</div>' +
     '<div class="ap-quando">' + (s ? '✓ ' + UI.esc(APONTAR._hora(s.scanned_at)) : '') + '</div>' +
   '</div>';
 };
@@ -570,7 +580,23 @@ APONTAR._som = function (tipo) {
 };
 APONTAR._bip = function (hz) { APONTAR._som(hz >= 440 ? 'ok' : 'err'); }; // compatibilidade
 
+/* etiqueta NOVA lida com o lote ANTIGO aberto: é a peça refeita dele, vale. */
+APONTAR._refeitaDaqui = async function (cod) {
+  const d = APONTAR._d, erp = LOTES.erp(), n = APONTAR._numCodigo(cod);
+  if (!d || n == null || !d.refeitas || !Object.keys(d.refeitas).length) return false;
+  const c = await erp.from('cut_plan_pieces').select('plan_id, batch_piece_id').eq('piece_code', cod).limit(1).maybeSingle();
+  if (!c.data || !c.data.batch_piece_id) return false;
+  const k = Object.keys(d.refeitas).find(function (x) { return d.refeitas[x].new_batch_piece_id === c.data.batch_piece_id; });
+  if (!k || !d.porKey[k]) return false;
+  const rw = d.refeitas[k], us = (typeof DATA !== 'undefined' && DATA.user) || null;
+  const s = await erp.from('piece_scans').insert({ batch_id: rw.new_batch_id, batch_piece_id: rw.new_batch_piece_id, unit_idx: 1, order_id: null, piece_code: cod, scanned_by_name: us ? us.email : null });
+  if (s.error && s.error.code !== '23505') throw s.error;
+  if (d.scans[k]) APONTAR._aviso('↺ ' + cod + ' é a peça refeita e já estava apontada.', 'warn', true); else await APONTAR.aponta(k, cod);
+  APONTAR._mostra(k);
+  return true;
+};
 APONTAR._outroLote = async function (cod) {
+  try { if (await APONTAR._refeitaDaqui(cod)) return; } catch (e) { console.warn('[apontar] refeita', e); }
   APONTAR._aviso('⛔ ' + cod + ' NÃO É DESTE LOTE — separe a peça.' + (APONTAR._d && APONTAR._d.lotes && APONTAR._d.lotes.length > 1 ? '' : ' (É do complemento? Escolha em "Juntar com lote".)'), 'alarm', true);
   try { // de qual lote é (só pra informar; se falhar, fica o aviso acima)
     const erp = LOTES.erp();
@@ -645,6 +671,12 @@ APONTAR.aponta = async function (k, codigo) {
   }
   d.scans[k] = data;
   APONTAR._atualizaLinha(k, false);
+  if (!u.p._hw && LOTES.ehRefazer((d.lotes || [d.lote]).find(function (l) { return l.id === (u.p._batchId || d.lote.id); }))) {   // peça refeita: fecha também a do lote antigo
+    try {
+      const o = await LOTES.apontaOriginal(u.p.id, u.idx, codigo || u.code, user ? user.email : null);
+      if (o) APONTAR._aviso('✓ ' + (codigo || u.code || '') + ' apontada. A peça estragada ' + (o.orig_piece_code || '') + ' também fechou no lote antigo.', 'ok', false);
+    } catch (e) { console.error('[apontar] original', e); APONTAR._aviso('A peça nova foi apontada, mas a do lote antigo não: ' + (e.message || e) + '. Aponte ela no lote antigo.', 'err', true); }
+  }
 };
 
 APONTAR.desfaz = async function (k) {
@@ -653,6 +685,7 @@ APONTAR.desfaz = async function (k) {
   if (!s || !s.id) return;
   const { error } = await LOTES.erp().from(d.porKey[k] && d.porKey[k].p._hw ? 'hardware_scans' : 'piece_scans').delete().eq('id', s.id);
   if (error) { APONTAR._aviso('Não desfez: ' + (error.message || error), 'err', true); return; }
+  if (!(d.porKey[k] && d.porKey[k].p._hw)) try { await LOTES.desapontaOriginal(s); } catch (e) { console.warn('[apontar] original', e); }
   delete d.scans[k];
   APONTAR._atualizaLinha(k, false);
   APONTAR._aviso('Apontamento desfeito.', 'warn', false);
