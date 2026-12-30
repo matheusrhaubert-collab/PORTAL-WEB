@@ -5672,7 +5672,8 @@ if (projPhotorealBtn) {
     };
     const walls = getProjectWallGeometry().map((wall) => ({
       ...wall,
-      modules: projectSlotsOnWall(wall.wallIndex).map((slot) => ({
+      // MÓDULO OCULTO não sai na foto (30/12, Matt), igual buildProjectAssemblies
+      modules: projectSlotsOnWall(wall.wallIndex).filter((slot) => !slot.oculto).map((slot) => ({
         id: slot.id,
         width_mm: slot.width_mm, height_mm: slot.height_mm, depth_mm: slot.depth_mm,
         x_mm: Number(slot.x_mm || 0),
@@ -5696,7 +5697,7 @@ if (projPhotorealBtn) {
     // Vista de Canto (ver lá), pra Photoreal.buildProjectScene posicionar
     // idêntico (mesmo raciocínio do resto deste arquivo: "porta fiel de
     // renderFreeformWalls").
-    const floors = projectFloorSlots().map((slot) => ({
+    const floors = projectFloorSlots().filter((slot) => !slot.oculto).map((slot) => ({
       id: slot.id,
       width_mm: slot.width_mm, height_mm: slot.height_mm, depth_mm: slot.depth_mm,
       floor_x_mm: Number(slot.floor_x_mm || 0),
