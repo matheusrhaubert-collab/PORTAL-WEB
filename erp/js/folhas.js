@@ -54,15 +54,26 @@ FOLHAS.Papel.prototype.nova = function () {
   this.txt(l.code, this.W - M, M + 20, 26, true, 'right');
   this.txt(this.titulo, M, M + 18, 20, true);
   let y = M + 32;
-  this.fonte(9.5, false);
-  const nome = this.corta(l.nome || '', 10, true, 210).slice(0, 2);
-  nome.forEach(function (t, i) { this.txt(t, this.W - M, y + 1 + i * 11, 10, true, 'right'); }, this);
-  const subs = this.corta(this.sub || '', 9.5, false, this.L - 225).slice(0, 4);
+  /* 30/12: nome do lote GRANDE, linha inteira, em toda página; peça refeita = tarja preta */
+  const nm = FOLHAS.nomeLote(l.nome);
+  if (nm.texto) {
+    const s = nm.urg ? 17 : 16, ls = this.corta(nm.texto, s, true, this.L - (nm.urg ? 16 : 0)), v = ls.slice(0, 2);
+    if (ls.length > 2) v[1] = v[1].replace(/.{1,2}$/, '') + '…';
+    if (nm.urg) { c.fillRect(M, y - 2, this.L, v.length * 20 + 7); c.fillStyle = '#fff'; }
+    v.forEach(function (t, i) { this.txt(t, M + (nm.urg ? 8 : 0), y + 16 + i * 20, s, true); }, this);
+    c.fillStyle = '#000'; y += v.length * 20 + (nm.urg ? 18 : 12);
+  }
+  const subs = this.corta(this.sub || '', 9.5, false, this.L).slice(0, 4);
   subs.forEach(function (t, i) { this.txt(t, M, y + i * 11.5, 9.5, false); }, this);
-  y += Math.max(nome.length, subs.length) * 11.5 - 2;
+  y += subs.length * 11.5 - 2;
   c.lineWidth = 1.6; c.beginPath(); c.moveTo(M, y); c.lineTo(this.W - M, y); c.stroke();
   this.y = y + 6;
   if (this.cols) this.cab();
+};
+/* o nome no banco continua "Refazer · L0052" (LOTES.ehRefazer depende dele); só a folha muda */
+FOLHAS.nomeLote = function (nome) {
+  const t = String(nome || '').trim(), m = /^Refazer ·\s*(.*)$/.exec(t);
+  return m ? { urg: true, texto: 'URGENTE · PEÇAS REFEITAS' + (m[1] ? ' · ' + m[1] : '') } : { urg: false, texto: t };
 };
 FOLHAS.Papel.prototype.cab = function () {
   let x = this.M; const c = this.c;
