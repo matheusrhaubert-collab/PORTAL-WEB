@@ -256,13 +256,30 @@ MAQD._carregaPlano = async function (p, batch) {
 // 7-8, 9-10, 5-6 e 21-22 em pilha de 2 (12, 14, 18, 26, 18, 22 etiquetas).
 // Candidatas: a+1 (próxima depois da selecionada), b, a. Pilha = até 5
 // (MaxStackCount da máquina). Sem bater etiqueta: b, 1 chapa (jeito antigo).
+// PILHA = CHAPAS COM O MESMO DESENHO (30/12, L0057 "13 de 15", tudo cortado): o
+// operador selecionou a 7 e cortou 7+8; a busca começava em a+1 e casou "8+9"
+// (8 etiquetas batem com 4 × 2), deixando a 7 sem baixa. Idem 3+4 lida como "4+5".
+// A serra só empilha chapas iguais: a pilha só vale se as k seguidas tiverem as
+// mesmas peças e o mesmo nº de sobras.
+MAQD._desenho = function (s) {
+  const pcs = (s._pieces || []).map(function (p) {
+    const a = Math.round(Number(p.w_mm) || 0), b = Math.round(Number(p.h_mm) || 0);
+    return Math.max(a, b) + 'x' + Math.min(a, b);
+  }).sort().join(',');
+  return Math.round(s.width_mm) + 'x' + Math.round(s.height_mm) + '|' + pcs + '|' + (s.offcuts_json || []).length;
+};
+MAQD._pilhaIgual = function (porN, n, k) {
+  const d = MAQD._desenho(porN[n]);
+  for (let i = 1; i < k; i++) { if (!porN[n + i] || MAQD._desenho(porN[n + i]) !== d) return false; }
+  return true;
+};
 MAQD._casaChapa = function (c, porN) {
   const cand = [];
   [c.a != null ? c.a + 1 : null, c.painel, c.a].forEach(function (n) { if (n != null && n > 0 && cand.indexOf(n) < 0) cand.push(n); });
   for (const n of cand) {
     const s = porN[n]; if (!s) continue;
     const esp = (s._pieces || []).length + (s.offcuts_json || []).length;
-    if (esp > 0 && c.etq > 0 && c.etq % esp === 0 && c.etq / esp <= 5) return { n: n, k: c.etq / esp, s: s, porEtq: true };
+    if (esp > 0 && c.etq > 0 && c.etq % esp === 0 && c.etq / esp <= 5 && MAQD._pilhaIgual(porN, n, c.etq / esp)) return { n: n, k: c.etq / esp, s: s, porEtq: true };
   }
   if (c.painel != null && porN[c.painel]) return { n: c.painel, k: 1, s: porN[c.painel], porEtq: false };
   return null;
