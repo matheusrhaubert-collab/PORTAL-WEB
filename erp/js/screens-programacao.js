@@ -17,7 +17,7 @@
    BAIXA dos itens: erp.batch_consume quando o plano é salvo (qualquer tela),
    estorno quando o plano é apagado. Saldo negativo = falta comprar. */
 const PROG = { S: null, _prev: {}, _aberto: null };
-PROG.VERSAO = 3;
+PROG.VERSAO = 4;   // 4: sem BUTTON-FIX (30/12); muda = a previsão da fila se refaz sozinha
 PROG.erp = function () { return LOTES.erp(); };
 PROG.n = function (v) { return (Math.round((Number(v) || 0) * 10) / 10).toLocaleString('pt-BR'); };
 PROG.CATS = [['chapa', 'Chapas'], ['fita', 'Fitas de borda'], ['aluminio', 'Alumínio'], ['ferragem', 'Ferragens'], ['acessorio', 'Acessórios']];
@@ -35,6 +35,7 @@ PROG.corredica = function (nome) {
 /* Item do PROMOB → item(ns) do nosso estoque (23/12, Matt): kit minifix = tambor + pino +
    1 cavilha; VB shelf = suporte VB; hinge Häfele = a mesma Cermag do Studio. */
 PROG.iguais = function (o) {
+  if (LOTES.itemInativo(o.k, o.nome)) return [];
   if (o.esp) return [o];
   const vira = function (l) { return l.map(function (x) { return { k: 'it|' + x[0], nome: x[1], cat: 'ferragem', un: 'un', q: o.q }; }); };
   const cr = PROG.corredica(o.nome);
@@ -84,6 +85,7 @@ PROG.lerXml = function (texto) {
     const m = desc.match(/^([A-Z]+\d+\w*)\s*-\s*(.+)$/i);
     const code = m ? m[1].toUpperCase() : (a('REFERENCE') || desc);
     let nome = (m ? m[2] : desc).replace(/\s*\(UN\)\s*$/i, '').replace(/\s+UN$/i, '').trim();
+    if (LOTES.itemInativo('pb|' + code, nome)) continue;
     const hw = a('FAMILY') === 'Hardwares';
     const esp = PROG.especial(nome);
     if (!hw && !(esp && (un === 'UN' || un === 'M2'))) continue;
@@ -268,7 +270,7 @@ PROG.load = async function () {
   const S = { lotes: q[0].data || [], chapa: q[1], fita: q[2], cor: {}, size: {}, item: {}, compras: q[6].data || [], jobs: {} };
   (q[3] || []).forEach(function (c) { S.cor[c.id] = c; });
   (q[4] || []).forEach(function (s) { S.size[s.id] = s; });
-  (q[5].data || []).forEach(function (i) { S.item[i.item_key] = i; });
+  (q[5].data || []).forEach(function (i) { if (!LOTES.itemInativo(i.item_key, i.name)) S.item[i.item_key] = i; });
   S.lotes.forEach(function (b) { b._planos = (b.cut_plans || []).filter(function (p) { return p.kind !== 'duplado' && p.status !== 'cancelado'; }); });
   await Promise.all([PROG.tiraFinalizados(S), PROG.carregaPrecos(S)]);   // preços: programacao-compras.js, só adm
   const pids = S.lotes.filter(function (b) { return b.queue_sent_at || b.queue_pos != null; }).reduce(function (l, b) { return l.concat(b._planos.map(function (p) { return p.id; })); }, []);
@@ -327,7 +329,7 @@ PROG.conta = function (S) {
     if (f) {
       (f.chapas || []).forEach(function (c) { u.push([chapa(c.color_id, c.size_id, c.nome), c.q]); });
       (f.fitas || []).forEach(function (c) { u.push([fita(c.color_id, c.nome), c.q]); });
-      if (!b.consumed_at) (f.itens || []).forEach(function (o) { u.push([item(o), o.q]); });
+      if (!b.consumed_at) (f.itens || []).forEach(function (o) { if (!LOTES.itemInativo(o.k, o.nome)) u.push([item(o), o.q]); });
     }
     return { b: b, u: u };
   });

@@ -1703,16 +1703,17 @@ CEL.diaValorCarrega = async function (d) {
       const k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
       const x = dias[k] || { n: 0, v: 0, c: 0 }; const f = x.f || 0; lista.push({ t: t, n: x.n, v: x.v, c: x.c, f: f }); max = Math.max(max, x.v); somaV += x.v; somaN += x.n; somaC += x.c; somaF += f;
     }
-    const uteis = lista.filter(function (x) { return x.n > 0; }).length;
+    let ini0 = null; try { ini0 = await LOTES.inicioApontamento(); } catch (e) { /* conta só dia com peça */ }
+    const conta = lista.filter(function (x) { return LOTES.contaNaMedia(x.t, x.n, ini0); }), uteis = conta.length, somaU = conta.reduce(function (a, x) { return a + x.v; }, 0);   // 30/12: segunda a sexta sempre conta
     const eh = CEL.$('dia-hist');
     if (eh) eh.innerHTML = '<div class="cel-card"><div class="k">HISTÓRICO · ' + CEL.DIA_HIST + ' DIAS</div>' +
       '<div class="s">Vendido ' + din(somaV) + ' · material ' + din(somaC) + ' · ferragens ' + din(somaF) + ' · resto <b>' + din(somaV - somaC - somaF) + '</b></div>' +
-      '<div class="s">' + somaN + ' peças · média ' + din(uteis ? somaV / uteis : 0) + ' por dia trabalhado</div>' +
+      '<div class="s">' + somaN + ' peças · média ' + din(uteis ? somaU / uteis : 0) + ' por dia de trabalho</div>' +
       lista.map(function (x) {
         const w = max ? Math.round(x.v / max * 100) : 0;
         return '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px"><span style="width:62px;opacity:.75">' + x.t.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '') + '</span>' +
           '<span style="flex:1;height:10px;border-radius:5px;background:#3a3732;overflow:hidden"><i style="display:block;height:100%;width:' + w + '%;background:#5fae7f"></i></span>' +
-          '<span style="width:88px;text-align:right">' + (x.n || x.f ? din(x.v) : '—') + '</span><span style="width:80px;text-align:right;color:#bff0cf" title="resto">' + (x.n || x.f ? din(x.v - x.c - x.f) : '') + '</span><span style="width:36px;text-align:right;opacity:.65">' + (x.n || '') + '</span></div>';
+          '<span style="width:88px;text-align:right">' + (x.n || x.f || LOTES.contaNaMedia(x.t, 0, ini0) ? din(x.v) : '—') + '</span><span style="width:80px;text-align:right;color:#bff0cf" title="resto">' + (x.n || x.f ? din(x.v - x.c - x.f) : '') + '</span><span style="width:36px;text-align:right;opacity:.65">' + (x.n || '') + '</span></div>';
       }).join('') + '</div>';
   } catch (e) {
     const ev = CEL.$('dia-val'); if (ev) ev.innerHTML = '<div class="cel-card err"><div class="s">Valor processado: ' + CEL.esc(CEL.erro(e)) + '</div></div>';

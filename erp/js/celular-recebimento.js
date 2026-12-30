@@ -51,7 +51,7 @@ CEL.telaRecebimento = async function () {
     const it = {};
     (q[6].data || []).forEach(function (p) { if (!/^(puxador|vidro)$/.test(p.kind || '')) { const k = 'it|' + (p.code || p.name); it[k] = { k: k, nome: p.name, un: p.unit || 'un', cat: 'ferragem' }; } });
     (q[8].data || []).forEach(function (h) { const k = 'it|' + h.name; it[k] = { k: k, nome: h.name + ' (dobradiça)', un: 'un', cat: 'ferragem' }; });
-    (q[5].data || []).forEach(function (s) { it[s.item_key] = { k: s.item_key, nome: s.name, un: s.unit, cat: s.cat }; });
+    (q[5].data || []).forEach(function (s) { if (!LOTES.itemInativo(s.item_key, s.name)) it[s.item_key] = { k: s.item_key, nome: s.name, un: s.unit, cat: s.cat }; });
     R.itens = Object.keys(it).map(function (k) { return it[k]; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
     R.forn = {}; (q[7].data || []).forEach(function (s) { R.forn[s.id] = s; });
     R.espera = (q[7].data || []).filter(function (s) { return s.status === 'sem_pagamento' && Date.now() - new Date(s.ack_at) < 45 * 864e5; });

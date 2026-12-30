@@ -81,7 +81,8 @@ MAQD.load = async function (params) {
   await MAQD.casaComPlano(d.chapas);
   MAQD.confirmaRetalhos(d.chapas);
   MAQD.resumos(d);
-  return { dia: dia, hoje: hoje, d: d, status: st.data || null, desde: MAQD.diaDe(desde) };
+  let inicio = null; try { inicio = await LOTES.inicioMaquina(MAQD.MAQ); } catch (e) { console.warn('[maquina-dia] início', e); }
+  return { inicio: inicio, dia: dia, hoje: hoje, d: d, status: st.data || null, desde: MAQD.diaDe(desde) };
 };
 
 // eventos → chapas cortadas, etiquetas, alarmes (na ordem do relógio da máquina)
@@ -234,6 +235,7 @@ MAQD.confirmaRetalhos = function (chapas) {
     if (c.arqDeduzido && esp < 3) return;
     (c.sheetIds || []).forEach(function (id) { if (!MAQD._retOk[id] && !c.sheet.cut_at) ids.push(id); });
   });
+  MAQD.contaFechada(chapas).forEach(function (id) { if (!MAQD._retOk[id] && ids.indexOf(id) < 0) ids.push(id); });
   if (!ids.length) return;
   ids.forEach(function (id) { MAQD._retOk[id] = true; });
   try { LOTES.erp().rpc('offcuts_sheets_cut', { p_sheets: ids }).then(function (r) { if (r.error) console.warn('[maquina-dia] retalhos', r.error.message); }, function () {}); } catch (e) { /* sem a 384 */ }
@@ -323,6 +325,44 @@ MAQD._casaPilhaPequena = function (c, porN) {
   return null;
 };
 
+/* DUAS PILHAS NUMA PASSADA SÓ (30/12, L0052 Honey 1+2 e 3+4: 76 etiquetas = 4 × 19): a
+   máquina juntou as passadas. Vale o bloco de chapas SEGUIDAS e livres que encosta na
+   selecionada, só de pilhas (2+ iguais), cuja soma de etiquetas é exata, e só se for o único. */
+MAQD._casaPilhasSeguidas = function (c, porN) {
+  if (c.a == null || !(c.etq > 5)) return null;
+  const alvo = porN[c.a + 1] ? c.a + 1 : c.a, esp = function (s) { return (s._pieces || []).length + (s.offcuts_json || []).length; }, achou = [];
+  for (let ini = Math.max(1, alvo - 9); ini <= alvo; ini++) {
+    let soma = 0;
+    for (let n = ini; n < ini + 10; n++) {
+      const s = porN[n]; if (!s || !MAQD._livre(s, c) || esp(s) < 3) break;
+      soma += esp(s); if (soma > c.etq) break;
+      if (soma !== c.etq || n < alvo) continue;
+      let pilhas = true;
+      for (let i = ini; i <= n;) { const d = MAQD._desenho(porN[i]); let k = 1; while (i + k <= n && MAQD._desenho(porN[i + k]) === d) k++; if (k < 2) { pilhas = false; break; } i += k; }
+      if (pilhas) achou.push({ n: ini, k: n - ini + 1, s: porN[ini], porEtq: true, bloco: true });
+    }
+  }
+  return achou.length === 1 ? achou[0] : null;
+};
+/* CONTA FECHADA (30/12, L0052 Stone Grey 218/218 e White Tossini 107/107): retalho cortado fora
+   da ordem faz a passada casar com a chapa errada. Se a SOMA das etiquetas de todas as passadas
+   do material é igual à soma do plano, tudo foi cortado. Sobrou ou faltou 1 = não fecha sozinho.
+   Devolve os ids das chapas ainda sem baixa. */
+MAQD.contaFechada = function (chapas) {
+  const g = {}, out = [];
+  (chapas || []).forEach(function (c) { if (!c.arq || !c.arq.aberto || !c.arq.code || c.arq.version == null || c.arqVelho) return; const k = c.arq.code + '|' + c.arq.version + '|' + MAQD.norm(c.arq.material); (g[k] = g[k] || []).push(c); });
+  const planos = Object.keys(MAQD._planos).map(function (k) { return MAQD._planos[k]; });
+  Object.keys(g).forEach(function (k) {
+    const x = k.split('|'), pl = planos.find(function (p) { return p.batch.code === x[0] && String(p.version) === x[1]; }), mat = pl && pl.porMat[x[2]];
+    if (!mat) return;
+    const ss = Object.keys(mat.n).map(function (n) { return mat.n[n]; }), com = g[k].filter(function (c) { return c.etq > 0; });
+    const quer = ss.reduce(function (t, s) { return t + (s._pieces || []).length + (s.offcuts_json || []).length; }, 0), veio = com.reduce(function (t, c) { return t + c.etq; }, 0);
+    if (!quer || veio !== quer || com.length > ss.length) return;
+    ss.forEach(function (s) { if (s.id && !s.cut_at) out.push(s.id); });
+  });
+  return out;
+};
+
 MAQD._casaSemBoard = function (c, porN) {
   const ns = Object.keys(porN).map(Number).sort(function (x, y) { return x - y; });
   for (const n of ns) {
@@ -348,6 +388,7 @@ MAQD._aplica = function (c, pl, mat, r) {
   c.tipo = r.s.source === 'retalho' || r.s.offcut_id ? 'retalho' : 'inteira';
   c.pecas = (r.s._pieces || []).length * r.k;
   c.oc = (r.s.offcuts_json || []).length * r.k;
+  if (r.bloco) { c.pecas = 0; c.oc = 0; for (let i = 0; i < r.k; i++) { c.pecas += (mat.n[r.n + i]._pieces || []).length; c.oc += (mat.n[r.n + i].offcuts_json || []).length; } }
   c.medida = Math.round(r.s.width_mm) + ' × ' + Math.round(r.s.height_mm);
 };
 
@@ -394,7 +435,7 @@ MAQD.casaComPlano = async function (chapas) {
     if (r && r.k > 1 && ((r.s._pieces || []).length + (r.s.offcuts_json || []).length) <= 2) {
       r = (c.arq.aberto && MAQD._casaPilhaPequena(c, mat.n)) || { n: r.n, k: 1, s: r.s, porEtq: false };
     }
-    if ((!r || !r.porEtq) && mat && c.arq.aberto) { const rp = MAQD._casaPilhaPequena(c, mat.n); if (rp) r = rp; }
+    if ((!r || !r.porEtq) && mat && c.arq.aberto) { const rp = MAQD._casaPilhaPequena(c, mat.n) || MAQD._casaPilhasSeguidas(c, mat.n); if (rp) r = rp; }
     // 03/12: só confia no arquivo informado se as ETIQUETAS baterem. A máquina
     // avisa o arquivo que ENTROU na pasta CUTTING, não o que está aberto (em
     // 03/12 entraram White Classic + Stone Grey do L0031 juntos e o operador
@@ -647,20 +688,21 @@ MAQD._grafPecas = function (x, rs, W, L, H, colW) {
   rs.forEach(function (r, i) {
     const x0 = L + i * colW, cx = x0 + colW / 2;
     if (r.dia === x.dia) g += '<rect x="' + x0 + '" y="' + T + '" width="' + colW + '" height="' + (H + 18) + '" fill="rgba(37,125,224,.10)"/>';
-    if (r.pecas > 0 || r.inteira + r.retalho + r.nao > 0) pts.push([cx, H + T - (r.pecas / maxP) * (H - 10), r.pecas, r.dia]);
+    if (r.pecas > 0 || r.inteira + r.retalho + r.nao > 0 || LOTES.contaNaMedia(new Date(r.dia + 'T12:00:00'), 0, x.inicio)) pts.push([cx, H + T - (r.pecas / maxP) * (H - 10), r.pecas, r.dia]);   // dia útil parado = 0
     const dd = new Date(r.dia + 'T12:00:00');
     if (i % 3 === 0 || i === rs.length - 1) g += '<text x="' + cx + '" y="' + (H + T + 14) + '" class="mqd-ax" text-anchor="middle">' + String(dd.getDate()).padStart(2, '0') + '/' + String(dd.getMonth() + 1).padStart(2, '0') + '</text>';
   });
   // MÉDIA DOS ÚLTIMOS 30 DIAS (15/12, Matt: "linha azul fraquinha com o número médio de peças"):
-  // média só dos dias em que a máquina cortou (fim de semana/parada não puxa pra baixo).
+  // 30/12 (Matt): segunda a sexta sempre conta, mesmo zero; fim de semana e feriado não (LOTES.mediaDias).
   if (rs.length) {
-    const fim = new Date(rs[rs.length - 1].dia + 'T12:00:00').getTime();
-    const trab = rs.filter(function (r) { return r.pecas > 0 && fim - new Date(r.dia + 'T12:00:00').getTime() < 30 * 86400000; });
-    if (trab.length) {
-      const med = Math.round(trab.reduce(function (a, r) { return a + r.pecas; }, 0) / trab.length);
-      const ym = H + T - (med / maxP) * (H - 10);
-      g += '<line x1="' + L + '" x2="' + W + '" y1="' + ym + '" y2="' + ym + '" stroke="rgba(37,125,224,.45)" stroke-width="1.5" stroke-dasharray="6 5"><title>Média dos últimos 30 dias: ' + med + ' peças por dia trabalhado (' + trab.length + ' dias)</title></line>' +
-        '<text x="' + (L + 4) + '" y="' + (ym - 5) + '" class="mqd-ax" style="fill:rgba(37,125,224,.85);font-weight:600">média 30 dias: ' + med + ' peças</text>';
+    const lst = rs.map(function (r) { return { d: new Date(r.dia + 'T12:00:00'), n: r.pecas }; });
+    const hj = new Date(x.hoje + 'T12:00:00'), seg = new Date(hj); seg.setDate(seg.getDate() - (seg.getDay() + 6) % 7);
+    const m30 = LOTES.mediaDias(lst, x.inicio), mM = LOTES.mediaDias(lst.filter(function (q) { return q.d.getMonth() === hj.getMonth() && q.d.getFullYear() === hj.getFullYear(); }), x.inicio),
+      mS = LOTES.mediaDias(lst.filter(function (q) { return q.d >= seg; }), x.inicio);
+    if (m30.dias) {
+      const med = Math.round(m30.med), ym = H + T - (med / maxP) * (H - 10), um = function (m) { return m.dias ? Math.round(m.med) : '—'; };
+      g += '<line x1="' + L + '" x2="' + W + '" y1="' + ym + '" y2="' + ym + '" stroke="rgba(37,125,224,.45)" stroke-width="1.5" stroke-dasharray="6 5"><title>Média dos últimos 30 dias: ' + med + ' peças por dia de trabalho (' + m30.dias + ' dias, ' + m30.zeros + ' zerados). Fim de semana e feriado parados não contam; hoje entra depois das 17h.</title></line>' +
+        '<text x="' + W + '" y="12" text-anchor="end" class="mqd-ax" style="fill:rgba(37,125,224,.95);font-weight:600">média por dia de trabalho: semana ' + um(mS) + ' · mês ' + um(mM) + ' · 30 dias ' + med + '</text>';
     }
   }
   if (pts.length > 1) g += '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="' + cor + '" stroke-width="2.5" stroke-linejoin="round"/>';
@@ -695,7 +737,7 @@ MAQD._historico = function (x) {
       dd.toLocaleDateString('pt-BR') + ' — chapas inteiras ' + r.inteira + ', retalhos ' + r.retalho + ', peças ' + r.pecas + ', etiquetas ' + r.etq + '</title></rect></a>';
     if (i % 3 === 0 || i === rs.length - 1) g += '<text x="' + (x0 + colW / 2) + '" y="' + (H + 14) + '" class="mqd-ax" text-anchor="middle">' + String(dd.getDate()).padStart(2, '0') + '/' + String(dd.getMonth() + 1).padStart(2, '0') + '</text>';
   });
-  const comDado = rs.filter(function (r) { return r.inteira + r.retalho + r.nao + r.etq > 0; }).reverse();
+  const comDado = rs.filter(function (r) { return r.inteira + r.retalho + r.nao + r.etq > 0 || LOTES.contaNaMedia(new Date(r.dia + 'T12:00:00'), 0, x.inicio); }).reverse();
   const linhas = comDado.map(function (r) {
     return '<tr class="mqd-dia' + (r.dia === x.dia ? ' on' : '') + '" data-dia="' + r.dia + '"><td>' +
       new Date(r.dia + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</td>' +

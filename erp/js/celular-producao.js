@@ -114,6 +114,7 @@ CEL.cpLeMes = async function (m) {
   const erp = CEL.erp(), rf = await LOTES.idsRefazer(), v = new Array(m.dias).fill(0);
   (await MAQD._todas(function () { return erp.from('piece_scans').select('id, batch_id, scanned_at').gte('scanned_at', m.ini.toISOString()).lt('scanned_at', m.fim.toISOString()).order('id'); }))
     .forEach(function (s) { if (!rf.has(s.batch_id)) v[new Date(s.scanned_at).getDate() - 1]++; });
+  try { CEL.CP.inicio = await LOTES.inicioApontamento(); } catch (e) { console.warn('[controle] início', e); }
   CEL.CP.meses[m.k] = { t: Date.now(), v: v };
   return v;
 };
@@ -125,13 +126,16 @@ CEL.cpMes = async function () {
   if (!CEL.CP.meses[m.k]) CEL.cpPoe('cp-mes', '<div class="cel-card">' + cab + '<div class="cel-msg">Carregando…</div></div>');
   try {
     const v = await CEL.cpLeMes(m); if (CEL.CP.mes !== off) return;
-    const trab = v.filter(function (x) { return x > 0; }), tot = v.reduce(function (a, b) { return a + b; }, 0), med = trab.length ? Math.round(tot / trab.length) : 0;
+    // 30/12 (Matt): segunda a sexta sempre conta, mesmo zero; fim de semana e feriado não
+    const dDe = function (i) { return new Date(ini.getFullYear(), ini.getMonth(), i + 1); }, lst = v.map(function (x, i) { return { d: dDe(i), n: x }; });
+    const tot = v.reduce(function (a, b) { return a + b; }, 0), md = LOTES.mediaDias(lst, CEL.CP.inicio), med = Math.round(md.med);
     const max = Math.max.apply(null, v.concat([1])), W = 340, H = 150, T = 16, cw = W / m.dias, s = CEL.CP.sel, hoje = off ? -1 : n.getDate() - 1;
     const y = function (x) { return T + H - (x / max) * H; };
     let g = '';
     v.forEach(function (x, i) {
       const on = s === i;
       if (x) g += '<rect x="' + (i * cw + 1).toFixed(1) + '" y="' + y(x).toFixed(1) + '" width="' + (cw - 2).toFixed(1) + '" height="' + (T + H - y(x)).toFixed(1) + '" rx="2" fill="' + (on ? '#f4f1ea' : i === hoje ? '#8fd6ae' : '#4f9d78') + '"/>';
+      else if (LOTES.contaNaMedia(dDe(i), 0, CEL.CP.inicio)) g += '<text x="' + (i * cw + cw / 2).toFixed(1) + '" y="' + (T + H - 3) + '" text-anchor="middle" class="cp-ax" style="fill:#ff9f8f;font-weight:700">0</text>';
       if (i === 0 || (i + 1) % 5 === 0) g += '<text x="' + (i * cw + cw / 2).toFixed(1) + '" y="' + (T + H + 13) + '" text-anchor="middle" class="cp-ax">' + (i + 1) + '</text>';
       g += '<rect x="' + (i * cw).toFixed(1) + '" y="0" width="' + cw.toFixed(1) + '" height="' + (T + H + 16) + '" fill="transparent" onclick="CEL.cpSel(' + i + ')"/>';
     });
@@ -139,9 +143,10 @@ CEL.cpMes = async function () {
     const im = v.indexOf(max);
     const d = s != null ? new Date(ini.getFullYear(), ini.getMonth(), s + 1) : null;
     CEL.cpPoe('cp-mes', '<div class="cel-card">' + cab +
-      '<div class="cp-tot"><div><b>' + CEL.cpN(tot) + '</b><small>peças no mês</small></div><div><b style="color:#ffcf70">' + CEL.cpN(med) + '</b><small>média por dia trabalhado</small></div></div>' +
+      '<div class="cp-tot"><div><b>' + CEL.cpN(tot) + '</b><small>peças no mês</small></div><div><b style="color:#ffcf70">' + CEL.cpN(med) + '</b><small>média por dia de trabalho</small></div></div>' +
+      (md.dias ? '<div class="k">' + md.dias + (md.dias === 1 ? ' dia' : ' dias') + ' na média' + (md.zeros ? ', ' + md.zeros + (md.zeros === 1 ? ' zerado' : ' zerados') : '') + (off || n.getHours() >= LOTES.FIM_EXPEDIENTE ? '' : '. Hoje entra depois das ' + LOTES.FIM_EXPEDIENTE + 'h') + '.</div>' : '') +
       '<svg viewBox="0 0 ' + W + ' ' + (T + H + 18) + '" class="cp-svg" role="img" aria-label="Peças apontadas por dia">' + g + '</svg>' +
-      '<div class="k">' + (d ? d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ': <b>' + CEL.cpN(v[s]) + ' peças</b>' : tot ? 'Melhor dia: ' + (im + 1) + ', com ' + CEL.cpN(max) + ' peças. Toque numa coluna pra ver o dia.' : 'Nenhuma peça apontada neste mês.') + '</div></div>');
+      '<div class="k">' + (d ? d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ': <b>' + CEL.cpN(v[s]) + ' peças</b>' + (!v[s] && LOTES.feriado(d) ? ' (' + LOTES.feriado(d) + ')' : '') : tot ? 'Melhor dia: ' + (im + 1) + ', com ' + CEL.cpN(max) + ' peças. Toque numa coluna pra ver o dia.' : 'Nenhuma peça apontada neste mês.') + '</div></div>');
   } catch (e) { CEL.cpErro('cp-mes', e); }
 };
 setInterval(function () { if (CEL.tela === 'controle' && !document.hidden) CEL.cpTudo(); }, 60000);

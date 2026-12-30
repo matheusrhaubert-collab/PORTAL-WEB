@@ -1106,7 +1106,7 @@ MAT.ferLoad = async function () {
 MAT.ferMonta = function (saldos, cadastro, dobradicas, lotes, compras) {
   const it = {}, nomes = {};
   const poe = function (o) {
-    if (!o || it[o.k] || /^(ch|ft|fn|f40|cor|esp)\|/.test(o.k)) return;
+    if (!o || it[o.k] || LOTES.itemInativo(o.k, o.nome) || /^(ch|ft|fn|f40|cor|esp)\|/.test(o.k)) return;
     it[o.k] = { k: o.k, nome: o.nome, cat: o.cat, un: o.un || 'un', qtd: 0, contado: null, caminho: 0 };
     nomes[String(o.nome).toLowerCase()] = true;
   };

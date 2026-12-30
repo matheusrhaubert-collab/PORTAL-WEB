@@ -1837,6 +1837,51 @@ LOTES.desapontaOriginal = async function (scan) {
     if (r.error) throw r.error;
   }
 };
+/* MÉDIA POR DIA DE TRABALHO (Matt, 30/12): "segunda a sexta sempre conta, se for zero cai a
+   média"; sábado, domingo e feriado não contam (só se teve produção: aí entra o dia e as
+   peças). Hoje só entra depois das 17h, senão o dia pela metade derruba a média. Dia antes
+   do 1º registro não conta. Uma regra só pro ERP e pro app. */
+LOTES.FIM_EXPEDIENTE = 17;
+LOTES.feriado = function (d) {
+  const m = d.getMonth() + 1, x = d.getDate(), s = d.getDay();
+  if (m === 1 && x === 1) return 'Ano Novo';
+  if (m === 5 && s === 1 && x > 24) return 'Memorial Day';
+  if (m === 7 && x === 4) return '4 de Julho';
+  if (m === 9 && s === 1 && x < 8) return 'Labor Day';
+  if (m === 11 && s === 4 && x > 21 && x < 29) return 'Thanksgiving';
+  if (m === 12 && x === 25) return 'Natal';
+  return '';
+};
+LOTES.diaUtil = function (d) { return d.getDay() > 0 && d.getDay() < 6 && !LOTES.feriado(d); };
+LOTES.contaNaMedia = function (d, n, inicio, agora) {
+  const h = agora || new Date(), z = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+  if (z(d) > z(h) || (z(d) === z(h) && h.getHours() < LOTES.FIM_EXPEDIENTE)) return false;
+  if (n > 0) return true;
+  return LOTES.diaUtil(d) && !!inicio && z(d) >= z(new Date(inicio));
+};
+/* lista = [{ d: Date, n: número }] → { med, dias, zeros } */
+LOTES.mediaDias = function (lista, inicio, agora) {
+  const l = lista.filter(function (x) { return LOTES.contaNaMedia(x.d, x.n, inicio, agora); });
+  return { med: l.length ? l.reduce(function (a, x) { return a + x.n; }, 0) / l.length : 0, dias: l.length, zeros: l.filter(function (x) { return !(x.n > 0); }).length };
+};
+LOTES._inicioDe = {};
+LOTES.inicioApontamento = async function () {   // 1ª peça apontada na história
+  if (LOTES._inicioDe.ap) return LOTES._inicioDe.ap;
+  const r = await LOTES.erp().from('piece_scans').select('scanned_at').order('scanned_at').limit(1);
+  if (r.error) throw r.error;
+  return (LOTES._inicioDe.ap = ((r.data || [])[0] || {}).scanned_at || null);
+};
+LOTES.inicioMaquina = async function (maq) {   // 1º corte que o monitor viu
+  if (LOTES._inicioDe[maq]) return LOTES._inicioDe[maq];
+  const r = await LOTES.erp().from('machine_events').select('event_at').eq('machine', maq).eq('tipo', 'contador').order('event_at').limit(1);
+  if (r.error) throw r.error;
+  return (LOTES._inicioDe[maq] = ((r.data || [])[0] || {}).event_at || null);
+};
+/* ITEM INATIVO DE FERRAGEM (Matt, 30/12: BUTTON-FIX K02002 do PROMOB "é coisa antiga, não mando
+   isso… inativa e ignora quando entrar num pedido"). Some da leitura do XML, previsão, compras,
+   estoque, folhas e recebimento; o saldo velho fica no banco, sem uso. */
+LOTES.ITENS_INATIVOS = [/\bbutton[\s_-]*fix\b/i, /^pb\|K02002$/i];
+LOTES.itemInativo = function (k, nome) { return LOTES.ITENS_INATIVOS.some(function (r) { return r.test(String(k || '')) || r.test(String(nome || '')); }); };
 LOTES._letraRefazer = async function (plan) {
   const erp = LOTES.erp();
   const rw = await erp.from('piece_rework').select('new_batch_piece_id, orig_batch_id, order_id').eq('new_batch_id', plan.batch_id);
