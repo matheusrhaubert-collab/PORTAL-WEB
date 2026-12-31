@@ -156,7 +156,7 @@ const Photoreal = (() => {
     if (!textureLoader) { textureLoader = new T.TextureLoader(); textureLoader.setCrossOrigin('anonymous'); }
     let resolveLoaded;
     pendingTextures.push(new Promise((resolve) => { resolveLoaded = resolve; }));
-    const tex = textureLoader.load(url, () => resolveLoaded(true), undefined, () => resolveLoaded(false));
+    const tex = textureLoader.load(url, (t) => { proporcaoDaChapa(t); resolveLoaded(true); }, undefined, () => resolveLoaded(false));
     if ('colorSpace' in tex) tex.colorSpace = T.SRGBColorSpace;
     if (rotateMode === true) { tex.center.set(0.5, 0.5); tex.rotation = Math.PI / 2; }
     else if (rotateMode === 'right') { tex.center.set(0.5, 0.5); tex.rotation = -Math.PI / 2; }
@@ -396,11 +396,35 @@ const Photoreal = (() => {
     }
     uvAttr.needsUpdate = true;
   }
+  // INÍCIO DO VEIO POR PEÇA (2026-12-31, Matt: "deixa a textura sempre começando
+  // no mesmo ponto, aí fica bem repetitiva", gêmeo do viewer3d.js): cada peça pega OUTRO pedaço da chapa.
+  // Mesma medida repetida = próximo pedaço; a contagem zera entre uma montagem e
+  // outra (300 ms), então o desenho não pula ao remontar a cena inteira.
+  let veioVistos = {}, veioUltimo = 0;
+  function deslocaVeio(geometry, u, v) {
+    const uvAttr = geometry && geometry.attributes && geometry.attributes.uv;
+    if (!uvAttr) return;
+    const agora = Date.now();
+    if (agora - veioUltimo > 300) veioVistos = {};
+    veioUltimo = agora;
+    const chave = Math.round(u) + 'x' + Math.round(v);
+    const n = veioVistos[chave] = (veioVistos[chave] || 0) + 1;
+    const du = (Math.round(u) * 0.61803 + n * 0.38197) % 1, dv = (Math.round(v) * 0.75488 + n * 0.56984) % 1;
+    for (let i = 0; i < uvAttr.count; i++) uvAttr.setXY(i, uvAttr.getX(i) + du, uvAttr.getY(i) + dv);
+    uvAttr.needsUpdate = true;
+  }
+  // Foto de chapa COMPRIDA (ex.: 520×1120) não é mais espremida num quadrado de
+  // 1 m: a largura continua valendo TEXTURE_TILE_MM e o comprimento sai da proporção.
+  function proporcaoDaChapa(tex) {
+    const im = tex && tex.image, w = im && (im.naturalWidth || im.width), h = im && (im.naturalHeight || im.height);
+    if (w > 0 && h / w > 1.3 && tex.repeat.x === 1 && tex.repeat.y === 1) tex.repeat.set(1, w / h);
+  }
   function emitInto(parentGroup, contentOrGeometry, color, x, y, z, rotateTexture) {
     const ehGeometria = !!(contentOrGeometry && !contentOrGeometry.isGroup);
     const faceMm = ehGeometria ? faceMmDaGeometria(contentOrGeometry) : null;
     if (faceMm && ehGeometria) {
       scaleBoxUV(contentOrGeometry, quantizaRepeat(faceMm.u), quantizaRepeat(faceMm.v), rotateTexture);
+      if (color && color.texture_url) deslocaVeio(contentOrGeometry, faceMm.u, faceMm.v);
     }
     // ESPELHO (2026-12-14): frente (+Z) espelhada, verso e bordas cinza opaco
     const espelhoFaces = (ehGeometria && color && color.render_kind === 'espelho' && contentOrGeometry.groups && contentOrGeometry.groups.length === 6)
