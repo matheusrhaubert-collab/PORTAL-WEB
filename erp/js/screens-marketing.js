@@ -399,17 +399,31 @@ MKT.salva = async function (id, campos) {
   await MKT.recarrega();
 };
 
-/* lead novo aparece sozinho: confere a cada 1 min, sem atrapalhar quem está escrevendo */
-setInterval(async function () {
-  if (document.hidden || !document.getElementById('mk') || MKT._conferindo) return;
+/* A Central se atualiza sozinha (31/12, Matt: "que não precise dar F5"): confere a
+   cada 15 s e na hora em que a tela volta a aparecer. Só espera quando recarregar
+   apagaria algo que está sendo escrito na ficha, ou quando uma lista de opções acabou
+   de ser aberta. O foco que sobra num select já usado, ou na busca, não trava mais. */
+MKT._toque = 0;
+['pointerdown', 'keydown'].forEach(function (e) { document.addEventListener(e, function () { MKT._toque = Date.now(); }, true); });
+MKT.ocupado = function () {
   const a = document.activeElement, t = document.getElementById('mktf-txt');
-  if ((a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || (t && t.value.trim())) return;
+  if (t && t.value.trim()) return true;
+  if (!a || a.id === 'mk-q') return false;
+  if (/^(INPUT|TEXTAREA)$/.test(a.tagName)) return a.id !== 'mktf-txt' || Date.now() - MKT._toque < 30000;
+  return a.tagName === 'SELECT' && Date.now() - MKT._toque < 20000;
+};
+MKT.confere = async function () {
+  if (document.hidden || !document.getElementById('mk') || MKT._conferindo || MKT.ocupado()) return;
   MKT._conferindo = true;
   try {
-    const r = await DATA.sb().from('site_leads').select('updated_at').order('updated_at', { ascending: false }).limit(1);
-    const u = r.data && r.data[0] && r.data[0].updated_at;
-    if (u && MKT._visto && u !== MKT._visto) await MKT.recarrega();
-    if (u) MKT._visto = u;
+    const ult = function (tab, col) { return DATA.sb().from(tab).select(col).order(col, { ascending: false }).limit(1); };
+    const r = await Promise.all([ult('site_leads', 'updated_at'), ult('site_lead_eventos', 'created_at')]);
+    const u = r[0].data && r[0].data[0] && r[0].data[0].updated_at, c = (r[1].data && r[1].data[0] && r[1].data[0].created_at) || '';
+    if (MKT._vistoConversa === undefined) MKT._vistoConversa = c;
+    if (u && (u !== MKT._visto || c !== MKT._vistoConversa) && !MKT.ocupado()) { await MKT.recarrega(); MKT._visto = u; MKT._vistoConversa = c; }
   } catch (e) { /* sem internet: tenta no próximo */ }
   MKT._conferindo = false;
-}, 60000);
+};
+setInterval(MKT.confere, 15000);
+document.addEventListener('visibilitychange', MKT.confere);
+window.addEventListener('focus', MKT.confere);
