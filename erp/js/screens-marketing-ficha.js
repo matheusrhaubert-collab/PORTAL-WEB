@@ -1,4 +1,6 @@
 /* Central de Negócios — FICHA DO LEAD (31/12, migration 456). Rota #/marketing/<id>.
+ * v2 (457): a ficha abre AO LADO da lista (MKT.render, screens-marketing.js); os envios
+ * repetidos do mesmo cliente aparecem juntos; histórico tem filtro de e-mails.
  *
  * Matt: "tem que ter o histórico… os projetos… os documentos todos desses
  * leads… apertar um botão e poder ligar… não deixar sair nada do controle".
@@ -20,7 +22,7 @@ MKT._f = null;
 MKT._tipo = 'ligacao';
 
 MKT.semTabela = function (e) { return !!e && (e.code === '42P01' || e.code === 'PGRST205' || /schema cache|does not exist/i.test(e.message || '')); };
-MKT.nomeStatus = function (k) { const s = MKT.STATUS.find(function (x) { return x[0] === k; }); return s ? s[1] : k; };
+MKT.nomeStatus = function (k) { const s = MKT.STATUS.find(function (x) { return x[0] === k; }); return s ? s[1] : MKT.STATUS_ANTIGO[k] || k; };
 /* telefone só com dígitos e código do país; 10 dígitos = EUA */
 MKT.fone = function (v) {
   let t = String(v || '').trim(); const mais = t.charAt(0) === '+';
@@ -36,31 +38,15 @@ MKT.dataCurta = function (iso) { if (String(iso || '').length > 10) return new D
 MKT.quandoTxt = function (iso) { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 
 /* ---------- busca ---------- */
-MKT.loadFicha = async function (params) {
-  const id = params && params.id ? params.id : decodeURIComponent((location.hash.match(/^#\/marketing\/([^/?]+)/) || [])[1] || '');
-  const sb = DATA.sb();
-  const l = await sb.from('site_leads').select('*').eq('id', id).maybeSingle();
-  if (l.error) throw l.error;
-  if (!l.data) throw new Error('Lead não encontrado.');
-  const f = { lead: l.data, eventos: [], docs: [], projetos: [], falta456: false };
-  const r = await Promise.all([
-    sb.from('site_lead_eventos').select('*').eq('lead_id', id).order('quando', { ascending: false }).limit(500),
-    sb.from('site_lead_docs').select('*').eq('lead_id', id).order('created_at', { ascending: false }),
-    sb.from('site_lead_projetos').select('project_id').eq('lead_id', id)
-  ]);
-  const erro = r.map(function (x) { return x.error; }).filter(Boolean)[0];
-  if (erro) { if (!MKT.semTabela(erro)) throw erro; f.falta456 = true; } else {
-    f.eventos = r[0].data || []; f.docs = r[1].data || [];
-    const ids = (r[2].data || []).map(function (x) { return x.project_id; });
-    if (ids.length) {
-      const p = await sb.from('user_projects').select('id, project_number, name, client_folder, updated_at, archived_at, lost_at').in('id', ids);
-      if (p.error) throw p.error;
-      f.projetos = p.data || [];
-    }
-  }
-  MKT._f = f;
-  return f;
+MKT._hist = 'tudo';
+MKT.carregaFicha = async function (id) {
+  /* link antigo de um envio repetido abre o cliente dono dele */
+  const c = MKT._cli.find(function (x) { return x.id === id || x.entradas.some(function (l) { return l.id === id; }); });
+  if (!c) throw new Error('Contato não encontrado.');
+  return { id: c.id, cli: c, lead: c.lead, entradas: c.entradas, eventos: c.eventos, projetos: c.projetos, docs: c.docs, falta456: MKT._falta456 };
 };
+MKT.loadFicha = function (p) { return MKT.load(p); };
+MKT.renderFicha = function (p, d) { return MKT.render(p, d); };
 
 MKT.cssFicha = function () {
   if (document.getElementById('mktf-css')) return;
@@ -68,9 +54,9 @@ MKT.cssFicha = function () {
   s.textContent = [
     '.mktf-topo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}',
     '.mktf-topo select{padding:8px 10px;font-size:14px;width:auto;min-width:130px}',
-    '.mktf-item a,.mkt-t a{color:var(--info)}',
-    '.mktf{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;align-items:start}',
-    '@media(max-width:1000px){.mktf{grid-template-columns:minmax(0,1fr)}}',
+    '.mktf-item a{color:var(--info)}',
+    '.mktf{display:grid;grid-template-columns:minmax(260px,330px) minmax(0,1fr);gap:0 16px;align-items:start}',
+    '@media(max-width:1250px){.mktf{grid-template-columns:minmax(0,1fr)}}',
     '.mktf label{display:block;font-size:12px;color:var(--muted);margin:0 0 9px}',
     '.mktf label input,.mktf textarea{display:block;width:100%;margin-top:3px;font-size:14px;padding:7px 9px;border:1px solid var(--border);border-radius:7px;color:var(--text);background:#fff;font-family:inherit}',
     '.mktf-2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}',
@@ -88,47 +74,75 @@ MKT.cssFicha = function () {
     '.mktf-x{background:none!important;color:var(--muted)!important;border:0;padding:4px 8px}.mktf-x:hover{color:var(--danger)!important}',
     '.mktf-atraso{color:var(--danger);font-weight:600}',
     '.mktf-vazio{color:var(--muted);font-size:13px;margin:0}',
-    '.mkt-t tbody tr[data-lead]{cursor:pointer}.mkt-t tbody tr[data-lead]:hover{background:#faf8f4}'
+    '.mktf-cab{display:flex;gap:12px;align-items:center;margin:0 0 12px}.mktf-cab h2{font-size:20px;margin:0;font-weight:600;overflow-wrap:anywhere}.mktf-cab p{margin:2px 0 0;color:var(--muted);font-size:13px}.mktf-cab>div{min-width:0;flex:1}',
+    '.mktf select.cx{display:block;width:100%;margin-top:3px;font-size:14px;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:#fff;color:var(--text)}',
+    '.mktf-ev .a{font-weight:600;margin-top:3px;overflow-wrap:anywhere}.mktf-ev details summary{cursor:pointer;color:var(--info);font-size:13px;margin-top:3px}',
+    '.mktf-ev .an{font-size:12px;color:var(--muted);margin-top:4px}'
   ].join('');
   document.head.appendChild(s);
 };
 
 /* ---------- desenho ---------- */
-MKT.renderFicha = function (params, f) {
-  MKT.css(); MKT.cssFicha();
-  const l = f.lead, tel = MKT.fone(l.telefone);
-  const st = '<select aria-label="Status do lead" onchange="MKT.fichaSalva({status:this.value})">' + MKT.STATUS.map(function (s) {
-    return '<option value="' + s[0] + '"' + (s[0] === l.status ? ' selected' : '') + '>' + s[1] + '</option>';
-  }).join('') + '</select>';
+MKT.fichaHtml = function (f) {
+  const l = f.lead, c = f.cli, n = MKT.nomes(c), tel = MKT.fone(l.telefone), o = MKT.origemDe(f.entradas[f.entradas.length - 1]);
   const campo = function (k, rot, tipo) {
     return '<label>' + rot + '<input type="' + (tipo || 'text') + '" value="' + UI.esc(l[k] || '') + '" onchange="MKT.fichaSalva({' + k + ':this.value.trim()||null})"></label>';
   };
-  const trava = f.falta456 ? ' disabled' : '';
-  const atrasado = l.proximo_em && l.proximo_em < MKT.hojeIso() && ['fechado', 'perdido', 'spam'].indexOf(l.status) < 0;
+  const trava = f.falta456 ? ' disabled' : '', p = MKT.PROJ[c.proj];
+  const atrasado = l.proximo_em && l.proximo_em < MKT.hojeIso() && !MKT.fora(c);
+  const sel = '<select class="cx" onchange="MKT.fichaSalva({categoria:this.value})">' + Object.keys(MKT.CAT).map(function (k) {
+    return '<option value="' + k + '"' + (k === c.cat ? ' selected' : '') + '>' + MKT.CAT[k][0] + '</option>';
+  }).join('') + '</select>';
 
-  return UI.crumb([{ label: 'Central de Negócios', href: '#/marketing' }, { label: l.empresa || l.nome || 'Lead' }]) +
-    UI.head(l.empresa || l.nome || 'Lead', UI.esc([l.empresa ? l.nome : '', l.tipo, 'chegou em ' + MKT.dataCurta(l.created_at), l.landing || l.origem].filter(Boolean).join(' · ')),
-      '<a class="erp-btn erp-btn-secondary" href="#/marketing">Voltar</a>') +
-    (f.falta456 ? UI.errorBox('Falta rodar a migration 456 no Supabase', 'Sem ela dá pra ver o lead, mas o histórico, os documentos e os projetos não gravam.') : '') +
-    '<div class="mktf-topo">' + st +
+  return '<div class="mktf-cab">' + MKT.icone(c.cat, 46) + '<div><h2>' + UI.esc(n.pessoa || n.empresa || 'Contato') + '</h2><p>' +
+      UI.esc([n.pessoa ? n.empresa : '', MKT.CAT[c.cat][0], 'veio de ' + o[0], 'desde ' + MKT.dataCurta(f.entradas[f.entradas.length - 1].created_at), f.entradas.length > 1 ? f.entradas.length + ' envios' : ''].filter(Boolean).join(' · ')) + '</p></div>' +
+      '<button type="button" class="erp-btn-secondary" onclick="MKT.fecha()">Fechar</button></div>' +
+    '<div class="mktf-topo"><select aria-label="Atendimento" style="font-weight:600;color:' + MKT.corStatus(l.status) + '" onchange="MKT.fichaSalva({status:this.value})">' + MKT.opStatus(l.status) + '</select>' +
+      '<span title="Vem do projeto ligado">' + MKT.pill('Projeto: ' + p[0], p[1]) + '</span>' +
       (tel ? '<a class="erp-btn" href="tel:+' + tel + '" onclick="MKT.prepara(\'ligacao\')">Ligar</a>' +
         '<a class="erp-btn" href="https://wa.me/' + tel + '" target="_blank" rel="noopener" onclick="MKT.prepara(\'whatsapp\')">WhatsApp</a>' : '') +
       (l.email ? '<a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '" onclick="MKT.prepara(\'email\')">E-mail</a>' : '') +
       '<button class="erp-btn-secondary" onclick="MKT.abreCentral()">Projetos na Central</button>' +
+      (MKT.fora(c) ? '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'novo\'})">Voltar pra lista</button>'
+        : '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'descartado\'})" title="Sai da lista, mas nada é apagado">Descartar</button>') +
     '</div>' +
     '<div class="mktf"><div>' +
       UI.panel('Próximo passo', '<label>O que fazer<input value="' + UI.esc(l.proximo_passo || '') + '" placeholder="ex.: mandar catálogo e amostras"' + trava + ' onchange="MKT.fichaSalva({proximo_passo:this.value.trim()||null})"></label>' +
         '<div class="mktf-2"><label>Quando' + (atrasado ? ' <span class="mktf-atraso">atrasado</span>' : '') + '<input type="date" value="' + UI.esc(l.proximo_em || '') + '"' + trava + ' onchange="MKT.fichaSalva({proximo_em:this.value||null})"></label>' +
         '<label>Responsável<input list="mktf-gente" value="' + UI.esc(l.responsavel || '') + '"' + trava + ' onchange="MKT.fichaSalva({responsavel:this.value.trim()||null})"></label></div>' +
         '<datalist id="mktf-gente"><option value="Matt"><option value="Ronaldo"></datalist>') +
-      UI.panel('Contato', campo('empresa', 'Empresa') + campo('nome', 'Pessoa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
-        '<div class="mktf-2">' + campo('tipo', 'Tipo') + (f.falta456 ? '' : campo('cidade', 'Cidade / estado')) + '</div>') +
-      UI.panel('Projetos', MKT.projetosHtml(f)) +
       UI.panel('Documentos', MKT.docsHtml(f)) +
+      UI.panel('Projetos', MKT.projetosHtml(f)) +
+      UI.panel('Contato', '<label>Tipo' + sel + '</label>' + campo('nome', 'Pessoa') + campo('empresa', 'Empresa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
+        (f.falta456 ? '' : campo('cidade', 'Cidade / estado')) + campo('notas', 'Anotação') + MKT.juntarHtml(f)) +
     '</div><div>' +
       UI.panel('Registrar contato', MKT.registroHtml(f)) +
       UI.panel('Histórico', '<div id="mktf-hist">' + MKT.historicoHtml(f) + '</div>') +
     '</div></div>';
+};
+
+/* ---------- mesma pessoa com outro e-mail/telefone: junta na mão ---------- */
+MKT.juntarHtml = function (f) {
+  if (MKT._falta457) return '';
+  const outros = MKT._cli.filter(function (c) { return c.id !== f.id && c.lead.status !== 'spam'; }).map(function (c) {
+    const n = MKT.nomes(c); return { id: c.id, t: [n.pessoa, n.empresa].filter(Boolean).join(' · ') || 'Sem nome' };
+  }).sort(function (a, b) { return a.t.localeCompare(b.t); });
+  return '<label>É a mesma pessoa de outra ficha?<select class="cx" onchange="MKT.junta(this)"><option value="">Juntar com…</option>' +
+    outros.map(function (o) { return '<option value="' + o.id + '">' + UI.esc(o.t) + '</option>'; }).join('') + '</select></label>';
+};
+MKT.junta = async function (sel) {
+  const alvo = sel.value, eu = MKT._f; if (!alvo) return;
+  if (!confirm('Juntar esta ficha com "' + sel.options[sel.selectedIndex].text + '"? O histórico das duas fica junto.')) { sel.value = ''; return; }
+  const ids = eu.entradas.map(function (l) { return l.id; });
+  const { error } = await DATA.sb().from('site_leads').update({ principal_id: alvo, nao_juntar: false }).in('id', ids);
+  if (error) { MKT.falhou('Não juntou', error); return; }
+  await MKT.carregaLista(); MKT._f = await MKT.carregaFicha(alvo); MKT.vaiPra(alvo); MKT.redesenha();
+};
+MKT.separa = async function (id) {
+  if (!confirm('Separar este envio em uma ficha própria?')) return;
+  const { error } = await DATA.sb().from('site_leads').update({ principal_id: null, nao_juntar: true }).eq('id', id);
+  if (error) { MKT.falhou('Não separou', error); return; }
+  await MKT.recarrega();
 };
 
 MKT.registroHtml = function (f) {
@@ -136,7 +150,7 @@ MKT.registroHtml = function (f) {
   return '<div class="mktf-tipos">' + MKT.TIPOS.map(function (t) {
       return '<button type="button" data-t="' + t[0] + '" class="' + (t[0] === MKT._tipo ? 'on' : '') + '" onclick="MKT.tipo(\'' + t[0] + '\')">' + t[1] + '</button>';
     }).join('') + '</div>' +
-    '<textarea id="mktf-txt" rows="3" placeholder="O que foi conversado, o que ficou combinado"' + d + '></textarea>' +
+    '<textarea id="mktf-txt" data-lead="' + f.id + '" rows="3" placeholder="O que foi conversado, o que ficou combinado"' + d + '></textarea>' +
     '<div class="mktf-linha"><select id="mktf-dir" aria-label="Direção"' + (MKT._tipo === 'nota' ? ' style="display:none"' : '') + '><option value="saiu">Nós falamos com ele</option><option value="entrou">Ele falou com a gente</option></select>' +
     '<input id="mktf-quem" list="mktf-gente" aria-label="Quem" placeholder="Quem" value="' + UI.esc(MKT.quemSou()) + '" style="width:130px">' +
     '<input id="mktf-quando" type="datetime-local" aria-label="Quando" title="Vazio = agora">' +
@@ -144,37 +158,54 @@ MKT.registroHtml = function (f) {
 };
 MKT.quemSou = function () { try { return localStorage.getItem('erp_mkt_quem') || 'Matt'; } catch (e) { return 'Matt'; } };
 
+MKT.HIST = [['tudo', 'Tudo'], ['email', 'E-mails'], ['fala', 'Ligações e mensagens'], ['nota', 'Notas']];
+MKT.histDe = function (e) { return e.tipo === 'email' ? 'email' : ['ligacao', 'whatsapp', 'sms', 'reuniao'].indexOf(e.tipo) >= 0 ? 'fala' : e.tipo === 'nota' ? 'nota' : 'outro'; };
+MKT.vaiHist = function (k) { MKT._hist = k; const h = document.getElementById('mktf-hist'); if (h) h.innerHTML = MKT.historicoHtml(MKT._f); };
 MKT.historicoHtml = function (f) {
-  const l = f.lead;
-  const evs = f.eventos.map(function (e) {
-    const n = MKT.TIPO_NOME[e.tipo] || [e.tipo, '•'];
-    const dir = e.direcao === 'saiu' ? ' · nós' : e.direcao === 'entrou' ? ' · dele' : '';
-    const txt = e.tipo === 'status' ? MKT.nomeStatus((e.meta || {}).de) + ' → ' + MKT.nomeStatus((e.meta || {}).para) : (e.resumo || '');
-    const apaga = ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
-      ? '<button type="button" class="mktf-x" title="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
-    return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + '</b>' + dir + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
-      (txt ? '<div class="t">' + UI.esc(txt) + '</div>' : '') + '</div></div>';
+  const it = f.eventos.map(function (e) { return { q: e.quando, k: MKT.histDe(e), h: MKT.eventoHtml(e) }; });
+  f.entradas.forEach(function (l) {
+    const o = MKT.origemDe(l);
+    if (l.notas) it.push({ q: l.created_at, k: 'nota', h: '<div class="mktf-ev"><div>📝</div><div><div class="c"><b>Anotação</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>' });
+    it.push({ q: l.created_at, k: 'fala', h: '<div class="mktf-ev"><div>🌐</div><div><div class="c"><b>Entrou por ' + UI.esc(o[0]) + '</b> · ' + MKT.quandoTxt(l.created_at) +
+      (l.principal_id ? '<button type="button" class="mktf-x" style="font-size:12px" onclick="MKT.separa(\'' + l.id + '\')">separar</button>' : '') + '</div>' +
+      (l.mensagem ? '<div class="t">' + UI.esc(l.mensagem) + '</div>' : '') + '</div></div>' });
   });
-  /* anotação antiga (coluna Notas da lista) e a chegada fecham a linha do tempo */
-  if (l.notas) evs.push('<div class="mktf-ev"><div>📝</div><div><div class="c"><b>Anotação da lista</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>');
-  evs.push('<div class="mktf-ev"><div>🌐</div><div><div class="c"><b>Entrou por ' + UI.esc(l.origem || 'site') + '</b> · ' + MKT.quandoTxt(l.created_at) + '</div>' +
-    (l.mensagem ? '<div class="t">' + UI.esc(l.mensagem) + '</div>' : '') + '</div></div>');
-  return evs.join('');
+  it.sort(function (a, b) { return new Date(b.q) - new Date(a.q); });
+  const vis = MKT._hist === 'tudo' ? it : it.filter(function (x) { return x.k === MKT._hist; });
+  return '<div class="mktf-tipos">' + MKT.HIST.map(function (h) {
+      const n = h[0] === 'tudo' ? it.length : it.filter(function (x) { return x.k === h[0]; }).length;
+      return '<button type="button" class="' + (h[0] === MKT._hist ? 'on' : '') + '" onclick="MKT.vaiHist(\'' + h[0] + '\')">' + h[1] + ' ' + n + '</button>';
+    }).join('') + '</div>' + (vis.length ? vis.map(function (x) { return x.h; }).join('') : '<p class="mktf-vazio">Nada aqui ainda.</p>');
+};
+MKT.eventoHtml = function (e) {
+  const n = MKT.TIPO_NOME[e.tipo] || [e.tipo, '•'], m = e.meta || {};
+  const dir = e.tipo === 'email' && e.direcao ? (e.direcao === 'saiu' ? ' enviado' : ' recebido') : e.direcao === 'saiu' ? ' · nós' : e.direcao === 'entrou' ? ' · dele' : '';
+  const txt = e.tipo === 'status' ? MKT.nomeStatus(m.de) + ' → ' + MKT.nomeStatus(m.para) : (e.resumo || '');
+  const longo = txt.length > 420 || txt.split('\n').length > 7;
+  const curto = longo ? txt.slice(0, 260).split('\n').slice(0, 5).join('\n') : txt;
+  const apaga = ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
+    ? '<button type="button" class="mktf-x" title="Apagar este registro" aria-label="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
+  const an = Array.isArray(m.anexos) ? m.anexos : [];
+  return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
+    (m.assunto ? '<div class="a">' + UI.esc(m.assunto) + '</div>' : '') +
+    (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +
+    (longo ? '<details><summary>Ler inteiro</summary><div class="t">' + UI.esc(txt) + '</div></details>' : '') +
+    (an.length ? '<div class="an">📎 ' + UI.esc(an.join(', ')) + '</div>' : '') + '</div></div>';
 };
 
 MKT.docsHtml = function (f) {
   return '<div id="mktf-docs">' + (f.docs.length ? f.docs.map(function (d) {
-      return '<div class="mktf-item"><div><a href="#" onclick="MKT.abreDoc(\'' + d.id + '\');return false">' + UI.esc(d.nome) + '</a><br><small>' + MKT.dataCurta(d.created_at) +
+      return '<div class="mktf-item"><div><a href="#" onclick="MKT.abreDoc(\'' + d.id + '\');return false">' + UI.esc(d.nome) + '</a><br><small>' + MKT.dataCurta(d.created_at) + ' · ' + MKT.docDe(d) +
         (d.size_bytes ? ' · ' + (d.size_bytes > 1048576 ? (d.size_bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(d.size_bytes / 1024)) + ' KB') : '') + '</small></div>' +
         '<button type="button" class="mktf-x" title="Apagar arquivo" onclick="MKT.apagaDoc(\'' + d.id + '\')">✕</button></div>';
     }).join('') : '<p class="mktf-vazio">Nenhum arquivo ainda.</p>') + '</div>' +
-    (f.falta456 ? '' : '<div class="mktf-linha"><input type="file" id="mktf-file" multiple aria-label="Escolher arquivos" onchange="MKT.enviaDocs(this)"><span id="mktf-file-st" class="mktf-vazio"></span></div>');
+    (f.falta456 ? '' : '<div class="mktf-linha"><select id="mktf-deq" aria-label="De quem é"><option value="cliente">O cliente mandou</option><option value="nosso">Nós fizemos (foto, medida)</option></select><input type="file" id="mktf-file" multiple aria-label="Escolher arquivos" onchange="MKT.enviaDocs(this)"><span id="mktf-file-st" class="mktf-vazio"></span></div>');
 };
 
 MKT.projetosHtml = function (f) {
   return (f.projetos.length ? f.projetos.map(function (p) {
       return '<div class="mktf-item"><div><b>' + UI.esc(p.name || 'Projeto') + '</b>' + (p.project_number ? ' <small>nº ' + p.project_number + '</small>' : '') + '<br><small>' +
-        UI.esc([p.client_folder, p.lost_at ? 'perdido' : p.archived_at ? 'arquivado' : '', 'atualizado ' + MKT.dataCurta(p.updated_at)].filter(Boolean).join(' · ')) + '</small></div>' +
+        UI.esc([p.client_folder, MKT.PROJ[MKT.statusProjeto([p])][0].toLowerCase(), 'atualizado ' + MKT.dataCurta(p.updated_at)].filter(Boolean).join(' · ')) + '</small></div>' +
         '<button type="button" class="mktf-x" title="Desligar do lead (o projeto continua no portal)" onclick="MKT.desligaProjeto(\'' + p.id + '\')">✕</button></div>';
     }).join('') : '<p class="mktf-vazio">Nenhum projeto ligado.</p>') +
     (f.falta456 ? '' : '<div class="mktf-linha"><input id="mktf-pq" aria-label="Buscar projeto" placeholder="Nome, pasta ou número" style="flex:1;min-width:120px" onkeydown="if(event.key===\'Enter\')MKT.buscaProjeto()"><button type="button" class="erp-btn-secondary" onclick="MKT.buscaProjeto()">Buscar</button></div><div id="mktf-pr"></div>');
@@ -182,19 +213,18 @@ MKT.projetosHtml = function (f) {
 
 /* ---------- ações ---------- */
 MKT.recarrega = async function () {
-  const y = window.scrollY, t = document.getElementById('mktf-txt'), txt = t ? t.value : '';
-  await APP.render();
-  const n = document.getElementById('mktf-txt'); if (n && txt) n.value = txt;
-  window.scrollTo(0, y);
+  const y = window.scrollY, id = MKT._f && MKT._f.id;
+  try { await MKT.carregaLista(); MKT._f = id ? await MKT.carregaFicha(id).catch(function () { return null; }) : null; }
+  catch (e) { MKT.falhou('Não atualizou', e); return; }
+  MKT.redesenha(); window.scrollTo(0, y);
 };
 MKT.falhou = function (o, e) {
-  alert(o + ': ' + (MKT.semTabela(e) ? 'falta rodar a migration 456 no Supabase.' : (e && e.message) || e));
+  alert(o + ': ' + (MKT.semTabela(e) ? 'falta rodar as migrations 456 e 457 no Supabase.' : (e && e.message) || e));
 };
 MKT.fichaSalva = async function (campos) {
-  const { data, error } = await DATA.sb().from('site_leads').update(campos).eq('id', MKT._f.lead.id).select().single();
+  const { error } = await DATA.sb().from('site_leads').update(campos).eq('id', MKT._f.id).select('id').single();
   if (error) { MKT.falhou('Não salvou', error); return; }
-  MKT._f.lead = data;
-  if (['status', 'proximo_em', 'telefone', 'email', 'empresa', 'nome'].some(function (k) { return k in campos; })) await MKT.recarrega();
+  await MKT.recarrega();
 };
 MKT.tipo = function (k) {
   MKT._tipo = k;
@@ -230,7 +260,7 @@ MKT.apagaEvento = async function (id) {
 MKT.enviaDocs = async function (inp) {
   const fs = Array.from(inp.files || []), st = document.getElementById('mktf-file-st'), lead = MKT._f.lead.id, sb = DATA.sb();
   if (!fs.length) return;
-  inp.disabled = true; const erros = [];
+  inp.disabled = true; const erros = [], deq = (document.getElementById('mktf-deq') || {}).value || 'manual';
   for (let i = 0; i < fs.length; i++) {
     const a = fs[i]; if (st) st.textContent = 'Enviando ' + (i + 1) + ' de ' + fs.length + '…';
     if (a.size > 50 * 1048576) { erros.push(a.name + ': passa de 50 MB'); continue; }
@@ -238,7 +268,7 @@ MKT.enviaDocs = async function (inp) {
     const path = lead + '/' + crypto.randomUUID() + (ext ? '.' + ext.toLowerCase() : '');
     const up = await sb.storage.from(MKT.BUCKET).upload(path, a, { contentType: a.type || 'application/octet-stream', upsert: false });
     if (up.error) { erros.push(a.name + ': ' + up.error.message); continue; }
-    const r = await sb.from('site_lead_docs').insert({ lead_id: lead, nome: a.name, storage_path: path, mime: a.type || null, size_bytes: a.size });
+    const r = await sb.from('site_lead_docs').insert({ lead_id: lead, nome: a.name, storage_path: path, mime: a.type || null, size_bytes: a.size, origem: deq });
     if (r.error) { await sb.storage.from(MKT.BUCKET).remove([path]); erros.push(a.name + ': ' + r.error.message); continue; }
     await sb.from('site_lead_eventos').insert({ lead_id: lead, tipo: 'documento', resumo: a.name, quem: MKT.quemSou() });
   }
@@ -246,14 +276,14 @@ MKT.enviaDocs = async function (inp) {
   await MKT.recarrega();
 };
 MKT.abreDoc = async function (id) {
-  const d = MKT._f.docs.find(function (x) { return x.id === id; }); if (!d) return;
+  const d = MKT._docs.find(function (x) { return x.id === id; }); if (!d) return;
   const w = window.open('', '_blank'); if (w) w.opener = null;
   const { data, error } = await DATA.sb().storage.from(MKT.BUCKET).createSignedUrl(d.storage_path, 3600);
   if (error) { if (w) w.close(); MKT.falhou('Não abriu', error); return; }
   if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
 };
 MKT.apagaDoc = async function (id) {
-  const d = MKT._f.docs.find(function (x) { return x.id === id; }); if (!d || !confirm('Apagar "' + d.nome + '"? Não dá pra desfazer.')) return;
+  const d = MKT._docs.find(function (x) { return x.id === id; }); if (!d || !confirm('Apagar "' + d.nome + '"? Não dá pra desfazer.')) return;
   const { error } = await DATA.sb().from('site_lead_docs').delete().eq('id', id);
   if (error) { MKT.falhou('Não apagou', error); return; }
   await DATA.sb().storage.from(MKT.BUCKET).remove([d.storage_path]);
@@ -295,11 +325,51 @@ MKT.abreCentral = function () {
   window.open('../portal.html?central=1', '_blank');
 };
 
-/* ---------- lead novo digitado (quem ligou ou escreveu direto) ---------- */
+/* ---------- contato novo digitado (quem ligou ou escreveu direto) ---------- */
 MKT.novoLead = async function () {
-  const nome = (prompt('Empresa ou nome de quem entrou em contato:') || '').trim(); if (!nome) return;
+  const nome = (prompt('Nome da pessoa (ou da empresa):') || '').trim(); if (!nome) return;
   const origem = (prompt('Por onde chegou? (Ligação, WhatsApp, E-mail, Indicação, Instagram…)', 'Ligação') || '').trim(); if (!origem) return;
-  const { data, error } = await DATA.sb().from('site_leads').insert({ empresa: nome, origem: origem, status: 'novo' }).select('id').single();
+  const { data, error } = await DATA.sb().from('site_leads').insert({ nome: nome, origem: origem, status: 'novo' }).select('id').single();
   if (error) { MKT.falhou('Não criou', error); return; }
-  location.hash = '#/marketing/' + data.id;
+  MKT._q = ''; MKT._cat = ''; MKT._ver = 'contatos';
+  await MKT.carregaLista(); MKT._f = await MKT.carregaFicha(data.id); MKT.vaiPra(data.id); APP.render();
 };
+
+/* ---------- CENTRAL DE DOCUMENTOS (31/12, Matt: "uma central de documentos que
+ * mostre tudo que cada cliente trouxe, ou que a gente foi tirar foto") ---------- */
+MKT._ver = 'contatos'; MKT._dtipo = ''; MKT._docs = []; MKT._mini = {};
+MKT.docDe = function (d) { return d.origem === 'nosso' ? 'nosso' : d.origem === 'cliente' ? 'do cliente' : 'arquivo'; };
+MKT.docTipo = function (d) {
+  const e = (String(d.nome).match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+  if (/^image\//.test(d.mime || '') || /^(jpe?g|png|webp|gif|heic|heif)$/i.test(e)) return 'foto';
+  if (/^(pdf|dwg|dxf|skp|kit|rvt)$/i.test(e)) return 'planta';
+  return 'outro';
+};
+MKT.DTIPOS = [['', 'Tudo', function () { return true; }], ['foto', 'Fotos', function (d) { return MKT.docTipo(d) === 'foto'; }], ['planta', 'PDFs e plantas', function (d) { return MKT.docTipo(d) === 'planta'; }],
+  ['outro', 'Outros', function (d) { return MKT.docTipo(d) === 'outro'; }], null, ['cliente', 'Do cliente', function (d) { return d.origem === 'cliente'; }], ['nosso', 'Nossos', function (d) { return d.origem === 'nosso'; }]];
+MKT.docsCentral = function () {
+  const regra = MKT.DTIPOS.find(function (x) { return x && x[0] === MKT._dtipo; })[2], pal = MKT.limpo(MKT._q).split(/\s+/).filter(Boolean);
+  const fil = '<div class="mk-fil">' + MKT.DTIPOS.map(function (t) {
+    return t ? '<button type="button" class="' + (MKT._dtipo === t[0] ? 'on' : '') + '" onclick="MKT._dtipo=\'' + t[0] + '\';MKT.redesenha()">' + t[1] + '<b>' + MKT._docs.filter(t[2]).length + '</b></button>' : '<span class="sep"></span>';
+  }).join('') + '</div>';
+  const g = MKT._cli.map(function (c) {
+    const n = MKT.nomes(c), quem = MKT.limpo([n.pessoa, n.empresa].join(' '));
+    const ds = c.docs.filter(function (d) { const t = quem + ' ' + MKT.limpo(d.nome); return regra(d) && pal.every(function (p) { return t.indexOf(p) >= 0; }); });
+    if (!ds.length) return '';
+    return '<div class="mk-dg"><div class="mk-dc" role="button" tabindex="0" onclick="MKT.abre(event,\'' + c.id + '\')" onkeydown="if(event.key===\'Enter\')MKT.abre(event,\'' + c.id + '\')">' + MKT.icone(c.cat, 30) + '<b>' + UI.esc(n.pessoa || n.empresa || '—') + '</b><span>' + UI.esc(n.pessoa ? n.empresa : '') + '</span><i>' + ds.length + (ds.length === 1 ? ' arquivo' : ' arquivos') + '</i></div><div class="mk-dl">' +
+      ds.map(function (d) {
+        const ext = ((String(d.nome).match(/\.([a-z0-9]{1,5})$/i) || [])[1] || 'arq').toUpperCase(), mini = MKT._mini[d.storage_path];
+        return '<a href="#" class="mk-d" onclick="MKT.abreDoc(\'' + d.id + '\');return false"><span class="m">' + (mini ? '<img loading="lazy" alt="" src="' + UI.esc(mini) + '">' : ext) + '</span><span class="n" title="' + UI.esc(d.nome) + '">' + UI.esc(d.nome) + '</span><small>' + MKT.dataCurta(d.created_at) + ' · ' + MKT.docDe(d) + '</small></a>';
+      }).join('') + '</div></div>';
+  }).join('');
+  return fil + (g || '<p class="mk-vazio">' + (MKT._docs.length ? 'Nenhum arquivo com esse filtro.' : 'Nenhum documento ainda. Abra um contato e envie as fotos, plantas ou PDFs na parte Documentos: tudo aparece aqui, separado por cliente.') + '</p>');
+};
+/* miniaturas: links temporários (1 h) do arquivo privado */
+MKT.miniaturas = async function () {
+  const f = MKT._docs.filter(function (d) { return MKT.docTipo(d) === 'foto' && !/hei[cf]$/i.test(d.nome) && !MKT._mini[d.storage_path]; }).slice(0, 200).map(function (d) { return d.storage_path; });
+  if (!f.length) return;
+  const r = await DATA.sb().storage.from(MKT.BUCKET).createSignedUrls(f, 3600);
+  (r.data || []).forEach(function (x) { if (x.signedUrl) MKT._mini[x.path] = x.signedUrl; });
+  if (MKT._ver === 'docs' && !MKT._f) MKT.redesenha();
+};
+MKT.ver = function (k) { MKT._ver = k; if (MKT._f) { MKT._f = null; MKT.vaiPra(null); } MKT.redesenha(); if (k === 'docs') MKT.miniaturas(); };

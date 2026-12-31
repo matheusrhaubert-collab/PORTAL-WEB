@@ -1,140 +1,345 @@
-/* Marketing e leads — Comercial → Marketing e leads (16/12, migration 421)
+/* Central de Negócios — LISTA (v2, 31/12, migrations 421 + 456 + 457).
  *
- * Matt: "deixei ótimos leads passarem batidos sem resposta" + "só cria um
- * botão novo pra ver esse gerenciamento de marketing e os leads. bem simples".
+ * Matt: "mais tipo Order Center… aperta no cliente e carrega todas as
+ * informações dele"; pessoa E empresa; ícone e cor por tipo; coluna de onde
+ * veio; e-mail e mensagem só dentro da ficha; repetido condensado no mesmo;
+ * atendimento aqui, status de fechado/perdido vem do PROJETO; números
+ * pequenos nos filtros no lugar dos quatro blocos; busca nas conversas.
  *
- * Lista os pedidos de contato do formulário de legnocabinets.com
- * (public.site_leads — o Apps Script do formulário grava ali além de mandar o
- * e-mail pro sales@). Status muda direto na linha; "Novo" há mais de 24 h
- * fica vermelho. O botão "Painel de redes" abre o painel de redes/site/leads
- * que o Claude mantém (posts, alcance, visitas do site).
+ * Lista e ficha são a MESMA tela: #/marketing (só a lista) e #/marketing/<id>
+ * (lista estreita à esquerda + ficha à direita, screens-marketing-ficha.js).
  * Só admin (RLS is_admin()).
  */
 const MKT = {};
 MKT.PAINEL = 'https://claude.ai/artifact/1tGpMbSMFHBv5QJPizKkZ5';
+/* ATENDIMENTO. 'novo' é o nome no banco de "Não atendido". */
 MKT.STATUS = [
-  ['novo', 'Novo'], ['contatado', 'Contatado'], ['orcamento', 'Orçamento'],
-  ['fechado', 'Fechado'], ['perdido', 'Perdido'], ['spam', 'Spam']
+  ['novo', 'Não atendido', '#b3261e'], ['contatado', 'Atendido', '#2e7d4f'], ['aguardando', 'Aguardando retorno', '#8f5b00'],
+  ['descartado', 'Descartado', '#6f6a62'], ['spam', 'Spam', '#6f6a62']
 ];
-MKT._filtro = 'ativos';
-MKT._leads = [];
+MKT.STATUS_ANTIGO = { orcamento: 'Orçamento', fechado: 'Fechado', perdido: 'Perdido' };
+/* STATUS DO PROJETO: calculado, ninguém digita */
+MKT.PROJ = {
+  fechado: ['Fechado', '#2e7d4f'], pedido: ['Pedido enviado', '#2f5fa8'], orcamento: ['Em orçamento', '#8f5b00'],
+  perdido: ['Perdido', '#b3261e'], nenhum: ['Sem projeto', '#6f6a62']
+};
+/* TIPO: nome, cor, desenho (traço, 24x24) */
+MKT.CAT = {
+  consumidor: ['Consumidor final', '#7a4fb5', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'],
+  builder: ['Builder', '#c8610a', '<path d="M3 17h18v2.5H3z"/><path d="M5 17v-3a7 7 0 0 1 14 0v3"/><path d="M10 7.5V13M14 7.5V13"/>'],
+  contractor: ['Contractor', '#8a6a00', '<path d="m4 20 9-9"/><path d="m10 6 8 8 3-3-8-8-5 1z"/>'],
+  designer: ['Designer', '#c2337a', '<path d="m4 20 1-5L16 4l4 4L9 19z"/><path d="m13.5 6.5 4 4"/>'],
+  dealer: ['Dealer', '#2f5fa8', '<path d="M4 10v10h16V10"/><path d="M3 10 5 4h14l2 6z"/><path d="M10 20v-6h4v6"/>'],
+  marceneiro: ['Marceneiro', '#7b4a21', '<rect x="4" y="3" width="16" height="18"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>'],
+  fornecedor: ['Fornecedor', '#1f7a7a', '<path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>'],
+  outro: ['Tipo a definir', '#6f6a62', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 16.6v.2"/>']
+};
+MKT._filtro = 'abertos'; MKT._cat = ''; MKT._q = ''; MKT._sel = null; MKT._f = null;
+MKT._leads = []; MKT._cli = [];
 
+/* ---------- dados ---------- */
+MKT.catDe = function (l) {
+  if (l.categoria && MKT.CAT[l.categoria]) return l.categoria;
+  const t = String(l.tipo || '').toLowerCase();
+  if (/design|architect|arquitet/.test(t)) return 'designer';
+  if (/dealer|retail|showroom|distribut|lojista|loja/.test(t)) return 'dealer';
+  if (/millwork|carpent|cabinet ?maker|marcen/.test(t)) return 'marceneiro';
+  if (/contractor|remodel|empreiteir/.test(t)) return 'contractor';
+  if (/builder|developer|construtor/.test(t)) return 'builder';
+  if (/supplier|vendor|fornecedor/.test(t)) return 'fornecedor';
+  if (/home ?owner|consum|final/.test(t)) return 'consumidor';
+  return 'outro';
+};
+MKT.icone = function (cat, tam) {
+  const c = MKT.CAT[cat] || MKT.CAT.outro, n = tam || 30, d = Math.round(n * 0.6);
+  return '<span class="mk-ico" title="' + c[0] + '" style="width:' + n + 'px;height:' + n + 'px;color:' + c[1] + ';background:' + c[1] + '1c"><svg viewBox="0 0 24 24" width="' + d + '" height="' + d + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="' + c[0] + '">' + c[2] + '</svg></span>';
+};
+/* de onde veio: [nome curto, detalhe] */
+MKT.origemDe = function (l) {
+  const o = String(l.origem || ''), p = String(l.landing || '').replace(/^LEGNO (Landing|Website)\s*\|?\s*/i, '').trim();
+  if (/formul/i.test(o)) {
+    if (/design-center/i.test(p)) return ['Site · Design Center', p];
+    if (p) return ['Site · ' + p.replace(/-/g, ' '), p];
+    return ['Site', 'Formulário do site'];
+  }
+  return [o || 'Não informado', p];
+};
+MKT.statusProjeto = function (ps) {
+  const k = ps.map(function (p) {
+    if (p.lost_at) return 'perdido';
+    if (['approved', 'paid', 'delivered'].indexOf(p._pedido) >= 0) return 'fechado';
+    if (p._pedido === 'submitted') return 'pedido';
+    return p.archived_at ? 'nenhum' : 'orcamento';
+  });
+  return ['fechado', 'pedido', 'orcamento', 'perdido'].find(function (x) { return k.indexOf(x) >= 0; }) || 'nenhum';
+};
+MKT.limpo = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+MKT.tudo = async function (monta) { /* o Supabase devolve no máximo 1000 por vez */
+  let saida = [];
+  for (let i = 0; i < 10; i++) {
+    const r = await monta().range(i * 1000, i * 1000 + 999);
+    if (r.error) return r;
+    saida = saida.concat(r.data || []);
+    if (!r.data || r.data.length < 1000) break;
+  }
+  return { data: saida, error: null };
+};
+MKT.carregaLista = async function () {
+  const sb = DATA.sb();
+  const r = await Promise.all([
+    MKT.tudo(function () { return sb.from('site_leads').select('*').order('created_at', { ascending: false }).order('id'); }),
+    MKT.tudo(function () { return sb.from('site_lead_eventos').select('*').order('quando', { ascending: false }).order('id'); }),
+    MKT.tudo(function () { return sb.from('site_lead_projetos').select('lead_id, project_id').order('project_id').order('lead_id'); }),
+    MKT.tudo(function () { return sb.from('site_lead_docs').select('*').order('created_at', { ascending: false }).order('id'); })
+  ]);
+  if (r[0].error) throw r[0].error;
+  MKT._falta456 = false;
+  [r[1], r[2], r[3]].forEach(function (x) { if (x.error) { if (!MKT.semTabela(x.error)) throw x.error; MKT._falta456 = true; } });
+  const leads = r[0].data, evs = r[1].data || [], liga = r[2].data || [];
+  MKT._falta457 = leads.length > 0 && !('principal_id' in leads[0]);
+
+  const projs = {}, ids = Array.from(new Set(liga.map(function (x) { return x.project_id; })));
+  for (let i = 0; i < ids.length; i += 100) {
+    const p = await sb.from('user_projects').select('id, project_number, name, client_folder, updated_at, archived_at, lost_at, frozen_order_id').in('id', ids.slice(i, i + 100));
+    if (p.error) throw p.error;
+    (p.data || []).forEach(function (x) { projs[x.id] = x; });
+  }
+  const lp = Object.keys(projs).map(function (k) { return projs[k]; });
+  const ped = Array.from(new Set(lp.map(function (p) { return p.frozen_order_id; }).filter(Boolean)));
+  for (let i = 0; i < ped.length; i += 100) {
+    const o = await sb.from('orders').select('id, status').in('id', ped.slice(i, i + 100));
+    if (o.error) throw o.error;
+    (o.data || []).forEach(function (x) { lp.forEach(function (p) { if (p.frozen_order_id === x.id) p._pedido = x.status; }); });
+  }
+
+  /* um CLIENTE = lead principal + os repetidos dele */
+  const mapa = {}, dono = {};
+  const novo = function (l) { mapa[l.id] = { lead: l, id: l.id, entradas: [l], eventos: [], projetos: [], docs: [] }; };
+  leads.forEach(function (l) { if (!l.principal_id) novo(l); });
+  leads.forEach(function (l) { if (l.principal_id) { if (mapa[l.principal_id]) mapa[l.principal_id].entradas.push(l); else novo(l); } });
+  Object.keys(mapa).forEach(function (k) { mapa[k].entradas.forEach(function (l) { dono[l.id] = mapa[k]; }); });
+  evs.forEach(function (e) { if (dono[e.lead_id]) dono[e.lead_id].eventos.push(e); });
+  liga.forEach(function (x) { const c = dono[x.lead_id], p = projs[x.project_id]; if (c && p && c.projetos.indexOf(p) < 0) c.projetos.push(p); });
+  MKT._docs = (r[3].data || []).filter(function (d) { return dono[d.lead_id]; });
+  MKT._docs.forEach(function (d) { dono[d.lead_id].docs.push(d); });
+  MKT._cli = Object.keys(mapa).map(function (k) { return MKT.montaCliente(mapa[k]); })
+    .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
+  MKT._leads = leads;
+};
+MKT.montaCliente = function (c) {
+  const l = c.lead, junta = function (a, s) { return a.filter(Boolean).join(s || ' · '); };
+  c.entradas.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+  c.cat = MKT.catDe(l); c.proj = MKT.statusProjeto(c.projetos);
+  const dele = c.eventos.find(function (e) { return e.direcao === 'entrou'; });
+  c.ultima = dele && new Date(dele.quando) > new Date(c.entradas[0].created_at) ? dele.quando : c.entradas[0].created_at;
+  c.textos = [];
+  c.entradas.forEach(function (x) {
+    c.textos.push(['', junta([x.nome, x.empresa, x.email, x.telefone, x.cidade, x.tipo, x.origem, x.landing])]);
+    if (x.mensagem) c.textos.push(['Mensagem', x.mensagem]);
+    if (x.notas) c.textos.push(['Anotação', x.notas]);
+  });
+  if (l.proximo_passo) c.textos.push(['Próximo passo', l.proximo_passo]);
+  c.projetos.forEach(function (p) { c.textos.push(['Projeto', junta([p.name, p.client_folder, p.project_number])]); });
+  c.docs.forEach(function (d) { c.textos.push(['Documento', d.nome]); });
+  c.eventos.forEach(function (e) { if (e.tipo !== 'status' && e.tipo !== 'documento') c.textos.push([(MKT.TIPO_NOME[e.tipo] || ['Conversa'])[0], junta([(e.meta || {}).assunto, e.resumo], ' — ')]); });
+  c.busca = c.textos.map(function (t) { return MKT.limpo(t[1]); });
+  return c;
+};
+MKT.idDaRota = function () { return decodeURIComponent((location.hash.match(/^#\/marketing\/([^/?]+)/) || [])[1] || '') || null; };
 MKT.load = async function () {
-  const { data, error } = await DATA.sb().from('site_leads')
-    .select('*').order('created_at', { ascending: false }).limit(1000);
-  if (error) throw error;
-  MKT._leads = data || [];
-  return { leads: MKT._leads, at: new Date() };
+  const id = MKT.idDaRota();
+  await MKT.carregaLista();
+  MKT._f = id ? await MKT.carregaFicha(id) : null;
+  return { at: new Date() };
 };
 
+/* ---------- visual ---------- */
 MKT.css = function () {
   if (document.getElementById('mkt-css')) return;
   const s = document.createElement('style'); s.id = 'mkt-css';
   s.textContent = [
-    '.mkt-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}',
-    '@media(max-width:1000px){.mkt-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}',
-    '.mkt-filtros{display:flex;gap:6px;margin:0 0 10px}',
-    '.mkt-filtros button{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:5px 12px;cursor:pointer;font-size:13px}',
-    '.mkt-filtros button.on{background:var(--accent);color:#fff;border-color:var(--accent)}',
-    '.mkt-t{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel)}',
-    '.mkt-t th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:8px;border-bottom:1px solid var(--border)}',
-    '.mkt-t td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}',
-    '.mkt-t tr.atrasado td:first-child{box-shadow:inset 4px 0 0 #c62828}',
-    '.mkt-t tr.atrasado .mkt-idade{color:#c62828;font-weight:600}',
-    '.mkt-msg{color:var(--muted);max-width:420px;white-space:normal;font-size:12px;margin-top:3px}',
-    '.mkt-t select{font-size:13px;padding:3px 6px}',
-    '.mkt-nota{width:100%;min-width:160px;font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px}'
+    '.mk-topo{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px}.mk-topo h1{font-size:19px;margin:0;font-weight:600}',
+    '.mk-topo .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.mk-topo .dir .erp-btn,.mk-topo .dir button{padding:6px 11px;font-size:13px}',
+    '.mk-fil{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}',
+    '.mk-fil button{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}',
+    '.mk-fil button:hover{background:#f6f3ee;color:var(--text)}.mk-fil button.on,.mk-fil button.on:hover{background:var(--accent);border-color:var(--accent);color:#fff}',
+    '.mk-fil button b{font-weight:500;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.mk-fil button.urg:not(.on) b{color:#b3261e;opacity:1;font-weight:700}',
+    '.mk-fil button.cat{padding:3px 10px 3px 4px}.mk-fil button.cat .mk-ico{background:#fff!important}.mk-fil .sep{width:1px;height:20px;background:var(--border)}',
+    '.mk-topo input.mk-busca{width:340px;max-width:100%;font-size:14px;padding:7px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text)}',
+    '.mk-ico{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:none}',
+    '.mk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.mk.aberta{grid-template-columns:330px minmax(0,1fr)}',
+    '.mk-rola{overflow-x:auto}.mk.aberta .mk-lista{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--border);border-radius:10px}',
+    '@media(max-width:900px){.mk.aberta{grid-template-columns:minmax(0,1fr)}.mk.aberta .mk-lista{display:none}}',
+    '.mk-t{width:100%;border-collapse:collapse;font-size:14px;min-width:900px}',
+    '.mk-t th{font-size:12px;color:var(--muted);text-align:left;font-weight:600;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}',
+    '.mk-t td{padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:middle}.mk-t tr[data-c]{cursor:pointer}.mk-t tr[data-c]:hover{background:#faf8f4}',
+    '.mk-t select{font-size:13px;padding:4px 6px;width:auto;font-weight:600;border:1px solid var(--border);border-radius:7px;background:#fff}',
+    '.mk-t .q{color:var(--muted);font-size:12px;white-space:nowrap}.mk-t .q.at{color:#b3261e;font-weight:600}',
+    '.mk-nome{font-weight:600;color:var(--text);text-decoration:none}.mk-n{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:0 6px;white-space:nowrap}',
+    '.mk-org{font-size:13px;white-space:nowrap}.mk-pi{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}.mk-pi::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}',
+    '.mk-ach{font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}.mk-ach mark{background:#ffe9a8;color:inherit;padding:0 1px}',
+    '.mk-c{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:2px 10px;padding:9px 11px;border-bottom:1px solid var(--border);cursor:pointer;align-items:center}.mk-c:hover{background:#faf8f4}.mk-c.on{background:#f1ece3}',
+    '.mk-c .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk-c .e{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk-c .d{font-size:12px;color:var(--muted);text-align:right}.mk-c .mk-pi{font-size:12px}.mk-c .mk-ach{grid-column:2/4}',
+    '.mk-abas{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.mk-abas button{border:0;border-radius:0;background:#fff;color:var(--text);padding:7px 13px;font-size:13px}.mk-abas button.on{background:var(--accent);color:#fff}',
+    '.mk-dg{margin:0 0 20px}.mk-dc{display:flex;gap:10px;align-items:center;cursor:pointer;padding:6px 0;border-bottom:1px solid var(--border);margin-bottom:10px}.mk-dc span:not(.mk-ico){color:var(--muted);font-size:13px}.mk-dc i{margin-left:auto;font-style:normal;color:var(--muted);font-size:12px}',
+    '.mk-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.mk-d{color:var(--text);text-decoration:none;min-width:0;display:block}.mk-d .m{display:flex;align-items:center;justify-content:center;height:108px;border:1px solid var(--border);border-radius:8px;background:#f7f4ef;color:var(--muted);font-weight:700;overflow:hidden}.mk-d .m img{width:100%;height:100%;object-fit:cover}.mk-d .n{display:block;font-size:13px;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk-d small{color:var(--muted);font-size:12px}',
+    '.mk-vazio{color:var(--muted);padding:22px 12px;margin:0}'
   ].join('');
   document.head.appendChild(s);
 };
-
 MKT.idade = function (iso) {
   const h = (Date.now() - new Date(iso).getTime()) / 3600000;
-  if (h < 1) return 'agora';
-  if (h < 24) return Math.floor(h) + ' h';
-  return Math.floor(h / 24) + ' d';
+  return h < 1 ? 'agora' : h < 24 ? 'há ' + Math.floor(h) + ' h' : 'há ' + Math.floor(h / 24) + ' d';
 };
+MKT.atrasado = function (c) { return c.lead.status === 'novo' && Date.now() - new Date(c.ultima) > 24 * 3600000; };
+MKT.fora = function (c) { return c.lead.status === 'descartado' || c.lead.status === 'spam'; };
+MKT.pill = function (nome, cor) { return '<span class="mk-pi" style="color:' + cor + '">' + nome + '</span>'; };
+MKT.corStatus = function (k) { return (MKT.STATUS.find(function (s) { return s[0] === k; }) || [])[2] || '#6f6a62'; };
 
-MKT.kpis = function (leads) {
-  const reais = leads.filter(function (l) { return l.status !== 'spam'; });
-  const d30 = reais.filter(function (l) { return Date.now() - new Date(l.created_at) < 30 * 864e5; }).length;
-  const semResp = reais.filter(function (l) { return l.status === 'novo'; }).length;
-  const hoje = reais.filter(function (l) { return l.proximo_em && l.proximo_em <= MKT.hojeIso() && ['fechado', 'perdido'].indexOf(l.status) < 0; }).length;
-  return '<div class="mkt-kpis">' +
-    UI.kpi('Leads · últimos 30 dias', String(d30)) +
-    UI.kpi('Sem resposta', '<span style="color:' + (semResp ? '#c62828' : 'inherit') + '">' + semResp + '</span>', 'status Novo') +
-    UI.kpi('Leads reais · total', String(reais.length)) +
-    UI.kpi('Passos pra hoje', '<span style="color:' + (hoje ? '#c62828' : 'inherit') + '">' + hoje + '</span>', 'vencidos ou de hoje') +
-    '</div>';
-};
-
-MKT.lista = function () {
-  const f = MKT._filtro;
-  const rows = MKT._leads.filter(function (l) {
-    if (f === 'ativos') return ['novo', 'contatado', 'orcamento'].indexOf(l.status) >= 0;
-    if (f === 'todos') return l.status !== 'spam';
-    return l.status === f;
+/* chave, nome, regra, 1 = número vermelho quando tem alguém */
+MKT.FILTROS = [
+  ['abertos', 'Em aberto', function (c) { return !MKT.fora(c) && c.proj !== 'fechado' && c.proj !== 'perdido'; }],
+  ['novo', 'Não atendidos', function (c) { return c.lead.status === 'novo'; }, 1],
+  ['aguardando', 'Aguardando retorno', function (c) { return c.lead.status === 'aguardando'; }],
+  ['contatado', 'Atendidos', function (c) { return c.lead.status === 'contatado'; }],
+  ['hoje', 'Passos pra hoje', function (c) { return !!c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso() && !MKT.fora(c); }, 1],
+  null,
+  ['fechado', 'Projeto fechado', function (c) { return c.proj === 'fechado'; }],
+  ['perdido', 'Projeto perdido', function (c) { return c.proj === 'perdido'; }],
+  null,
+  ['todos', 'Todos', function (c) { return c.lead.status !== 'spam'; }],
+  ['descartado', 'Descartados', function (c) { return c.lead.status === 'descartado'; }],
+  ['spam', 'Spam', function (c) { return c.lead.status === 'spam'; }]
+];
+MKT.regra = function () { return MKT.FILTROS.find(function (x) { return x && x[0] === MKT._filtro; })[2]; };
+MKT.filtrados = function () {
+  const regra = MKT.regra(), pal = MKT.limpo(MKT._q).split(/\s+/).filter(Boolean);
+  return MKT._cli.filter(function (c) {
+    c.achou = null;
+    if (MKT._cat && c.cat !== MKT._cat) return false;
+    if (!pal.length) return regra(c);
+    /* buscando: procura em TODOS, menos spam; todas as palavras no mesmo cliente */
+    if (c.lead.status === 'spam' && MKT._filtro !== 'spam') return false;
+    const junto = c.busca.join('\n');
+    if (!pal.every(function (p) { return junto.indexOf(p) >= 0; })) return false;
+    let i = c.busca.findIndex(function (t) { return pal.every(function (p) { return t.indexOf(p) >= 0; }); });
+    if (i < 0) i = c.busca.findIndex(function (t) { return t.indexOf(pal[0]) >= 0; });
+    if (i >= 0 && c.textos[i][0]) c.achou = MKT.trecho(c.textos[i], pal[0]);
+    return true;
   });
-  const sel = function (l) {
-    return '<select onchange="MKT.salva(\'' + l.id + '\',{status:this.value})">' +
-      MKT.STATUS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === l.status ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') +
-      '</select>';
-  };
-  const body = rows.length ? rows.map(function (l) {
-    const atrasado = l.status === 'novo' && Date.now() - new Date(l.created_at) > 24 * 3600000;
-    const contato = [l.email ? '<a href="mailto:' + UI.esc(l.email) + '">' + UI.esc(l.email) + '</a>' : '',
-      l.telefone ? UI.esc(l.telefone) : ''].filter(Boolean).join('<br>');
-    return '<tr data-lead="' + l.id + '" onclick="MKT.abre(event,\'' + l.id + '\')" class="' + (atrasado ? 'atrasado' : '') + '">' +
-      '<td>' + new Date(l.created_at).toLocaleDateString('pt-BR') + '<div class="mkt-idade">' + MKT.idade(l.created_at) + '</div></td>' +
-      '<td><a href="#/marketing/' + l.id + '"><b>' + UI.esc(l.empresa || l.nome || '—') + '</b></a><br>' + UI.esc(l.empresa ? l.nome || '' : '') +
-        (l.mensagem ? '<div class="mkt-msg">' + UI.esc(l.mensagem) + '</div>' : '') + '</td>' +
-      '<td>' + UI.esc(l.tipo || '—') + '<br><span style="color:var(--muted);font-size:12px">' + UI.esc(l.landing || l.origem || '') + '</span></td>' +
-      '<td>' + (contato || '—') + '</td>' +
-      '<td>' + sel(l) + (l.contatado_em ? '<div style="font-size:11px;color:var(--muted)">contato ' + new Date(l.contatado_em).toLocaleDateString('pt-BR') + '</div>' : '') + '</td>' +
-      '<td>' + MKT.passoTxt(l) + '</td>' +
-      '<td><input class="mkt-nota" value="' + UI.esc(l.notas || '') + '" placeholder="anotação…" onchange="MKT.salva(\'' + l.id + '\',{notas:this.value})"></td>' +
-      '</tr>';
-  }).join('') : '<tr><td colspan="7" style="color:var(--muted)">Nenhum lead aqui.</td></tr>';
-  const btn = function (k, label) { return '<button class="' + (f === k ? 'on' : '') + '" onclick="MKT.filtra(\'' + k + '\')">' + label + '</button>'; };
-  return '<div id="mkt-lista"><div class="mkt-filtros">' + btn('ativos', 'Em aberto') + btn('novo', 'Sem resposta') +
-    btn('fechado', 'Fechados') + btn('perdido', 'Perdidos') + btn('todos', 'Todos') + btn('spam', 'Spam') + '</div>' +
-    '<table class="mkt-t"><thead><tr><th>Chegou</th><th>Empresa / pessoa</th><th>Tipo · página</th><th>Contato</th><th>Status</th><th>Próximo passo</th><th>Notas</th></tr></thead><tbody>' +
-    body + '</tbody></table></div>';
+};
+MKT.trecho = function (t, p) {
+  const txt = String(t[1]).normalize('NFC').replace(/\s+/g, ' ');
+  let i = MKT.limpo(txt).indexOf(p); if (i < 0) i = 0;
+  const a = Math.max(0, i - 45), f = i + p.length, b = Math.min(txt.length, f + 70);
+  return '<b>' + UI.esc(t[0]) + ':</b> ' + (a ? '…' : '') + UI.esc(txt.slice(a, i)) + '<mark>' + UI.esc(txt.slice(i, f)) + '</mark>' + UI.esc(txt.slice(f, b)) + (b < txt.length ? '…' : '');
 };
 
-MKT.render = function (params, d) {
-  MKT.css();
-  if (MKT.cssFicha) MKT.cssFicha();
-  return UI.head('Central de Negócios',
-    'Todos os leads num lugar só. Clique no lead pra abrir a ficha. "Novo" há mais de 24 h fica vermelho.',
-    '<button onclick="MKT.novoLead()">+ Novo lead</button>' +
-    '<a class="erp-btn erp-btn-secondary" href="' + MKT.PAINEL + '" target="_blank" rel="noopener">Painel de redes e site ↗</a>' +
-    '<button class="erp-btn-secondary" onclick="APP.reload()">Atualizar</button>') +
-    '<div id="mkt-kpis-box">' + MKT.kpis(d.leads) + '</div>' + MKT.lista();
+MKT.filtrosHtml = function () {
+  const regra = MKT.regra();
+  const a = MKT.FILTROS.map(function (f) {
+    if (!f) return '<span class="sep"></span>';
+    const n = MKT._cli.filter(f[2]).length;
+    return '<button type="button" class="' + (MKT._filtro === f[0] ? 'on' : '') + (f[3] && n ? ' urg' : '') + '" onclick="MKT.filtra(\'' + f[0] + '\')">' + f[1] + '<b>' + n + '</b></button>';
+  }).join('');
+  const b = Object.keys(MKT.CAT).map(function (k) {
+    const n = MKT._cli.filter(function (c) { return c.cat === k && regra(c); }).length;
+    if (!n && MKT._cat !== k) return '';
+    return '<button type="button" class="cat' + (MKT._cat === k ? ' on' : '') + '" onclick="MKT.filtraCat(\'' + k + '\')">' + MKT.icone(k, 22) + MKT.CAT[k][0] + '<b>' + n + '</b></button>';
+  }).join('');
+  return '<div class="mk-fil">' + a + '</div><div class="mk-fil">' + b + '</div>';
 };
-
-MKT.redesenha = function () {
-  const k = document.getElementById('mkt-kpis-box'); if (k) k.innerHTML = MKT.kpis(MKT._leads);
-  const l = document.getElementById('mkt-lista');
-  if (l) { const t = document.createElement('div'); t.innerHTML = MKT.lista(); l.replaceWith(t.firstChild); }
+MKT.nomes = function (c) { /* se o primeiro contato veio sem nome, usa o dos outros envios */
+  const v = function (k) { const l = [c.lead].concat(c.entradas).find(function (x) { return x[k]; }); return l ? l[k] : ''; };
+  return { pessoa: v('nome'), empresa: v('empresa') };
 };
-
-MKT.filtra = function (k) { MKT._filtro = k; MKT.redesenha(); };
-
-MKT.salva = async function (id, campos) {
-  const { data, error } = await DATA.sb().from('site_leads').update(campos).eq('id', id).select().single();
-  if (error) { alert('Não salvou: ' + error.message); return; }
-  MKT._leads = MKT._leads.map(function (l) { return l.id === id ? data : l; });
-  if (campos.status) MKT.redesenha();
+MKT.listaHtml = function () {
+  const cs = MKT.filtrados();
+  if (!cs.length) return '<p class="mk-vazio">' + (MKT._q ? 'Nada encontrado para "' + UI.esc(MKT._q) + '".' : 'Ninguém aqui.') + '</p>';
+  return MKT._sel ? cs.map(MKT.cartao).join('') :
+    '<div class="mk-rola"><table class="mk-t"><thead><tr><th></th><th>Pessoa</th><th>Empresa</th><th>De onde veio</th><th>Última entrada</th><th>Atendimento</th><th>Projeto</th><th>Próximo passo</th></tr></thead><tbody>' + cs.map(MKT.linha).join('') + '</tbody></table></div>';
 };
-
-/* clique na linha abre a ficha; em campo, link ou botão, não (31/12) */
-MKT.abre = function (ev, id) {
-  if (ev.target.closest('a,button,select,input,textarea') || String(window.getSelection() || '')) return;
-  location.hash = '#/marketing/' + id;
+MKT.cartao = function (c) {
+  const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
+  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
+    '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc(n.pessoa ? n.empresa : '') + '</div></div>' +
+    '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.lead.status), MKT.corStatus(c.lead.status)) + '</div>' +
+    (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
+};
+MKT.linha = function (c) {
+  const n = MKT.nomes(c), l = c.lead, o = MKT.origemDe(c.entradas[c.entradas.length - 1]), p = MKT.PROJ[c.proj];
+  return '<tr data-c="' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
+    '<td><a class="mk-nome" href="#/marketing/' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\',1)">' + UI.esc(n.pessoa || '—') + '</a>' +
+      (c.entradas.length > 1 ? '<span class="mk-n" title="Mandou ' + c.entradas.length + ' vezes, tudo na mesma ficha">' + c.entradas.length + ' envios</span>' : '') +
+      (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
+    '<td>' + UI.esc(n.empresa || '—') + '</td><td class="mk-org" title="' + UI.esc(o[1]) + '">' + UI.esc(o[0]) + '</td>' +
+    '<td style="white-space:nowrap">' + MKT.dataCurta(c.ultima) + ' <span class="q' + (MKT.atrasado(c) ? ' at' : '') + '">' + MKT.idade(c.ultima) + '</span></td>' +
+    '<td><select aria-label="Atendimento" style="color:' + MKT.corStatus(l.status) + '" onchange="MKT.salva(\'' + c.id + '\',{status:this.value})">' + MKT.opStatus(l.status) + '</select></td>' +
+    '<td>' + MKT.pill(p[0], p[1]) + (c.projetos.length > 1 ? '<span class="mk-n">' + c.projetos.length + '</span>' : '') + '</td><td>' + MKT.passoTxt(l) + '</td></tr>';
+};
+MKT.opStatus = function (st) {
+  return (MKT.STATUS_ANTIGO[st] ? '<option value="' + st + '" selected>' + MKT.STATUS_ANTIGO[st] + '</option>' : '') +
+    MKT.STATUS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === st ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('');
 };
 MKT.passoTxt = function (l) {
   if (!l.proximo_passo && !l.proximo_em) return '<span style="color:var(--muted)">—</span>';
-  const venc = l.proximo_em && l.proximo_em <= MKT.hojeIso() && ['fechado', 'perdido', 'spam'].indexOf(l.status) < 0;
-  return UI.esc(l.proximo_passo || '') + (l.proximo_em ? '<div style="font-size:12px;' + (venc ? 'color:#c62828;font-weight:600' : 'color:var(--muted)') + '">' + MKT.dataCurta(l.proximo_em) + (l.responsavel ? ' · ' + UI.esc(l.responsavel) : '') + '</div>' : '');
+  const venc = l.proximo_em && l.proximo_em <= MKT.hojeIso();
+  return UI.esc(l.proximo_passo || '') + (l.proximo_em ? '<div style="font-size:12px;' + (venc ? 'color:#b3261e;font-weight:600' : 'color:var(--muted)') + '">' + MKT.dataCurta(l.proximo_em) + (l.responsavel ? ' · ' + UI.esc(l.responsavel) : '') + '</div>' : '');
+};
+
+MKT.render = function () {
+  MKT.css(); MKT.cssFicha();
+  MKT._sel = MKT._f ? MKT._f.id : null;
+  return '<div class="mk-topo"><h1>Central de Negócios</h1><div id="mk-abas" class="mk-abas">' + MKT.abasHtml() + '</div>' +
+      '<input class="mk-busca" id="mk-q" type="search" value="' + UI.esc(MKT._q) + '" placeholder="Buscar pessoa, empresa, assunto ou conversa" aria-label="Buscar" oninput="MKT.busca(this.value)">' +
+      '<div class="dir"><button onclick="MKT.novoLead()">+ Novo contato</button>' +
+      '<a class="erp-btn erp-btn-secondary" href="' + MKT.PAINEL + '" target="_blank" rel="noopener">Redes e site ↗</a>' +
+      '<button class="erp-btn-secondary" onclick="MKT.recarrega()">Atualizar</button></div></div>' +
+    (MKT._falta456 ? UI.errorBox('Falta rodar a migration 456 no Supabase', 'Sem ela o histórico, os documentos e os projetos não gravam.') :
+      MKT._falta457 ? UI.errorBox('Falta rodar a migration 457 no Supabase', 'Sem ela os repetidos não se juntam e os tipos e status novos não gravam.') : '') +
+    '<div id="mk-fil">' + (MKT.emDocs() ? '' : MKT.filtrosHtml()) + '</div>' +
+    '<div class="mk' + (MKT._sel ? ' aberta' : '') + '" id="mk"><div class="mk-lista" id="mk-lista">' + (MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml()) + '</div><div id="mk-ficha">' + (MKT._f ? MKT.fichaHtml(MKT._f) : '') + '</div></div>';
+};
+MKT.emDocs = function () { return MKT._ver === 'docs' && !MKT._f; };
+MKT.abasHtml = function () {
+  const d = MKT.emDocs();
+  return '<button type="button" class="' + (d ? '' : 'on') + '" onclick="MKT.ver(\'contatos\')">Contatos</button><button type="button" class="' + (d ? 'on' : '') + '" onclick="MKT.ver(\'docs\')">Documentos ' + MKT._docs.length + '</button>';
+};
+/* redesenha sem recarregar a página nem perder o texto sendo escrito */
+MKT.redesenha = function (soLista) {
+  const g = function (i) { return document.getElementById(i); };
+  if (!g('mk')) return;
+  MKT._sel = MKT._f ? MKT._f.id : null;
+  g('mk').className = 'mk' + (MKT._sel ? ' aberta' : '');
+  g('mk-abas').innerHTML = MKT.abasHtml();
+  g('mk-fil').innerHTML = MKT.emDocs() ? '' : MKT.filtrosHtml();
+  const y = g('mk-lista').scrollTop; g('mk-lista').innerHTML = MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml(); g('mk-lista').scrollTop = y;
+  if (soLista) return;
+  const t = g('mktf-txt'), txt = t && t.dataset.lead === MKT._sel ? t.value : '';
+  g('mk-ficha').innerHTML = MKT._f ? MKT.fichaHtml(MKT._f) : '';
+  if (txt && g('mktf-txt')) g('mktf-txt').value = txt;
+};
+MKT.filtra = function (k) { MKT._filtro = k; MKT._q = ''; const q = document.getElementById('mk-q'); if (q) q.value = ''; MKT.redesenha(true); };
+MKT.filtraCat = function (k) { MKT._cat = MKT._cat === k ? '' : k; MKT.redesenha(true); };
+MKT.busca = function (v) { MKT._q = v; clearTimeout(MKT._tq); MKT._tq = setTimeout(function () { MKT.redesenha(true); }, 180); };
+
+/* endereço muda sem recarregar tudo; o Voltar do navegador passa pelo APP.render */
+MKT.vaiPra = function (id) { history.pushState(null, '', location.pathname + location.search + '#/marketing' + (id ? '/' + id : '')); };
+MKT.abre = async function (ev, id, link) {
+  if (link) {
+    ev.stopPropagation();
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+  } else if (ev && ev.target.closest('a,button,select,input,textarea')) return;
+  const vez = MKT._vez = (MKT._vez || 0) + 1;
+  let f; try { f = await MKT.carregaFicha(id); } catch (e) { MKT.falhou('Não abriu', e); return; }
+  if (vez !== MKT._vez) return;
+  MKT._f = f; MKT._hist = 'tudo';
+  MKT.vaiPra(id); MKT.redesenha(); window.scrollTo(0, 0);
+};
+MKT.fecha = function () { MKT._vez = (MKT._vez || 0) + 1; MKT._f = null; MKT.vaiPra(null); MKT.redesenha(); if (MKT.emDocs()) MKT.miniaturas(); };
+MKT.salva = async function (id, campos) {
+  const { error } = await DATA.sb().from('site_leads').update(campos).eq('id', id).select().single();
+  if (error) MKT.falhou('Não salvou', error);
+  await MKT.recarrega();
 };

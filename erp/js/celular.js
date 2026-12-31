@@ -1725,10 +1725,10 @@ CEL.diaValorCarrega = async function (d) {
  * Matt: "quero no app que vejo no celular". Só admin. Lista os pedidos de
  * contato do site (public.site_leads): ligar, WhatsApp, e-mail e mudar o
  * status com um toque. Badge no botão = quantos estão em "novo". */
-CEL.LD_ST = [['novo', 'Novo'], ['contatado', 'Contatado'], ['orcamento', 'Orçamento'], ['fechado', 'Fechado'], ['perdido', 'Perdido'], ['spam', 'Spam']];
+CEL.LD_ST = [['novo', 'Não atendido'], ['contatado', 'Atendido'], ['aguardando', 'Aguardando retorno'], ['descartado', 'Descartado'], ['spam', 'Spam']]; /* 457: fechado/perdido vêm do projeto */
 CEL.leadsBadge = async function () {
   try {
-    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).eq('status', 'novo');
+    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).eq('status', 'novo').is('principal_id', null);
     const b = CEL.$('ld-badge'); if (b && count) { b.textContent = count; b.style.display = ''; }
   } catch (e) { /* sem a migration 421: só não mostra o número */ }
 };
@@ -1742,13 +1742,13 @@ CEL.telaLeads = async function (filtro) {
     '<button class="cel-link" onclick="CEL.telaLeads()">↻ atualizar</button>');
   CEL.sinoBarra();
   let q = DATA.sb().from('site_leads').select('*').order('created_at', { ascending: false }).limit(200);
-  if (CEL.ldFiltro === 'abertos') q = q.in('status', ['novo', 'contatado', 'orcamento']);
+  if (CEL.ldFiltro === 'abertos') q = q.in('status', ['novo', 'contatado', 'aguardando']);
   else if (CEL.ldFiltro === 'novo') q = q.eq('status', 'novo');
   else q = q.neq('status', 'spam');
   const { data, error } = await q;
   const box = CEL.$('ld-lista'); if (!box) return;
   if (error) { box.innerHTML = '<div class="cel-card err">' + CEL.esc(error.message) + '<div class="k">Falta rodar a migration 421 no Supabase?</div></div>'; return; }
-  CEL.ldDados = data || [];
+  CEL.ldDados = (data || []).filter(function (l) { return !l.principal_id; }); /* repetido fica na ficha do primeiro */
   if (!CEL.ldDados.length) { box.innerHTML = '<div class="cel-msg">Nenhum lead aqui.</div>'; return; }
   box.innerHTML = CEL.ldDados.map(function (l, i) {
     const h = (Date.now() - new Date(l.created_at)) / 3600000;
