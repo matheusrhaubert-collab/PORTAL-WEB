@@ -1315,6 +1315,7 @@ const PROJECT_BUILDER_SVG = (() => {
   const portaExt = peca(6, 3, 36, 42, ' fill-opacity=".1"');
   return {
     prateleira: mk(peca(9.5, 22.5, 29, 3.2)),
+    prateleira39: mk(peca(9.5, 20.5, 29, 6.4)), // fixa de 1 1/2" (migration 455)
     // prateleira de vidro (migration 387): vidro azulado + 4 suportes nas pontas
     prat_vidro: mk('<rect x="11" y="23" width="26" height="2.2" rx="0.6" fill="#8fc3d3" fill-opacity=".55"/>'
       + '<rect x="8.2" y="21.4" width="3.4" height="5.4" rx="0.8" fill="currentColor" fill-opacity=".55"/>'
@@ -1363,7 +1364,7 @@ function projectBuilderIcon(acc) {
   const S = PROJECT_BUILDER_SVG;
   const slug = String(acc.slug || '').toLowerCase();
   const porSlug = {
-    div_vert: S.divisoria, prat_fixa: S.prateleira, prat_movel: S.prat_movel, prat_regulavel: S.prat_movel, prat_vidro: S.prat_vidro,
+    div_vert: S.divisoria, prat_fixa: S.prateleira, prat_fixa_39: S.prateleira39, prat_movel: S.prat_movel, prat_regulavel: S.prat_movel, prat_vidro: S.prat_vidro,
     prat_inclinada: S.inclinada, gaveta: S.gaveta, gaveta_afast: S.gaveta,
     gaveteiro: S.gaveteiro, porta_ext: S.porta, porta_int: S.porta_int,
     porta_dupla: S.porta_dupla, cabide: S.cabide, cesto: S.cesto, ripado: S.ripado,
