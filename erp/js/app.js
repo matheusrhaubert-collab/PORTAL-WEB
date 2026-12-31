@@ -31,7 +31,7 @@ APP.menu = [
 
   { id: 'comercial', label: 'Comercial', items: [
     { hash: '#/comercial',          label: 'Painel' },
-    { hash: '#/marketing',          label: 'Marketing e leads' },
+    { hash: '#/marketing',          label: 'Central de Negócios' },
     { hash: '#/eng/crm',            label: 'Clientes (CRM)' },
     { hash: '#/projetos',    label: 'Projetos' },
     { hash: '#/pedidos',     label: 'Pedidos' },
@@ -128,7 +128,7 @@ APP.menu = [
 /* 23/12 (Matt: "pode bloquear o financeiro de ambos" — Vitor e Eduardo): telas
    que a equipe da produção NÃO abre; só quem é administrador (is_admin). Some
    do menu e, pelo endereço direto, mostra o aviso sem buscar dado nenhum. */
-APP.SO_ADMIN = ['#/financeiro'];
+APP.SO_ADMIN = ['#/financeiro', '#/marketing'];
 APP.podeAbrir = function (hash) { return DATA.isAdmin === true || APP.SO_ADMIN.indexOf(hash) < 0; };
 
 /* Dado um hash de menu, devolve o grupo dono dele. Uma rota diz a que item
@@ -357,6 +357,8 @@ APP.routes = [
   /* Painel comercial BI (04/11) — erp/js/screens-dashboard-comercial.js */
   /* Marketing e leads (16/12, migration 421) — leads do formulário do site. erp/js/screens-marketing.js */
   { re: /^#\/marketing$/, load: MKT.load, render: MKT.render, nav: '#/marketing' },
+  /* Ficha do lead (31/12, migration 456). erp/js/screens-marketing-ficha.js */
+  { re: /^#\/marketing\/([^/]+)$/, load: MKT.loadFicha, render: MKT.renderFicha, nav: '#/marketing' },
   { re: /^#\/comercial$/,       load: DASHC.load,                          render: DASHC.render,                  nav: '#/comercial', after: DASHC.after },
   { re: /^#\/projetos$/,        load: ScreensApoio.projectsLoad,           render: ScreensApoio.projects,         nav: '#/projetos' },
   { re: /^#\/projetos\/(.+)$/,  load: ScreensApoio.projectDetailLoad,      render: ScreensApoio.projectDetail,    nav: '#/projetos' },

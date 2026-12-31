@@ -4987,6 +4987,28 @@ function cxCss() {
   setTimeout(tenta, 800);
 })();
 
+// portal.html?central=1 (botão "Projetos na Central" da ficha do lead, ERP ›
+// Central de Negócios, 31/12): abre a Central de Pedidos já com a busca feita. O
+// texto vem do localStorage (mesma origem), nunca do endereço.
+(function cxBuscaDoErp() {
+  let liga = false;
+  try { liga = new URLSearchParams(window.location.search).get('central') === '1'; } catch (e) { /* sem link */ }
+  if (!liga) return;
+  let q = '';
+  try { q = localStorage.getItem('legno_central_busca') || ''; localStorage.removeItem('legno_central_busca'); } catch (e) { /* abre sem filtro */ }
+  try { const u = new URL(window.location.href); u.searchParams.delete('central'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* fica */ }
+  let tent = 0, clicou = false;
+  const tenta = () => {
+    if (++tent > 80) return;
+    if (typeof currentUser === 'undefined' || !currentUser) { setTimeout(tenta, 500); return; }
+    if (!clicou) { const tab = document.querySelector('.portal-tab-btn[data-tab="po-tab-my-orders"]'); if (tab) { tab.click(); clicou = true; } setTimeout(tenta, 700); return; }
+    const i = document.querySelector('#po-tab-my-orders .mp-search-input');
+    if (!i) { setTimeout(tenta, 500); return; }
+    if (q) { i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  setTimeout(tenta, 800);
+})();
+
 window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = null; cxState.extraFor = ''; cxState.lostLoaded = false; if (typeof mpLoad === 'function') mpLoad(); } };
 
 // BOTÃO "Enviar pro pedido" DO EDITOR ESCONDIDO (22/11, Matt, com print do
