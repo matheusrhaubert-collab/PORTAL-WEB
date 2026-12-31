@@ -289,6 +289,8 @@ MKT.desligaProjeto = async function (id) {
 MKT.abreCentral = function () {
   const f = MKT._f, p = f.projetos[0];
   const q = (p && (p.client_folder || p.name)) || f.lead.empresa || f.lead.nome || '';
+  /* dentro do portal (js/portal-88): busca na Order Center que já está aberta */
+  try { if (window.parent !== window && window.parent.LegnoNegocios) { window.parent.LegnoNegocios.projetos(q); return; } } catch (e) { /* segue pela aba nova */ }
   try { localStorage.setItem('legno_central_busca', q); } catch (e) { /* abre sem filtro */ }
   window.open('../portal.html?central=1', '_blank');
 };

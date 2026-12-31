@@ -575,3 +575,6 @@ table.erp-table tr.erp-row-link { cursor: pointer; }
   color: #b5ada0; font-size: 11px; overflow: hidden;
 }
 .erp-sep { height: 1px; background: var(--border); margin: 16px 0; }
+
+/* Tela do ERP dentro do portal (js/portal-88, 31/12) */
+html.erp-embed .erp-topbar, html.erp-embed .erp-subnav { display: none !important; }

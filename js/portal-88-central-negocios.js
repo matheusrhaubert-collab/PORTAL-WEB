@@ -1,0 +1,97 @@
+// CENTRAL DE NEGÓCIOS DENTRO DO PORTAL (31/12, Matt: "eu quero no portal").
+// Botão no menu, SÓ ADMIN (window.LEGNO_IS_ADMIN, igual à SAHRA · Fluxo). Abre a
+// MESMA tela do ERP (#/marketing) num quadro embaixo do menu, sem o menu do ERP
+// (?embed=1, regra em erp/index.html + erp/css/erp.css): uma tela só pra manter.
+// Não mexe nas abas nem no projeto aberto: é uma camada por cima, e clicar em
+// qualquer aba do portal fecha. Quem protege os dados é o RLS (is_admin).
+(function () {
+  let camada = null, quadro = null;
+  const nome = () => {
+    let l = 'en'; try { l = (window.I18n && (I18n.lang || (I18n.getLang && I18n.getLang()))) || document.documentElement.lang || 'en'; } catch (e) { /* inglês */ }
+    l = String(l).slice(0, 2).toLowerCase();
+    return l === 'pt' ? 'Central de Negócios' : (l === 'es' ? 'Central de Negocios' : 'Business Center');
+  };
+  function posiciona() {
+    if (!camada) return;
+    const nav = document.getElementById('po-sidebar');
+    const barra = nav && (nav.closest('.po-topnav') || nav.closest('header') || nav.parentElement.parentElement);
+    const r = barra ? barra.getBoundingClientRect() : { bottom: 56 };
+    camada.style.top = Math.max(0, Math.round(r.bottom)) + 'px';
+  }
+  function abre() {
+    if (!camada) {
+      camada = document.createElement('div');
+      camada.id = 'po-negocios';
+      quadro = document.createElement('iframe');
+      quadro.title = nome();
+      quadro.src = 'erp/index.html?embed=1#/marketing';
+      camada.appendChild(quadro);
+      document.body.appendChild(camada);
+    }
+    camada.style.display = 'block';
+    document.documentElement.classList.add('po-negocios-on');
+    posiciona();
+  }
+  function fecha() {
+    if (camada) camada.style.display = 'none';
+    document.documentElement.classList.remove('po-negocios-on');
+  }
+  function estilo() {
+    if (document.getElementById('po-negocios-css')) return;
+    const s = document.createElement('style');
+    s.id = 'po-negocios-css';
+    s.textContent = '#po-negocios{position:fixed;left:0;right:0;bottom:0;top:56px;z-index:900;background:#fff;display:none}'
+      + '#po-negocios iframe{width:100%;height:100%;border:0;display:block}'
+      + 'html.po-negocios-on,html.po-negocios-on body{overflow:hidden}'
+      + 'html.po-negocios-on #po-sidebar .portal-tab-btn.active{border-bottom-color:transparent!important;box-shadow:none!important;font-weight:500}'
+      + 'html.po-negocios-on #po-sidebar .portal-tab-btn.active::after{display:none}';
+    document.head.appendChild(s);
+  }
+  function cria() {
+    let b = document.getElementById('po-negocios-btn');
+    if (!b) {
+      const nav = document.getElementById('po-sidebar');
+      const ref = nav && nav.querySelector('.portal-tab-btn[data-tab="po-tab-my-orders"]');
+      if (!ref) return;
+      estilo();
+      b = document.createElement('button');
+      b.type = 'button'; b.id = 'po-negocios-btn';
+      // visual da aba comum (sem a classe dela: o código das abas procura por data-tab)
+      const c = getComputedStyle(nav.querySelector('.portal-tab-btn[data-tab="po-tab-projects"]') || ref);
+      b.style.cssText = 'background:transparent;border:0;cursor:pointer;white-space:nowrap;';
+      ['font', 'padding', 'margin', 'color', 'letterSpacing', 'textTransform', 'lineHeight', 'height'].forEach((k) => { b.style[k] = c[k]; });
+      b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); abre(); });
+      ref.insertAdjacentElement('afterend', b);
+      // qualquer outro botão do menu fecha (captura: antes de a aba trocar)
+      nav.addEventListener('click', (ev) => { if (!ev.target.closest('#po-negocios-btn') && ev.target.closest('button,a')) fecha(); }, true);
+    }
+    const t = nome();
+    if (b.textContent !== t) b.textContent = t;
+    const on = document.documentElement.classList.contains('po-negocios-on');
+    b.style.boxShadow = on ? 'inset 0 -2px 0 #1a1815' : 'none';
+    b.style.fontWeight = on ? '600' : '500';
+  }
+  function tira() {
+    const b = document.getElementById('po-negocios-btn'); if (b) b.remove();
+    fecha(); if (camada) { camada.remove(); camada = null; quadro = null; }
+  }
+  window.addEventListener('resize', posiciona);
+  setInterval(() => { if (window.LEGNO_IS_ADMIN === true) cria(); else if (camada || document.getElementById('po-negocios-btn')) tira(); }, 700);
+
+  // "Projetos na Central" da ficha, quando ela está aqui dentro: fecha a camada e
+  // busca na Order Center que já está aberta, sem abrir outra aba do navegador.
+  window.LegnoNegocios = {
+    abrir: abre, fechar: fecha,
+    projetos(q) {
+      fecha();
+      const tab = document.querySelector('.portal-tab-btn[data-tab="po-tab-my-orders"]'); if (tab) tab.click();
+      let n = 0;
+      const poe = () => {
+        const i = document.querySelector('#po-tab-my-orders .mp-search-input');
+        if (!i) { if (++n < 40) setTimeout(poe, 300); return; }
+        i.value = q || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      setTimeout(poe, 200);
+    }
+  };
+})();
