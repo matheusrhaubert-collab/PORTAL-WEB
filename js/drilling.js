@@ -2966,10 +2966,16 @@
   // espessura REAL (Z do HoleH = E/2 etc.) — só o número do Plane muda.
   // A peça tem que estar sobre a base de sacrifício (a fresa passa do fundo).
   const SOBRECORTE_CONTORNO_MM = 0.5;
+  // LIMITE DA FURADEIRA (2026-12-31, PC-007321/L0055): CAM Parameter
+  // MaxDepthForMain = 20. Chapa de 20 + 0,5 = 20,5 e a máquina recusava a peça
+  // ("Depth for milling is error"). Chapa até 20 nunca passa de 20 no Plane;
+  // a mais grossa fica como estava (limitar deixaria o corte pela metade).
+  const FRESA_MAX_MM = 20;
 
   function buildBanXml(name, C, L, E, holes, slots, recortes) {
     const temContorno = !!(recortes && recortes.length);
-    const espessuraPlano = temContorno ? E + SOBRECORTE_CONTORNO_MM : E;
+    const sobre = E + SOBRECORTE_CONTORNO_MM;
+    const espessuraPlano = !temContorno ? E : (E <= FRESA_MAX_MM ? Math.min(sobre, FRESA_MAX_MM) : sobre);
     const now = new Date();
     const pad = function (n) { return String(n).padStart(2, '0'); };
     const time = now.getFullYear() + '/' + pad(now.getMonth() + 1) + '/' + pad(now.getDate())

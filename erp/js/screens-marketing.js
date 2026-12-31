@@ -125,6 +125,7 @@ MKT.carregaLista = async function () {
   MKT._cli = Object.keys(mapa).map(function (k) { return MKT.montaCliente(mapa[k]); })
     .sort(function (a, b) { return new Date(b.ultima) - new Date(a.ultima); });
   MKT._leads = leads;
+  MKT._visto = leads.map(function (l) { return l.updated_at || ''; }).sort().pop() || null;
 };
 MKT.montaCliente = function (c) {
   const l = c.lead, junta = function (a, s) { return a.filter(Boolean).join(s || ' · '); };
@@ -183,6 +184,8 @@ MKT.css = function () {
     '.mk-abas{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.mk-abas button{border:0;border-radius:0;background:#fff;color:var(--text);padding:7px 13px;font-size:13px}.mk-abas button.on{background:var(--accent);color:#fff}',
     '.mk-dg{margin:0 0 20px}.mk-dc{display:flex;gap:10px;align-items:center;cursor:pointer;padding:6px 0;border-bottom:1px solid var(--border);margin-bottom:10px}.mk-dc span:not(.mk-ico){color:var(--muted);font-size:13px}.mk-dc i{margin-left:auto;font-style:normal;color:var(--muted);font-size:12px}',
     '.mk-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.mk-d{color:var(--text);text-decoration:none;min-width:0;display:block}.mk-d .m{display:flex;align-items:center;justify-content:center;height:108px;border:1px solid var(--border);border-radius:8px;background:#f7f4ef;color:var(--muted);font-weight:700;overflow:hidden}.mk-d .m img{width:100%;height:100%;object-fit:cover}.mk-d .n{display:block;font-size:13px;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk-d small{color:var(--muted);font-size:12px}',
+    /* não atendido pisca até alguém atender (31/12, Matt) */
+    '@keyframes mkpisca{0%,100%{background-color:transparent}50%{background-color:#ffdcd6}}.mk-t tr.pisca td,.mk-c.pisca{animation:mkpisca 1.6s ease-in-out infinite}.mk-t tr.pisca:hover td,.mk-c.pisca:hover{animation-play-state:paused}@media(prefers-reduced-motion:reduce){.mk-t tr.pisca td,.mk-c.pisca{animation:none;background:#fff0ed}}',
     '.mk-vazio{color:var(--muted);padding:22px 12px;margin:0}'
   ].join('');
   document.head.appendChild(s);
@@ -261,14 +264,14 @@ MKT.listaHtml = function () {
 };
 MKT.cartao = function (c) {
   const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
-  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
+  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : c.lead.status === 'novo' ? ' pisca' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
     '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc(n.pessoa ? n.empresa : '') + '</div></div>' +
     '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.lead.status), MKT.corStatus(c.lead.status)) + '</div>' +
     (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
 };
 MKT.linha = function (c) {
   const n = MKT.nomes(c), l = c.lead, o = MKT.origemDe(c.entradas[c.entradas.length - 1]), p = MKT.PROJ[c.proj];
-  return '<tr data-c="' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
+  return '<tr data-c="' + c.id + '"' + (l.status === 'novo' ? ' class="pisca"' : '') + ' onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
     '<td><a class="mk-nome" href="#/marketing/' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\',1)">' + UI.esc(n.pessoa || '—') + '</a>' +
       (c.entradas.length > 1 ? '<span class="mk-n" title="Mandou ' + c.entradas.length + ' vezes, tudo na mesma ficha">' + c.entradas.length + ' envios</span>' : '') +
       (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
@@ -343,3 +346,18 @@ MKT.salva = async function (id, campos) {
   if (error) MKT.falhou('Não salvou', error);
   await MKT.recarrega();
 };
+
+/* lead novo aparece sozinho: confere a cada 1 min, sem atrapalhar quem está escrevendo */
+setInterval(async function () {
+  if (document.hidden || !document.getElementById('mk') || MKT._conferindo) return;
+  const a = document.activeElement, t = document.getElementById('mktf-txt');
+  if ((a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || (t && t.value.trim())) return;
+  MKT._conferindo = true;
+  try {
+    const r = await DATA.sb().from('site_leads').select('updated_at').order('updated_at', { ascending: false }).limit(1);
+    const u = r.data && r.data[0] && r.data[0].updated_at;
+    if (u && MKT._visto && u !== MKT._visto) await MKT.recarrega();
+    if (u) MKT._visto = u;
+  } catch (e) { /* sem internet: tenta no próximo */ }
+  MKT._conferindo = false;
+}, 60000);
