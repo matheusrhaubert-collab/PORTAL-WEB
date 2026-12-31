@@ -1725,10 +1725,10 @@ CEL.diaValorCarrega = async function (d) {
  * Matt: "quero no app que vejo no celular". Só admin. Lista os pedidos de
  * contato do site (public.site_leads): ligar, WhatsApp, e-mail e mudar o
  * status com um toque. Badge no botão = quantos estão em "novo". */
-CEL.LD_ST = [['novo', 'Não atendido'], ['contatado', 'Atendido'], ['aguardando', 'Aguardando retorno'], ['descartado', 'Descartado'], ['spam', 'Spam']]; /* 457: fechado/perdido vêm do projeto */
+CEL.LD_ST = [['novo', 'Não atendido'], ['responder', 'Precisa responder'], ['contatado', 'Atendido'], ['aguardando', 'Aguardando retorno'], ['descartado', 'Descartado'], ['spam', 'Spam']]; /* 457: fechado/perdido vêm do projeto */
 CEL.leadsBadge = async function () {
   try {
-    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).eq('status', 'novo').is('principal_id', null);
+    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).in('status', ['novo', 'responder']).is('principal_id', null);
     const b = CEL.$('ld-badge'); if (b && count) { b.textContent = count; b.style.display = ''; }
   } catch (e) { /* sem a migration 421: só não mostra o número */ }
 };
@@ -1742,25 +1742,26 @@ CEL.telaLeads = async function (filtro) {
     '<button class="cel-link" onclick="CEL.telaLeads()">↻ atualizar</button>');
   CEL.sinoBarra();
   let q = DATA.sb().from('site_leads').select('*').order('created_at', { ascending: false }).limit(200);
-  if (CEL.ldFiltro === 'abertos') q = q.in('status', ['novo', 'contatado', 'aguardando']);
-  else if (CEL.ldFiltro === 'novo') q = q.eq('status', 'novo');
+  if (CEL.ldFiltro === 'abertos') q = q.in('status', ['novo', 'responder', 'contatado', 'aguardando']);
+  else if (CEL.ldFiltro === 'novo') q = q.in('status', ['novo', 'responder']);
   else q = q.neq('status', 'spam');
   const { data, error } = await q;
   const box = CEL.$('ld-lista'); if (!box) return;
   if (error) { box.innerHTML = '<div class="cel-card err">' + CEL.esc(error.message) + '<div class="k">Falta rodar a migration 421 no Supabase?</div></div>'; return; }
   CEL.ldDados = (data || []).filter(function (l) { return !l.principal_id; }); /* repetido fica na ficha do primeiro */
+  CEL.ldDados.sort(function (a, b) { return new Date(b.ultima_entrada || b.created_at) - new Date(a.ultima_entrada || a.created_at); });
   if (!CEL.ldDados.length) { box.innerHTML = '<div class="cel-msg">Nenhum lead aqui.</div>'; return; }
   box.innerHTML = CEL.ldDados.map(function (l, i) {
-    const h = (Date.now() - new Date(l.created_at)) / 3600000;
+    const h = (Date.now() - new Date(l.ultima_entrada || l.created_at)) / 3600000, pende = l.status === 'novo' || l.status === 'responder'; /* 458 */
     const idade = h < 1 ? 'agora' : h < 24 ? Math.floor(h) + ' h' : Math.floor(h / 24) + ' d';
-    const atras = l.status === 'novo' && h > 24;
+    const atras = pende && h > 24;
     const tel = String(l.telefone || '').replace(/[^0-9+]/g, '');
     const wa = tel ? (tel.length === 10 ? '1' + tel : tel.replace(/^\+/, '')) : '';
-    return '<div class="cel-card' + (atras ? ' err' : l.status === 'novo' ? ' warn' : '') + '">' +
+    return '<div class="cel-card' + (atras ? ' err' : pende ? ' warn' : '') + '">' +
       '<div class="t">' + CEL.esc(l.empresa || l.nome || '—') + '</div>' +
       '<div class="s">' + CEL.esc(l.nome || '') + (l.tipo ? ' · ' + CEL.esc(l.tipo) : '') + '</div>' +
       (l.mensagem ? '<div class="s" style="margin-top:6px">' + CEL.esc(l.mensagem) + '</div>' : '') +
-      '<div class="k">' + CEL.hora(l.created_at) + ' · há ' + idade + (l.landing ? ' · ' + CEL.esc(l.landing) : '') + '</div>' +
+      '<div class="k">' + CEL.hora(l.ultima_entrada || l.created_at) + ' · há ' + idade + (l.landing ? ' · ' + CEL.esc(l.landing) : '') + '</div>' +
       '<div class="ld-acoes">' +
         (tel ? '<a class="cel-chip" href="tel:' + CEL.esc(tel) + '">📞 Ligar</a><a class="cel-chip" href="https://wa.me/' + CEL.esc(wa) + '" target="_blank">WhatsApp</a>' : '') +
         (l.email ? '<a class="cel-chip" href="mailto:' + CEL.esc(l.email) + '">✉ E-mail</a>' : '') +

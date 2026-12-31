@@ -14,7 +14,7 @@ const MKT = {};
 MKT.PAINEL = 'https://claude.ai/artifact/1tGpMbSMFHBv5QJPizKkZ5';
 /* ATENDIMENTO. 'novo' é o nome no banco de "Não atendido". */
 MKT.STATUS = [
-  ['novo', 'Não atendido', '#b3261e'], ['contatado', 'Atendido', '#2e7d4f'], ['aguardando', 'Aguardando retorno', '#8f5b00'],
+  ['novo', 'Não atendido', '#b3261e'], ['responder', 'Precisa responder', '#b8480b'], ['contatado', 'Atendido', '#2e7d4f'], ['aguardando', 'Aguardando retorno', '#8f5b00'],
   ['descartado', 'Descartado', '#6f6a62'], ['spam', 'Spam', '#6f6a62']
 ];
 MKT.STATUS_ANTIGO = { orcamento: 'Orçamento', fechado: 'Fechado', perdido: 'Perdido' };
@@ -35,7 +35,7 @@ MKT.CAT = {
   outro: ['Tipo a definir', '#6f6a62', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 16.6v.2"/>']
 };
 MKT._filtro = 'abertos'; MKT._cat = ''; MKT._q = ''; MKT._sel = null; MKT._f = null;
-MKT._leads = []; MKT._cli = [];
+MKT._leads = []; MKT._cli = []; MKT._antigos = false;
 
 /* ---------- dados ---------- */
 MKT.catDe = function (l) {
@@ -86,6 +86,8 @@ MKT.tudo = async function (monta) { /* o Supabase devolve no máximo 1000 por ve
 };
 MKT.carregaLista = async function () {
   const sb = DATA.sb();
+  /* 458 já rodou? sem ela o banco recusa 'responder', então a opção não aparece */
+  if (!MKT._tem458) { try { const v = await sb.rpc('site_lead_versao'); MKT._tem458 = !v.error && v.data >= 458; } catch (e) { MKT._tem458 = false; } }
   const r = await Promise.all([
     MKT.tudo(function () { return sb.from('site_leads').select('*').order('created_at', { ascending: false }).order('id'); }),
     MKT.tudo(function () { return sb.from('site_lead_eventos').select('*').order('quando', { ascending: false }).order('id'); }),
@@ -130,6 +132,8 @@ MKT.carregaLista = async function () {
 MKT.montaCliente = function (c) {
   const l = c.lead, junta = function (a, s) { return a.filter(Boolean).join(s || ' · '); };
   c.entradas.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+  c.falas = c.eventos.filter(function (e) { return e.direcao && ['ligacao', 'whatsapp', 'email', 'sms', 'reuniao'].indexOf(e.tipo) >= 0; });
+  c.sit = l.status === 'novo' && c.falas[0] && c.falas[0].direcao === 'entrou' && c.falas.some(function (e) { return e.direcao === 'saiu'; }) ? 'responder' : l.status;
   c.cat = MKT.catDe(l); c.proj = MKT.statusProjeto(c.projetos);
   const dele = c.eventos.find(function (e) { return e.direcao === 'entrou'; });
   c.ultima = dele && new Date(dele.quando) > new Date(c.entradas[0].created_at) ? dele.quando : c.entradas[0].created_at;
@@ -184,6 +188,9 @@ MKT.css = function () {
     '.mk-abas{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}.mk-abas button{border:0;border-radius:0;background:#fff;color:var(--text);padding:7px 13px;font-size:13px}.mk-abas button.on{background:var(--accent);color:#fff}',
     '.mk-dg{margin:0 0 20px}.mk-dc{display:flex;gap:10px;align-items:center;cursor:pointer;padding:6px 0;border-bottom:1px solid var(--border);margin-bottom:10px}.mk-dc span:not(.mk-ico){color:var(--muted);font-size:13px}.mk-dc i{margin-left:auto;font-style:normal;color:var(--muted);font-size:12px}',
     '.mk-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.mk-d{color:var(--text);text-decoration:none;min-width:0;display:block}.mk-d .m{display:flex;align-items:center;justify-content:center;height:108px;border:1px solid var(--border);border-radius:8px;background:#f7f4ef;color:var(--muted);font-weight:700;overflow:hidden}.mk-d .m img{width:100%;height:100%;object-fit:cover}.mk-d .n{display:block;font-size:13px;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk-d small{color:var(--muted);font-size:12px}',
+    '.mk-pd{border:1px solid var(--border);border-radius:10px;background:#fff;margin:0 0 14px;overflow:hidden}.mk-pd h2{font-size:15px;font-weight:600;margin:0;padding:10px 14px}.mk-pd h2 b{color:#b3261e;font-variant-numeric:tabular-nums;margin-left:4px}.mk-pd .mk-vazio{padding:0 14px 12px}',
+    '.mk-p{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 12px;padding:10px 14px;border-top:1px solid var(--border);cursor:pointer;align-items:start}.mk-p:hover,.mk-p:focus-visible{background:#faf8f4}.mk-p .q span,.mk-p .d{color:var(--muted);font-size:13px}.mk-p .q b{font-weight:600}.mk-p .t{font-size:13px;line-height:1.45;margin-top:3px;max-width:110ch;overflow-wrap:anywhere}.mk-p .t.fraco{color:var(--muted)}.mk-p .t i{font-style:normal;font-weight:600}.mk-p .d{text-align:right;white-space:nowrap}.mk-p .d .at{color:#b3261e;font-weight:600}',
+    '.mk-pd .mais{display:block;width:100%;border:0;border-top:1px solid var(--border);border-radius:0;background:#faf8f4;color:var(--text);padding:9px 14px;font-size:13px;text-align:left;cursor:pointer}.mk-pd .mais:hover{background:#f1ece3;color:var(--text)}@media(max-width:600px){.mk-p{grid-template-columns:32px minmax(0,1fr)}.mk-p .d{grid-column:2;text-align:left}.mk-p .d br{display:none}.mk-p .d .mk-pi{margin-right:8px}}',
     /* não atendido pisca até alguém atender (31/12, Matt) */
     '@keyframes mkpisca{0%,100%{background-color:transparent}50%{background-color:#ffdcd6}}.mk-t tr.pisca td,.mk-c.pisca{animation:mkpisca 1.6s ease-in-out infinite}.mk-t tr.pisca:hover td,.mk-c.pisca:hover{animation-play-state:paused}@media(prefers-reduced-motion:reduce){.mk-t tr.pisca td,.mk-c.pisca{animation:none;background:#fff0ed}}',
     '.mk-vazio{color:var(--muted);padding:22px 12px;margin:0}'
@@ -194,7 +201,8 @@ MKT.idade = function (iso) {
   const h = (Date.now() - new Date(iso).getTime()) / 3600000;
   return h < 1 ? 'agora' : h < 24 ? 'há ' + Math.floor(h) + ' h' : 'há ' + Math.floor(h / 24) + ' d';
 };
-MKT.atrasado = function (c) { return c.lead.status === 'novo' && Date.now() - new Date(c.ultima) > 24 * 3600000; };
+MKT.pende = function (c) { return c.sit === 'novo' || c.sit === 'responder'; }; /* a bola está com a gente */
+MKT.atrasado = function (c) { return MKT.pende(c) && Date.now() - new Date(c.ultima) > 24 * 3600000; };
 MKT.fora = function (c) { return c.lead.status === 'descartado' || c.lead.status === 'spam'; };
 MKT.pill = function (nome, cor) { return '<span class="mk-pi" style="color:' + cor + '">' + nome + '</span>'; };
 MKT.corStatus = function (k) { return (MKT.STATUS.find(function (s) { return s[0] === k; }) || [])[2] || '#6f6a62'; };
@@ -202,7 +210,8 @@ MKT.corStatus = function (k) { return (MKT.STATUS.find(function (s) { return s[0
 /* chave, nome, regra, 1 = número vermelho quando tem alguém */
 MKT.FILTROS = [
   ['abertos', 'Em aberto', function (c) { return !MKT.fora(c) && c.proj !== 'fechado' && c.proj !== 'perdido'; }],
-  ['novo', 'Não atendidos', function (c) { return c.lead.status === 'novo'; }, 1],
+  ['responder', 'Precisa responder', function (c) { return c.sit === 'responder'; }, 1],
+  ['novo', 'Não atendidos', function (c) { return c.sit === 'novo'; }, 1],
   ['aguardando', 'Aguardando retorno', function (c) { return c.lead.status === 'aguardando'; }],
   ['contatado', 'Atendidos', function (c) { return c.lead.status === 'contatado'; }],
   ['hoje', 'Passos pra hoje', function (c) { return !!c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso() && !MKT.fora(c); }, 1],
@@ -252,6 +261,47 @@ MKT.filtrosHtml = function () {
   }).join('');
   return '<div class="mk-fil">' + a + '</div><div class="mk-fil">' + b + '</div>';
 };
+/* ---------- PENDENTES DE HOJE (31/12, Matt: "tenho três tarefas pendentes pra
+ * hoje e isso precisa aparecer na Central") ---------- */
+MKT.RECENTE = 3; /* dias: não atendido mais velho que isso vai pro "mais antigos" */
+MKT.pendentes = function () {
+  const espera = function (a, b) { return new Date(a.ultima) - new Date(b.ultima); }, lim = Date.now() - MKT.RECENTE * 86400000;
+  const novos = MKT._cli.filter(function (c) { return c.sit === 'novo'; });
+  return {
+    responder: MKT._cli.filter(function (c) { return c.sit === 'responder'; }).sort(espera),
+    novos: novos.filter(function (c) { return new Date(c.ultima) >= lim; }).sort(espera),
+    passos: MKT._cli.filter(function (c) { return !MKT.pende(c) && !MKT.fora(c) && c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso(); })
+      .sort(function (a, b) { return a.lead.proximo_em < b.lead.proximo_em ? -1 : 1; }),
+    antigos: novos.filter(function (c) { return new Date(c.ultima) < lim; }).sort(espera).reverse()
+  };
+};
+/* o que a pessoa pediu: as frases com pergunta ou pedido da última mensagem DELA */
+MKT.pedidoDe = function (c) {
+  const ev = c.falas.find(function (e) { return e.direcao === 'entrou' && e.resumo; }), en = c.entradas.find(function (l) { return l.mensagem; });
+  const usaEv = ev && (!en || new Date(ev.quando) >= new Date(en.created_at)), t = String(usaEv ? ev.resumo : en ? en.mensagem : '').replace(/https?:\/\/\S+/g, '').replace(/[ \t]+/g, ' ').trim();
+  if (!t) return '';
+  const fr = t.split(/(?<=[.!?])\s+|\n+/).map(function (f) { return f.trim(); }).filter(function (f) { return f.length > 8; });
+  const q = fr.filter(function (f) { return /\?|\b(could|can|would|will) you\b|\bplease\b|looking for|would (like|love)|\bneed|interested|\bquote|\bpric(e|ing)|gostaria|preciso|poderia|pode me|quanto|or[çc]amento/i.test(f) && !/^(hope|thank)/i.test(f); });
+  const s = (q.length ? q : fr).join(' ');
+  return s.length > 260 ? s.slice(0, 260).replace(/\s+\S*$/, '') + '…' : s;
+};
+MKT.pendLinha = function (c, rot, cor) {
+  const n = MKT.nomes(c), l = c.lead, ped = MKT.pedidoDe(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
+  return '<div class="mk-p" role="button" tabindex="0" data-p="' + c.id + '" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat, 32) +
+    '<div class="q"><div><b>' + UI.esc(n.pessoa || n.empresa || '—') + '</b>' + (n.pessoa && n.empresa ? ' <span>' + UI.esc(n.empresa) + '</span>' : '') + '</div>' +
+      (l.proximo_passo ? '<div class="t"><i>Fazer:</i> ' + UI.esc(l.proximo_passo) + '</div>' : '') +
+      (ped ? '<div class="t' + (l.proximo_passo ? ' fraco' : '') + '"><i>Pediu:</i> ' + UI.esc(ped) + '</div>' : '') + '</div>' +
+    '<div class="d">' + MKT.pill(rot, cor) + ' <br><span class="' + (MKT.atrasado(c) ? 'at' : '') + '">' + (MKT.pende(c) ? 'espera ' + MKT.idade(c.ultima) : MKT.dataCurta(l.proximo_em)) + '</span></div></div>';
+};
+MKT.pendentesHtml = function () {
+  if (MKT.emDocs() || MKT._sel || MKT._q) return '';
+  const p = MKT.pendentes(), n = p.responder.length + p.novos.length + p.passos.length, S = function (k) { return function (c) { return MKT.pendLinha(c, MKT.nomeStatus(k), MKT.corStatus(k)); }; };
+  if (!n && !p.antigos.length) return '<div class="mk-pd"><h2>Pendentes de hoje</h2><p class="mk-vazio">Tudo respondido.</p></div>';
+  return '<div class="mk-pd"><h2>Pendentes de hoje <b>' + n + '</b></h2>' + (n ? '' : '<p class="mk-vazio">Nada de hoje.</p>') +
+    p.responder.map(S('responder')).join('') + p.novos.map(S('novo')).join('') + p.passos.map(function (c) { return MKT.pendLinha(c, 'Passo pra hoje', '#2f5fa8'); }).join('') +
+    (p.antigos.length ? (MKT._antigos ? p.antigos.map(S('novo')).join('') : '') + '<button type="button" class="mais" onclick="MKT._antigos=!MKT._antigos;MKT.redesenha(true)">' +
+      (MKT._antigos ? 'Esconder os mais antigos' : '+ ' + p.antigos.length + ' não atendido' + (p.antigos.length > 1 ? 's' : '') + ' mais antigo' + (p.antigos.length > 1 ? 's' : '')) + '</button>' : '') + '</div>';
+};
 MKT.nomes = function (c) { /* se o primeiro contato veio sem nome, usa o dos outros envios */
   const v = function (k) { const l = [c.lead].concat(c.entradas).find(function (x) { return x[k]; }); return l ? l[k] : ''; };
   return { pessoa: v('nome'), empresa: v('empresa') };
@@ -264,14 +314,14 @@ MKT.listaHtml = function () {
 };
 MKT.cartao = function (c) {
   const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
-  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : c.lead.status === 'novo' ? ' pisca' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
+  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : MKT.pende(c) ? ' pisca' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
     '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc(n.pessoa ? n.empresa : '') + '</div></div>' +
-    '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.lead.status), MKT.corStatus(c.lead.status)) + '</div>' +
+    '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.sit), MKT.corStatus(c.sit)) + '</div>' +
     (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
 };
 MKT.linha = function (c) {
   const n = MKT.nomes(c), l = c.lead, o = MKT.origemDe(c.entradas[c.entradas.length - 1]), p = MKT.PROJ[c.proj];
-  return '<tr data-c="' + c.id + '"' + (l.status === 'novo' ? ' class="pisca"' : '') + ' onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
+  return '<tr data-c="' + c.id + '"' + (MKT.pende(c) ? ' class="pisca"' : '') + ' onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
     '<td><a class="mk-nome" href="#/marketing/' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\',1)">' + UI.esc(n.pessoa || '—') + '</a>' +
       (c.entradas.length > 1 ? '<span class="mk-n" title="Mandou ' + c.entradas.length + ' vezes, tudo na mesma ficha">' + c.entradas.length + ' envios</span>' : '') +
       (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
@@ -282,7 +332,7 @@ MKT.linha = function (c) {
 };
 MKT.opStatus = function (st) {
   return (MKT.STATUS_ANTIGO[st] ? '<option value="' + st + '" selected>' + MKT.STATUS_ANTIGO[st] + '</option>' : '') +
-    MKT.STATUS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === st ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('');
+    MKT.STATUS.filter(function (s) { return s[0] !== 'responder' || MKT._tem458 || st === 'responder'; }).map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === st ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('');
 };
 MKT.passoTxt = function (l) {
   if (!l.proximo_passo && !l.proximo_em) return '<span style="color:var(--muted)">—</span>';
@@ -300,6 +350,7 @@ MKT.render = function () {
       '<button class="erp-btn-secondary" onclick="MKT.recarrega()">Atualizar</button></div></div>' +
     (MKT._falta456 ? UI.errorBox('Falta rodar a migration 456 no Supabase', 'Sem ela o histórico, os documentos e os projetos não gravam.') :
       MKT._falta457 ? UI.errorBox('Falta rodar a migration 457 no Supabase', 'Sem ela os repetidos não se juntam e os tipos e status novos não gravam.') : '') +
+    '<div id="mk-pend">' + MKT.pendentesHtml() + '</div>' +
     '<div id="mk-fil">' + (MKT.emDocs() ? '' : MKT.filtrosHtml()) + '</div>' +
     '<div class="mk' + (MKT._sel ? ' aberta' : '') + '" id="mk"><div class="mk-lista" id="mk-lista">' + (MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml()) + '</div><div id="mk-ficha">' + (MKT._f ? MKT.fichaHtml(MKT._f) : '') + '</div></div>';
 };
@@ -315,6 +366,7 @@ MKT.redesenha = function (soLista) {
   MKT._sel = MKT._f ? MKT._f.id : null;
   g('mk').className = 'mk' + (MKT._sel ? ' aberta' : '');
   g('mk-abas').innerHTML = MKT.abasHtml();
+  if (g('mk-pend')) g('mk-pend').innerHTML = MKT.pendentesHtml();
   g('mk-fil').innerHTML = MKT.emDocs() ? '' : MKT.filtrosHtml();
   const y = g('mk-lista').scrollTop; g('mk-lista').innerHTML = MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml(); g('mk-lista').scrollTop = y;
   if (soLista) return;
