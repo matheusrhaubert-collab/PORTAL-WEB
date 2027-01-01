@@ -15,7 +15,7 @@ MKT.PAINEL = 'https://claude.ai/artifact/1tGpMbSMFHBv5QJPizKkZ5';
 /* ATENDIMENTO. 'novo' é o nome no banco de "Não atendido". */
 MKT.STATUS = [
   ['novo', 'Não atendido', '#b3261e'], ['responder', 'Precisa responder', '#b8480b'], ['contatado', 'Atendido', '#2e7d4f'], ['aguardando', 'Aguardando retorno', '#8f5b00'],
-  ['descartado', 'Descartado', '#6f6a62'], ['spam', 'Spam', '#6f6a62']
+  ['descartado', 'Afastado', '#6f6a62'], ['spam', 'Spam', '#6f6a62']
 ];
 MKT.STATUS_ANTIGO = { orcamento: 'Orçamento', fechado: 'Fechado', perdido: 'Perdido' };
 /* STATUS DO PROJETO: calculado, ninguém digita */
@@ -193,6 +193,7 @@ MKT.css = function () {
     '.mk-pd .mais{display:block;width:100%;border:0;border-top:1px solid var(--border);border-radius:0;background:#faf8f4;color:var(--text);padding:9px 14px;font-size:13px;text-align:left;cursor:pointer}.mk-pd .mais:hover{background:#f1ece3;color:var(--text)}@media(max-width:600px){.mk-p{grid-template-columns:32px minmax(0,1fr)}.mk-p .d{grid-column:2;text-align:left}.mk-p .d br{display:none}.mk-p .d .mk-pi{margin-right:8px}}',
     /* não atendido pisca até alguém atender (31/12, Matt) */
     '@keyframes mkpisca{0%,100%{background-color:transparent}50%{background-color:#ffdcd6}}.mk-t tr.pisca td,.mk-c.pisca{animation:mkpisca 1.6s ease-in-out infinite}.mk-t tr.pisca:hover td,.mk-c.pisca:hover{animation-play-state:paused}@media(prefers-reduced-motion:reduce){.mk-t tr.pisca td,.mk-c.pisca{animation:none;background:#fff0ed}}',
+    '@keyframes mkquente{0%,100%{background-color:transparent}50%{background-color:#ffedb8}}.mk-t tr.pisca.quente td,.mk-c.pisca.quente{animation-name:mkquente}@media(prefers-reduced-motion:reduce){.mk-t tr.pisca.quente td,.mk-c.pisca.quente{animation:none;background:#fff6dc}}',
     '.mk-vazio{color:var(--muted);padding:22px 12px;margin:0}'
   ].join('');
   document.head.appendChild(s);
@@ -203,6 +204,19 @@ MKT.idade = function (iso) {
 };
 MKT.pende = function (c) { return c.sit === 'novo' || c.sit === 'responder'; }; /* a bola está com a gente */
 MKT.atrasado = function (c) { return MKT.pende(c) && Date.now() - new Date(c.ultima) > 24 * 3600000; };
+/* CONTATO QUENTE NÃO MORRE (31/12, Matt: "não quero um contato morrendo"): já
+   atendido, mas chegou a data do próximo passo, ou não tem data e faz 4 dias que
+   ninguém fala com ele. Pisca em amarelo até alguém registrar um contato, marcar
+   nova data ou passar pra Afastado. Fornecedor não entra. */
+MKT.FOLLOW = 4;
+MKT.ultContato = function (c) {
+  return c.falas.map(function (e) { return e.quando; }).concat(c.entradas.map(function (l) { return l.contatado_em || l.created_at; }))
+    .map(function (d) { return new Date(d).getTime(); }).filter(Boolean).sort(function (a, b) { return b - a; })[0] || 0;
+};
+MKT.follow = function (c) {
+  if (MKT.pende(c) || MKT.fora(c) || c.cat === 'fornecedor' || c.proj === 'fechado' || c.proj === 'perdido') return false;
+  return c.lead.proximo_em ? c.lead.proximo_em <= MKT.hojeIso() : Date.now() - MKT.ultContato(c) > MKT.FOLLOW * 86400000;
+};
 MKT.fora = function (c) { return c.lead.status === 'descartado' || c.lead.status === 'spam'; };
 MKT.pill = function (nome, cor) { return '<span class="mk-pi" style="color:' + cor + '">' + nome + '</span>'; };
 MKT.corStatus = function (k) { return (MKT.STATUS.find(function (s) { return s[0] === k; }) || [])[2] || '#6f6a62'; };
@@ -214,13 +228,14 @@ MKT.FILTROS = [
   ['novo', 'Não atendidos', function (c) { return c.sit === 'novo'; }, 1],
   ['aguardando', 'Aguardando retorno', function (c) { return c.lead.status === 'aguardando'; }],
   ['contatado', 'Atendidos', function (c) { return c.lead.status === 'contatado'; }],
+  ['follow', 'Fazer follow-up', function (c) { return MKT.follow(c); }, 1],
   ['hoje', 'Passos pra hoje', function (c) { return !!c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso() && !MKT.fora(c); }, 1],
   null,
   ['fechado', 'Projeto fechado', function (c) { return c.proj === 'fechado'; }],
   ['perdido', 'Projeto perdido', function (c) { return c.proj === 'perdido'; }],
   null,
   ['todos', 'Todos', function (c) { return c.lead.status !== 'spam'; }],
-  ['descartado', 'Descartados', function (c) { return c.lead.status === 'descartado'; }],
+  ['descartado', 'Afastados', function (c) { return c.lead.status === 'descartado'; }],
   ['spam', 'Spam', function (c) { return c.lead.status === 'spam'; }]
 ];
 MKT.regra = function () { return MKT.FILTROS.find(function (x) { return x && x[0] === MKT._filtro; })[2]; };
@@ -270,8 +285,8 @@ MKT.pendentes = function () {
   return {
     responder: MKT._cli.filter(function (c) { return c.sit === 'responder'; }).sort(espera),
     novos: novos.filter(function (c) { return new Date(c.ultima) >= lim; }).sort(espera),
-    passos: MKT._cli.filter(function (c) { return !MKT.pende(c) && !MKT.fora(c) && c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso(); })
-      .sort(function (a, b) { return a.lead.proximo_em < b.lead.proximo_em ? -1 : 1; }),
+    passos: MKT._cli.filter(function (c) { return MKT.follow(c) || (!MKT.pende(c) && !MKT.fora(c) && c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso()); })
+      .sort(function (a, b) { return MKT.ultContato(a) - MKT.ultContato(b); }),
     antigos: novos.filter(function (c) { return new Date(c.ultima) < lim; }).sort(espera).reverse()
   };
 };
@@ -291,14 +306,14 @@ MKT.pendLinha = function (c, rot, cor) {
     '<div class="q"><div><b>' + UI.esc(n.pessoa || n.empresa || '—') + '</b>' + (n.pessoa && n.empresa ? ' <span>' + UI.esc(n.empresa) + '</span>' : '') + '</div>' +
       (l.proximo_passo ? '<div class="t"><i>Fazer:</i> ' + UI.esc(l.proximo_passo) + '</div>' : '') +
       (ped ? '<div class="t' + (l.proximo_passo ? ' fraco' : '') + '"><i>Pediu:</i> ' + UI.esc(ped) + '</div>' : '') + '</div>' +
-    '<div class="d">' + MKT.pill(rot, cor) + ' <br><span class="' + (MKT.atrasado(c) ? 'at' : '') + '">' + (MKT.pende(c) ? 'espera ' + MKT.idade(c.ultima) : MKT.dataCurta(l.proximo_em)) + '</span></div></div>';
+    '<div class="d">' + MKT.pill(rot, cor) + ' <br><span class="' + (MKT.atrasado(c) ? 'at' : '') + '">' + (MKT.pende(c) ? 'espera ' + MKT.idade(c.ultima) : l.proximo_em ? MKT.dataCurta(l.proximo_em) : 'último contato ' + MKT.idade(MKT.ultContato(c))) + '</span></div></div>';
 };
 MKT.pendentesHtml = function () {
   if (MKT.emDocs() || MKT._sel || MKT._q) return '';
   const p = MKT.pendentes(), n = p.responder.length + p.novos.length + p.passos.length, S = function (k) { return function (c) { return MKT.pendLinha(c, MKT.nomeStatus(k), MKT.corStatus(k)); }; };
   if (!n && !p.antigos.length) return '<div class="mk-pd"><h2>Pendentes de hoje</h2><p class="mk-vazio">Tudo respondido.</p></div>';
   return '<div class="mk-pd"><h2>Pendentes de hoje <b>' + n + '</b></h2>' + (n ? '' : '<p class="mk-vazio">Nada de hoje.</p>') +
-    p.responder.map(S('responder')).join('') + p.novos.map(S('novo')).join('') + p.passos.map(function (c) { return MKT.pendLinha(c, 'Passo pra hoje', '#2f5fa8'); }).join('') +
+    p.responder.map(S('responder')).join('') + p.novos.map(S('novo')).join('') + p.passos.map(function (c) { return MKT.pendLinha(c, MKT.follow(c) ? 'Fazer follow-up' : 'Passo pra hoje', MKT.follow(c) ? '#8f5b00' : '#2f5fa8'); }).join('') +
     (p.antigos.length ? (MKT._antigos ? p.antigos.map(S('novo')).join('') : '') + '<button type="button" class="mais" onclick="MKT._antigos=!MKT._antigos;MKT.redesenha(true)">' +
       (MKT._antigos ? 'Esconder os mais antigos' : '+ ' + p.antigos.length + ' não atendido' + (p.antigos.length > 1 ? 's' : '') + ' mais antigo' + (p.antigos.length > 1 ? 's' : '')) + '</button>' : '') + '</div>';
 };
@@ -314,14 +329,14 @@ MKT.listaHtml = function () {
 };
 MKT.cartao = function (c) {
   const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
-  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : MKT.pende(c) ? ' pisca' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
+  return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : MKT.pende(c) ? ' pisca' : MKT.follow(c) ? ' pisca quente' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
     '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc(n.pessoa ? n.empresa : '') + '</div></div>' +
     '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.sit), MKT.corStatus(c.sit)) + '</div>' +
     (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
 };
 MKT.linha = function (c) {
   const n = MKT.nomes(c), l = c.lead, o = MKT.origemDe(c.entradas[c.entradas.length - 1]), p = MKT.PROJ[c.proj];
-  return '<tr data-c="' + c.id + '"' + (MKT.pende(c) ? ' class="pisca"' : '') + ' onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
+  return '<tr data-c="' + c.id + '"' + (MKT.pende(c) ? ' class="pisca"' : MKT.follow(c) ? ' class="pisca quente"' : '') + ' onclick="MKT.abre(event,\'' + c.id + '\')"><td style="width:46px">' + MKT.icone(c.cat, 32) + '</td>' +
     '<td><a class="mk-nome" href="#/marketing/' + c.id + '" onclick="MKT.abre(event,\'' + c.id + '\',1)">' + UI.esc(n.pessoa || '—') + '</a>' +
       (c.entradas.length > 1 ? '<span class="mk-n" title="Mandou ' + c.entradas.length + ' vezes, tudo na mesma ficha">' + c.entradas.length + ' envios</span>' : '') +
       (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
