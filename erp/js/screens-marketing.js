@@ -154,7 +154,10 @@ MKT.idDaRota = function () { return decodeURIComponent((location.hash.match(/^#\
 MKT.load = async function () {
   const id = MKT.idDaRota();
   await MKT.carregaLista();
-  MKT._f = id ? await MKT.carregaFicha(id) : null;
+  /* abre direto em duas colunas, com o primeiro da lista na direita (01/01, Matt);
+     no celular continua só a lista */
+  const um = id || (MKT._ver !== 'docs' && window.innerWidth > 900 ? (MKT.emOrdem()[0] || {}).id : null);
+  MKT._f = um ? await MKT.carregaFicha(um) : null;
   return { at: new Date() };
 };
 
@@ -163,16 +166,18 @@ MKT.css = function () {
   if (document.getElementById('mkt-css')) return;
   const s = document.createElement('style'); s.id = 'mkt-css';
   s.textContent = [
+    /* largura toda do monitor, só nesta tela (01/01, Matt) */
+    'main:has(#mk){max-width:none;padding:16px 20px 40px}',
     '.mk-topo{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px}.mk-topo h1{font-size:19px;margin:0;font-weight:600}',
     '.mk-topo .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.mk-topo .dir .erp-btn,.mk-topo .dir button{padding:6px 11px;font-size:13px}',
     '.mk-fil{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}',
+    '.mk-fil select{width:auto;min-width:210px;max-width:100%;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer}@media(max-width:560px){.mk-fil select{flex:1 1 140px;min-width:0}}',
     '.mk-fil button{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}',
     '.mk-fil button:hover{background:#f6f3ee;color:var(--text)}.mk-fil button.on,.mk-fil button.on:hover{background:var(--accent);border-color:var(--accent);color:#fff}',
     '.mk-fil button b{font-weight:500;font-size:12px;opacity:.75;font-variant-numeric:tabular-nums}.mk-fil button.urg:not(.on) b{color:#b3261e;opacity:1;font-weight:700}',
-    '.mk-fil button.cat{padding:3px 10px 3px 4px}.mk-fil button.cat .mk-ico{background:#fff!important}.mk-fil .sep{width:1px;height:20px;background:var(--border)}',
     '.mk-topo input.mk-busca{width:340px;max-width:100%;font-size:14px;padding:7px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text)}',
     '.mk-ico{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:none}',
-    '.mk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.mk.aberta{grid-template-columns:330px minmax(0,1fr)}',
+    '.mk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.mk.aberta{grid-template-columns:clamp(300px,24vw,460px) minmax(0,1fr)}.mk-g{font-size:12px;font-weight:600;color:var(--muted);background:#faf8f4;padding:7px 11px;border-bottom:1px solid var(--border)}.mk-g b{color:#b3261e;margin-left:3px}',
     '.mk-rola{overflow-x:auto}.mk.aberta .mk-lista{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--border);border-radius:10px}',
     '@media(max-width:900px){.mk.aberta{grid-template-columns:minmax(0,1fr)}.mk.aberta .mk-lista{display:none}}',
     '.mk-t{width:100%;border-collapse:collapse;font-size:14px;min-width:900px}',
@@ -262,19 +267,21 @@ MKT.trecho = function (t, p) {
   return '<b>' + UI.esc(t[0]) + ':</b> ' + (a ? '…' : '') + UI.esc(txt.slice(a, i)) + '<mark>' + UI.esc(txt.slice(i, f)) + '</mark>' + UI.esc(txt.slice(f, b)) + (b < txt.length ? '…' : '');
 };
 
+/* dois drop-downs no lugar das fileiras de botões (01/01, Matt: "tem muita
+ * informação… só dois drop-down que tu clica e escolhe"): atendimento e tipo */
 MKT.filtrosHtml = function () {
-  const regra = MKT.regra();
+  const regra = MKT.regra(), noTipo = function (c) { return !MKT._cat || c.cat === MKT._cat; };
+  const op = function (v, nome, n, sel) { return '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + nome + ' (' + n + ')</option>'; };
   const a = MKT.FILTROS.map(function (f) {
-    if (!f) return '<span class="sep"></span>';
-    const n = MKT._cli.filter(f[2]).length;
-    return '<button type="button" class="' + (MKT._filtro === f[0] ? 'on' : '') + (f[3] && n ? ' urg' : '') + '" onclick="MKT.filtra(\'' + f[0] + '\')">' + f[1] + '<b>' + n + '</b></button>';
+    return f ? op(f[0], f[1], MKT._cli.filter(function (c) { return noTipo(c) && f[2](c); }).length, MKT._filtro === f[0]) : '<hr>';
   }).join('');
-  const b = Object.keys(MKT.CAT).map(function (k) {
-    const n = MKT._cli.filter(function (c) { return c.cat === k && regra(c); }).length;
-    if (!n && MKT._cat !== k) return '';
-    return '<button type="button" class="cat' + (MKT._cat === k ? ' on' : '') + '" onclick="MKT.filtraCat(\'' + k + '\')">' + MKT.icone(k, 22) + MKT.CAT[k][0] + '<b>' + n + '</b></button>';
+  const daqui = MKT._cli.filter(regra);
+  const b = op('', 'Todos os tipos', daqui.length, !MKT._cat) + Object.keys(MKT.CAT).map(function (k) {
+    const n = daqui.filter(function (c) { return c.cat === k; }).length;
+    return n || MKT._cat === k ? op(k, MKT.CAT[k][0], n, MKT._cat === k) : '';
   }).join('');
-  return '<div class="mk-fil">' + a + '</div><div class="mk-fil">' + b + '</div>';
+  return '<div class="mk-fil"><select aria-label="Atendimento" onchange="MKT.filtra(this.value)">' + a + '</select>' +
+    '<select aria-label="Tipo de contato" onchange="MKT.filtraCat(this.value)">' + b + '</select></div>';
 };
 /* ---------- PENDENTES DE HOJE (31/12, Matt: "tenho três tarefas pendentes pra
  * hoje e isso precisa aparecer na Central") ---------- */
@@ -321,10 +328,24 @@ MKT.nomes = function (c) { /* se o primeiro contato veio sem nome, usa o dos out
   const v = function (k) { const l = [c.lead].concat(c.entradas).find(function (x) { return x[k]; }); return l ? l[k] : ''; };
   return { pessoa: v('nome'), empresa: v('empresa') };
 };
+/* na lista da esquerda, os pendentes de hoje vêm primeiro */
+MKT.hojeNaLista = function (cs) {
+  if (MKT._q || ['abertos', 'todos'].indexOf(MKT._filtro) < 0) return [];
+  const p = MKT.pendentes();
+  return p.responder.concat(p.novos, p.passos).filter(function (c) { return cs.indexOf(c) >= 0; });
+};
+MKT.emOrdem = function () {
+  const cs = MKT.filtrados(), h = MKT.hojeNaLista(cs);
+  return h.concat(cs.filter(function (c) { return h.indexOf(c) < 0; }));
+};
+MKT.cartoes = function (cs) {
+  const h = MKT.hojeNaLista(cs), resto = cs.filter(function (c) { return h.indexOf(c) < 0; });
+  return (h.length ? '<div class="mk-g">Pendentes de hoje <b>' + h.length + '</b></div>' + h.map(MKT.cartao).join('') + (resto.length ? '<div class="mk-g">Outros contatos</div>' : '') : '') + resto.map(MKT.cartao).join('');
+};
 MKT.listaHtml = function () {
   const cs = MKT.filtrados();
   if (!cs.length) return '<p class="mk-vazio">' + (MKT._q ? 'Nada encontrado para "' + UI.esc(MKT._q) + '".' : 'Ninguém aqui.') + '</p>';
-  return MKT._sel ? cs.map(MKT.cartao).join('') :
+  return MKT._sel ? MKT.cartoes(cs) :
     '<div class="mk-rola"><table class="mk-t"><thead><tr><th></th><th>Pessoa</th><th>Empresa</th><th>De onde veio</th><th>Última entrada</th><th>Atendimento</th><th>Projeto</th><th>Próximo passo</th></tr></thead><tbody>' + cs.map(MKT.linha).join('') + '</tbody></table></div>';
 };
 MKT.cartao = function (c) {
@@ -390,7 +411,7 @@ MKT.redesenha = function (soLista) {
   if (txt && g('mktf-txt')) g('mktf-txt').value = txt;
 };
 MKT.filtra = function (k) { MKT._filtro = k; MKT._q = ''; const q = document.getElementById('mk-q'); if (q) q.value = ''; MKT.redesenha(true); };
-MKT.filtraCat = function (k) { MKT._cat = MKT._cat === k ? '' : k; MKT.redesenha(true); };
+MKT.filtraCat = function (k) { MKT._cat = k; MKT.redesenha(true); };
 MKT.busca = function (v) { MKT._q = v; clearTimeout(MKT._tq); MKT._tq = setTimeout(function () { MKT.redesenha(true); }, 180); };
 
 /* endereço muda sem recarregar tudo; o Voltar do navegador passa pelo APP.render */
