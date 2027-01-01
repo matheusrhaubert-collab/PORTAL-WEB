@@ -192,7 +192,7 @@ MKT.montaCliente = function (c) {
   if (l.proximo_passo) c.textos.push(['Próximo passo', l.proximo_passo]);
   c.projetos.forEach(function (p) { c.textos.push(['Projeto', junta([p.name, p.client_folder, p.project_number])]); });
   c.docs.forEach(function (d) { c.textos.push(['Documento', d.nome]); });
-  c.eventos.forEach(function (e) { if (e.tipo !== 'status' && e.tipo !== 'documento') c.textos.push([(MKT.TIPO_NOME[e.tipo] || ['Conversa'])[0], junta([(e.meta || {}).assunto, e.resumo], ' — ')]); });
+  c.eventos.forEach(function (e) { if (e.tipo !== 'status' && e.tipo !== 'documento') c.textos.push([(MKT.TIPO_NOME[e.tipo] || ['Conversa'])[0], junta([(e.meta || {}).assunto, e.resumo, (e.meta || {}).pt, (e.meta || {}).original], ' — ')]); });
   c.busca = c.textos.map(function (t) { return MKT.limpo(t[1]); });
   return c;
 };

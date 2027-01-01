@@ -77,6 +77,9 @@ MKT.cssFicha = function () {
     '.mktf-cab{display:flex;gap:12px;align-items:center;margin:0 0 12px}.mktf-cab h2{font-size:20px;margin:0;font-weight:600;overflow-wrap:anywhere}.mktf-cab p{margin:2px 0 0;color:var(--muted);font-size:13px}.mktf-cab>div{min-width:0;flex:1}',
     '.mktf select.cx{display:block;width:100%;margin-top:3px;font-size:14px;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:#fff;color:var(--text)}',
     '.mktf-ev .a{font-weight:600;margin-top:3px;overflow-wrap:anywhere}.mktf-ev details summary{cursor:pointer;color:var(--info);font-size:13px;margin-top:3px}',
+    '.mktf-mostra{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto;font-size:13px;color:var(--muted)}',
+    '.mktf-ver{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}',
+    '.mktf-ver button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:2px 0;font-size:12px}.mktf-ver button.on{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}',
     '.mktf-ev .an{font-size:12px;color:var(--muted);margin-top:4px}'
   ].join('');
   document.head.appendChild(s);
@@ -164,21 +167,69 @@ MKT.quemSou = function () { const eu = DATA.vendedor || 'Matt'; try { return loc
 MKT.HIST = [['tudo', 'Tudo'], ['email', 'E-mails'], ['fala', 'Ligações e mensagens'], ['nota', 'Notas']];
 MKT.histDe = function (e) { return e.tipo === 'email' ? 'email' : ['ligacao', 'whatsapp', 'sms', 'reuniao'].indexOf(e.tipo) >= 0 ? 'fala' : e.tipo === 'nota' ? 'nota' : 'outro'; };
 MKT.vaiHist = function (k) { MKT._hist = k; const h = document.getElementById('mktf-hist'); if (h) h.innerHTML = MKT.historicoHtml(MKT._f); };
+/* ORIGINAL | TRADUZIDA | PRÉVIA (01/01/2027). Evento: meta.original, meta.pt, meta.idioma; a prévia é o resumo.
+   Formulário do site: mensagem + mensagem_ia (migration 460). Quem traduz é a função traduz-mensagem,
+   chamada sozinha ao abrir a ficha, uma vez por mensagem: fica gravado. */
+MKT.VER = [['previa', 'Prévia'], ['pt', 'Traduzida'], ['orig', 'Original']];
+MKT.IDIOMA = { en: 'inglês', es: 'espanhol', pt: 'português', fr: 'francês', it: 'italiano', de: 'alemão', zh: 'chinês', ru: 'russo' };
+MKT._ver = (function () { try { const v = localStorage.getItem('erp_mkt_ver'); return ['previa', 'pt', 'orig'].indexOf(v) >= 0 ? v : 'previa'; } catch (e) { return 'previa'; } })();
+MKT._verUma = {}; MKT._trad = {};
+MKT.redesenhaHist = function () { const h = document.getElementById('mktf-hist'); if (h && MKT._f) h.innerHTML = MKT.historicoHtml(MKT._f); };
+MKT.mostraMsg = function (v) { MKT._ver = v; MKT._verUma = {}; try { localStorage.setItem('erp_mkt_ver', v); } catch (e) { /* sem memória: tudo bem */ } MKT.redesenhaHist(); };
+MKT.mostraUma = function (id, v) { MKT._verUma[id] = v; MKT.redesenhaHist(); };
+MKT.msgDe = function (e) {
+  const m = e.meta || {}, doScript = e.tipo === 'email' && e.ref_externa && e.resumo && !/^\(Resumo\)/.test(e.resumo);
+  const orig = m.original || (doScript ? e.resumo : '');
+  return { id: e.id, orig: orig, pt: m.pt || '', idioma: m.idioma || '', previa: e.resumo && e.resumo !== orig ? e.resumo : '' };
+};
+MKT.msgDoLead = function (l) { const a = l.mensagem_ia || {}; return { id: l.id, orig: l.mensagem || '', pt: a.pt || '', idioma: a.idioma || '', previa: a.resumo || '' }; };
+MKT.msgHtml = function (g) {
+  const corta = function (t) { const longo = t.length > 260 || t.split('\n').length > 5; return longo ? t.slice(0, 260).split('\n').slice(0, 5).join('\n').trim() + '…' : t; };
+  const ehPt = g.idioma === 'pt', v = MKT._verUma[g.id] || MKT._ver, ver = MKT.VER.filter(function (x) { return !(ehPt && x[0] === 'pt'); });
+  const qual = ehPt && v === 'pt' ? 'orig' : v;
+  let t, aviso = '';
+  if (qual === 'orig') t = g.orig;
+  else if (qual === 'previa') t = g.previa || corta(g.pt || g.orig);
+  else if (g.pt) t = g.pt;
+  else { t = g.orig; aviso = MKT._trad[g.id] === 'indo' ? 'Traduzindo…' : 'Ainda sem tradução: esta é a original.'; }
+  return '<div class="mktf-ver">' + ver.map(function (x) {
+      return '<button type="button" class="' + (x[0] === qual ? 'on' : '') + '" aria-pressed="' + (x[0] === qual) + '" onclick="MKT.mostraUma(\'' + g.id + '\',\'' + x[0] + '\')">' + x[1] + (x[0] === 'orig' && MKT.IDIOMA[g.idioma] ? ' (' + MKT.IDIOMA[g.idioma] + ')' : '') + '</button>';
+    }).join('') + (aviso ? '<span>' + aviso + '</span>' : '') + '</div><div class="t">' + UI.esc(t) + '</div>';
+};
+/* traduz o que esta ficha ainda não tem; falhou = fica a original e tenta de novo na próxima abertura */
+MKT.traduzFalta = async function (f) {
+  if (!f || MKT._semTradutor) return;
+  const ev = f.eventos.filter(function (e) { const g = MKT.msgDe(e); return g.orig && !g.idioma && !MKT._trad[e.id]; }).slice(0, 12);
+  const ld = f.entradas.filter(function (l) { return l.mensagem && 'mensagem_ia' in l && !l.mensagem_ia && !MKT._trad[l.id]; }).slice(0, 12);
+  if (!ev.length && !ld.length) return;
+  ev.concat(ld).forEach(function (x) { MKT._trad[x.id] = 'indo'; });
+  MKT.redesenhaHist();
+  const pega = function (l) { return l.map(function (x) { return x.id; }); };
+  let r; try { r = await DATA.sb().functions.invoke('traduz-mensagem', { body: { eventos: pega(ev), leads: pega(ld) } }); } catch (e) { r = { error: e }; }
+  ev.concat(ld).forEach(function (x) { MKT._trad[x.id] = 'foi'; });
+  if (r.error || !r.data) { if (r.error && [undefined, 404].indexOf((r.error.context || {}).status) >= 0) MKT._semTradutor = true; MKT.redesenhaHist(); return; }
+  (r.data.eventos || []).forEach(function (n) { const e = ev.find(function (x) { return x.id === n.id; }); if (e) { e.meta = n.meta || e.meta; e.resumo = n.resumo; } });
+  (r.data.leads || []).forEach(function (n) { const l = ld.find(function (x) { return x.id === n.id; }); if (l) l.mensagem_ia = n.mensagem_ia; });
+  MKT.redesenhaHist();
+};
 MKT.historicoHtml = function (f) {
+  if (!f._pediuTrad) { f._pediuTrad = true; setTimeout(function () { MKT.traduzFalta(f); }, 50); }
   const it = f.eventos.map(function (e) { return { q: e.quando, k: MKT.histDe(e), h: MKT.eventoHtml(e) }; });
   f.entradas.forEach(function (l) {
     const o = MKT.origemDe(l);
     if (l.notas) it.push({ q: l.created_at, k: 'nota', h: '<div class="mktf-ev"><div>📝</div><div><div class="c"><b>Anotação</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>' });
     it.push({ q: l.created_at, k: 'fala', h: '<div class="mktf-ev"><div>🌐</div><div><div class="c"><b>Entrou por ' + UI.esc(o[0]) + '</b> · ' + MKT.quandoTxt(l.created_at) +
       (l.principal_id && MKT.adm() ? '<button type="button" class="mktf-x" style="font-size:12px" onclick="MKT.separa(\'' + l.id + '\')">separar</button>' : '') + '</div>' +
-      (l.mensagem ? '<div class="t">' + UI.esc(l.mensagem) + '</div>' : '') + '</div></div>' });
+      (l.mensagem ? MKT.msgHtml(MKT.msgDoLead(l)) : '') + '</div></div>' });
   });
   it.sort(function (a, b) { return new Date(b.q) - new Date(a.q); });
   const vis = MKT._hist === 'tudo' ? it : it.filter(function (x) { return x.k === MKT._hist; });
   return '<div class="mktf-tipos">' + MKT.HIST.map(function (h) {
       const n = h[0] === 'tudo' ? it.length : it.filter(function (x) { return x.k === h[0]; }).length;
       return '<button type="button" class="' + (h[0] === MKT._hist ? 'on' : '') + '" onclick="MKT.vaiHist(\'' + h[0] + '\')">' + h[1] + ' ' + n + '</button>';
-    }).join('') + '</div>' + (vis.length ? vis.map(function (x) { return x.h; }).join('') : '<p class="mktf-vazio">Nada aqui ainda.</p>');
+    }).join('') + '<span class="mktf-mostra">Mostrar:' + MKT.VER.map(function (v) {
+      return '<button type="button" class="' + (v[0] === MKT._ver ? 'on' : '') + '" aria-pressed="' + (v[0] === MKT._ver) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>';
+    }).join('') + '</span></div>' + (vis.length ? vis.map(function (x) { return x.h; }).join('') : '<p class="mktf-vazio">Nada aqui ainda.</p>');
 };
 MKT.eventoHtml = function (e) {
   const n = MKT.TIPO_NOME[e.tipo] || [e.tipo, '•'], m = e.meta || {};
@@ -188,11 +239,12 @@ MKT.eventoHtml = function (e) {
   const curto = longo ? txt.slice(0, 260).split('\n').slice(0, 5).join('\n') : txt;
   const apaga = MKT.adm() && ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
     ? '<button type="button" class="mktf-x" title="Apagar este registro" aria-label="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
-  const an = Array.isArray(m.anexos) ? m.anexos : [];
+  const an = Array.isArray(m.anexos) ? m.anexos : [], g = MKT.msgDe(e);
+  const semOrig = !g.orig && e.tipo === 'email' && MKT._ver !== 'previa' ? '<div class="mktf-ver"><span>Desta só temos a prévia: o texto original não foi guardado.</span></div>' : '';
   return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
     (m.assunto ? '<div class="a">' + UI.esc(m.assunto) + '</div>' : '') +
-    (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +
-    (longo ? '<details><summary>Ler inteiro</summary><div class="t">' + UI.esc(txt) + '</div></details>' : '') +
+    (g.orig ? MKT.msgHtml(g) : semOrig + (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +
+    (longo ? '<details><summary>Ler inteiro</summary><div class="t">' + UI.esc(txt) + '</div></details>' : '')) +
     (an.length ? '<div class="an">📎 ' + UI.esc(an.join(', ')) + '</div>' : '') + '</div></div>';
 };
 
@@ -231,7 +283,7 @@ MKT.fichaSalva = async function (campos) {
 };
 MKT.tipo = function (k) {
   MKT._tipo = k;
-  document.querySelectorAll('.mktf-tipos button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === k); });
+  document.querySelectorAll('.mktf-tipos button[data-t]').forEach(function (b) { b.classList.toggle('on', b.dataset.t === k); });
   const d = document.getElementById('mktf-dir'); if (d) d.style.display = k === 'nota' ? 'none' : '';
 };
 /* clicou em Ligar/WhatsApp/E-mail: deixa o registro pronto pra completar na volta */

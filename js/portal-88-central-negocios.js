@@ -28,16 +28,17 @@
     const r = barra ? barra.getBoundingClientRect() : { bottom: 56 };
     camada.style.top = Math.max(0, Math.round(r.bottom)) + 'px';
   }
-  function abre() {
+  function abre(contato) {
+    const rota = '#/marketing' + (typeof contato === 'string' && contato ? '/' + encodeURIComponent(contato) : '');
     if (!camada) {
       camada = document.createElement('div');
       camada.id = 'po-negocios';
       quadro = document.createElement('iframe');
       quadro.title = nome();
-      quadro.src = 'erp/index.html?embed=1&v=' + VERSAO + '#/marketing';
+      quadro.src = 'erp/index.html?embed=1&v=' + VERSAO + rota;
       camada.appendChild(quadro);
       document.body.appendChild(camada);
-    }
+    } else if (rota !== '#/marketing') { try { quadro.contentWindow.location.hash = rota; } catch (e) { /* quadro ainda abrindo */ } }
     camada.style.display = 'block';
     document.documentElement.classList.add('po-negocios-on');
     posiciona();
@@ -96,7 +97,7 @@
   // "Projetos na Central" da ficha, quando ela está aqui dentro: fecha a camada e
   // busca na Order Center que já está aberta, sem abrir outra aba do navegador.
   window.LegnoNegocios = {
-    abrir: abre, fechar: fecha,
+    abrir: () => abre(), contato: abre, fechar: fecha, // contato(id): abre direto na ficha (Order Center, 01/01)
     projetos(q) {
       fecha();
       const tab = document.querySelector('.portal-tab-btn[data-tab="po-tab-my-orders"]'); if (tab) tab.click();

@@ -551,6 +551,7 @@ async function cxLoadScope(force) {
       const fh = await sb.from('orders').select('id, pay_half_at, pay_deposit_at, paid_at, qbo_paid_at').or('pay_half_at.not.is.null,pay_deposit_at.not.is.null,paid_at.not.is.null,qbo_paid_at.not.is.null').limit(5000);
       if (!fh.error) { const hm = {}; (fh.data || []).forEach((r) => { hm[r.id] = r; }); s.orders.forEach((o) => { const r = hm[o.id]; if (r) { o.pay_half_at = r.pay_half_at; if (!o.pay_deposit_at) o.pay_deposit_at = r.pay_deposit_at; if (!o.paid_at) o.paid_at = r.paid_at; if (!o.qbo_paid_at) o.qbo_paid_at = r.qbo_paid_at; } }); }
     } catch (e) { /* sem a 379 */ }
+    const contP = cxLeContatos();   // 01/01: cliente do Business Center ligado a cada projeto
     const tr = await sb.rpc('account_tree'); s.accounts = tr.error ? [] : (tr.data || []);
     const tm = await sb.rpc('account_team'); (tm.error ? [] : (tm.data || [])).forEach((m) => { s.team[m.user_id] = m; });
     s.users = new Set(s.orders.map((o) => o.client_user_id)).size;
@@ -673,6 +674,7 @@ async function cxLoadScope(force) {
     // CX_INATIVO_DIAS sai da lista (e das contagens da árvore). Nada é gravado
     // no banco: salvar o projeto de novo traz ele de volta sozinho. O link
     // "Arquivados por inatividade (n)" no rodapé troca a lista pra eles.
+    Object.assign(s, await contP);
     s.lostRows = s.orders.filter((o) => o._lost); s.orders = s.orders.filter((o) => !o._lost);
     s.live = s.orders.filter((o) => !o._old); s.old = s.orders.filter((o) => o._old);
     s.orders = cxState.verInativos && s.old.length ? s.old : s.live;
@@ -684,6 +686,98 @@ async function cxLoadScope(force) {
   } catch (e) { cxState.scope = { orders: [], accounts: [], team: {}, users: 0, err: (e && e.message) || String(e) }; }
   cxState.scopeBusy = false;
   if (typeof mpRender === 'function' && typeof mpState !== 'undefined' && mpState.central) mpRender();
+}
+// CLIENTE DO BUSINESS CENTER (01/01, Matt: "o nome do contato que está no Business Center, pras coisas
+// ficarem linkadas"): vem de site_lead_projetos (contato × projeto), a mesma ligação da ficha de lá.
+// O RLS decide quem vê: admin todos, vendedor só os clientes dele, dealer nada (coluna vazia).
+async function cxLeContatos() {
+  const out = { contatos: {}, contP: {} };
+  const tudo = async (tab, cols, ord) => {
+    let r = [];
+    for (let i = 0; i < 10; i++) {   // o Supabase devolve no máximo 1000 por vez
+      let q = supabaseClient.from(tab).select(cols); ord.forEach((c) => { q = q.order(c); });
+      const x = await q.range(i * 1000, i * 1000 + 999);
+      if (x.error) throw x.error;
+      r = r.concat(x.data || []); if ((x.data || []).length < 1000) break;
+    }
+    return r;
+  };
+  try {
+    const [ls, lk] = await Promise.all([tudo('site_leads', 'id, nome, empresa, principal_id, responsavel, status', ['id']), tudo('site_lead_projetos', 'lead_id, project_id', ['project_id', 'lead_id'])]);
+    const m = {}; ls.forEach((l) => { m[l.id] = l; });
+    const dono = (l) => (l && l.principal_id && m[l.principal_id]) || l;
+    ls.forEach((l) => {   // repetido conta como o principal, que herda o nome se veio sem
+      const d = dono(l), c = out.contatos[d.id] || (out.contatos[d.id] = { id: d.id, nome: d.nome || '', empresa: d.empresa || '', vend: d.responsavel || '', fora: d.status === 'spam' || d.status === 'descartado' });
+      if (!c.nome) c.nome = l.nome || ''; if (!c.empresa) c.empresa = l.empresa || '';
+    });
+    lk.forEach((x) => { const d = dono(m[x.lead_id]); if (!d) return; const a = out.contP[x.project_id] || (out.contP[x.project_id] = []); if (!a.includes(d.id)) a.push(d.id); });
+  } catch (e) { /* sem a 456 ou sem acesso: a coluna fica vazia */ }
+  return out;
+}
+const CT_TXT = {
+  pt: { add: '+ cliente', add_t: 'Ligar esta pasta a um contato do Business Center', abre: 'Abrir no Business Center', menu: 'Cliente (Business Center)', tit: 'De qual cliente é a pasta "{p}"?', ph: 'Buscar pessoa ou empresa…', sug: 'Parecidos com o nome da pasta', todos: 'Todos os contatos', nada: 'Nenhum contato com esse nome. Crie em Business Center › + Novo contato.', c: 'Cancelar', tira: 'Tirar o cliente', vend: 'vendedor', err: 'Não gravou: ' },
+  es: { add: '+ cliente', add_t: 'Vincular esta carpeta a un contacto del Business Center', abre: 'Abrir en Business Center', menu: 'Cliente (Business Center)', tit: '¿De qué cliente es la carpeta "{p}"?', ph: 'Buscar persona o empresa…', sug: 'Parecidos al nombre de la carpeta', todos: 'Todos los contactos', nada: 'Ningún contacto con ese nombre. Créelo en Business Center › + Novo contato.', c: 'Cancelar', tira: 'Quitar el cliente', vend: 'vendedor', err: 'No se guardó: ' },
+  en: { add: '+ client', add_t: 'Link this folder to a Business Center contact', abre: 'Open in Business Center', menu: 'Client (Business Center)', tit: 'Which client does folder "{p}" belong to?', ph: 'Search person or company…', sug: 'Similar to the folder name', todos: 'All contacts', nada: 'No contact with that name. Create it in Business Center › + Novo contato.', c: 'Cancel', tira: 'Remove client', vend: 'salesperson', err: 'Not saved: ' }
+};
+function ctT(k) { return (CT_TXT[cxLang()] || CT_TXT.en)[k]; }
+function cxContatosDe(itens) {
+  const s = cxState.scope || {}, ids = [];
+  itens.forEach((o) => ((s.contP || {})[cxFPid(o)] || []).forEach((id) => { if (!ids.includes(id)) ids.push(id); }));
+  return ids.map((id) => (s.contatos || {})[id]).filter(Boolean);
+}
+function cxFolderContHtml(k, itens) {
+  const cs = cxContatosDe(itens), c = cs[0];
+  if (c) {
+    const n = c.nome || c.empresa || '—', tip = cs.map((x) => [x.nome, x.empresa].filter(Boolean).join(' · ') + (x.vend ? ' (' + ctT('vend') + ': ' + x.vend + ')' : '')).join('\n') + '\n' + ctT('abre');
+    return '<button type="button" class="cx-fcont" data-cx="fcont" data-id="' + cEsc(c.id) + '" title="' + cEsc(tip) + '">' + cEsc(n) + (cs.length > 1 ? ' +' + (cs.length - 1) : '') + '</button>';
+  }
+  return cxAdmin() && !cxSemPasta(k) && itens.some(cxFPid) ? '<button type="button" class="cx-fcont cx-fcont-0" data-cx="fcontadd" data-k="' + cEsc(k) + '" title="' + cEsc(ctT('add_t')) + '">' + cEsc(ctT('add')) + '</button>' : '<span></span>';
+}
+// liga TODOS os projetos da pasta ao contato escolhido (e solta o de antes); só admin
+function cxPedeContato(k) {
+  const s = cxState.scope, itens = s.orders.filter((o) => cxFolderKey(o) === k); if (!itens.length) return;
+  const pasta = itens[0]._folder || '', pids = [...new Set(itens.map(cxFPid).filter(Boolean))], atuais = cxContatosDe(itens).map((c) => c.id);
+  const sem = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const pal = sem(pasta).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^(the|and|apartments?|kitchen|bath|closet|custom|home|legno)$/.test(w));
+  const nota = (c) => { const t = sem(c.nome + ' ' + c.empresa).split(/[^a-z0-9]+/); return pal.filter((w) => t.includes(w)).length; };
+  const todos = Object.values(s.contatos || {}).filter((c) => (c.nome || c.empresa) && (!c.fora || atuais.includes(c.id))).sort((a, b) => (a.nome || a.empresa).localeCompare(b.nome || b.empresa));
+  document.getElementById('cx-ct')?.remove();
+  const ov = document.createElement('div'); ov.id = 'cx-ct';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.35);overflow-y:auto;display:flex';
+  ov.innerHTML = '<div style="background:#fff;border-radius:10px;padding:18px 20px;width:min(480px,92vw);margin:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;color:#222;box-sizing:border-box">'
+    + '<h3 style="margin:0 0 10px;font-size:16px">' + cEsc(ctT('tit').replace('{p}', () => pasta)) + '</h3><input id="cx-ct-q" type="search" autocomplete="off" placeholder="' + cEsc(ctT('ph')) + '" style="width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #bbb;border-radius:6px;font-size:14px">'
+    + '<div id="cx-ct-ls" style="max-height:330px;overflow:auto;margin-top:6px;border:1px solid #eee;border-radius:6px"></div><p id="cx-ct-e" style="color:#b3261e;margin:8px 0 0"></p>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">' + (atuais.length ? '<button type="button" id="cx-ct-0" style="margin-right:auto;color:#555;background:#fff;border:1px solid #ccc;border-radius:6px;padding:7px 12px;cursor:pointer">' + cEsc(ctT('tira')) + '</button>' : '')
+    + '<button type="button" id="cx-ct-c" style="color:#333;background:#fff;border:1px solid #ccc;border-radius:6px;padding:7px 14px;cursor:pointer">' + cEsc(ctT('c')) + '</button></div></div>';
+  document.body.appendChild(ov);
+  const q = ov.querySelector('#cx-ct-q'), ls = ov.querySelector('#cx-ct-ls');
+  const fim = () => { ov.remove(); document.removeEventListener('keydown', tecla, true); };
+  const tecla = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(); } };
+  document.addEventListener('keydown', tecla, true);
+  const lin = (c) => '<button type="button" data-ct="' + cEsc(c.id) + '" style="display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #f1eee9;border-radius:0;margin:0;background:' + (atuais.includes(c.id) ? '#eef4f0' : '#fff') + ';color:#222;padding:8px 10px;font-size:14px;cursor:pointer"><b>' + cEsc(c.nome || c.empresa) + '</b>' + (c.nome && c.empresa ? ' <span style="color:#766f64">' + cEsc(c.empresa) + '</span>' : '') + '</button>';
+  const tit = (t) => '<div style="padding:6px 10px;font-size:12px;color:#766f64;background:#faf8f4">' + cEsc(t) + '</div>';
+  const desenha = () => {
+    const b = sem(q.value.trim()); let h = '';
+    if (!b) {
+      const sg = todos.filter((c) => nota(c) > 0).sort((a, c) => nota(c) - nota(a)).slice(0, 4);
+      h = (sg.length ? tit(ctT('sug')) + sg.map(lin).join('') + tit(ctT('todos')) : '') + todos.filter((c) => !sg.includes(c)).map(lin).join('');
+    } else h = todos.filter((c) => sem(c.nome + ' ' + c.empresa).includes(b)).map(lin).join('');
+    ls.innerHTML = h || '<div style="padding:9px 10px;color:#766f64">' + cEsc(ctT('nada')) + '</div>';
+  };
+  const grava = async (id) => {
+    ov.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+    const t = () => supabaseClient.from('site_lead_projetos');
+    let r = id ? await t().upsert(pids.map((p) => ({ lead_id: id, project_id: p })), { onConflict: 'lead_id,project_id', ignoreDuplicates: true }) : { error: null };
+    if (!r.error && (!id || atuais.some((x) => x !== id))) { let d = t().delete().in('project_id', pids); if (id) d = d.neq('lead_id', id); r = await d; }
+    const novo = await cxLeContatos(); if (cxState.scope) Object.assign(cxState.scope, novo);
+    mpRender();
+    if (r.error) { ov.querySelectorAll('button').forEach((x) => { x.disabled = false; }); ov.querySelector('#cx-ct-e').textContent = ctT('err') + r.error.message; return; }
+    fim();
+  };
+  desenha(); q.oninput = desenha; setTimeout(() => q.focus(), 30);
+  ls.onclick = (e) => { const b = e.target.closest('[data-ct]'); if (b) grava(b.getAttribute('data-ct')); };
+  ov.querySelector('#cx-ct-c').onclick = fim;
+  const z = ov.querySelector('#cx-ct-0'); if (z) z.onclick = () => grava(null);
 }
 // Toda linha que a tela pode ter aberta: a lista + os perdidos.
 function cxAllRows() { const s = cxState.scope; return s ? (s.orders || []).concat(s.lostRows || []) : []; }
@@ -711,7 +805,7 @@ function cxNetRows() {
     if (f.periodo === 'hoje' && !cxHoje(o._t)) return false;
     if ((f.periodo === '7' || f.periodo === '30') && !(o._t && new Date(o._t).getTime() >= Date.now() - Number(f.periodo) * 86400000)) return false;
     if (!q) return true;
-    return [o.po_name, o.room_name, o.delivery_address, o.client_name, o._folder, o.invoice_number, cxStoreName(o), o.factory_number].some((v) => String(v || '').toLowerCase().includes(q));
+    return [o.po_name, o.room_name, o.delivery_address, o.client_name, o._folder, o.invoice_number, cxStoreName(o), o.factory_number].concat(cxContatosDe([o]).map((c) => c.nome + ' ' + c.empresa)).some((v) => String(v || '').toLowerCase().includes(q));
   });
 }
 // 4ª coluna do filtro = PO (21/11, Matt: "trocar por PO, não client"). Projeto
@@ -1611,7 +1705,7 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
       + (cxAdmin() && temProj && typeof mpFolderBudget === 'function' ? it('budget', T('mp.budget_btn')) : '')
       + ((meus || adm) && !cxSeller() && window.LegnoAtualizaPrecos && itens.some((o) => o._proj) ? it('prices', window.LegnoAtualizaPrecos.t('menu_pasta')) : ''))
     // organizar
-    + grupo((meus ? it('share', T('fav.folder_share_btn')) : '')
+    + grupo((adm && temProj ? it('contato', ctT('menu')) : '') + (meus ? it('share', T('fav.folder_share_btn')) : '')
       + (adm && itens.some((o) => o._proj && o._pid) ? it('transfer', cxTrT('folder_btn')) : '')
       + it('rename', T('fav.folder_rename_btn'))
       // Arquivar saiu do menu (28/11, Matt: "oculta o arquivar" — o Perdido com motivo faz esse papel)
@@ -1622,12 +1716,12 @@ function cxFolderRowHtml(k, itens, soProj, preco, enx) {
   // ⋯ na PONTA DIREITA da linha da pasta (28/11, Matt: "deixa esses 3 botões na direita da linha")
   const dots = semPasta ? '' : '<button type="button" class="cx-fdots" data-cx="fmenu" data-k="' + cEsc(k) + '" aria-label="menu">⋯</button>' + menu;
   return '<tr class="cx-frow' + (fechada ? ' is-closed' : '') + (semPasta ? ' cx-frow-0' : '') + '" data-cx="ftoggle" data-k="' + cEsc(k) + '">'
-    + '<td colspan="' + (enx ? 7 : 4) + '" class="cx-fname"><span class="cx-fchev">' + (fechada ? '▸' : '▾') + '</span> 📁 <span class="cx-fnm" title="' + cEsc(nome) + '"><b>' + cEsc(nome) + '</b></span> <span class="cx-fn">' + itens.length + '</span>'
+    + '<td colspan="' + (enx ? 7 : 4) + '" class="cx-fname"><div class="cx-fl' + (itens.every((o) => o._proj) ? '' : ' cx-fl-p') + '"><span class="cx-fchev">' + (fechada ? '▸' : '▾') + '</span><span>📁</span><span class="cx-fnm" title="' + cEsc(nome) + '"><b>' + cEsc(nome) + '</b></span> <span class="cx-fn">' + itens.length + '</span>'
     // duas pastas com o mesmo nome (de logins diferentes) se distinguem pelo dono
     // nome do DEALER (loja) na pasta (03/12, Matt: "preciso o nome do dealer na pasta pra me localizar olhando geral")
     + (() => { let lj = ''; try { lj = cxState.scope && cxState.scope.accounts ? cxStoreName(itens[0]) : ''; } catch (e) { lj = ''; } return lj && lj !== '—' ? ' <span class="cx-fstore" title="' + cEsc(lj) + '">' + cEsc(lj) + '</span>' : ' <span class="cx-fstore cx-fstore-0"></span>'; })()
     + (() => { const q = String(cxUserName(itens[0].client_user_id, itens) || '').split('@')[0]; return ' <span class="cx-fquem" title="' + cEsc(q) + '">' + cEsc(q) + '</span>'; })()
-    + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></td>'
+    + cxFolderContHtml(k, itens) + '<span>' + cxFolderPackHtml(itens) + '<span class="cx-fstatus hint" data-fst="' + cEsc(k) + '"></span></span></div></td>'
     + (enx ? '<td class="cx-facts cx-facts-l"><div class="cx-fgrid"><span>' + fbtns + '</span><span>' + relCol + '</span><span>' + propSt + '</span></div></td>' + (preco ? '<td class="cx-r">' + cEsc(cMoney(cxBaseSum(itens))) + cxDescNotaHtml(itens) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._tx) || 0), 0))) + '</td><td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._it) || 0), 0))) + cxNotaEscolher(itens) + '</td>' : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="2" class="cx-fpay">' + cxFolderPayHtml(k, ped) + '</td><td class="cx-fend">' + dots + '</td></tr>'
       : (preco ? cxSomaTds(itens, soProj) : cxSeller() ? '<td class="cx-r">' + cEsc(cMoney(itens.reduce((t, o) => t + (Number(o._v) || 0), 0))) + '</td>' : '') + '<td colspan="3" class="cx-facts">' + relCol + propSt + fbtns + '</td><td class="cx-fend">' + dots + '</td></tr>');
 }
@@ -1865,6 +1959,7 @@ async function cxFolderAction(v, k) {
   const nome = itens[0]._folder;
   let stEl = null;
   document.querySelectorAll('.cx-fstatus').forEach((el) => { if (el.getAttribute('data-fst') === k) stEl = el; });
+  if (v === 'contato') return cxPedeContato(k);
   if (v === 'share') return shareProjectFolder(nome);
   if (v === 'transfer') {
     const ids = itens.filter((o) => o._proj && o._pid).map((o) => o._pid);
@@ -4443,6 +4538,8 @@ document.addEventListener('click', (e) => {
       cxState.scope = null; if (typeof mpLoad === 'function') mpLoad();
     })();
   }
+  if (a === 'fcont') { e.stopPropagation(); e.preventDefault(); if (window.LegnoNegocios && LegnoNegocios.contato) LegnoNegocios.contato(b.getAttribute('data-id')); return; }
+  if (a === 'fcontadd') { e.stopPropagation(); e.preventDefault(); return cxPedeContato(b.getAttribute('data-k')); }
   if (a === 'fpreg') { e.stopPropagation(); e.preventDefault(); return cxFolderPayReg(b.getAttribute('data-k')); }
   if (a === 'ordval') {
     e.stopPropagation(); e.preventDefault();
@@ -4883,7 +4980,7 @@ function cxCss() {
     + '.cx-fchev{display:inline-block;width:12px;color:#8a857c}.cx-fn{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:#e4e1db;color:#6b665e;font-size:11px;text-align:center}'
     + '.cx-fdots{border:1px solid #cfcbc4;background:#fff;color:#4a463f;font-size:20px;font-weight:700;line-height:1;padding:1px 12px 5px;margin:0 0 0 8px;cursor:pointer;border-radius:6px}.cx-fdots:hover{background:#e4e1db}'
     + '.cx-fmenu{position:absolute;left:180px;top:100%;z-index:30;background:#fff;border:1px solid #d9d3c8;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column;min-width:170px}'
-    + '.cx-fend{position:relative;text-align:right!important;white-space:nowrap}'+'.cx-fend .cx-fdots{margin:0 4px 0 10px}'+'.cx-fend .cx-fmenu{left:auto!important;right:4px;top:calc(100% - 2px)}'+'.cx-fmenu{min-width:250px!important;padding:6px!important;border-radius:10px!important;box-shadow:0 12px 32px rgba(0,0,0,.16)!important;gap:0;text-align:left}'+'.cx-fgrp{display:flex;flex-direction:column;padding:4px 0}.cx-fgrp+.cx-fgrp{border-top:1px solid #ece6dc}'+'.cx-fmi{display:flex!important;align-items:center;gap:11px;padding:9px 12px!important;font-size:13px!important;font-weight:500;line-height:1.2;white-space:nowrap;width:100%;text-align:left}'+'.cx-fmi::before{content:"";width:16px;height:16px;flex:none;background:center/contain no-repeat}'+'.cx-fmi.is-danger:hover{background:#fbeeec!important}'+'.cx-fmi[data-v="proposal"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z\'/%3E%3Cpath d=\'M14 3v4h4M9 12h6M9 16h6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="techplan"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3.5\' y=\'4\' width=\'17\' height=\'16\' rx=\'1\'/%3E%3Cpath d=\'M3.5 12h17M12 4v16\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="budget"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M12 3v18M16 7.5c0-1.4-1.8-2.5-4-2.5s-4 1.1-4 2.5 1.8 2.5 4 2.5 4 1.1 4 2.5-1.8 2.5-4 2.5-4-1.1-4-2.5\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="links3d"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1\'/%3E%3Cpath d=\'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="share"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'18\' cy=\'5\' r=\'2.5\'/%3E%3Ccircle cx=\'6\' cy=\'12\' r=\'2.5\'/%3E%3Ccircle cx=\'18\' cy=\'19\' r=\'2.5\'/%3E%3Cpath d=\'M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="rename"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 20h4L19 9l-4-4L4 16z\'/%3E%3Cpath d=\'M13.5 6.5l4 4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="archive"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3\' y=\'4\' width=\'18\' height=\'4\' rx=\'1\'/%3E%3Cpath d=\'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="lost"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'8.5\'/%3E%3Cpath d=\'M9 9l6 6M15 9l-6 6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="delete"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13\'/%3E%3C/svg%3E")}'
+    + '.cx-fend{position:relative;text-align:right!important;white-space:nowrap}'+'.cx-fend .cx-fdots{margin:0 4px 0 10px}'+'.cx-fend .cx-fmenu{left:auto!important;right:4px;top:calc(100% - 2px)}'+'.cx-fmenu{min-width:250px!important;padding:6px!important;border-radius:10px!important;box-shadow:0 12px 32px rgba(0,0,0,.16)!important;gap:0;text-align:left}'+'.cx-fgrp{display:flex;flex-direction:column;padding:4px 0}.cx-fgrp+.cx-fgrp{border-top:1px solid #ece6dc}'+'.cx-fmi{display:flex!important;align-items:center;gap:11px;padding:9px 12px!important;font-size:13px!important;font-weight:500;line-height:1.2;white-space:nowrap;width:100%;text-align:left}'+'.cx-fmi::before{content:"";width:16px;height:16px;flex:none;background:center/contain no-repeat}'+'.cx-fmi.is-danger:hover{background:#fbeeec!important}'+'.cx-fmi[data-v="proposal"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z\'/%3E%3Cpath d=\'M14 3v4h4M9 12h6M9 16h6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="techplan"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3.5\' y=\'4\' width=\'17\' height=\'16\' rx=\'1\'/%3E%3Cpath d=\'M3.5 12h17M12 4v16\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="budget"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M12 3v18M16 7.5c0-1.4-1.8-2.5-4-2.5s-4 1.1-4 2.5 1.8 2.5 4 2.5 4 1.1 4 2.5-1.8 2.5-4 2.5-4-1.1-4-2.5\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="links3d"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1\'/%3E%3Cpath d=\'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="share"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'18\' cy=\'5\' r=\'2.5\'/%3E%3Ccircle cx=\'6\' cy=\'12\' r=\'2.5\'/%3E%3Ccircle cx=\'18\' cy=\'19\' r=\'2.5\'/%3E%3Cpath d=\'M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4\'/%3E%3C/svg%3E")}.cx-fmi[data-v="contato"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'8\' r=\'4\'/%3E%3Cpath d=\'M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="rename"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 20h4L19 9l-4-4L4 16z\'/%3E%3Cpath d=\'M13.5 6.5l4 4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="archive"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%235c564d\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3\' y=\'4\' width=\'18\' height=\'4\' rx=\'1\'/%3E%3Cpath d=\'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="lost"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'8.5\'/%3E%3Cpath d=\'M9 9l6 6M15 9l-6 6\'/%3E%3C/svg%3E")}'+'.cx-fmi[data-v="delete"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23a3352b\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13\'/%3E%3C/svg%3E")}'
     + '.cx-fmi{border:0;background:transparent;color:#2f2a24;text-align:left;padding:7px 10px;margin:0;font-size:12.5px;font-weight:500;border-radius:5px;cursor:pointer}.cx-fmi:hover{background:#f3ece0}.cx-fmi.is-danger{color:#a3352b}'
     + '.cx-paid{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:9px;background:#dff1e2;color:#1f6b33;font-size:10.5px;font-weight:700;white-space:nowrap}.cx-paid.cx-paid-p{background:#fbeccc;color:#8a5a0a}'
     + '.cx-table .mp-chip{font-size:11.5px;padding:2px 9px}.cx-table .mp-chip.cx-ch-pay{background:#ece8fb;color:#5546b8}.cx-table td.cx-stcell .cx-mini{margin-left:6px}.cx-table td.cx-stcell>.mp-chip:first-child{display:inline-block;min-width:172px;box-sizing:border-box;text-align:center}.cx-table td.cx-next{white-space:nowrap}.cx-table td.cx-next .cx-mini,.cx-table td.cx-next .cx-sendfab{margin:0}'
@@ -4964,6 +5061,11 @@ function cxCss() {
       + '.cx-fstore.cx-fstore-0{background:none}.cx-table tr.cx-frow .cx-fquem{display:inline-block;width:180px;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}.cx-fnm{display:inline-block;width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}.cx-table tr.cx-frow .cx-fn{display:inline-block;min-width:24px;text-align:center;vertical-align:middle}.cx-fstore{width:170px;text-align:center;box-sizing:border-box;'+'display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;background:#3d3730;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.2px;vertical-align:middle;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
       + '.cx-fpflex{display:flex;align-items:center;gap:14px}.cx-fprod{display:inline-flex;align-items:baseline;gap:5px;color:#2f6f4f}.cx-fprod b{font-size:20px;font-weight:800;line-height:1}.cx-fprod small,.cx-fent small{font-size:11px;font-weight:500;color:#6b665e}.cx-fent{display:inline-flex;flex-direction:column;line-height:1.15}.cx-fent b{font-size:13px;font-weight:700;color:#3d3730}.cx-fent.is-late b{color:#b3261e}'
       + 'td.cx-fpay{white-space:nowrap;font-size:12px;font-weight:500}td.cx-fpay .cx-fpw{display:grid;grid-template-columns:108px 128px max-content;align-items:center;column-gap:8px}td.cx-fpay .cx-fpv{color:#2f6f4f;text-align:right;font-variant-numeric:tabular-nums}td.cx-fpay .cx-fpd{color:#9a5b12}td.cx-fpay .cx-fpall{grid-column:1 / span 2;text-align:left}td.cx-fpay .cx-mini{margin:0;justify-self:start}/* 04/12 (Matt: tirar a barra de rolagem de baixo, caber tudo na tela): pasta mais estreita, Pago/Devido empilhados e dias/entrega numa coluna só */.cx-fnm{width:clamp(130px,11vw,200px)}.cx-fstore{width:clamp(100px,7.5vw,140px)}.cx-fquem{width:clamp(80px,7vw,130px)}.cx-frow .cx-fpack .mp-pack-bar{width:36px}.cx-fpflex{display:grid;grid-template-columns:auto auto;column-gap:12px;row-gap:1px;align-items:center;justify-content:start}.cx-fpflex>.cx-fpw{grid-column:1;grid-row:1 / span 2}.cx-fpflex>.cx-fprod{grid-column:2;grid-row:1}.cx-fpflex>.cx-fent{grid-column:2;grid-row:2;display:inline-flex;align-items:baseline;gap:4px}.cx-fprod b{font-size:15px}.cx-fpay .cx-fpw{grid-template-columns:auto auto;column-gap:8px;row-gap:1px}.cx-fpay .cx-fpv{grid-column:1;text-align:left;font-size:11.5px;line-height:1.2}.cx-fpay .cx-fpall{grid-column:1}.cx-fpay .cx-fpw>.cx-mini{grid-column:2;grid-row:1 / span 2}/* 10/12: botão embaixo do Pago/Saldo (sem rolar pro lado) */.cx-fpay .cx-fpw>.cx-mini{grid-column:1;grid-row:auto;margin-top:2px}.cx-fnm{width:clamp(110px,9vw,160px)!important}.cx-fstore{width:clamp(90px,6.5vw,120px)!important}.cx-fquem{width:clamp(70px,6vw,120px)!important;max-width:120px;overflow:hidden;text-overflow:ellipsis}td.cx-fpay .cx-fpw,.cx-fpay .cx-fpw{grid-template-columns:max-content!important}.cx-fpay .cx-fpall,.cx-fpay .cx-fpv{grid-column:1!important}.cx-fpay .cx-fpw>.cx-mini{grid-column:1!important;grid-row:auto!important}/* 10/12 (3ª): coluna do pagamento com largura fixa = datas alinhadas uma embaixo da outra */.cx-fpflex{grid-template-columns:126px auto!important;justify-content:start}.cx-fpflex>.cx-fpw{justify-items:start;min-width:0}.cx-fpay .cx-fpv{text-align:left!important}'
+      // 01/01 (Matt: "o nome da pasta tá sempre curtinho, aumenta essa coluna" + cliente do Business Center no meio):
+      // linha cinza em colunas; o nome cresce até 420 px com o espaço que sobrar e o resto fica alinhado
+      + '.cx-fl{display:grid;align-items:center;column-gap:7px;grid-template-columns:10px 18px minmax(170px,420px) 26px clamp(90px,6.5vw,120px) clamp(70px,6vw,120px) minmax(90px,190px) minmax(0,1fr)}.cx-fl.cx-fl-p{column-gap:5px;grid-template-columns:10px 18px minmax(170px,420px) 26px clamp(90px,6.5vw,120px) clamp(70px,6vw,120px) minmax(84px,112px) minmax(146px,1fr)}.cx-fl .cx-fpack{margin-left:0!important}'
+      + '.cx-table .cx-fl .cx-fnm,.cx-table .cx-fl .cx-fstore,.cx-table .cx-fl .cx-fquem{width:auto!important;max-width:none!important;margin:0!important}.cx-table .cx-fl .cx-fn{margin:0}.cx-fl>*{min-width:0}'
+      + '.cx-table .cx-fl .cx-fcont{display:block;width:100%;min-width:0;margin:0;padding:2px 0;border:0;background:none;color:#1f4f8a;font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cx-table .cx-fl .cx-fcont:hover{text-decoration:underline;background:none;color:#1f4f8a}.cx-table .cx-fl .cx-fcont.cx-fcont-0{color:#8a857c;font-weight:400}'
   ].join('\n');
   document.head.appendChild(st);
 }
@@ -5046,7 +5148,7 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
   const ocupado = () => {
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    if (document.querySelector('#cx-pay, #cx-paycfg, #cx-fpreg, #cx-invman, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
+    if (document.querySelector('#cx-ct, #cx-pay, #cx-paycfg, #cx-fpreg, #cx-invman, #cx-sf, #pcl, #lcm-pop, #cx-hmenu, #atp-ov, #ltx-ov, #pp-card, #pp-add, #cx-pk, #po-help-modal.open')) return true;
     try { if (cxState.fmenu || cxState.qbBusy || cxState.scopeBusy || cxState.pay) return true; } catch (e) { /* sem estado */ }
     return false;
   };
@@ -5058,7 +5160,13 @@ window.LegnoCentralPlus = { ligado: cxOn, recarregar: () => { cxState.scope = nu
     if (r.error) return null;
     const p = await sb.from('user_projects').select('id, updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).limit(1);
     const ord = (r.data || []).map((o) => Object.values(o).join('|')).sort().join('#');
-    return ord + '§' + (p.count || 0) + '§' + ((p.data && p.data[0] && p.data[0].updated_at) || '');
+    // ligação ou nome de contato mudou no Business Center (01/01); sem acesso = 0, não atrapalha
+    let ct = '';
+    try {
+      const [lk, ld] = await Promise.all([sb.from('site_lead_projetos').select('lead_id, project_id, created_at', { count: 'exact' }).order('created_at', { ascending: false }).limit(1), sb.from('site_leads').select('updated_at').order('updated_at', { ascending: false }).limit(1)]);
+      ct = (lk.count || 0) + JSON.stringify(lk.data || '') + JSON.stringify(ld.data || '');
+    } catch (e) { /* sem a 456 */ }
+    return ct + '§' + ord + '§' + (p.count || 0) + '§' + ((p.data && p.data[0] && p.data[0].updated_at) || '');
   }
   async function recarrega() {
     const y = window.scrollY;
