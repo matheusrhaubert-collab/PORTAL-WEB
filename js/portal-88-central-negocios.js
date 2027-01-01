@@ -1,11 +1,21 @@
 // CENTRAL DE NEGÓCIOS DENTRO DO PORTAL (31/12, Matt: "eu quero no portal").
-// Botão no menu, SÓ ADMIN (window.LEGNO_IS_ADMIN, igual à SAHRA · Fluxo). Abre a
+// Botão no menu: ADMIN (vê todos) e VENDEDOR da Central (01/01, só os clientes dele,
+// rpc site_vendedor_meu). Abre a
 // MESMA tela do ERP (#/marketing) num quadro embaixo do menu, sem o menu do ERP
 // (?embed=1, regra em erp/index.html + erp/css/erp.css): uma tela só pra manter.
 // Não mexe nas abas nem no projeto aberto: é uma camada por cima, e clicar em
-// qualquer aba do portal fecha. Quem protege os dados é o RLS (is_admin).
+// qualquer aba do portal fecha. Quem protege os dados é o RLS (migration_459_vendedores_central).
 (function () {
-  let camada = null, quadro = null;
+  let camada = null, quadro = null, vendedor = false, quem = null;
+  const confere = async (ses) => {
+    const id = (ses && ses.user && ses.user.id) || null;
+    if (id === quem) return;
+    quem = id; vendedor = false; tira(); /* trocou de login: nada do anterior fica na tela */
+    if (!id) return;
+    try { const r = await supabaseClient.rpc('site_vendedor_meu'); if (quem === id) vendedor = !r.error && !!r.data; } catch (e) { /* fica sem o botão */ }
+  };
+  // mesmo ?v= deste arquivo no quadro: sem isso o navegador segura a tela velha até 10 min depois do subir (01/01)
+  const VERSAO = ((document.currentScript && document.currentScript.src) || '').split('?v=')[1] || Date.now();
   const nome = () => {
     let l = 'en'; try { l = (window.I18n && (I18n.lang || (I18n.getLang && I18n.getLang()))) || document.documentElement.lang || 'en'; } catch (e) { /* inglês */ }
     l = String(l).slice(0, 2).toLowerCase();
@@ -24,7 +34,7 @@
       camada.id = 'po-negocios';
       quadro = document.createElement('iframe');
       quadro.title = nome();
-      quadro.src = 'erp/index.html?embed=1#/marketing';
+      quadro.src = 'erp/index.html?embed=1&v=' + VERSAO + '#/marketing';
       camada.appendChild(quadro);
       document.body.appendChild(camada);
     }
@@ -76,7 +86,12 @@
     fecha(); if (camada) { camada.remove(); camada = null; quadro = null; }
   }
   window.addEventListener('resize', posiciona);
-  setInterval(() => { if (window.LEGNO_IS_ADMIN === true) cria(); else if (camada || document.getElementById('po-negocios-btn')) tira(); }, 700);
+  try {
+    supabaseClient.auth.getSession().then(({ data }) => confere(data && data.session)).catch(() => {});
+    /* fora do aviso de login: chamar o banco ali dentro trava o supabase-js */
+    supabaseClient.auth.onAuthStateChange((_ev, ses) => { setTimeout(() => confere(ses), 0); });
+  } catch (e) { /* sem supabase: sem botão */ }
+  setInterval(() => { if (window.LEGNO_IS_ADMIN === true || vendedor) cria(); else if (camada || document.getElementById('po-negocios-btn')) tira(); }, 700);
 
   // "Projetos na Central" da ficha, quando ela está aqui dentro: fecha a camada e
   // busca na Order Center que já está aberta, sem abrir outra aba do navegador.

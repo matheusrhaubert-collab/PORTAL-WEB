@@ -129,7 +129,13 @@ APP.menu = [
    que a equipe da produção NÃO abre; só quem é administrador (is_admin). Some
    do menu e, pelo endereço direto, mostra o aviso sem buscar dado nenhum. */
 APP.SO_ADMIN = ['#/financeiro', '#/marketing'];
-APP.podeAbrir = function (hash) { return DATA.isAdmin === true || APP.SO_ADMIN.indexOf(hash) < 0; };
+APP.podeAbrir = function (hash) {
+  if (DATA.isAdmin === true) return true;
+  if (hash === '#/marketing' && DATA.vendedor) return true; /* vendedor: só os clientes dele */
+  return APP.SO_ADMIN.indexOf(hash) < 0;
+};
+/* vendedor que não é da fábrica (01/01): do ERP só existe a Central de Negócios */
+APP.soCentral = function () { return !DATA.isEquipe && !!DATA.vendedor; };
 
 /* Dado um hash de menu, devolve o grupo dono dele. Uma rota diz a que item
    pertence (campo `nav`); daí sai a área a destacar em cima. */
@@ -412,6 +418,8 @@ APP.render = async function () {
   const alias = APP.ALIASES[(location.hash || '').split('?')[0]];
   if (alias) { location.replace(location.pathname + location.search + alias); return; }
 
+  if (APP.soCentral() && !/^#\/marketing(\/|$)/.test(location.hash)) { location.replace(location.pathname + location.search + '#/marketing'); return; }
+
   const parsed = APP.parse(location.hash || '#/');
   const main = document.getElementById('erp-main');
   const seq = ++APP._seq;
@@ -499,6 +507,11 @@ APP.reload = function () {
 };
 
 APP.renderNav = function (active) {
+  if (APP.soCentral()) { /* sem menu do ERP */
+    document.getElementById('erp-nav').innerHTML = '';
+    const sb = document.getElementById('erp-subnav'); if (sb) { sb.innerHTML = ''; sb.hidden = true; }
+    return;
+  }
   const group = APP.groupOf(active);
 
   document.getElementById('erp-nav').innerHTML = APP.menu.map(function (g) {
@@ -582,7 +595,7 @@ APP.boot = async function () {
 
   if (!DATA.user) { APP.showLogin(); return; }
 
-  if (!DATA.isEquipe) {
+  if (!DATA.isEquipe && !DATA.vendedor) {
     // 21/11 (Matt: "não quero nenhum usuário do portal entrando no ERP. ERP é só
     // usuário do ERP e eu como administrador"): quem não é da fábrica vê só um
     // aviso neutro — sem dica de diagnóstico/SQL — e NÃO é deslogado (a sessão é
@@ -607,7 +620,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('erp-login-email').value.trim(),
         document.getElementById('erp-login-pass').value
       );
-      if (!DATA.isEquipe) {
+      if (!DATA.isEquipe && !DATA.vendedor) {
         await DATA.signOut();   // login digitado AQUI por quem não é da fábrica: não fica sessão aberta
         APP.showLogin(APP.MSG_RESTRITO, true);
       } else {

@@ -4,7 +4,7 @@
  *
  * Matt: "tem que ter o histórico… os projetos… os documentos todos desses
  * leads… apertar um botão e poder ligar… não deixar sair nada do controle".
- * Só administrador (RLS is_admin()). Carrega DEPOIS do screens-marketing.js.
+ * Administrador, e vendedor só nos clientes dele (RLS). Carrega DEPOIS do screens-marketing.js.
  *
  * Histórico = site_lead_eventos. Status e "saiu de Novo" são gravados pelo
  * banco (gatilhos da 456), não aqui. Ligar/WhatsApp/E-mail abrem o app do
@@ -98,6 +98,7 @@ MKT.fichaHtml = function (f) {
       UI.esc([n.pessoa ? n.empresa : '', MKT.CAT[c.cat][0], 'veio de ' + o[0], 'desde ' + MKT.dataCurta(f.entradas[f.entradas.length - 1].created_at), f.entradas.length > 1 ? f.entradas.length + ' envios' : ''].filter(Boolean).join(' · ')) + '</p></div>' +
       '<button type="button" class="erp-btn-secondary" onclick="MKT.fecha()">Fechar</button></div>' +
     '<div class="mktf-topo"><select aria-label="Atendimento" style="font-weight:600;color:' + MKT.corStatus(l.status) + '" onchange="MKT.fichaSalva({status:this.value})">' + MKT.opStatus(l.status) + '</select>' +
+      (!MKT.adm() ? '' : '<select aria-label="Vendedor" title="Vendedor responsável por este cliente"' + trava + ' onchange="MKT.fichaSalva({responsavel:this.value||null})">' + MKT.opVend(c.vend) + '</select>') +
       '<span title="Vem do projeto ligado">' + MKT.pill('Projeto: ' + p[0], p[1]) + '</span>' +
       (tel ? '<a class="erp-btn" href="tel:+' + tel + '" onclick="MKT.prepara(\'ligacao\')">Ligar</a>' +
         '<a class="erp-btn" href="https://wa.me/' + tel + '" target="_blank" rel="noopener" onclick="MKT.prepara(\'whatsapp\')">WhatsApp</a>' : '') +
@@ -108,9 +109,8 @@ MKT.fichaHtml = function (f) {
     '</div>' +
     '<div class="mktf"><div>' +
       UI.panel('Próximo passo', '<label>O que fazer<input value="' + UI.esc(l.proximo_passo || '') + '" placeholder="ex.: mandar catálogo e amostras"' + trava + ' onchange="MKT.fichaSalva({proximo_passo:this.value.trim()||null})"></label>' +
-        '<div class="mktf-2"><label>Quando' + (atrasado ? ' <span class="mktf-atraso">atrasado</span>' : '') + '<input type="date" value="' + UI.esc(l.proximo_em || '') + '"' + trava + ' onchange="MKT.fichaSalva({proximo_em:this.value||null})"></label>' +
-        '<label>Responsável<input list="mktf-gente" value="' + UI.esc(l.responsavel || '') + '"' + trava + ' onchange="MKT.fichaSalva({responsavel:this.value.trim()||null})"></label></div>' +
-        '<datalist id="mktf-gente"><option value="Matt"><option value="Ronaldo"></datalist>') +
+        '<label>Quando' + (atrasado ? ' <span class="mktf-atraso">atrasado</span>' : '') + '<input type="date" value="' + UI.esc(l.proximo_em || '') + '"' + trava + ' onchange="MKT.fichaSalva({proximo_em:this.value||null})"></label>' +
+        '<datalist id="mktf-gente"><option value="Matt"><option value="Natália"><option value="Ronaldo"></datalist>') +
       UI.panel('Documentos', MKT.docsHtml(f)) +
       UI.panel('Projetos', MKT.projetosHtml(f)) +
       UI.panel('Contato', '<label>Tipo' + sel + '</label>' + campo('nome', 'Pessoa') + campo('empresa', 'Empresa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
@@ -123,7 +123,7 @@ MKT.fichaHtml = function (f) {
 
 /* ---------- mesma pessoa com outro e-mail/telefone: junta na mão ---------- */
 MKT.juntarHtml = function (f) {
-  if (MKT._falta457) return '';
+  if (MKT._falta457 || !MKT.adm()) return ''; /* juntar e separar: só administrador */
   const outros = MKT._cli.filter(function (c) { return c.id !== f.id && c.lead.status !== 'spam'; }).map(function (c) {
     const n = MKT.nomes(c); return { id: c.id, t: [n.pessoa, n.empresa].filter(Boolean).join(' · ') || 'Sem nome' };
   }).sort(function (a, b) { return a.t.localeCompare(b.t); });
@@ -136,6 +136,9 @@ MKT.junta = async function (sel) {
   const ids = eu.entradas.map(function (l) { return l.id; });
   const { error } = await DATA.sb().from('site_leads').update({ principal_id: alvo, nao_juntar: false }).in('id', ids);
   if (error) { MKT.falhou('Não juntou', error); return; }
+  /* a ficha que fica sem vendedor herda o desta */
+  const fica = MKT._cli.find(function (c) { return c.id === alvo; });
+  if (eu.cli.vend && fica && !fica.vend) { const h = await DATA.sb().from('site_leads').update({ responsavel: eu.cli.vend }).eq('id', alvo); if (h.error) MKT.falhou('Juntou, mas não passou o vendedor', h.error); }
   await MKT.carregaLista(); MKT._f = await MKT.carregaFicha(alvo); MKT.vaiPra(alvo); MKT.redesenha();
 };
 MKT.separa = async function (id) {
@@ -156,7 +159,7 @@ MKT.registroHtml = function (f) {
     '<input id="mktf-quando" type="datetime-local" aria-label="Quando" title="Vazio = agora">' +
     '<button type="button" id="mktf-ok" onclick="MKT.registra()"' + d + '>Registrar</button></div>';
 };
-MKT.quemSou = function () { try { return localStorage.getItem('erp_mkt_quem') || 'Matt'; } catch (e) { return 'Matt'; } };
+MKT.quemSou = function () { const eu = DATA.vendedor || 'Matt'; try { return localStorage.getItem('erp_mkt_quem') || eu; } catch (e) { return eu; } };
 
 MKT.HIST = [['tudo', 'Tudo'], ['email', 'E-mails'], ['fala', 'Ligações e mensagens'], ['nota', 'Notas']];
 MKT.histDe = function (e) { return e.tipo === 'email' ? 'email' : ['ligacao', 'whatsapp', 'sms', 'reuniao'].indexOf(e.tipo) >= 0 ? 'fala' : e.tipo === 'nota' ? 'nota' : 'outro'; };
@@ -167,7 +170,7 @@ MKT.historicoHtml = function (f) {
     const o = MKT.origemDe(l);
     if (l.notas) it.push({ q: l.created_at, k: 'nota', h: '<div class="mktf-ev"><div>📝</div><div><div class="c"><b>Anotação</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>' });
     it.push({ q: l.created_at, k: 'fala', h: '<div class="mktf-ev"><div>🌐</div><div><div class="c"><b>Entrou por ' + UI.esc(o[0]) + '</b> · ' + MKT.quandoTxt(l.created_at) +
-      (l.principal_id ? '<button type="button" class="mktf-x" style="font-size:12px" onclick="MKT.separa(\'' + l.id + '\')">separar</button>' : '') + '</div>' +
+      (l.principal_id && MKT.adm() ? '<button type="button" class="mktf-x" style="font-size:12px" onclick="MKT.separa(\'' + l.id + '\')">separar</button>' : '') + '</div>' +
       (l.mensagem ? '<div class="t">' + UI.esc(l.mensagem) + '</div>' : '') + '</div></div>' });
   });
   it.sort(function (a, b) { return new Date(b.q) - new Date(a.q); });
@@ -183,7 +186,7 @@ MKT.eventoHtml = function (e) {
   const txt = e.tipo === 'status' ? MKT.nomeStatus(m.de) + ' → ' + MKT.nomeStatus(m.para) : (e.resumo || '');
   const longo = txt.length > 420 || txt.split('\n').length > 7;
   const curto = longo ? txt.slice(0, 260).split('\n').slice(0, 5).join('\n') : txt;
-  const apaga = ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
+  const apaga = MKT.adm() && ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
     ? '<button type="button" class="mktf-x" title="Apagar este registro" aria-label="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
   const an = Array.isArray(m.anexos) ? m.anexos : [];
   return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
@@ -197,7 +200,7 @@ MKT.docsHtml = function (f) {
   return '<div id="mktf-docs">' + (f.docs.length ? f.docs.map(function (d) {
       return '<div class="mktf-item"><div><a href="#" onclick="MKT.abreDoc(\'' + d.id + '\');return false">' + UI.esc(d.nome) + '</a><br><small>' + MKT.dataCurta(d.created_at) + ' · ' + MKT.docDe(d) +
         (d.size_bytes ? ' · ' + (d.size_bytes > 1048576 ? (d.size_bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(d.size_bytes / 1024)) + ' KB') : '') + '</small></div>' +
-        '<button type="button" class="mktf-x" title="Apagar arquivo" onclick="MKT.apagaDoc(\'' + d.id + '\')">✕</button></div>';
+        (MKT.adm() ? '<button type="button" class="mktf-x" title="Apagar arquivo" onclick="MKT.apagaDoc(\'' + d.id + '\')">✕</button>' : '') + '</div>';
     }).join('') : '<p class="mktf-vazio">Nenhum arquivo ainda.</p>') + '</div>' +
     (f.falta456 ? '' : '<div class="mktf-linha"><select id="mktf-deq" aria-label="De quem é"><option value="cliente">O cliente mandou</option><option value="nosso">Nós fizemos (foto, medida)</option></select><input type="file" id="mktf-file" multiple aria-label="Escolher arquivos" onchange="MKT.enviaDocs(this)"><span id="mktf-file-st" class="mktf-vazio"></span></div>');
 };
@@ -206,7 +209,7 @@ MKT.projetosHtml = function (f) {
   return (f.projetos.length ? f.projetos.map(function (p) {
       return '<div class="mktf-item"><div><b>' + UI.esc(p.name || 'Projeto') + '</b>' + (p.project_number ? ' <small>nº ' + p.project_number + '</small>' : '') + '<br><small>' +
         UI.esc([p.client_folder, MKT.PROJ[MKT.statusProjeto([p])][0].toLowerCase(), 'atualizado ' + MKT.dataCurta(p.updated_at)].filter(Boolean).join(' · ')) + '</small></div>' +
-        '<button type="button" class="mktf-x" title="Desligar do lead (o projeto continua no portal)" onclick="MKT.desligaProjeto(\'' + p.id + '\')">✕</button></div>';
+        (MKT.adm() ? '<button type="button" class="mktf-x" title="Desligar do lead (o projeto continua no portal)" onclick="MKT.desligaProjeto(\'' + p.id + '\')">✕</button>' : '') + '</div>';
     }).join('') : '<p class="mktf-vazio">Nenhum projeto ligado.</p>') +
     (f.falta456 ? '' : '<div class="mktf-linha"><input id="mktf-pq" aria-label="Buscar projeto" placeholder="Nome, pasta ou número" style="flex:1;min-width:120px" onkeydown="if(event.key===\'Enter\')MKT.buscaProjeto()"><button type="button" class="erp-btn-secondary" onclick="MKT.buscaProjeto()">Buscar</button></div><div id="mktf-pr"></div>');
 };
@@ -306,7 +309,7 @@ MKT.buscaProjeto = async function () {
 };
 MKT.ligaProjetos = async function (id) {
   const ids = id ? [id] : (MKT._achados || []).map(function (p) { return p.id; });
-  const { error } = await DATA.sb().from('site_lead_projetos').upsert(ids.map(function (p) { return { lead_id: MKT._f.lead.id, project_id: p }; }), { onConflict: 'lead_id,project_id' });
+  const { error } = await DATA.sb().from('site_lead_projetos').upsert(ids.map(function (p) { return { lead_id: MKT._f.lead.id, project_id: p }; }), { onConflict: 'lead_id,project_id', ignoreDuplicates: true });
   if (error) { MKT.falhou('Não ligou', error); return; }
   await MKT.recarrega();
 };
@@ -329,7 +332,7 @@ MKT.abreCentral = function () {
 MKT.novoLead = async function () {
   const nome = (prompt('Nome da pessoa (ou da empresa):') || '').trim(); if (!nome) return;
   const origem = (prompt('Por onde chegou? (Ligação, WhatsApp, E-mail, Indicação, Instagram…)', 'Ligação') || '').trim(); if (!origem) return;
-  const { data, error } = await DATA.sb().from('site_leads').insert({ nome: nome, origem: origem, status: 'novo' }).select('id').single();
+  const { data, error } = await DATA.sb().from('site_leads').insert(Object.assign({ nome: nome, origem: origem, status: 'novo' }, DATA.vendedor ? { responsavel: DATA.vendedor } : {})).select('id').single();
   if (error) { MKT.falhou('Não criou', error); return; }
   MKT._q = ''; MKT._cat = ''; MKT._ver = 'contatos';
   await MKT.carregaLista(); MKT._f = await MKT.carregaFicha(data.id); MKT.vaiPra(data.id); APP.render();

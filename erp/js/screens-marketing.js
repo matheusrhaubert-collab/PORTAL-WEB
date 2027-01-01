@@ -8,7 +8,7 @@
  *
  * Lista e ficha são a MESMA tela: #/marketing (só a lista) e #/marketing/<id>
  * (lista estreita à esquerda + ficha à direita, screens-marketing-ficha.js).
- * Só admin (RLS is_admin()).
+ * Admin vê todos; vendedor só os clientes dele (RLS, migration_459_vendedores_central).
  */
 const MKT = {};
 MKT.PAINEL = 'https://claude.ai/artifact/1tGpMbSMFHBv5QJPizKkZ5';
@@ -34,6 +34,41 @@ MKT.CAT = {
   fornecedor: ['Fornecedor', '#1f7a7a', '<path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>'],
   outro: ['Tipo a definir', '#6f6a62', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 16.6v.2"/>']
 };
+/* VENDEDOR (01/01, Matt): cada cliente tem um. Sem vendedor = LEGNO, fábrica
+   direto; o administrador direciona. Grava em site_leads.responsavel (vazio = Legno).
+   Vendedor novo e login de cada um: botão Vendedores (tabela site_vendedores).
+   [gravado no banco, outros jeitos já usados] */
+MKT.adm = function () { return DATA.isAdmin === true; };
+MKT.VEND = [['Matheus', ['matt', 'matheus haubert']], ['Natália', ['natalia']], ['Ronaldo Camargo', ['ronaldo']]];
+MKT.LEGNO = 'Legno (fábrica direto)';
+MKT.vendDe = function (l) {
+  const r = MKT.limpo(l.responsavel).trim(); if (!r) return '';
+  const v = MKT.VEND.find(function (x) { return MKT.limpo(x[0]) === r || x[1].indexOf(r) >= 0; });
+  return v ? v[0] : String(l.responsavel).trim();
+};
+/* UNIDADE (01/01, Matt: todos são do Design Center LEGNO HOME, de Clermont; "pode ser
+   que eu abra outra em outra região"). É a loja do portal (accounts). */
+MKT._unis = [];
+MKT.uniDe = function (nome) { const v = (MKT._vends || []).find(function (x) { return x.nome === nome; }); return (v && v.account_id) || ''; };
+MKT.uniNome = function (id) {
+  const a = MKT._unis.find(function (x) { return x.id === id; }); if (!a) return 'Sem unidade';
+  const cid = String(a.billing_city || '').trim().toLowerCase().replace(/(^|\s)\S/g, function (t) { return t.toUpperCase(); });
+  return (a.trade_name || a.legal_name || 'Loja') + (cid ? ' · ' + cid : '');
+};
+/* nomes agrupados por unidade: [[id, [nomes]]] */
+MKT.porUni = function (ns) {
+  const g = []; ns.forEach(function (n) { const u = MKT.uniDe(n); let x = g.find(function (y) { return y[0] === u; }); if (!x) g.push(x = [u, []]); x[1].push(n); });
+  return g;
+};
+MKT.opVend = function (v) {
+  const ns = MKT.VEND.map(function (x) { return x[0]; }); if (v && ns.indexOf(v) < 0) ns.push(v);
+  return '<option value="">' + MKT.LEGNO + '</option>' + MKT.porUni(ns).map(function (g) {
+    return '<optgroup label="' + UI.esc(MKT.uniNome(g[0])) + '">' + g[1].map(function (n) { return '<option value="' + UI.esc(n) + '"' + (n === v ? ' selected' : '') + '>' + UI.esc(n) + '</option>'; }).join('') + '</optgroup>';
+  }).join('');
+};
+MKT._vend = ''; /* filtro: '' todos, '-' Legno, '@id' a unidade inteira, ou o nome */
+MKT.noVend = function (c) { return !MKT._vend || (MKT._vend === '-' ? !c.vend : MKT._vend.charAt(0) === '@' ? !!c.vend && MKT.uniDe(c.vend) === MKT._vend.slice(1) : c.vend === MKT._vend); };
+MKT.filtraVend = function (k) { MKT._vend = k; MKT.redesenha(true); };
 MKT._filtro = 'abertos'; MKT._cat = ''; MKT._q = ''; MKT._sel = null; MKT._f = null;
 MKT._leads = []; MKT._cli = []; MKT._antigos = false;
 
@@ -85,7 +120,12 @@ MKT.tudo = async function (monta) { /* o Supabase devolve no máximo 1000 por ve
   return { data: saida, error: null };
 };
 MKT.carregaLista = async function () {
-  const sb = DATA.sb();
+  const sb = DATA.sb(), adm = MKT.adm();
+  if (adm) {
+    const v = await sb.rpc('site_vendedores_lista'); MKT._vends = v.error ? null : v.data || [];
+    const un = await sb.from('accounts').select('id, trade_name, legal_name, billing_city').eq('kind', 'dealer').eq('status', 'active').order('trade_name'); MKT._unis = un.data || [];
+    (MKT._vends || []).forEach(function (x) { if (!MKT.VEND.some(function (y) { return MKT.limpo(y[0]) === MKT.limpo(x.nome); })) MKT.VEND.push([x.nome, []]); });
+  }
   /* 458 já rodou? sem ela o banco recusa 'responder', então a opção não aparece */
   if (!MKT._tem458) { try { const v = await sb.rpc('site_lead_versao'); MKT._tem458 = !v.error && v.data >= 458; } catch (e) { MKT._tem458 = false; } }
   const r = await Promise.all([
@@ -100,7 +140,12 @@ MKT.carregaLista = async function () {
   const leads = r[0].data, evs = r[1].data || [], liga = r[2].data || [];
   MKT._falta457 = leads.length > 0 && !('principal_id' in leads[0]);
 
-  const projs = {}, ids = Array.from(new Set(liga.map(function (x) { return x.project_id; })));
+  const projs = {};
+  if (!adm) { /* vendedor: nome e situação do projeto, sem preço nenhum */
+    const p = await sb.rpc('site_vendedor_projetos'); if (p.error) throw p.error;
+    (p.data || []).forEach(function (x) { projs[x.id] = Object.assign({}, x, { _pedido: x.pedido }); });
+  }
+  const ids = !adm ? [] : Array.from(new Set(liga.map(function (x) { return x.project_id; })));
   for (let i = 0; i < ids.length; i += 100) {
     const p = await sb.from('user_projects').select('id, project_number, name, client_folder, updated_at, archived_at, lost_at, frozen_order_id').in('id', ids.slice(i, i + 100));
     if (p.error) throw p.error;
@@ -134,7 +179,7 @@ MKT.montaCliente = function (c) {
   c.entradas.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
   c.falas = c.eventos.filter(function (e) { return e.direcao && ['ligacao', 'whatsapp', 'email', 'sms', 'reuniao'].indexOf(e.tipo) >= 0; });
   c.sit = l.status === 'novo' && c.falas[0] && c.falas[0].direcao === 'entrou' && c.falas.some(function (e) { return e.direcao === 'saiu'; }) ? 'responder' : l.status;
-  c.cat = MKT.catDe(l); c.proj = MKT.statusProjeto(c.projetos);
+  c.cat = MKT.catDe(l); c.vend = MKT.vendDe(l); c.proj = MKT.statusProjeto(c.projetos);
   const dele = c.eventos.find(function (e) { return e.direcao === 'entrou'; });
   c.ultima = dele && new Date(dele.quando) > new Date(c.entradas[0].created_at) ? dele.quando : c.entradas[0].created_at;
   c.textos = [];
@@ -143,6 +188,7 @@ MKT.montaCliente = function (c) {
     if (x.mensagem) c.textos.push(['Mensagem', x.mensagem]);
     if (x.notas) c.textos.push(['Anotação', x.notas]);
   });
+  c.textos.push(['Vendedor', c.vend || MKT.LEGNO]);
   if (l.proximo_passo) c.textos.push(['Próximo passo', l.proximo_passo]);
   c.projetos.forEach(function (p) { c.textos.push(['Projeto', junta([p.name, p.client_folder, p.project_number])]); });
   c.docs.forEach(function (d) { c.textos.push(['Documento', d.nome]); });
@@ -180,7 +226,7 @@ MKT.css = function () {
     '.mk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.mk.aberta{grid-template-columns:clamp(300px,24vw,460px) minmax(0,1fr)}.mk-g{font-size:12px;font-weight:600;color:var(--muted);background:#faf8f4;padding:7px 11px;border-bottom:1px solid var(--border)}.mk-g b{color:#b3261e;margin-left:3px}',
     '.mk-rola{overflow-x:auto}.mk.aberta .mk-lista{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--border);border-radius:10px}',
     '@media(max-width:900px){.mk.aberta{grid-template-columns:minmax(0,1fr)}.mk.aberta .mk-lista{display:none}}',
-    '.mk-t{width:100%;border-collapse:collapse;font-size:14px;min-width:900px}',
+    '.mk-t{width:100%;border-collapse:collapse;font-size:14px;min-width:1060px}',
     '.mk-t th{font-size:12px;color:var(--muted);text-align:left;font-weight:600;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}',
     '.mk-t td{padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:middle}.mk-t tr[data-c]{cursor:pointer}.mk-t tr[data-c]:hover{background:#faf8f4}',
     '.mk-t select{font-size:13px;padding:4px 6px;width:auto;font-weight:600;border:1px solid var(--border);border-radius:7px;background:#fff}',
@@ -249,6 +295,7 @@ MKT.filtrados = function () {
   return MKT._cli.filter(function (c) {
     c.achou = null;
     if (MKT._cat && c.cat !== MKT._cat) return false;
+    if (!MKT.noVend(c)) return false;
     if (!pal.length) return regra(c);
     /* buscando: procura em TODOS, menos spam; todas as palavras no mesmo cliente */
     if (c.lead.status === 'spam' && MKT._filtro !== 'spam') return false;
@@ -267,32 +314,41 @@ MKT.trecho = function (t, p) {
   return '<b>' + UI.esc(t[0]) + ':</b> ' + (a ? '…' : '') + UI.esc(txt.slice(a, i)) + '<mark>' + UI.esc(txt.slice(i, f)) + '</mark>' + UI.esc(txt.slice(f, b)) + (b < txt.length ? '…' : '');
 };
 
-/* dois drop-downs no lugar das fileiras de botões (01/01, Matt: "tem muita
+/* drop-downs (o terceiro, vendedor, é de 01/01) no lugar das fileiras de botões (01/01, Matt: "tem muita
  * informação… só dois drop-down que tu clica e escolhe"): atendimento e tipo */
 MKT.filtrosHtml = function () {
-  const regra = MKT.regra(), noTipo = function (c) { return !MKT._cat || c.cat === MKT._cat; };
+  const regra = MKT.regra(), noTipo = function (c) { return (!MKT._cat || c.cat === MKT._cat) && MKT.noVend(c); };
   const op = function (v, nome, n, sel) { return '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + nome + ' (' + n + ')</option>'; };
   const a = MKT.FILTROS.map(function (f) {
     return f ? op(f[0], f[1], MKT._cli.filter(function (c) { return noTipo(c) && f[2](c); }).length, MKT._filtro === f[0]) : '<hr>';
   }).join('');
-  const daqui = MKT._cli.filter(regra);
+  const daqui = MKT._cli.filter(function (c) { return regra(c) && MKT.noVend(c); });
   const b = op('', 'Todos os tipos', daqui.length, !MKT._cat) + Object.keys(MKT.CAT).map(function (k) {
     const n = daqui.filter(function (c) { return c.cat === k; }).length;
     return n || MKT._cat === k ? op(k, MKT.CAT[k][0], n, MKT._cat === k) : '';
   }).join('');
+  const dv = MKT._cli.filter(function (c) { return regra(c) && (!MKT._cat || c.cat === MKT._cat); }), nv = MKT.VEND.map(function (x) { return x[0]; });
+  MKT._cli.forEach(function (c) { if (c.vend && nv.indexOf(c.vend) < 0) nv.push(c.vend); });
+  const v = op('', 'Todos os vendedores', dv.length, !MKT._vend) + op('-', MKT.LEGNO, dv.filter(function (c) { return !c.vend; }).length, MKT._vend === '-') +
+    MKT.porUni(nv).map(function (g) {
+      const k = '@' + g[0];
+      return '<optgroup label="' + UI.esc(MKT.uniNome(g[0])) + '">' + op(k, 'Toda a unidade', dv.filter(function (c) { return g[1].indexOf(c.vend) >= 0; }).length, MKT._vend === k) +
+        g[1].map(function (n) { return op(UI.esc(n), UI.esc(n), dv.filter(function (c) { return c.vend === n; }).length, MKT._vend === n); }).join('') + '</optgroup>';
+    }).join('');
+  const selV = MKT.adm() ? '<select aria-label="Vendedor" onchange="MKT.filtraVend(this.value)">' + v + '</select>' : '';
   return '<div class="mk-fil"><select aria-label="Atendimento" onchange="MKT.filtra(this.value)">' + a + '</select>' +
-    '<select aria-label="Tipo de contato" onchange="MKT.filtraCat(this.value)">' + b + '</select></div>';
+    '<select aria-label="Tipo de contato" onchange="MKT.filtraCat(this.value)">' + b + '</select>' + selV + '</div>';
 };
 /* ---------- PENDENTES DE HOJE (31/12, Matt: "tenho três tarefas pendentes pra
  * hoje e isso precisa aparecer na Central") ---------- */
 MKT.RECENTE = 3; /* dias: não atendido mais velho que isso vai pro "mais antigos" */
 MKT.pendentes = function () {
   const espera = function (a, b) { return new Date(a.ultima) - new Date(b.ultima); }, lim = Date.now() - MKT.RECENTE * 86400000;
-  const novos = MKT._cli.filter(function (c) { return c.sit === 'novo'; });
+  const meus = MKT._cli.filter(MKT.noVend), novos = meus.filter(function (c) { return c.sit === 'novo'; });
   return {
-    responder: MKT._cli.filter(function (c) { return c.sit === 'responder'; }).sort(espera),
+    responder: meus.filter(function (c) { return c.sit === 'responder'; }).sort(espera),
     novos: novos.filter(function (c) { return new Date(c.ultima) >= lim; }).sort(espera),
-    passos: MKT._cli.filter(function (c) { return MKT.follow(c) || (!MKT.pende(c) && !MKT.fora(c) && c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso()); })
+    passos: meus.filter(function (c) { return MKT.follow(c) || (!MKT.pende(c) && !MKT.fora(c) && c.lead.proximo_em && c.lead.proximo_em <= MKT.hojeIso()); })
       .sort(function (a, b) { return MKT.ultContato(a) - MKT.ultContato(b); }),
     antigos: novos.filter(function (c) { return new Date(c.ultima) < lim; }).sort(espera).reverse()
   };
@@ -346,12 +402,12 @@ MKT.listaHtml = function () {
   const cs = MKT.filtrados();
   if (!cs.length) return '<p class="mk-vazio">' + (MKT._q ? 'Nada encontrado para "' + UI.esc(MKT._q) + '".' : 'Ninguém aqui.') + '</p>';
   return MKT._sel ? MKT.cartoes(cs) :
-    '<div class="mk-rola"><table class="mk-t"><thead><tr><th></th><th>Pessoa</th><th>Empresa</th><th>De onde veio</th><th>Última entrada</th><th>Atendimento</th><th>Projeto</th><th>Próximo passo</th></tr></thead><tbody>' + cs.map(MKT.linha).join('') + '</tbody></table></div>';
+    '<div class="mk-rola"><table class="mk-t"><thead><tr><th></th><th>Pessoa</th><th>Empresa</th><th>De onde veio</th><th>Última entrada</th>' + (MKT.adm() ? '<th>Vendedor</th>' : '') + '<th>Atendimento</th><th>Projeto</th><th>Próximo passo</th></tr></thead><tbody>' + cs.map(MKT.linha).join('') + '</tbody></table></div>';
 };
 MKT.cartao = function (c) {
   const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
   return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : MKT.pende(c) ? ' pisca' : MKT.follow(c) ? ' pisca quente' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
-    '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc(n.pessoa ? n.empresa : '') + '</div></div>' +
+    '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc([n.pessoa ? n.empresa : '', MKT.adm() ? c.vend || 'Legno' : ''].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.sit), MKT.corStatus(c.sit)) + '</div>' +
     (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
 };
@@ -363,6 +419,7 @@ MKT.linha = function (c) {
       (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
     '<td>' + UI.esc(n.empresa || '—') + '</td><td class="mk-org" title="' + UI.esc(o[1]) + '">' + UI.esc(o[0]) + '</td>' +
     '<td style="white-space:nowrap">' + MKT.dataCurta(c.ultima) + ' <span class="q' + (MKT.atrasado(c) ? ' at' : '') + '">' + MKT.idade(c.ultima) + '</span></td>' +
+    (!MKT.adm() ? '' : '<td><select aria-label="Vendedor" style="font-weight:' + (c.vend ? 600 : 400) + '" onchange="MKT.salva(\'' + c.id + '\',{responsavel:this.value||null})">' + MKT.opVend(c.vend) + '</select></td>') +
     '<td><select aria-label="Atendimento" style="color:' + MKT.corStatus(l.status) + '" onchange="MKT.salva(\'' + c.id + '\',{status:this.value})">' + MKT.opStatus(l.status) + '</select></td>' +
     '<td>' + MKT.pill(p[0], p[1]) + (c.projetos.length > 1 ? '<span class="mk-n">' + c.projetos.length + '</span>' : '') + '</td><td>' + MKT.passoTxt(l) + '</td></tr>';
 };
@@ -373,7 +430,7 @@ MKT.opStatus = function (st) {
 MKT.passoTxt = function (l) {
   if (!l.proximo_passo && !l.proximo_em) return '<span style="color:var(--muted)">—</span>';
   const venc = l.proximo_em && l.proximo_em <= MKT.hojeIso();
-  return UI.esc(l.proximo_passo || '') + (l.proximo_em ? '<div style="font-size:12px;' + (venc ? 'color:#b3261e;font-weight:600' : 'color:var(--muted)') + '">' + MKT.dataCurta(l.proximo_em) + (l.responsavel ? ' · ' + UI.esc(l.responsavel) : '') + '</div>' : '');
+  return UI.esc(l.proximo_passo || '') + (l.proximo_em ? '<div style="font-size:12px;' + (venc ? 'color:#b3261e;font-weight:600' : 'color:var(--muted)') + '">' + MKT.dataCurta(l.proximo_em) + '</div>' : '');
 };
 
 MKT.render = function () {
@@ -382,13 +439,41 @@ MKT.render = function () {
   return '<div class="mk-topo"><h1>Central de Negócios</h1><div id="mk-abas" class="mk-abas">' + MKT.abasHtml() + '</div>' +
       '<input class="mk-busca" id="mk-q" type="search" value="' + UI.esc(MKT._q) + '" placeholder="Buscar pessoa, empresa, assunto ou conversa" aria-label="Buscar" oninput="MKT.busca(this.value)">' +
       '<div class="dir"><button onclick="MKT.novoLead()">+ Novo contato</button>' +
-      '<a class="erp-btn erp-btn-secondary" href="' + MKT.PAINEL + '" target="_blank" rel="noopener">Redes e site ↗</a>' +
+      (!MKT.adm() ? '' : '<button class="erp-btn-secondary" onclick="MKT.vendedores()">Vendedores</button>' +
+      '<a class="erp-btn erp-btn-secondary" href="' + MKT.PAINEL + '" target="_blank" rel="noopener">Redes e site ↗</a>') +
       '<button class="erp-btn-secondary" onclick="MKT.recarrega()">Atualizar</button></div></div>' +
     (MKT._falta456 ? UI.errorBox('Falta rodar a migration 456 no Supabase', 'Sem ela o histórico, os documentos e os projetos não gravam.') :
       MKT._falta457 ? UI.errorBox('Falta rodar a migration 457 no Supabase', 'Sem ela os repetidos não se juntam e os tipos e status novos não gravam.') : '') +
-    '<div id="mk-pend">' + MKT.pendentesHtml() + '</div>' +
+    '<div id="mk-vend"></div><div id="mk-pend">' + MKT.pendentesHtml() + '</div>' +
     '<div id="mk-fil">' + (MKT.emDocs() ? '' : MKT.filtrosHtml()) + '</div>' +
     '<div class="mk' + (MKT._sel ? ' aberta' : '') + '" id="mk"><div class="mk-lista" id="mk-lista">' + (MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml()) + '</div><div id="mk-ficha">' + (MKT._f ? MKT.fichaHtml(MKT._f) : '') + '</div></div>';
+};
+/* VENDEDORES (01/01): liga o login do portal ao nome. Com login, a pessoa abre a
+   Central e só enxerga os clientes dela; administrador continua vendo todos. */
+MKT.vendedores = function (fica) {
+  const d = document.getElementById('mk-vend'); if (!d) return;
+  if (d.innerHTML && !fica) { d.innerHTML = ''; return; }
+  const cab = '<div class="mk-pd"><h2>Vendedores</h2>';
+  if (!MKT._vends) { d.innerHTML = cab + '<p class="mk-vazio">Falta rodar o arquivo migration_459_vendedores_central.sql no Supabase.</p></div>'; return; }
+  const padrao = (MKT._vends[0] || {}).account_id; /* vendedor novo começa na unidade do primeiro */
+  const lin = function (v) {
+    return '<form class="mk-fil" style="margin:0;padding:8px 14px;border-top:1px solid var(--border)" onsubmit="MKT.vendSalva(event,this)">' +
+      (v ? '<b style="width:190px">' + UI.esc(v.nome) + '</b><input type="hidden" name="n" value="' + UI.esc(v.nome) + '">' : '<input name="n" required placeholder="Novo vendedor" aria-label="Nome do novo vendedor" style="width:190px">') +
+      '<input name="e" type="email" value="' + UI.esc((v && v.email) || '') + '" placeholder="E-mail do login no portal" aria-label="E-mail do login" style="width:280px;max-width:100%">' +
+      '<select name="u" required aria-label="Unidade"><option value="">Unidade…</option>' + MKT._unis.map(function (a) { return '<option value="' + a.id + '"' + (a.id === (v ? v.account_id : padrao) ? ' selected' : '') + '>' + UI.esc(MKT.uniNome(a.id)) + '</option>'; }).join('') + '</select>' +
+      '<button type="submit">' + (v ? 'Salvar' : 'Adicionar') + '</button>' +
+      (v && v.email && !v.na_unidade ? '<span style="color:#b3261e;font-size:13px">Este login ainda não está nesta loja no portal.</span>' : '') + '</form>';
+  };
+  d.innerHTML = cab + '<p class="mk-vazio" style="padding-bottom:10px">Crie o cadastro no portal e coloque aqui o mesmo e-mail. A pessoa passa a abrir a Central e vê só os clientes dela. Sem e-mail, não abre. Administradores veem todos.</p>' + MKT._vends.map(lin).join('') + lin(null) + '</div>';
+};
+MKT.vendSalva = async function (ev, f) {
+  ev.preventDefault();
+  const b = f.querySelector('button'), nome = f.elements.n.value.trim(), email = f.elements.e.value.trim(), antes = (MKT._vends.find(function (v) { return v.nome === nome; }) || {}).email;
+  if (!nome || (antes && !email && !confirm('Tirar o acesso de ' + nome + ' à Central?'))) return;
+  b.disabled = true;
+  const r = await DATA.sb().rpc('site_vendedor_salva', { p_nome: nome, p_email: email, p_unidade: f.elements.u.value || null });
+  if (r.error) { b.disabled = false; alert(r.error.message); return; }
+  await MKT.recarrega(); MKT.vendedores(true);
 };
 MKT.emDocs = function () { return MKT._ver === 'docs' && !MKT._f; };
 MKT.abasHtml = function () {

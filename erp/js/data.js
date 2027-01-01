@@ -47,12 +47,16 @@ DATA.isAdmin = false;
 /* 27/11 (migration 354): equipe do ERP = admin OU conta ativa do ERP com perfil
    de back-office. Entra no ERP sem ser admin do portal. */
 DATA.isEquipe = false;
+/* Vendedor da Central de Negócios (01/01): nome dele, ou null. Só os clientes dele
+   chegam do banco (migration_459_vendedores_central); aqui só decide o que aparece. */
+DATA.vendedor = null;
 
 DATA.loadSession = async function () {
   const { data } = await DATA.sb().auth.getSession();
   DATA.user = data && data.session ? data.session.user : null;
   if (DATA.user) DATA.isAdmin = await DATA.checkAdmin();
   DATA.isEquipe = DATA.isAdmin || (DATA.user ? await DATA.checkEquipe() : false);
+  DATA.vendedor = DATA.user && !DATA.isAdmin ? await DATA.checkVendedor() : null;
   return DATA.user;
 };
 
@@ -76,6 +80,13 @@ DATA.checkEquipe = async function () {
   } catch (e) { return false; }
 };
 
+DATA.checkVendedor = async function () {
+  try {
+    const { data, error } = await DATA.sb().rpc('site_vendedor_meu');
+    return error ? null : data || null;
+  } catch (e) { return null; }
+};
+
 DATA.signIn = async function (email, password) {
   const { error } = await DATA.sb().auth.signInWithPassword({ email: email, password: password });
   if (error) throw error;
@@ -87,6 +98,7 @@ DATA.signOut = async function () {
   DATA.user = null;
   DATA.isAdmin = false;
   DATA.isEquipe = false;
+  DATA.vendedor = null;
 };
 
 /* ============================================================
