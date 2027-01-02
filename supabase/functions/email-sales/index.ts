@@ -68,7 +68,7 @@ async function teste() {
     } catch (e) { saida["porta " + k] = "ERRO " + limpa(e); } finally { clearTimeout(t); }
   }));
   for (const k of CAMINHOS()) { try { const c = await conecta(k); const e = await pastaEnviados(c); await c.abre("INBOX"); const u = await c.desde(new Date(Date.now() - 3 * 86400000));
-    saida["entrar " + k] = `ok, ${u.length} e-mails em 3 dias, enviados: ${e || "não achei"}`; await c.logout().catch(() => {}); break; } catch (e) { saida["entrar " + k] = "ERRO " + limpa(e); } }
+    saida["entrar " + k] = `ok, ${u.length} e-mails em 3 dias, enviados: ${e || "não achei"}`; saida.pastas = (await c.pastas()).map((p) => p.path + (p.enviados ? " *" : "")).join(", ").slice(0, 900); await c.logout().catch(() => {}); break; } catch (e) { saida["entrar " + k] = "ERRO " + limpa(e); } }
   for (const k of ["smtpi.kinghost.net:465", "smtp.kinghost.net:465"]) {
     const t = nodemailer.createTransport({ ...servidor(k, 465), secure: true, tls: tls(), auth: { user: CONTA(), pass: env("EMAIL_SALES_SENHA") }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 });
     try { await t.verify(); saida["enviar " + k] = "ok"; } catch (e) { saida["enviar " + k] = "ERRO " + limpa(e); } finally { t.close(); }
@@ -76,8 +76,10 @@ async function teste() {
   return saida;
 }
 async function pastaEnviados(c: Imap): Promise<string> {
-  const l = await c.pastas();
-  return (l.find((p) => p.enviados) || l.find((p) => /(^|[./])(sent|sent items|sent messages|enviad[ao]s|itens enviados)$/i.test(p.path)))?.path || "";
+  // pode haver mais de uma "Enviados"; a que está dentro do spam ou da lixeira só vale se for a única
+  const l = (await c.pastas()).filter((p) => p.enviados || /(^|[./])(sent|sent items|sent messages|enviad[ao]s|itens enviados)$/i.test(p.path));
+  const nota = (p: any) => (/junk|spam|lixo|trash|lixeira/i.test(p.path) ? 100 : 0) + (p.enviados ? 0 : 10) + p.path.split(/[./]/).length;
+  return l.sort((a, b) => nota(a) - nota(b))[0]?.path || "";
 }
 const senhaErrada = (e: any) => e?.code === "EAUTH" || e?.authenticationFailed || /auth|credential|login/i.test(String(e?.response || e?.responseText || ""));
 

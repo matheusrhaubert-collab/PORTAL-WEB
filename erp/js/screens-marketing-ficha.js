@@ -112,6 +112,9 @@ MKT.IC = {
   email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
   ligacao: '<path d="M5 3h4l2 5-2.5 1.8a12 12 0 0 0 5.700 5.700L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
   nota: '<path d="M5 3h14v12l-6 6H5z"/><path d="M19 15h-6v6M8.500 8h7M8.500 12h4"/>',
+  sms: '<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/>',
+  reuniao: '<circle cx="9" cy="8" r="3"/><path d="M3.500 19a5.500 5.500 0 0 1 11 0M16 5.500a3 3 0 0 1 0 5M17.500 14a5.500 5.500 0 0 1 3 5"/>',
+  site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
@@ -704,7 +707,7 @@ MKT.novoLead = async function () {
   const origem = (prompt('Por onde chegou? (Ligação, WhatsApp, E-mail, Indicação, Instagram…)', 'Ligação') || '').trim(); if (!origem) return;
   const { data, error } = await DATA.sb().from('site_leads').insert(Object.assign({ nome: nome, origem: origem, status: 'novo' }, DATA.vendedor ? { responsavel: DATA.vendedor } : {})).select('id').single();
   if (error) { MKT.falhou('Não criou', error); return; }
-  MKT._q = ''; MKT._cat = ''; MKT._ver = 'contatos';
+  MKT._q = ''; MKT._cat = ''; MKT._canal = ''; MKT._ver = 'contatos';
   await MKT.carregaLista(); MKT._f = await MKT.carregaFicha(data.id); MKT.vaiPra(data.id); APP.render();
 };
 

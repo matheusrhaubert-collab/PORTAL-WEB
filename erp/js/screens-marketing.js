@@ -68,6 +68,30 @@ MKT.opVend = function (v) {
 };
 MKT._vend = ''; /* filtro: '' todos, '-' Legno, '@id' a unidade inteira, ou o nome */
 MKT.noVend = function (c) { return !MKT._vend || (MKT._vend === '-' ? !c.vend : MKT._vend.charAt(0) === '@' ? !!c.vend && MKT.uniDe(c.vend) === MKT._vend.slice(1) : c.vend === MKT._vend); };
+/* ---------- POR ONDE FOI O ÚLTIMO CONTATO (02/01/2027, Matt: "um símbolo que é o último tipo de contato
+ * feito… e um filtro lá em cima") ---------- */
+MKT.CANAL = {
+  whatsapp: ['WhatsApp', '#1d7f45'], email: ['E-mail', '#2f5fa8'], ligacao: ['Ligação', '#8f5b00'], sms: ['SMS', '#1f7a7a'],
+  reuniao: ['Reunião', '#6a4a8a'], site: ['Formulário do site', '#7b4a21'], outro: ['Sem conversa', '#6f6a62']
+};
+MKT.canalDe = function (c) {
+  const e = c.falas.reduce(function (m, x) { return !m || new Date(x.quando) > new Date(m.quando) ? x : m; }, null);
+  const s = c.entradas.find(function (l) { return /formul/i.test(l.origem || ''); }); /* já vem do mais novo pro mais velho */
+  if (e && !(s && new Date(s.created_at) > new Date(e.quando))) return { k: e.tipo, q: e.quando, d: e.direcao };
+  if (s) return { k: 'site', q: s.created_at, d: 'entrou' };
+  const o = String(c.lead.origem || ''), k = /whats/i.test(o) ? 'whatsapp' : /e-?mail/i.test(o) ? 'email' : /sms/i.test(o) ? 'sms' : 'outro';
+  return { k: k, q: c.lead.created_at, d: k === 'outro' ? '' : 'entrou' };
+};
+MKT.canalIc = function (c) {
+  const u = c.canal, x = MKT.CANAL[u.k], n = {};
+  c.falas.forEach(function (e) { n[e.tipo] = (n[e.tipo] || 0) + 1; });
+  const m = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; })[0];
+  const t = u.k === 'outro' ? x[0] : 'Último contato: ' + x[0] + ', ' + MKT.dataCurta(u.q) + (u.d === 'saiu' ? ' (nosso)' : ' (do cliente)') + (m ? '. Mais usado: ' + MKT.CANAL[m][0] + ' (' + n[m] + ')' : '');
+  return '<span class="mk-can" style="color:' + x[1] + '" role="img" title="' + t + '" aria-label="' + t + '">' + MKT.ic(u.k === 'outro' ? 'hist' : u.k, 18) + '</span>';
+};
+MKT._canal = '';
+MKT.noCanal = function (c) { return !MKT._canal || c.canal.k === MKT._canal; };
+MKT.filtraCanal = function (k) { MKT._canal = k; MKT.redesenha(true); };
 MKT.filtraVend = function (k) { MKT._vend = k; MKT.redesenha(true); };
 MKT._filtro = 'abertos'; MKT._cat = ''; MKT._q = ''; MKT._sel = null; MKT._f = null;
 MKT._leads = []; MKT._cli = []; MKT._antigos = false;
@@ -179,6 +203,7 @@ MKT.montaCliente = function (c) {
   c.entradas.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
   c.falas = c.eventos.filter(function (e) { return e.direcao && ['ligacao', 'whatsapp', 'email', 'sms', 'reuniao'].indexOf(e.tipo) >= 0; });
   c.sit = l.status === 'novo' && c.falas[0] && c.falas[0].direcao === 'entrou' && c.falas.some(function (e) { return e.direcao === 'saiu'; }) ? 'responder' : l.status;
+  c.canal = MKT.canalDe(c);
   c.cat = MKT.catDe(l); c.vend = MKT.vendDe(l); c.proj = MKT.statusProjeto(c.projetos);
   const dele = c.eventos.find(function (e) { return e.direcao === 'entrou'; });
   c.ultima = dele && new Date(dele.quando) > new Date(c.entradas[0].created_at) ? dele.quando : c.entradas[0].created_at;
@@ -222,6 +247,7 @@ MKT.css = function () {
     'main:has(#mk){max-width:none;padding:16px 20px 40px}',
     '.mk-topo{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px}.mk-topo h1{font-size:19px;margin:0;font-weight:600}',
     '.mk-topo .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.mk-topo .dir .erp-btn,.mk-topo .dir button{padding:6px 11px;font-size:13px}',
+    '.mk-can{display:inline-flex;vertical-align:-4px;margin-right:6px}',
     '.mk-fil{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}',
     '.mk-fil select{width:auto;min-width:210px;max-width:100%;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer}@media(max-width:560px){.mk-fil select{flex:1 1 140px;min-width:0}}',
     '.mk-fil button{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}',
@@ -302,7 +328,7 @@ MKT.filtrados = function () {
   return MKT._cli.filter(function (c) {
     c.achou = null;
     if (MKT._cat && c.cat !== MKT._cat) return false;
-    if (!MKT.noVend(c)) return false;
+    if (!MKT.noVend(c) || !MKT.noCanal(c)) return false;
     if (!pal.length) return regra(c);
     /* buscando: procura em TODOS, menos spam; todas as palavras no mesmo cliente */
     if (c.lead.status === 'spam' && MKT._filtro !== 'spam') return false;
@@ -324,17 +350,17 @@ MKT.trecho = function (t, p) {
 /* drop-downs (o terceiro, vendedor, é de 01/01) no lugar das fileiras de botões (01/01, Matt: "tem muita
  * informação… só dois drop-down que tu clica e escolhe"): atendimento e tipo */
 MKT.filtrosHtml = function () {
-  const regra = MKT.regra(), noTipo = function (c) { return (!MKT._cat || c.cat === MKT._cat) && MKT.noVend(c); };
+  const regra = MKT.regra(), noTipo = function (c) { return (!MKT._cat || c.cat === MKT._cat) && MKT.noVend(c) && MKT.noCanal(c); };
   const op = function (v, nome, n, sel) { return '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + nome + ' (' + n + ')</option>'; };
   const a = MKT.FILTROS.map(function (f) {
     return f ? op(f[0], f[1], MKT._cli.filter(function (c) { return noTipo(c) && f[2](c); }).length, MKT._filtro === f[0]) : '<hr>';
   }).join('');
-  const daqui = MKT._cli.filter(function (c) { return regra(c) && MKT.noVend(c); });
+  const daqui = MKT._cli.filter(function (c) { return regra(c) && MKT.noVend(c) && MKT.noCanal(c); });
   const b = op('', 'Todos os tipos', daqui.length, !MKT._cat) + Object.keys(MKT.CAT).map(function (k) {
     const n = daqui.filter(function (c) { return c.cat === k; }).length;
     return n || MKT._cat === k ? op(k, MKT.CAT[k][0], n, MKT._cat === k) : '';
   }).join('');
-  const dv = MKT._cli.filter(function (c) { return regra(c) && (!MKT._cat || c.cat === MKT._cat); }), nv = MKT.VEND.map(function (x) { return x[0]; });
+  const dv = MKT._cli.filter(function (c) { return regra(c) && MKT.noCanal(c) && (!MKT._cat || c.cat === MKT._cat); }), nv = MKT.VEND.map(function (x) { return x[0]; });
   MKT._cli.forEach(function (c) { if (c.vend && nv.indexOf(c.vend) < 0) nv.push(c.vend); });
   const v = op('', 'Todos os vendedores', dv.length, !MKT._vend) + op('-', MKT.LEGNO, dv.filter(function (c) { return !c.vend; }).length, MKT._vend === '-') +
     MKT.porUni(nv).map(function (g) {
@@ -343,15 +369,20 @@ MKT.filtrosHtml = function () {
         g[1].map(function (n) { return op(UI.esc(n), UI.esc(n), dv.filter(function (c) { return c.vend === n; }).length, MKT._vend === n); }).join('') + '</optgroup>';
     }).join('');
   const selV = MKT.adm() ? '<select aria-label="Vendedor" onchange="MKT.filtraVend(this.value)">' + v + '</select>' : '';
+  const dc = MKT._cli.filter(function (c) { return regra(c) && MKT.noVend(c) && (!MKT._cat || c.cat === MKT._cat); });
+  const selC = '<select aria-label="Último contato por" onchange="MKT.filtraCanal(this.value)">' + op('', 'Último contato: todos', dc.length, !MKT._canal) + Object.keys(MKT.CANAL).map(function (k) {
+    const n = dc.filter(function (c) { return c.canal.k === k; }).length;
+    return n || MKT._canal === k ? op(k, MKT.CANAL[k][0], n, MKT._canal === k) : '';
+  }).join('') + '</select>';
   return '<div class="mk-fil"><select aria-label="Atendimento" onchange="MKT.filtra(this.value)">' + a + '</select>' +
-    '<select aria-label="Tipo de contato" onchange="MKT.filtraCat(this.value)">' + b + '</select>' + selV + '</div>';
+    '<select aria-label="Tipo de contato" onchange="MKT.filtraCat(this.value)">' + b + '</select>' + selC + selV + '</div>';
 };
 /* ---------- PENDENTES DE HOJE (31/12, Matt: "tenho três tarefas pendentes pra
  * hoje e isso precisa aparecer na Central") ---------- */
 MKT.RECENTE = 3; /* dias: não atendido mais velho que isso vai pro "mais antigos" */
 MKT.pendentes = function () {
   const espera = function (a, b) { return new Date(a.ultima) - new Date(b.ultima); }, lim = Date.now() - MKT.RECENTE * 86400000;
-  const meus = MKT._cli.filter(MKT.noVend), novos = meus.filter(function (c) { return c.sit === 'novo'; });
+  const meus = MKT._cli.filter(function (c) { return MKT.noVend(c) && MKT.noCanal(c); }), novos = meus.filter(function (c) { return c.sit === 'novo'; });
   return {
     responder: meus.filter(function (c) { return c.sit === 'responder'; }).sort(espera),
     novos: novos.filter(function (c) { return new Date(c.ultima) >= lim; }).sort(espera),
@@ -415,7 +446,7 @@ MKT.cartao = function (c) {
   const n = MKT.nomes(c), ab = 'MKT.abre(event,\'' + c.id + '\')';
   return '<div class="mk-c' + (c.id === MKT._sel ? ' on' : MKT.pende(c) ? ' pisca' : MKT.follow(c) ? ' pisca quente' : '') + '" data-c="' + c.id + '" tabindex="0" role="button" onclick="' + ab + '" onkeydown="if(event.key===\'Enter\')' + ab + '">' + MKT.icone(c.cat) +
     '<div style="min-width:0"><div class="n">' + UI.esc(n.pessoa || n.empresa || '—') + '</div><div class="e">' + UI.esc([n.pessoa ? n.empresa : '', MKT.adm() ? c.vend || 'Legno' : ''].filter(Boolean).join(' · ')) + '</div></div>' +
-    '<div class="d">' + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.sit), MKT.corStatus(c.sit)) + '</div>' +
+    '<div class="d">' + MKT.canalIc(c) + MKT.dataCurta(c.ultima).slice(0, 5) + '<br>' + MKT.pill(MKT.nomeStatus(c.sit), MKT.corStatus(c.sit)) + '</div>' +
     (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</div>';
 };
 MKT.linha = function (c) {
@@ -425,7 +456,7 @@ MKT.linha = function (c) {
       (c.entradas.length > 1 ? '<span class="mk-n" title="Mandou ' + c.entradas.length + ' vezes, tudo na mesma ficha">' + c.entradas.length + ' envios</span>' : '') +
       (c.achou ? '<div class="mk-ach">' + c.achou + '</div>' : '') + '</td>' +
     '<td>' + UI.esc(n.empresa || '—') + '</td><td class="mk-org" title="' + UI.esc(o[1]) + '">' + UI.esc(o[0]) + '</td>' +
-    '<td style="white-space:nowrap">' + MKT.dataCurta(c.ultima) + ' <span class="q' + (MKT.atrasado(c) ? ' at' : '') + '">' + MKT.idade(c.ultima) + '</span></td>' +
+    '<td style="white-space:nowrap">' + MKT.canalIc(c) + MKT.dataCurta(c.ultima) + ' <span class="q' + (MKT.atrasado(c) ? ' at' : '') + '">' + MKT.idade(c.ultima) + '</span></td>' +
     (!MKT.adm() ? '' : '<td><select aria-label="Vendedor" style="font-weight:' + (c.vend ? 600 : 400) + '" onchange="MKT.salva(\'' + c.id + '\',{responsavel:this.value||null})">' + MKT.opVend(c.vend) + '</select></td>') +
     '<td><select aria-label="Atendimento" style="color:' + MKT.corStatus(l.status) + '" onchange="MKT.salva(\'' + c.id + '\',{status:this.value})">' + MKT.opStatus(l.status) + '</select></td>' +
     '<td>' + MKT.pill(p[0], p[1]) + (c.projetos.length > 1 ? '<span class="mk-n">' + c.projetos.length + '</span>' : '') + '</td><td>' + MKT.passoTxt(l) + '</td></tr>';
