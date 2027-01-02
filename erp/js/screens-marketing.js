@@ -87,7 +87,12 @@ MKT.canalIc = function (c) {
   c.falas.forEach(function (e) { n[e.tipo] = (n[e.tipo] || 0) + 1; });
   const m = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; })[0];
   const t = u.k === 'outro' ? x[0] : 'Último contato: ' + x[0] + ', ' + MKT.dataCurta(u.q) + (u.d === 'saiu' ? ' (nosso)' : ' (do cliente)') + (m ? '. Mais usado: ' + MKT.CANAL[m][0] + ' (' + n[m] + ')' : '');
-  return '<span class="mk-can" style="color:' + x[1] + '" role="img" title="' + t + '" aria-label="' + t + '">' + MKT.ic(u.k === 'outro' ? 'hist' : u.k, 18) + '</span>';
+  /* todos os canais que já teve (apagados) e o último em destaque, do lado da data */
+  const site = c.entradas.some(function (l) { return /formul/i.test(l.origem || ''); });
+  const ja = Object.keys(MKT.CANAL).filter(function (k) { return k !== u.k && (n[k] || (k === 'site' && site)); });
+  const tt = t + (ja.length ? '. Também: ' + ja.map(function (k) { return MKT.CANAL[k][0]; }).join(', ') : '');
+  return '<span class="mk-can" role="img" title="' + tt + '" aria-label="' + tt + '">' + ja.map(function (k) { return MKT.ic(k, 15); }).join('') +
+    '<b style="color:' + x[1] + ';background:' + x[1] + '1f">' + MKT.ic(u.k === 'outro' ? 'hist' : u.k, 17) + '</b></span>';
 };
 MKT._canal = '';
 MKT.noCanal = function (c) { return !MKT._canal || c.canal.k === MKT._canal; };
@@ -198,7 +203,20 @@ MKT.carregaLista = async function () {
   MKT._leads = leads;
   MKT._visto = leads.map(function (l) { return l.updated_at || ''; }).sort().pop() || null;
 };
+/* o mesmo e-mail aparecia duas vezes: a anotação feita à mão e o e-mail de verdade, que entra pela caixa do
+ * Sales (02/01/2027, Venezia). Mostra só o de verdade; a anotação continua guardada no banco. Muda a lista no lugar. */
+MKT.semRepetido = function (evs) {
+  const mao = evs.filter(function (e) { return e.tipo === 'email' && !e.ref_externa && e.direcao; }), fora = [];
+  evs.forEach(function (r) {
+    if (r.tipo !== 'email' || !/^gmail:/.test(r.ref_externa || '')) return;
+    const d = function (e) { return Math.abs(new Date(e.quando) - new Date(r.quando)); };
+    const m = mao.filter(function (e) { return e.direcao === r.direcao && fora.indexOf(e) < 0 && d(e) <= 5 * 60000; }).sort(function (a, b) { return d(a) - d(b); })[0];
+    if (m) fora.push(m);
+  });
+  fora.forEach(function (e) { evs.splice(evs.indexOf(e), 1); });
+};
 MKT.montaCliente = function (c) {
+  MKT.semRepetido(c.eventos);
   const l = c.lead, junta = function (a, s) { return a.filter(Boolean).join(s || ' · '); };
   c.entradas.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
   c.falas = c.eventos.filter(function (e) { return e.direcao && ['ligacao', 'whatsapp', 'email', 'sms', 'reuniao'].indexOf(e.tipo) >= 0; });
@@ -247,7 +265,7 @@ MKT.css = function () {
     'main:has(#mk){max-width:none;padding:16px 20px 40px}',
     '.mk-topo{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px}.mk-topo h1{font-size:19px;margin:0;font-weight:600}',
     '.mk-topo .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.mk-topo .dir .erp-btn,.mk-topo .dir button{padding:6px 11px;font-size:13px}',
-    '.mk-can{display:inline-flex;vertical-align:-4px;margin-right:6px}',
+    '.mk-can{display:inline-flex;align-items:center;gap:3px;vertical-align:-6px;margin-right:6px;color:#8d867c}.mk-can b{display:inline-flex;padding:2px;border-radius:6px}',
     '.mk-fil{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}',
     '.mk-fil select{width:auto;min-width:210px;max-width:100%;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer}@media(max-width:560px){.mk-fil select{flex:1 1 140px;min-width:0}}',
     '.mk-fil button{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}',

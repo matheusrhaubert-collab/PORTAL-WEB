@@ -2,7 +2,7 @@
 // A caixa é da KingHost. Envia por SMTP (porta 465; o Supabase bloqueia a 25 e a 587) e lê por IMAP (993).
 //
 // TELA (POST com o login): { acao:"estado" }
-//                          { acao:"enviar", lead_id, chave, assunto, texto, doc_ids? }  sai pro e-mail da ficha
+//                          { acao:"enviar", lead_id, chave, assunto, texto, doc_ids?, para? }  sai pro e-mail da ficha (para = outro e-mail da mesma ficha)
 //                          { acao:"teste" }  administrador: qual servidor da KingHost responde
 //                          { acao:"buscar", dias? }  traz pro histórico o que chegou e o que saiu pelo webmail
 // Quem pode mandar é decidido pelo RLS: admin todos, vendedor só os clientes dele.
@@ -100,7 +100,10 @@ async function enviar(b: any, jwt: string, eu: any): Promise<Response> {
   if (texto.length > 50_000) return json(400, { error: "Mensagem longa demais." });
   const l = (await comLogin(`/rest/v1/site_leads?id=eq.${b.lead_id}&principal_id=is.null&select=id,email`, jwt))?.[0];
   if (!l) return json(403, { error: "Este cliente não está na sua lista." });
-  const para = emailDe(l.email);
+  // ficha com mais de uma pessoa (juntadas): só vale endereço que está nela
+  const pedido = emailDe(b.para), outros = pedido && pedido !== emailDe(l.email) ? (await comLogin(`/rest/v1/site_leads?principal_id=eq.${l.id}&select=email`, jwt)) || [] : [];
+  if (pedido && pedido !== emailDe(l.email) && !outros.some((x: any) => emailDe(x.email) === pedido)) return json(400, { error: "Este e-mail não está na ficha." });
+  const para = pedido || emailDe(l.email);
   if (!para) return json(400, { error: "Este contato não tem e-mail." });
 
   const anexos: any[] = []; let soma = 0;

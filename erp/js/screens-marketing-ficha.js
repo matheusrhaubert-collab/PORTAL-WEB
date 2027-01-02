@@ -66,7 +66,9 @@ MKT.cssFicha = function () {
     '.mktf-linha{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:9px}',
     '.mktf-linha select{width:auto}.mktf-linha input,.mktf-linha select{font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:#fff}',
     '.mktf-ev{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 8px;padding:11px 0;border-top:1px solid var(--border)}',
-    '.mktf-ev:first-child{border-top:0;padding-top:2px}',
+    '.mktf-ev:first-child{border-top:0;padding-top:2px}.mktf-ev{grid-template-columns:32px minmax(0,1fr);column-gap:12px}.mktf-ev .ic{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center}',
+    '.mktf-tempo{position:relative;margin-top:12px}.mktf-tempo:before{content:"";position:absolute;left:15px;top:8px;bottom:20px;width:2px;background:var(--border)}.mktf-tempo .mktf-ev{border-top:0;padding:7px 0 11px;position:relative}.mktf-tempo .mktf-ev>div:last-child{padding-top:6px}',
+    '.mktf-tempo .dia{position:relative;display:inline-block;background:#f1ece3;color:var(--text);font-size:12px;font-weight:600;border-radius:999px;padding:3px 11px;margin:6px 0 5px}.mktf-tempo .leve .ic{width:22px;height:22px;margin:3px 5px}.mktf-tempo .leve .ic svg{width:13px;height:13px}.mktf-tempo .leve{font-size:13px;color:var(--muted)}',
     '.mktf-ev .c{font-size:12px;color:var(--muted)}.mktf-ev .c b{color:var(--text);font-size:13px}',
     '.mktf-ev .t{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:3px;line-height:1.45}',
     '.mktf-item{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}',
@@ -232,12 +234,25 @@ MKT.lngHtml = function () {
   return '<div class="mktf-lng" role="group" aria-label="Idioma das mensagens">' + [['pt', 'Traduzido'], ['orig', 'Original']].map(function (v) {
     return '<button type="button" data-v="' + v[0] + '" aria-pressed="' + (v[0] === MKT._msgVer) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('') + '</div>';
 };
+/* ficha com mais de uma pessoa: os e-mails dela, [endereço, nome]; o último que escreveu já vem escolhido */
+MKT.mailsDe = function (f) {
+  const l = [];
+  [f.lead].concat(f.entradas).forEach(function (x) { const e = String(x.email || '').trim().toLowerCase(); if (e && !l.some(function (y) { return y[0] === e; })) l.push([e, x.nome || '']); });
+  return l;
+};
+MKT.mailPara = function (f) {
+  const l = MKT.mailsDe(f), r = MKT.mailRasc(f); if (r.p && l.some(function (x) { return x[0] === r.p; })) return r.p;
+  const u = f.eventos.filter(function (e) { return e.tipo === 'email' && e.direcao === 'entrou' && (e.meta || {}).de; }).sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); })[0];
+  const a = u && l.find(function (x) { return String(u.meta.de).toLowerCase().indexOf(x[0]) >= 0; });
+  return (a || l[0] || [''])[0];
+};
 MKT.mailEscreve = function (f) {
   const l = f.lead;
-  if (!l.email) return '<p class="mktf-vazio">Este contato não tem e-mail. Clique em Editar dados para colocar.</p>';
-  if (!MKT._mail) { setTimeout(MKT.mailPergunta, 0); return '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(l.email) + '</span></div>'; }
+  if (!MKT.mailsDe(f).length) return '<p class="mktf-vazio">Este contato não tem e-mail. Clique em Editar dados para colocar.</p>';
+  if (!MKT._mail) { setTimeout(MKT.mailPergunta, 0); return '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(MKT.mailPara(f)).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(MKT.mailPara(f)) + '</span></div>'; }
   const r = MKT.mailRasc(f), t = r.indo ? ' disabled' : '';
-  return '<div class="mktf-mailw"><p class="mktf-vazio">De <b>' + UI.esc(MKT._mailConta) + '</b> para <b>' + UI.esc(l.email) + '</b></p>' +
+  return '<div class="mktf-mailw"><p class="mktf-vazio">De <b>' + UI.esc(MKT._mailConta) + '</b> para ' + (MKT.mailsDe(f).length > 1 ? '<select id="mktf-mail-p" aria-label="Para quem" style="width:auto;max-width:100%" onchange="MKT.mailGuarda()"' + t + '>' + MKT.mailsDe(f).map(function (x) {
+      return '<option value="' + UI.esc(x[0]) + '"' + (x[0] === MKT.mailPara(f) ? ' selected' : '') + '>' + UI.esc((x[1] ? x[1] + ', ' : '') + x[0]) + '</option>'; }).join('') + '</select>' : '<b>' + UI.esc(MKT.mailPara(f)) + '</b>') + '</p>' +
     '<div id="mktf-ia-email">' + MKT.iaHtml(f, 'email') + '</div>' +
     '<input id="mktf-mail-a" aria-label="Assunto" placeholder="Assunto" maxlength="300" value="' + UI.esc(r.a) + '" oninput="MKT.mailGuarda()"' + t + '>' +
     '<textarea id="mktf-mail-t" aria-label="Mensagem do e-mail" rows="9" oninput="MKT.mailGuarda()"' + t + '>\n' + UI.esc(r.t) + '</textarea>' +
@@ -247,7 +262,7 @@ MKT.mailEscreve = function (f) {
 };
 MKT.mailGuarda = function () {
   const g = function (i) { return document.getElementById(i); }; if (!MKT._f || !g('mktf-mail-t')) return;
-  const r = MKT.mailRasc(MKT._f); r.a = g('mktf-mail-a').value; r.t = g('mktf-mail-t').value; r.diz = '';
+  const r = MKT.mailRasc(MKT._f); if (g('mktf-mail-p')) r.p = g('mktf-mail-p').value; r.a = g('mktf-mail-a').value; r.t = g('mktf-mail-t').value; r.diz = '';
   r.d = Array.from(document.querySelectorAll('.mktf-mail-d:checked')).map(function (c) { return c.value; });
 };
 MKT.mailEnvia = async function () {
@@ -258,7 +273,7 @@ MKT.mailEnvia = async function () {
   if (!r.a.trim()) { diz('Escreva o assunto.'); return; }
   if (!corpo) { diz('Escreva a mensagem.'); return; }
   r.indo = true; diz('Enviando…');
-  const x = await MKT.mailChama({ acao: 'enviar', lead_id: f.id, chave: crypto.randomUUID(), assunto: r.a.trim(), texto: r.t.trim(), doc_ids: r.d });
+  const x = await MKT.mailChama({ acao: 'enviar', lead_id: f.id, chave: crypto.randomUUID(), assunto: r.a.trim(), texto: r.t.trim(), doc_ids: r.d, para: MKT.mailPara(f) });
   r.indo = false;
   if (x.error) { diz(x.error); await MKT.mailTraz(f); return; }
   MKT.iaLimpa(f, 'email'); delete MKT._rasc[f.id]; MKT.mailRasc(f).diz = 'E-mail enviado.';
@@ -269,6 +284,7 @@ MKT.mailTraz = async function (f) {
   const r = await DATA.sb().from('site_lead_eventos').select('*').in('lead_id', f.entradas.map(function (l) { return l.id; })).eq('tipo', 'email').order('quando', { ascending: false }).limit(60);
   if (r.error || MKT._f !== f) return;
   r.data.forEach(function (e) { const i = f.eventos.findIndex(function (x) { return x.id === e.id; }); if (i >= 0) f.eventos[i] = e; else f.eventos.push(e); });
+  MKT.semRepetido(f.eventos);
   f.eventos.sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); }); MKT.redesenhaHist();
 };
 /* traz a caixa do Sales; quem redesenha a tela é a atualização automática da Central */
@@ -487,8 +503,17 @@ MKT.registroHtml = function (f) {
 };
 MKT.quemSou = function () { const eu = DATA.vendedor || 'Matt'; try { return localStorage.getItem('erp_mkt_quem') || eu; } catch (e) { return eu; } };
 
-MKT.HIST = [['tudo', 'Tudo'], ['email', 'E-mails'], ['fala', 'Ligações e mensagens'], ['nota', 'Notas']];
-MKT.histDe = function (e) { return e.tipo === 'email' ? 'email' : ['ligacao', 'whatsapp', 'sms', 'reuniao'].indexOf(e.tipo) >= 0 ? 'fala' : e.tipo === 'nota' ? 'nota' : 'outro'; };
+MKT.HIST = [['tudo', 'Tudo'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail'], ['ligacao', 'Ligação'], ['sms', 'SMS'], ['reuniao', 'Reunião'], ['site', 'Site'], ['nota', 'Notas']];
+MKT.histDe = function (e) { return ['email', 'ligacao', 'whatsapp', 'sms', 'reuniao', 'nota'].indexOf(e.tipo) >= 0 ? e.tipo : 'outro'; };
+/* linha do tempo (02/01/2027, Matt: "o símbolo do WhatsApp… numa linha de tempo"): bolinha com o símbolo do canal */
+MKT.histIc = function (k) {
+  const c = (MKT.CANAL[k] || [])[1] || { nota: '#6a4a8a', documento: '#1f7a7a' }[k] || '#6f6a62', i = k === 'documento' ? 'docs' : MKT.IC[k] ? k : 'hist';
+  return '<div class="ic" style="color:' + c + ';background:color-mix(in srgb,' + c + ' 12%,#fff)">' + MKT.ic(i, 17) + '</div>';
+};
+MKT.diaTxt = function (q) {
+  const d = new Date(q), h = new Date(), o = new Date(); o.setDate(o.getDate() - 1);
+  return d.toDateString() === h.toDateString() ? 'Hoje' : d.toDateString() === o.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+};
 MKT.vaiHist = function (k) { MKT._hist = k; const h = document.getElementById('mktf-hist'); if (h) h.innerHTML = MKT.historicoHtml(MKT._f); };
 /* ORIGINAL | TRADUZIDA | PRÉVIA (01/01/2027). Evento: meta.original, meta.pt, meta.idioma; a prévia é o resumo.
    Formulário do site: mensagem + mensagem_ia (migration 460). Quem traduz é a função traduz-mensagem,
@@ -541,19 +566,20 @@ MKT.historicoHtml = function (f) {
   const it = f.eventos.map(function (e) { return { q: e.quando, k: MKT.histDe(e), h: MKT.eventoHtml(e) }; });
   f.entradas.forEach(function (l) {
     const o = MKT.origemDe(l);
-    if (l.notas) it.push({ q: l.created_at, k: 'nota', h: '<div class="mktf-ev"><div>📝</div><div><div class="c"><b>Anotação</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>' });
-    it.push({ q: l.created_at, k: 'fala', h: '<div class="mktf-ev"><div>🌐</div><div><div class="c"><b>Entrou por ' + UI.esc(o[0]) + '</b> · ' + MKT.quandoTxt(l.created_at) +
+    if (l.notas) it.push({ q: l.created_at, k: 'nota', h: '<div class="mktf-ev">' + MKT.histIc('nota') + '<div><div class="c"><b>Anotação</b></div><div class="t">' + UI.esc(l.notas) + '</div></div></div>' });
+    const kc = /formul/i.test(l.origem || '') ? 'site' : /whats/i.test(l.origem || '') ? 'whatsapp' : /e-?mail/i.test(l.origem || '') ? 'email' : 'outro';
+    it.push({ q: l.created_at, k: kc, h: '<div class="mktf-ev">' + MKT.histIc(kc) + '<div><div class="c"><b>Entrou por ' + UI.esc(o[0]) + '</b> · ' + MKT.quandoTxt(l.created_at) +
       (l.principal_id && MKT.adm() ? '<button type="button" class="mktf-x" style="font-size:12px" onclick="MKT.separa(\'' + l.id + '\')">separar</button>' : '') + '</div>' +
       (l.mensagem ? MKT.msgHtml(MKT.msgDoLead(l)) : '') + '</div></div>' });
   });
   it.sort(function (a, b) { return new Date(b.q) - new Date(a.q); });
-  const vis = MKT._hist === 'tudo' ? it : it.filter(function (x) { return x.k === MKT._hist; });
+  const hk = it.some(function (x) { return x.k === MKT._hist; }) ? MKT._hist : 'tudo', vis = hk === 'tudo' ? it : it.filter(function (x) { return x.k === hk; }); let dia = '';
   return '<div class="mktf-tipos">' + MKT.HIST.map(function (h) {
       const n = h[0] === 'tudo' ? it.length : it.filter(function (x) { return x.k === h[0]; }).length;
-      return '<button type="button" class="' + (h[0] === MKT._hist ? 'on' : '') + '" onclick="MKT.vaiHist(\'' + h[0] + '\')">' + h[1] + ' ' + n + '</button>';
+      return !n && h[0] !== 'tudo' ? '' : '<button type="button" class="' + (h[0] === hk ? 'on' : '') + '" onclick="MKT.vaiHist(\'' + h[0] + '\')">' + h[1] + ' ' + n + '</button>';
     }).join('') + '<span class="mktf-mostra">Mostrar:' + MKT.VER.map(function (v) {
       return '<button type="button" class="' + (v[0] === MKT._msgVer ? 'on' : '') + '" aria-pressed="' + (v[0] === MKT._msgVer) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>';
-    }).join('') + '</span></div>' + (vis.length ? vis.map(function (x) { return x.h; }).join('') : '<p class="mktf-vazio">Nada aqui ainda.</p>');
+    }).join('') + '</span></div>' + (vis.length ? '<div class="mktf-tempo">' + vis.map(function (x) { const d = MKT.diaTxt(x.q), s = d !== dia ? '<div class="dia">' + d + '</div>' : ''; dia = d; return s + x.h; }).join('') + '</div>' : '<p class="mktf-vazio">Nada aqui ainda.</p>');
 };
 MKT.eventoHtml = function (e) {
   const n = MKT.TIPO_NOME[e.tipo] || [e.tipo, '•'], m = e.meta || {};
@@ -565,7 +591,7 @@ MKT.eventoHtml = function (e) {
     ? '<button type="button" class="mktf-x" title="Apagar este registro" aria-label="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
   const an = Array.isArray(m.anexos) ? m.anexos : [], g = MKT.msgDe(e);
   const semOrig = !g.orig && e.tipo === 'email' && MKT._msgVer !== 'previa' ? '<div class="mktf-ver"><span>Desta só temos a prévia: o texto original não foi guardado.</span></div>' : '';
-  return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
+  return '<div class="mktf-ev' + (e.tipo === 'status' ? ' leve' : '') + '">' + MKT.histIc(e.tipo) + '<div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
     (m.assunto ? '<div class="a">' + UI.esc(m.assunto) + '</div>' : '') +
     (g.orig ? MKT.msgHtml(g) : semOrig + (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +
     (longo ? '<details><summary>Ler inteiro</summary><div class="t">' + UI.esc(txt) + '</div></details>' : '')) +
