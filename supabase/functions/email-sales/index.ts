@@ -10,7 +10,9 @@
 // O histórico usa a MESMA referência do script do Gmail (gmail:<Message-ID>), então nada entra duas vezes.
 // Nada é apagado nem marcado como lido na caixa do Sales.
 //
-// Secrets: EMAIL_SALES_SENHA (senha da caixa). Opcionais: EMAIL_SALES_CONTA, EMAIL_SMTP, EMAIL_IMAP, EMAIL_COPIA ("nao" desliga).
+//   Com conta:"matheus" lê a caixa matheushaubert@ (secret EMAIL_MATHEUS_SENHA): só o histórico, nunca envia por ela.
+//
+// Secrets: EMAIL_SALES_SENHA (senha da caixa), EMAIL_MATHEUS_SENHA (só pro histórico). Opcionais: EMAIL_SALES_CONTA, EMAIL_SMTP, EMAIL_IMAP, EMAIL_COPIA ("nao" desliga).
 // Publicar: publicar-funcao-email.bat
 
 import { Buffer } from "node:buffer";
@@ -28,6 +30,10 @@ const COPIA = () => { const c = env("EMAIL_COPIA", "matheusrhaubert@gmail.com");
 const servidor = (v: string, porta: number) => { const [h, p] = v.split(":"); return { host: h, port: Number(p) || porta }; };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ANEXOS = 15 * 1048576, MAX_BAIXA = 20 * 1048576;
+// segunda caixa, só leitura do histórico (02/01/2027, Matt: "a gente responde muita coisa pelo Matheus")
+type Caixa = { conta: string; senha: string };
+const SALES = (): Caixa => ({ conta: CONTA(), senha: env("EMAIL_SALES_SENHA") });
+const MATHEUS = (): Caixa => ({ conta: env("EMAIL_MATHEUS_CONTA", "matheushaubert@legnocabinets.com"), senha: env("EMAIL_MATHEUS_SENHA") });
 const conectado = () => !!env("EMAIL_SALES_SENHA");
 const ref = (id: string) => "gmail:" + id.slice(0, 80);
 const tls = () => env("EMAIL_TESTE") === "1" ? { rejectUnauthorized: false } : undefined;
@@ -42,14 +48,14 @@ async function apaga(caminho: string) {
 // Caminhos da KingHost, na ordem (o mesmo servidor com dois nomes)
 const CAMINHOS = (): string[] => env("EMAIL_IMAP") ? env("EMAIL_IMAP").split(",").map((x) => x.trim()) : ["imap.kinghost.net:993", "imap.uni5.net:993"];
 let bom = ""; // o que funcionou por último (enquanto a função está acordada)
-async function conecta(caminho: string): Promise<Imap> {
+async function conecta(caminho: string, q: Caixa = SALES()): Promise<Imap> {
   const s = servidor(caminho, 993);
-  return await Imap.entra(s.host, s.port, CONTA(), env("EMAIL_SALES_SENHA"));
+  return await Imap.entra(s.host, s.port, q.conta, q.senha);
 }
-async function caixa<T>(faz: (c: Imap) => Promise<T>): Promise<T> {
+async function caixa<T>(faz: (c: Imap) => Promise<T>, q: Caixa = SALES()): Promise<T> {
   let c: Imap | undefined, erro: any;
   for (const k of [...new Set([bom, ...CAMINHOS()].filter(Boolean))]) {
-    try { c = await conecta(k); bom = k; break; }
+    try { c = await conecta(k, q); bom = k; break; }
     catch (e: any) { erro = e; console.error("[email-sales] caminho", k, e?.code || "", e?.message, e?.responseText || ""); if (senhaErrada(e)) break; }
   }
   if (!c) throw erro;
@@ -175,7 +181,7 @@ async function guardaAnexos(lead: string, evento: string, l: any[]) {
 }
 
 /** desde = busca do histórico antigo: só de quem JÁ tem ficha, em todas as pastas de conversa; não cria ficha */
-async function buscar(dias: number, desde?: Date) {
+async function buscar(dias: number, desde?: Date, q: Caixa = SALES()) {
   const senha = (await dbGet("site_lead_config?id=eq.1&select=token_email"))[0]?.token_email;
   if (!senha) throw new Error("falta a migration 457");
   const clientes = new Set<string>(((await dbRpc("site_lead_email_lista", { p_token: senha })) || []).map((x: any) => String(x?.site_lead_email_lista ?? x).toLowerCase()));
@@ -206,8 +212,8 @@ async function buscar(dias: number, desde?: Date) {
         }
         let n = 0;
         for (const x of cand.filter((y) => !y.tem)) {
-          if (++n > 40 || Date.now() > fim) { falta = true; break; }
-          const inteiro = x.cli && x.size <= MAX_BAIXA;
+          if (++n > (desde ? 12 : 40) || Date.now() > fim) { falta = true; break; }
+          const inteiro = x.cli && x.size <= (desde ? 4 * 1048576 : MAX_BAIXA); // no histórico, arquivo grande fica de fora: a função estoura a memória
           const m = await c.mensagem(x.uid, inteiro ? 0 : 300_000);
           if (!m) continue;
           const p = await new PostalMime().parse(m), h: any = {};
@@ -233,7 +239,7 @@ async function buscar(dias: number, desde?: Date) {
         }
       }
     }
-  });
+  }, q);
   return { ok: true, novos, fichas, falta };
 }
 
@@ -255,8 +261,11 @@ export async function atende(req: Request): Promise<Response> {
       const d = new Date(b.desde + "T00:00:00Z");
       if ((await comLogin("/rest/v1/rpc/is_admin", jwt, {})) !== true) return json(403, { error: "Só administrador." });
       if (isNaN(+d) || Date.now() - +d > 400 * 86400000) return json(400, { error: "Data inválida." });
+      const q = b.conta === "matheus" ? MATHEUS() : SALES();
+      if (!q.senha) return json(409, { error: "Falta salvar a senha desta caixa (EMAIL_MATHEUS_SENHA)." });
       if (rodando) await rodando.catch(() => {});
-      return json(200, await buscar(0, d));
+      try { return json(200, await buscar(0, d, q)); }
+      catch (e: any) { console.error("[email-sales] histórico", q.conta, e?.message); return json(502, { error: senhaErrada(e) ? "A KingHost recusou a senha de " + q.conta + "." : "Não consegui ler a caixa de " + q.conta + " agora." }); }
     }
     rodando ||= buscar(Math.min(30, Math.max(1, Number(b.dias) || 3))).then((r) => { ultima = r.falta ? 0 : Date.now(); return r; }).finally(() => { rodando = null; });
     try { return json(200, await rodando); }

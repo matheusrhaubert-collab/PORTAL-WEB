@@ -32,6 +32,7 @@ MKT.CAT = {
   dealer: ['Dealer', '#2f5fa8', '<path d="M4 10v10h16V10"/><path d="M3 10 5 4h14l2 6z"/><path d="M10 20v-6h4v6"/>'],
   marceneiro: ['Marceneiro', '#7b4a21', '<rect x="4" y="3" width="16" height="18"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>'],
   fornecedor: ['Fornecedor', '#1f7a7a', '<path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>'],
+  pessoal: ['Pessoal (amigo)', '#c2334d', '<path d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.400 12 20 12 20z"/>'],
   outro: ['Tipo a definir', '#6f6a62', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 16.6v.2"/>']
 };
 /* VENDEDOR (01/01, Matt): cada cliente tem um. Sem vendedor = LEGNO, fábrica
