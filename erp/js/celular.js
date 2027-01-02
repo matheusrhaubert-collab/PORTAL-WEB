@@ -1728,7 +1728,7 @@ CEL.diaValorCarrega = async function (d) {
 CEL.LD_ST = [['novo', 'Não atendido'], ['responder', 'Precisa responder'], ['contatado', 'Atendido'], ['aguardando', 'Aguardando retorno'], ['descartado', 'Descartado'], ['spam', 'Spam']]; /* 457: fechado/perdido vêm do projeto */
 CEL.leadsBadge = async function () {
   try {
-    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).in('status', ['novo', 'responder']).is('principal_id', null);
+    const { count } = await DATA.sb().from('site_leads').select('id', { count: 'exact', head: true }).in('status', ['novo', 'responder']).is('principal_id', null).or('categoria.is.null,categoria.neq.interno'); /* time interno não conta (464) */
     const b = CEL.$('ld-badge'); if (b && count) { b.textContent = count; b.style.display = ''; }
   } catch (e) { /* sem a migration 421: só não mostra o número */ }
 };

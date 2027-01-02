@@ -33,6 +33,7 @@ MKT.CAT = {
   marceneiro: ['Marceneiro', '#7b4a21', '<rect x="4" y="3" width="16" height="18"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>'],
   fornecedor: ['Fornecedor', '#1f7a7a', '<path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>'],
   pessoal: ['Pessoal (amigo)', '#c2334d', '<path d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.400 12 20 12 20z"/>'],
+  interno: ['Time interno', '#3d5a40', '<circle cx="8.5" cy="9" r="3"/><circle cx="16" cy="9.5" r="2.5"/><path d="M3 19c0-3 2.4-5 5.500-5s5.500 2 5.500 5M15.500 14.200c3-.3 5.500 1.600 5.500 4.300"/>'],
   outro: ['Tipo a definir', '#6f6a62', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 16.6v.2"/>']
 };
 /* VENDEDOR (01/01, Matt): cada cliente tem um. Sem vendedor = LEGNO, fábrica
@@ -224,6 +225,8 @@ MKT.montaCliente = function (c) {
   c.sit = l.status === 'novo' && c.falas[0] && c.falas[0].direcao === 'entrou' && c.falas.some(function (e) { return e.direcao === 'saiu'; }) ? 'responder' : l.status;
   c.canal = MKT.canalDe(c);
   c.cat = MKT.catDe(l); c.vend = MKT.vendDe(l); c.proj = MKT.statusProjeto(c.projetos);
+  /* time interno (464, 02/01/2027): conversa nossa não vira pendente, não pisca e não pede follow-up */
+  if (c.cat === 'interno' && (c.sit === 'novo' || c.sit === 'responder')) c.sit = 'contatado';
   const dele = c.eventos.find(function (e) { return e.direcao === 'entrou'; });
   c.ultima = dele && new Date(dele.quando) > new Date(c.entradas[0].created_at) ? dele.quando : c.entradas[0].created_at;
   c.textos = [];
@@ -317,7 +320,7 @@ MKT.ultContato = function (c) {
     .map(function (d) { return new Date(d).getTime(); }).filter(Boolean).sort(function (a, b) { return b - a; })[0] || 0;
 };
 MKT.follow = function (c) {
-  if (MKT.pende(c) || MKT.fora(c) || c.cat === 'fornecedor' || c.proj === 'fechado' || c.proj === 'perdido') return false;
+  if (MKT.pende(c) || MKT.fora(c) || c.cat === 'fornecedor' || c.cat === 'interno' || c.proj === 'fechado' || c.proj === 'perdido') return false;
   return c.lead.proximo_em ? c.lead.proximo_em <= MKT.hojeIso() : Date.now() - MKT.ultContato(c) > MKT.FOLLOW * 86400000;
 };
 MKT.fora = function (c) { return c.lead.status === 'descartado' || c.lead.status === 'spam'; };
