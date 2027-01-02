@@ -81,6 +81,10 @@ export class Imap {
     const r = await this.manda(`UID SEARCH SINCE ${d.getUTCDate()}-${MES[d.getUTCMonth()]}-${d.getUTCFullYear()}`);
     return r.flatMap((x) => (x.t.match(/^\* SEARCH(.*)$/i)?.[1].match(/\d+/g) || []).map(Number));
   }
+  async acha(messageId: string): Promise<number[]> {
+    const r = await this.manda(`UID SEARCH HEADER Message-ID ${aspas(messageId)}`);
+    return r.flatMap((x) => (x.t.match(/^\* SEARCH(.*)$/i)?.[1].match(/\d+/g) || []).map(Number));
+  }
   async cabecalhos(uids: number[]): Promise<{ uid: number; size: number; quando: string; cru: Uint8Array }[]> {
     const s = [];
     for (let i = 0; i < uids.length; i += 200) {

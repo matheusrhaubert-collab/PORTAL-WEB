@@ -612,6 +612,7 @@ MKT.projetosHtml = function (f) {
   return (f.projetos.length ? f.projetos.map(function (p) {
       return '<div class="mktf-item"><div><b>' + UI.esc(p.name || 'Projeto') + '</b>' + (p.project_number ? ' <small>nº ' + p.project_number + '</small>' : '') + '<br><small>' +
         UI.esc([p.client_folder, MKT.PROJ[MKT.statusProjeto([p])][0].toLowerCase(), 'atualizado ' + MKT.dataCurta(p.updated_at)].filter(Boolean).join(' · ')) + '</small></div>' +
+        '<button type="button" class="erp-btn-secondary" style="margin-left:auto;flex:none" onclick="MKT.abreProjeto(\'' + p.id + '\',this)">Abrir</button>' +
         (MKT.adm() ? '<button type="button" class="mktf-x" title="Desligar do lead (o projeto continua no portal)" onclick="MKT.desligaProjeto(\'' + p.id + '\')">✕</button>' : '') + '</div>';
     }).join('') : '<p class="mktf-vazio">Nenhum projeto ligado.</p>') +
     (f.falta456 ? '' : '<div class="mktf-linha"><input id="mktf-pq" aria-label="Buscar projeto" placeholder="Nome, pasta ou número" style="flex:1;min-width:120px" onkeydown="if(event.key===\'Enter\')MKT.buscaProjeto()"><button type="button" class="erp-btn-secondary" onclick="MKT.buscaProjeto()">Buscar</button></div><div id="mktf-pr"></div>');
@@ -725,6 +726,17 @@ MKT.abreCentral = function () {
   try { if (window.parent !== window && window.parent.LegnoNegocios) { window.parent.LegnoNegocios.projetos(q); return; } } catch (e) { /* segue pela aba nova */ }
   try { localStorage.setItem('legno_central_busca', q); } catch (e) { /* abre sem filtro */ }
   window.open('../portal.html?central=1', '_blank');
+};
+
+/* "Abrir" em cada projeto da ficha (02/01/2027, Matt): leva pro projeto no editor.
+   Dentro do portal (portal-88) abre na mesma tela; no ERP sozinho, em outra aba. */
+MKT.abreProjeto = async function (id, b) {
+  let pai = null;
+  try { if (window.parent !== window && window.parent.LegnoNegocios && window.parent.LegnoNegocios.projeto) pai = window.parent.LegnoNegocios; } catch (e) { /* fora do portal */ }
+  if (!pai) { window.open('../portal.html?projeto=' + encodeURIComponent(id), '_blank'); return; }
+  if (b) { b.disabled = true; b.textContent = 'Abrindo…'; }
+  try { await pai.projeto(id); } catch (e) { MKT.falhou('Não abriu o projeto', e); }
+  if (b) { b.disabled = false; b.textContent = 'Abrir'; }
 };
 
 /* ---------- contato novo digitado (quem ligou ou escreveu direto) ---------- */

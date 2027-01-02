@@ -3,6 +3,7 @@
 //
 // TELA (POST com o login): { acao:"estado" }
 //                          { acao:"enviar", lead_id, chave, assunto, texto, doc_ids?, para? }  sai pro e-mail da ficha (para = outro e-mail da mesma ficha)
+//                          { acao:"anexos", evento_id }  administrador: traz os arquivos de um e-mail que ficou sem eles
 //                          { acao:"teste" }  administrador: qual servidor da KingHost responde
 //                          { acao:"buscar", desde:"2026-09-01" }  administrador: histórico antigo de quem já tem ficha; repetir enquanto vier falta:true
 //                          { acao:"buscar", dias? }  traz pro histórico o que chegou e o que saiu pelo webmail
@@ -213,13 +214,13 @@ async function buscar(dias: number, desde?: Date, q: Caixa = SALES()) {
         let n = 0;
         for (const x of cand.filter((y) => !y.tem)) {
           if (++n > (desde ? 12 : 40) || Date.now() > fim) { falta = true; break; }
-          const inteiro = x.cli && x.size <= (desde ? 4 * 1048576 : MAX_BAIXA); // no histórico, arquivo grande fica de fora: a função estoura a memória
+          const cabe = x.size <= (desde ? 4 * 1048576 : MAX_BAIXA), inteiro = x.cli && cabe; // no histórico, arquivo grande fica de fora: a função estoura a memória
           const m = await c.mensagem(x.uid, inteiro ? 0 : 300_000);
           if (!m) continue;
-          const p = await new PostalMime().parse(m), h: any = {};
+          let p = await new PostalMime().parse(m); const h: any = {};
           (p.headers || []).forEach((k: any) => { h[k.key] = k.value; });
           const texto = limpaConversa(p.text || "", p.html || ""), deTxt = x.v.from?.[0] ? `${x.v.from[0].name ? x.v.from[0].name + " " : ""}<${x.v.from[0].address}>` : "";
-          const arq = (p.attachments || []).filter((a: any) => a.filename && !a.related && !/^image\d+\./i.test(a.filename));
+          let arq = (p.attachments || []).filter((a: any) => a.filename && !a.related && !/^image\d+\./i.test(a.filename));
           if (!x.cli) {
             h.from = deTxt; h.subject = x.v.subject || "";
             if (!pareceCliente(h, texto)) { naoSao.add(x.id); continue; }
@@ -227,12 +228,14 @@ async function buscar(dias: number, desde?: Date, q: Caixa = SALES()) {
             const f = await dbRpc("site_lead_email_novo", { p_token: senha, p_lead: { id: x.id, email: e, nome: nomeDe(deTxt), assunto: x.v.subject || "", texto: texto.slice(0, 1500), telefone: foneDe(texto), quando: x.quando } });
             if (!f) { naoSao.add(x.id); continue; }
             fichas++; clientes.add(e); x.cli = e;
+            // ficha nova: só agora sabe que é cliente, então baixa inteiro pra guardar a planta que veio junto
+            if (cabe && x.size > 300_000) { const t = await c.mensagem(x.uid); if (t) { p = await new PostalMime().parse(t); arq = (p.attachments || []).filter((a: any) => a.filename && !a.related && !/^image\d+\./i.test(a.filename)); } }
           }
           const k = await dbRpc("site_lead_email_entra", { p_token: senha, p_emails: [{ id: x.id, cliente: x.cli, quando: x.quando, direcao: x.nosso ? "saiu" : "entrou", quem: nomeDe(deTxt) || emailDe(deTxt),
             assunto: x.v.subject || "", de: deTxt, para: [...ends(x.v.to), ...ends(x.v.cc)].join(", "), texto, anexos: arq.map((a: any) => a.filename) }] });
           if (!k) continue;
           novos++;
-          if (inteiro && !x.nosso && arq.length) {
+          if (cabe && !x.nosso && arq.length) {
             const ev = (await dbGet(`site_lead_eventos?ref_externa=eq.${encodeURIComponent(ref(x.id))}&select=id,lead_id`))[0];
             if (ev) await guardaAnexos(ev.lead_id, ev.id, arq);
           }
@@ -241,6 +244,25 @@ async function buscar(dias: number, desde?: Date, q: Caixa = SALES()) {
     }
   }, q);
   return { ok: true, novos, fichas, falta };
+}
+
+/** traz de novo os arquivos de um e-mail que já está no histórico e ficou sem eles */
+async function anexosDe(id: string): Promise<Response> {
+  const e = (await dbGet(`site_lead_eventos?id=eq.${id}&tipo=eq.email&direcao=eq.entrou&select=id,lead_id,ref_externa`))[0], mid = String(e?.ref_externa || "").slice(6);
+  if (!/^gmail:</.test(e?.ref_externa || "")) return json(404, { error: "E-mail não encontrado." });
+  if ((await dbGet(`site_lead_docs?evento_id=eq.${id}&select=id&limit=1`)).length) return json(200, { ok: true, guardados: 0, ja: true });
+  return await caixa(async (c) => {
+    const pastas = (await c.pastas()).map((p) => p.path).filter((p) => !/trash|lixeira|junk|spam|draft|rascunho|sent|enviad/i.test(p));
+    for (const p of pastas) {
+      await c.abre(p); const u = (await c.acha(mid))[0]; if (!u) continue;
+      if (((await c.cabecalhos([u]))[0]?.size || 0) > MAX_BAIXA) return json(400, { error: "Arquivo grande demais." });
+      const m = await c.mensagem(u); if (!m) continue;
+      const arq = ((await new PostalMime().parse(m)).attachments || []).filter((a: any) => a.filename && !a.related && !/^image\d+\./i.test(a.filename));
+      await guardaAnexos(e.lead_id, e.id, arq);
+      return json(200, { ok: true, guardados: arq.length });
+    }
+    return json(404, { error: "Este e-mail não está mais na caixa." });
+  });
 }
 
 export async function atende(req: Request): Promise<Response> {
@@ -254,6 +276,10 @@ export async function atende(req: Request): Promise<Response> {
     if (!conectado()) return json(409, { error: "O e-mail do Sales ainda não está conectado." });
     if (b.acao === "teste") return (await comLogin("/rest/v1/rpc/is_admin", jwt, {})) === true ? json(200, await teste()) : json(403, { error: "Só administrador." });
     if (b.acao === "enviar") return await enviar(b, jwt, eu);
+    if (b.acao === "anexos") {
+      if ((await comLogin("/rest/v1/rpc/is_admin", jwt, {})) !== true) return json(403, { error: "Só administrador." });
+      return UUID.test(b.evento_id || "") ? await anexosDe(b.evento_id) : json(400, { error: "Pedido inválido." });
+    }
     if (b.acao !== "buscar") return json(400, { error: "Ação desconhecida." });
     if (!(await comLogin("/rest/v1/site_leads?select=id&limit=1", jwt))?.length) return json(403, { error: "Sem acesso à Central." });
     if (!b.desde && !rodando && Date.now() - ultima < 40_000) return json(200, { ok: true, novos: 0, fichas: 0 });

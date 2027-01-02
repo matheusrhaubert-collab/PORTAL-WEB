@@ -96,7 +96,38 @@
 
   // "Projetos na Central" da ficha, quando ela está aqui dentro: fecha a camada e
   // busca na Order Center que já está aberta, sem abrir outra aba do navegador.
+  // "Abrir" na lista de projetos da ficha (02/01/2027): mesmo caminho do abrir da Order
+  // Center. A camada fecha sozinha quando o restore clica na aba Projects (captura acima).
+  // Projeto que já virou pedido abre só pra leitura.
+  async function projeto(id) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) throw new Error('id');
+    if (typeof projectDirty !== 'undefined' && projectDirty && typeof projectSlots !== 'undefined' && projectSlots.length
+      && !confirm(I18n.t('project_pdf.confirm_unsaved'))) return false;
+    const proj = { id };
+    await fetchProjectFullRow(proj);
+    if (proj.frozen_order_id && typeof openFrozenProjectReadOnly === 'function') { await openFrozenProjectReadOnly(proj); fecha(); return true; }
+    const r = await restoreFavoriteProject(proj);
+    if (!r || !r.ok) throw (r && r.error) || new Error('load');
+    fecha();
+    return true;
+  }
+  // portal.html?projeto=<id>: o mesmo botão quando a Central está aberta fora do portal.
+  (function doLink() {
+    let id = null;
+    try { id = new URLSearchParams(window.location.search).get('projeto'); } catch (e) { /* sem link */ }
+    if (!id) return;
+    let n = 0;
+    const tenta = () => {
+      const pronto = typeof currentUser !== 'undefined' && currentUser && typeof allModules !== 'undefined' && allModules.length;
+      if (!pronto) { if (++n < 120) setTimeout(tenta, 500); return; }
+      try { const u = new URL(window.location.href); u.searchParams.delete('projeto'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* fica */ }
+      projeto(id).catch((e) => alert((e && e.message) || String(e)));
+    };
+    setTimeout(tenta, 800);
+  })();
+
   window.LegnoNegocios = {
+    projeto,
     abrir: () => abre(), contato: abre, fechar: fecha, // contato(id): abre direto na ficha (Order Center, 01/01)
     projetos(q) {
       fecha();
