@@ -88,7 +88,9 @@ MKT.cssFicha = function () {
     '.mktf-abas button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;background:#fff;color:var(--c);border:1px solid var(--border);border-radius:10px;font-size:13px}.mktf-abas button span{color:var(--text)}',
     '.mktf-abas button:hover{background:#faf8f4}.mktf-abas button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}.mktf-abas button[aria-pressed=true] span{color:#fff;font-weight:600}',
     '.mktf-pane[hidden]{display:none}.mktf-acao{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}',
-    '.mktf-mails{max-height:460px;overflow:auto}',
+    '.mktf-mails{max-height:560px;overflow:auto}',
+    '.mktf-mailw{display:grid;gap:8px;margin:0 0 18px}.mktf-mailw>input,.mktf-mailw>textarea{width:100%;font-size:15px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-family:inherit;line-height:1.5}.mktf-mailw .mktf-linha{margin-top:0}',
+    '.mktf-anx summary{cursor:pointer;font-size:14px}.mktf-anx label{display:block;padding:4px 0;font-size:14px;overflow-wrap:anywhere}',
     '.mktf-dados{display:flex;flex-wrap:wrap;gap:10px 32px;margin:0 0 14px}.mktf-dados div{min-width:0}.mktf-dados small,.mktf-fala small{display:block;font-size:12px;color:var(--muted);margin-bottom:1px}.mktf-dados span{font-size:15px;overflow-wrap:anywhere}',
     '.mktf-fala{background:#faf8f4;border-radius:8px;padding:10px 14px;margin:0 0 14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}',
     '.mktf-resumo .mktf-topo{margin:0}.mktf-cab{flex-wrap:wrap}.mktf-cab>div{min-width:160px!important}',
@@ -121,7 +123,7 @@ MKT.canaisHtml = function (f) {
       return '<button type="button" data-a="' + a[0] + '" style="--c:' + a[2] + '" aria-pressed="' + (a[0] === MKT._aba) + '" onclick="MKT.aba(\'' + a[0] + '\')">' + MKT.ic(a[0], 26) + '<span>' + a[1] + (qtd[a[0]] ? ' ' + qtd[a[0]] : '') + '</span></button>';
     }).join('') + '</div>' +
     p('whatsapp', MKT.zapHtml(f)) +
-    p('email', (l.email ? '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(l.email) + '</span></div>' : '<p class="mktf-vazio">Este contato não tem e-mail.</p>') +
+    p('email', '<div id="mktf-mail">' + MKT.mailEscreve(f) + '</div>' +
       '<div id="mktf-mails" class="mktf-mails">' + MKT.mailsHtml(f) + '</div>') +
     p('ligacao', tel ? '<div class="mktf-acao"><a class="erp-btn" href="tel:+' + tel + '">' + MKT.ic('ligacao', 16) + 'Ligar</a><span>' + UI.esc(MKT.foneBonito(l.telefone)) + '</span></div>' : '<p class="mktf-vazio">Este contato não tem telefone.</p>') +
     p('ligacao nota', MKT.registroHtml(f)) + p('docs', MKT.docsHtml(f)) + p('projetos', MKT.projetosHtml(f)) +
@@ -134,6 +136,81 @@ MKT.aba = function (k) {
   if (k === 'ligacao') MKT.tipo('ligacao'); else if (k === 'nota') MKT.tipo('nota');
   if (k === 'whatsapp') MKT.zapFim();
 };
+/* ---------- E-MAIL DO SALES (02/01/2027, função email-sales) ----------
+   Sai da Central como sales@; o que chega entra sozinho enquanto a Central está aberta.
+   Sem a senha da caixa no Supabase, o botão abre o programa de e-mail, como antes. */
+MKT._mail = null; MKT._rasc = {}; /* rascunho por cliente: não some quando a tela se atualiza */
+MKT.mailChama = async function (corpo) {
+  let r; try { r = await DATA.sb().functions.invoke('email-sales', { body: corpo }); } catch (e) { r = { error: e }; }
+  if (!r.error) return r.data || {};
+  let m = ''; try { m = (await r.error.context.json()).error; } catch (e) { /* sem detalhe */ }
+  return { error: m || 'Não consegui falar com o servidor. Confira a internet. Se estava enviando, veja na lista abaixo se o e-mail saiu.' };
+};
+MKT.mailPergunta = async function () {
+  if (MKT._mailPediu) return; MKT._mailPediu = true;
+  const r = await MKT.mailChama({ acao: 'estado' });
+  MKT._mail = r.conectado === true; MKT._mailConta = r.conta || 'sales@legnocabinets.com'; MKT._mailNome = r.nome || '';
+  if (r.error) setTimeout(function () { MKT._mailPediu = false; }, 300000);
+  MKT.mailTela(); if (MKT._mail) MKT.mailBusca();
+};
+MKT.mailTela = function () { const d = document.getElementById('mktf-mail'); if (d && MKT._f) d.innerHTML = MKT.mailEscreve(MKT._f); };
+MKT.mailRasc = function (f) {
+  if (!MKT._rasc[f.id]) {
+    const u = f.eventos.filter(function (e) { return e.tipo === 'email' && (e.meta || {}).assunto; }).sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); })[0];
+    const as = u ? String(u.meta.assunto).trim() : '', eu = MKT._mailNome || '';
+    MKT._rasc[f.id] = { a: as ? (/^re:/i.test(as) ? as : 'Re: ' + as) : '', t: '\n\n' + (eu ? eu + '\n' : '') + 'LEGNO Cabinets\n(352) 988-8801\nwww.legnocabinets.com', d: [], novo: true };
+  }
+  return MKT._rasc[f.id];
+};
+MKT.mailEscreve = function (f) {
+  const l = f.lead;
+  if (!l.email) return '<p class="mktf-vazio">Este contato não tem e-mail. Clique em Editar dados para colocar.</p>';
+  if (!MKT._mail) { setTimeout(MKT.mailPergunta, 0); return '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(l.email) + '</span></div>'; }
+  const r = MKT.mailRasc(f), t = r.indo ? ' disabled' : '';
+  return '<div class="mktf-mailw"><p class="mktf-vazio">De <b>' + UI.esc(MKT._mailConta) + '</b> para <b>' + UI.esc(l.email) + '</b></p>' +
+    '<input id="mktf-mail-a" aria-label="Assunto" placeholder="Assunto" maxlength="300" value="' + UI.esc(r.a) + '" oninput="MKT.mailGuarda()"' + t + '>' +
+    '<textarea id="mktf-mail-t" aria-label="Mensagem do e-mail" rows="9" oninput="MKT.mailGuarda()"' + t + '>\n' + UI.esc(r.t) + '</textarea>' +
+    (f.docs.length ? '<details class="mktf-anx"' + (r.d.length ? ' open' : '') + '><summary>Anexar documentos desta ficha</summary>' + f.docs.map(function (d) {
+      return '<label><input type="checkbox" class="mktf-mail-d" value="' + d.id + '"' + (r.d.indexOf(d.id) >= 0 ? ' checked' : '') + ' onchange="MKT.mailGuarda()"' + t + '> ' + UI.esc(d.nome) + '</label>'; }).join('') + '</details>' : '') +
+    '<div class="mktf-linha"><button type="button" id="mktf-mail-ok" onclick="MKT.mailEnvia()"' + t + '>' + MKT.ic('email', 16) + ' Enviar e-mail</button><span id="mktf-mail-st" class="mktf-vazio" role="status">' + UI.esc(r.diz || '') + '</span></div></div>';
+};
+MKT.mailGuarda = function () {
+  const g = function (i) { return document.getElementById(i); }; if (!MKT._f || !g('mktf-mail-t')) return;
+  const r = MKT.mailRasc(MKT._f); r.a = g('mktf-mail-a').value; r.t = g('mktf-mail-t').value; r.diz = '';
+  r.d = Array.from(document.querySelectorAll('.mktf-mail-d:checked')).map(function (c) { return c.value; });
+};
+MKT.mailEnvia = async function () {
+  const f = MKT._f; if (!f) return; MKT.mailGuarda();
+  const r = MKT.mailRasc(f); if (r.indo) return;
+  const diz = function (m) { r.diz = m; if (MKT._f && MKT._f.id === f.id) MKT.mailTela(); };
+  let corpo = r.t.split('LEGNO Cabinets\n(352)')[0].trim();
+  if (MKT._mailNome && corpo.slice(-MKT._mailNome.length) === MKT._mailNome) corpo = corpo.slice(0, -MKT._mailNome.length).trim();
+  if (!r.a.trim()) { diz('Escreva o assunto.'); return; }
+  if (!corpo) { diz('Escreva a mensagem.'); return; }
+  r.indo = true; diz('Enviando…');
+  const x = await MKT.mailChama({ acao: 'enviar', lead_id: f.id, chave: crypto.randomUUID(), assunto: r.a.trim(), texto: r.t.trim(), doc_ids: r.d });
+  r.indo = false;
+  if (x.error) { diz(x.error); await MKT.mailTraz(f); return; }
+  delete MKT._rasc[f.id]; MKT.mailRasc(f).diz = 'E-mail enviado.';
+  if (MKT._f && MKT._f.id === f.id) await MKT.recarrega(); else await MKT.carregaLista();
+};
+/* recarrega só os e-mails do cliente aberto */
+MKT.mailTraz = async function (f) {
+  const r = await DATA.sb().from('site_lead_eventos').select('*').in('lead_id', f.entradas.map(function (l) { return l.id; })).eq('tipo', 'email').order('quando', { ascending: false }).limit(60);
+  if (r.error || MKT._f !== f) return;
+  r.data.forEach(function (e) { const i = f.eventos.findIndex(function (x) { return x.id === e.id; }); if (i >= 0) f.eventos[i] = e; else f.eventos.push(e); });
+  f.eventos.sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); }); MKT.redesenhaHist();
+};
+/* traz a caixa do Sales; quem redesenha a tela é a atualização automática da Central */
+MKT.mailBusca = async function () {
+  if (MKT._mailIndo) return; MKT._mailIndo = true;
+  let dias = 3; const hoje = MKT.hojeIso();
+  try { if (localStorage.getItem('erp_mkt_mail') !== hoje) dias = 15; } catch (e) { /* sem memória: tudo bem */ }
+  const r = await MKT.mailChama({ acao: 'buscar', dias: dias }); MKT._mailIndo = false; MKT._mailErro = r.error || '';
+  if (!r.error && !r.falta) { try { localStorage.setItem('erp_mkt_mail', hoje); } catch (e) { /* tudo bem */ } }
+  if (r.novos && MKT._f) MKT.mailTraz(MKT._f);
+};
+setInterval(function () { if (!document.hidden && document.getElementById('mk')) { if (MKT._mail) MKT.mailBusca(); else if (MKT._mail === null) MKT.mailPergunta(); } }, 60000);
 MKT.mailsHtml = function (f) {
   const m = f.eventos.filter(function (e) { return e.tipo === 'email'; }).sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); });
   return m.length ? m.map(MKT.eventoHtml).join('') : '<p class="mktf-vazio">Nenhum e-mail ainda.</p>';
@@ -421,7 +498,8 @@ MKT.eventoHtml = function (e) {
     (m.assunto ? '<div class="a">' + UI.esc(m.assunto) + '</div>' : '') +
     (g.orig ? MKT.msgHtml(g) : semOrig + (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +
     (longo ? '<details><summary>Ler inteiro</summary><div class="t">' + UI.esc(txt) + '</div></details>' : '')) +
-    (an.length ? '<div class="an">📎 ' + UI.esc(an.join(', ')) + '</div>' : '') + '</div></div>';
+    (an.length ? '<div class="an">📎 ' + UI.esc(an.join(', ')) + '</div>' : '') +
+    (e.tipo === 'email' && e.entrega === 'falhou' ? '<div class="an" style="color:var(--danger)">Não enviado: ' + UI.esc(e.entrega_erro || '') + '</div>' : e.tipo === 'email' && e.entrega === 'enviando' ? '<div class="an">enviando…</div>' : '') + '</div></div>';
 };
 
 MKT.docsHtml = function (f) {
