@@ -582,6 +582,7 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
   if (Pricing.applyCanto45Corte) piecesList = Pricing.applyCanto45Corte(piecesList, dimOverrides);
   // canto 90°: profundidade de cada asa por módulo (ver Pricing.applyCanto90Asas)
   if (Pricing.applyCanto90Asas) piecesList = Pricing.applyCanto90Asas(piecesList, dimOverrides);
+  if (Pricing.applyPush) piecesList = Pricing.applyPush(piecesList, dimOverrides, containerDims); // push (02/01/2027)
   const { bodyDims } = Pricing.resolveBodyDims(piecesList, containerDims);
   // E — ESPESSURA DA CHAPA (2026-09-24, plywood 18mm). Ver Pricing.
   // thicknessForPiece. Espessura do casco deste nível = fallback pra peça
@@ -830,6 +831,9 @@ function resolvePiecesForViewer(piecesList, containerDims, colorsByRole, shelfQu
         led: piece.led || null,
         // Puxador (2026-11-13, ver applyHandleConfigDeep) — 3D, foto e marcação no .ban.
         handle: piece.handle || null,
+        // Abertura por toque (Pricing.applyPush): furos, rebaixo da lateral e Tip-On no drilling.js
+        push_slide: piece.push_slide || null, push_tip: piece.push_tip || null, push_avanco_mm: Number(piece.push_avanco_mm) || 0,
+        push_rebaixo: piece.push_rebaixo || null, push_gancho: !!piece.push_gancho,
         width_mm: resolvedWidthMm,
         height_mm: resolvedHeightMm,
         depth_mm: resolvedDepthMm,

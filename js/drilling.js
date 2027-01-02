@@ -586,6 +586,7 @@
     const pos = localToMachine(t, u, v);
     const furo = { face, x: pos.x, y: pos.y, diameter: h.diameter, depth: h.depth, tipo: h.tipo || null };
     if (h.extra) furo.extra = h.extra;   // só pro desenho 3D (corrediça); o .ban ignora
+    furo._l = { u: h.u, v: h.v, edge: h.edge || null }; // lugar na peça montada (collectTipOn); o .ban ignora
     if (inverteU) furo._eu = true;       // holesNoModulo desfaz; o .ban ignora
     addHole(store, box.part, furo);
   }
@@ -655,6 +656,20 @@
     return drillingsByComponent[part.component_id] || null;
   }
 
+  // GANCHO DE TRÁS NO FUNDO DA GAVETA DE TOQUE (02/01/2027). A Salice pede 7 mm da
+  // face de DENTRO da lateral; com a lateral rebaixada pra 16, a ponta do fundo fica
+  // (E - 16) pra fora dessa face, então o centro cai a 7 - (E - 16) da ponta do fundo
+  // (3,5 no EGGER). Ø8 não pode passar da ponta: fica a 4 mm. Fundo 11 (pede 10).
+  function ganchoPush(t, r, dia, depth) {
+    if (Math.abs(dia - 8) > 0.6 || typeof Pricing === 'undefined' || !Pricing.PUSH) return null;
+    const emV = r.edge === 'u0' || r.edge === 'u1', max = emV ? t.faceB : t.faceA, c = emV ? r.v : r.u;
+    const perto = Math.min(c, max - c);
+    if (perto > 12) return null;
+    const P = Pricing.PUSH, d = Math.max(dia / 2, P.gancho_dentro_mm - Math.max(0, t.thickness - P.lateral_max_mm));
+    const novo = c <= max - c ? d : max - d;
+    return { u: emV ? r.u : novo, v: emV ? novo : r.v, diameter: dia, depth: Math.max(depth, 11) };
+  }
+
   // Com box (peça posicionável): passa pelo plano local pra aplicar o
   // espelhamento da gêmea 'right'. Sem box (drawer/handle/etc): direto,
   // como sempre foi.
@@ -688,9 +703,10 @@
       if (isEdge) {
         const r = edgeRealUV(t, row, x, y);
         if (r) {
+          const g = part.push_gancho && box.tAxis === 'y' ? ganchoPush(t, r, Number(row.diameter_mm), depth) : null;
           emitLocalHole(store, box, {
-            u: r.u, v: r.v, edge: r.edge,
-            diameter: Number(row.diameter_mm), depth: depth, tipo: tipo
+            u: g ? g.u : r.u, v: g ? g.v : r.v, edge: r.edge,
+            diameter: g ? g.diameter : Number(row.diameter_mm), depth: g ? g.depth : depth, tipo: tipo
           });
         }
         return;
@@ -1418,7 +1434,7 @@
         [-spacing / 2, spacing / 2].forEach(function (dm) {
           emitLocalHole(store, lb, {
             u: (cupY + dm) - lb.y0,        // uAxis da lateral = Y (altura)
-            v: lb.sz - fromFront,          // vAxis = Z; frente do módulo = z0+sz
+            v: lb.sz - fromFront + (Number(door.part.push_avanco_mm) || 0),   // vAxis = Z; frente do módulo = z0+sz (porta de toque: a base anda pra frente com ela)
             edge: null,
             entersPositive: entersPositive,
             diameter: plateDia, depth: plateDepth,
@@ -1645,9 +1661,12 @@
     drawers.forEach(function (dr) {
       const lens = Object.keys(table).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; });
       let len = null;
-      lens.forEach(function (L2) { if (L2 <= dr.d + 0.5) len = L2; });
+      // PUSH SALICE A7557 (02/01/2027): furos do catálogo dela, não os da Häfele
+      const push = dr.part.push_slide, PU = push && typeof Pricing !== 'undefined' ? Pricing.PUSH : null;
+      (PU ? Object.keys(PU.trilhos).map(Number) : lens).sort(function (a, b) { return a - b; }).forEach(function (L2) { if (L2 <= dr.d + 0.5) len = L2; });
       if (!len) return;
-      const dists = table[len] || table[String(len)] || [];
+      const dists = PU ? PU.trilhos[len].furos : (table[len] || table[String(len)] || []);
+      const abaixo = PU ? push.base : SLIDE_ABAIXO_CAIXOTE_MM, alturaFuro = PU ? PU.furo_altura_mm : height;
       const drCenter = dr.x0 + dr.w / 2;
       laterals.forEach(function (lb) {
         const gapLeft = Math.abs(dr.x0 - (lb.x0 + lb.sx));  // lateral à esquerda da gaveta
@@ -1663,7 +1682,7 @@
             // da base da CORREDIÇA. Antes o furo era medido da base do
             // caixote: a gaveta de verdade assentava 14 mm acima do desenho.
             // Vale pra toda gaveta (Construtor, catálogo, dovetail).
-            u: (dr.bottomY - SLIDE_ABAIXO_CAIXOTE_MM + height) - lb.y0,  // uAxis da lateral = Y (altura)
+            u: (dr.bottomY - abaixo + alturaFuro) - lb.y0,  // uAxis da lateral = Y (altura)
             // vAxis = Z; frente = z0+sz. slide_recuo_extra_mm: gaveta interna
             // sem porta (layout-engine.js emitGavetaInterna), corrediça 25mm
             // mais pra dentro que a normal — 0 pra qualquer outra gaveta.
@@ -1683,7 +1702,7 @@
               const furoZ = lb.z0 + lb.sz - dist - recuo;
               const frenteGaveta = (dr.part.offset_z_mm || 0) + (dr.d || 0);
               const distFrente = (dr.d > 0) ? Math.min(dist + recuo, frenteGaveta - furoZ) : dist + recuo;
-              return { railLen: len, distFrente: distFrente, altura: height };
+              return { railLen: PU ? PU.trilhos[len].corpo : len, distFrente: distFrente, altura: alturaFuro, push: !!PU };
             })()
           });
         });
@@ -2312,6 +2331,8 @@
     // de cima, que não tem 'leg' (o pé está dentro do casco aninhado).
     const legH = legHeightMm(parts);
     const origemCorpo = { x: raiz.origem.x, y: raiz.origem.y + legH, z: raiz.origem.z };
+    const tips = raiz.tips || (raiz.tips = []);
+    portasComTip(parts, origemCorpo, tips);
     collectCounterHoles(store, todasLocal, config.drillingsByComponent, config.settings, W, H, D, config.holesByPattern);
     collectHingePlates(store, parts, raiz.todas, config.settings, origemCorpo);
     collectHingePlates45(store, parts, raiz.todas, config.settings, origemCorpo);
@@ -2333,7 +2354,7 @@
         const box = caixas.get(part);
         const sub = box ? {
           origem: { x: raiz.origem.x + box.x0, y: raiz.origem.y + box.y0, z: raiz.origem.z + box.z0 },
-          todas: raiz.todas
+          todas: raiz.todas, tips: tips
         } : null;
         collectAssembly(store, part.child_pieces, part.width_mm, part.height_mm, part.depth_mm, config, sub);
         return;
@@ -2343,6 +2364,119 @@
       collectHingeHoles(store, part, config.settings);
       collectHandleMarks(store, part);
     });
+    if (!ctx) collectTipOn(store, tips, raiz.todas, config.settings);   // por último: desvia dos furos que já existem
+  }
+
+  // TIP-ON DA PORTA (Häfele 372.91.471, 02/01/2027). Corpo Ø9,9 x 88 EMBUTIDO na borda
+  // da frente da chapa: furo de borda Ø10 x 90, no meio da espessura. Porta sozinha =
+  // lateral do lado do puxador; porta de par (ponta livre no meio do vão) = chapa deitada
+  // de ponta a ponta (base/tampo/prateleira fixa), 1 por porta. Nunca em stretcher de 76.
+  // Sem a broca Ø10 comprida na furadeira (drilling_settings.tip_on_broca10 desligado) o
+  // .ban leva um furo-GUIA Ø8 x 35 no mesmo centro e o Ø10 x 90 se abre à mão.
+  const TIP_ON = { diametro_mm: 10, fundo_mm: 90, guia_diametro_mm: 8, guia_fundo_mm: 35, da_ponta_mm: 80, do_meio_mm: 45 };
+  function portasComTip(parts, origem, tips) {
+    let cursorX = 2; // mesma régua de collectHingePlates
+    (parts || []).forEach(function (part) {
+      const frente = (part.position_role || 'other') === 'front';
+      let x0 = (part.offset_x_mm || 0), w = part.width_mm || 0, h = part.height_mm || 0;
+      if (frente) {
+        const t = splitThickness(part.width_mm || 0, part.height_mm || 0, part.depth_mm || 0, part.positioning);
+        x0 += cursorX; w = t.faceA; h = t.faceB; cursorX += w + 2;
+      }
+      if (!part.push_tip) return;
+      const lado = hingeSideOf(part);
+      if (lado !== 'left' && lado !== 'right') return;
+      part._tipSem = true;   // vira false quando acha onde furar
+      tips.push({ part: part, lado: lado, embaixo: !!part.push_tip.embaixo, x0: x0 + origem.x, y0: (part.offset_y_mm || 0) + origem.y, w: w, h: h });
+    });
+  }
+  function collectTipOn(store, tips, boxes, settings) {
+    if (!tips || !tips.length) return;
+    const casco = (boxes || []).filter(function (b) { return !b._abre && !b._tilt && b.part && !ehAbertura(b.part) && !b.part.push_tip && !b.part.push_avanco_mm && (b.part.origin || 'fabricacao') !== 'comprado'; });
+    if (!casco.length) return;
+    const frente = Math.max.apply(null, casco.map(function (b) { return b.z0 + b.sz; }));
+    const naFrente = function (b) { return b.z0 + b.sz >= frente - 3 && b.sz >= TIP_ON.fundo_mm + 5; };
+    const r = TIP_ON.diametro_mm / 2, broca10 = !!(settings && settings.tip_on_broca10);
+    // o furo de borda no lugar `u` (ao longo da borda da frente) bate em algum outro?
+    const livre = function (b, u) {
+      if (u < 20 || u > b.t.faceA - 20) return false;
+      const rec = (b.part.recortes || []).some(function (q) {
+        if (!q || !/^frente/.test(q.canto || '')) return false;
+        const qh = Number(q.h) || 0, y0 = /cima/.test(q.canto) ? b.t.faceA - qh : (/meio/.test(q.canto) ? Number(q.y) || 0 : 0);
+        return u > y0 - 12 && u < y0 + qh + 12;
+      });
+      if (rec) return false;
+      return !(store.get(b.part) || []).some(function (f) {
+        const l = f._l; if (!l) return false;
+        const rf = (Number(f.diameter) || 0) / 2, prof = Number(f.depth) || 0;
+        if (l.edge === 'u0') return b.t.faceB - l.v < TIP_ON.fundo_mm + rf + 3 && u < prof + r + 3;
+        if (l.edge === 'u1') return b.t.faceB - l.v < TIP_ON.fundo_mm + rf + 3 && u > b.t.faceA - prof - r - 3;
+        if (l.edge === 'v0') return b.t.faceB - prof < TIP_ON.fundo_mm + 3 && Math.abs(l.u - u) < r + rf + 3;
+        if (l.edge === 'v1') return Math.abs(l.u - u) < r + rf + 3;
+        if (prof <= 4) return false;                                          // marcação rasa não chega no furo
+        return b.t.faceB - l.v < TIP_ON.fundo_mm + rf + 2 && Math.abs(l.u - u) < r + rf + 2;
+      });
+    };
+    const acha = function (b, alvo, min, max) {
+      for (let d = 0; d <= 400; d += 1) {
+        const c = d ? [alvo - d, alvo + d] : [alvo];
+        for (let i = 0; i < c.length; i++) if (c[i] >= min && c[i] <= max && livre(b, c[i])) return c[i];
+      }
+      return null;
+    };
+    const fura = function (b, u) {
+      const antes = (store.get(b.part) || []).length;
+      emitLocalHole(store, b, { u: u, v: b.t.faceB, edge: 'v1', diameter: TIP_ON.diametro_mm, depth: TIP_ON.fundo_mm, tipo: 'tip_on' });
+      const l = store.get(b.part) || [], f = l[l.length - 1];
+      if (l.length === antes || !f) return false;
+      // a Ø10 fica no par U/D do cabeçote (171/172); em L/R vai a guia
+      if (!broca10 || /_(esq|dir)$/.test(f.face)) { f.diameter = TIP_ON.guia_diametro_mm; f.depth = TIP_ON.guia_fundo_mm; }
+      return true;
+    };
+    tips.forEach(function (p) {
+      const livreX = p.lado === 'left' ? p.x0 + p.w : p.x0, alta = p.h > 1500;
+      const alvoY = alta ? p.y0 + p.h / 2 : (p.embaixo ? p.y0 + TIP_ON.da_ponta_mm : p.y0 + p.h - TIP_ON.da_ponta_mm);
+      // 1) lateral do lado livre, com a porta cobrindo o meio da chapa
+      let melhor = null;
+      casco.forEach(function (b) {
+        if (b.tAxis !== 'x' || b.uAxis !== 'y' || !naFrente(b)) return;
+        const meio = b.x0 + b.sx / 2, cobre = p.lado === 'left' ? livreX - meio : meio - livreX;
+        if (cobre < 6 || cobre > b.sx + 25) return;
+        const u = acha(b, alvoY - b.y0, Math.max(p.y0 + 40 - b.y0, 20), Math.min(p.y0 + p.h - 40 - b.y0, b.sy - 20));
+        if (u != null && (!melhor || cobre < melhor.cobre)) melhor = { b: b, u: u, cobre: cobre };
+      });
+      // 2) chapa deitada que passa na frente, coberta pela porta
+      if (!melhor) {
+        const X = p.lado === 'left' ? livreX - TIP_ON.do_meio_mm : livreX + TIP_ON.do_meio_mm;
+        casco.forEach(function (b) {
+          if (b.tAxis !== 'y' || b.uAxis !== 'x' || !naFrente(b) || b.part.prateleira_regulavel || b.part.prateleira_vidro) return;
+          const meio = b.y0 + b.sy / 2;
+          if (meio < p.y0 + 6 || meio > p.y0 + p.h - 6) return;
+          const u = acha(b, X - b.x0, Math.max(p.x0 + 30 - b.x0, 20), Math.min(p.x0 + p.w - 30 - b.x0, b.sx - 20));
+          const dist = Math.abs(meio - alvoY);
+          if (u != null && (!melhor || dist < melhor.dist)) melhor = { b: b, u: u, dist: dist };
+        });
+      }
+      if (melhor && fura(melhor.b, melhor.u)) p.part._tipSem = false;
+    });
+  }
+
+  // REBAIXO DA LATERAL DA GAVETA DE TOQUE: a Salice aceita lateral de até 16 mm; a de
+  // 19,5 (ou 18) perde a diferença por DENTRO, só na faixa de baixo do fundo (10 mm), de
+  // ponta a ponta. O resto da gaveta continua calculado em 19,5.
+  function rebaixoPush(part) {
+    const rb = part && part.push_rebaixo;
+    if (!rb || typeof Pricing === 'undefined' || !Pricing.ledEixos || !Pricing.PUSH) return null;
+    const e = Pricing.ledEixos(part), prof = e.thickness - Pricing.PUSH.lateral_max_mm;
+    if (e.tAxis !== 'x' || !(prof > 0.2)) return null;
+    return { orientacao: 'h', face: rb.face, pos_mm: (e.sizes.y || 0) - rb.altura_mm, margem_ini_mm: 0, margem_fim_mm: 0,
+      largura_mm: rb.altura_mm, profundidade_mm: Math.round(prof * 100) / 100 };
+  }
+  function rebaixoPushSlots(part) {
+    const led = rebaixoPush(part), rect = led && ledRect(part, led);
+    if (!rect) return [];
+    const t = splitThickness(part.width_mm || 0, part.height_mm || 0, part.depth_mm || 0, part.positioning), m = machineDims(t);
+    return rectToSlots(rect, m.C, m.L).map(function (sl) { return Object.assign(sl, { face: rect.face, push: true }); });
   }
 
   // PUXADOR (2026-11-13) — MARCAÇÃO na parte de trás da porta/frente, um
@@ -2875,13 +3009,14 @@
     // o que a máquina de fato corta (ver outlineBan)
     const rects = recorteRects(part).filter(function (r) { return !r.chanfro; });
     const led = ledSlotsDaPeca(part);
-    if (!rects.length) return led;
+    const reb = rebaixoPushSlots(part);
+    if (!rects.length) return led.concat(reb);
     const m = machineDims(splitThickness(part.width_mm || 0, part.height_mm || 0, part.depth_mm || 0, part.positioning));
     const out = [];
     rects.forEach(function (r) {
       rectToSlots(r, m.C, m.L).forEach(function (s) { out.push(s); });
     });
-    return out.concat(led);
+    return out.concat(led, reb);
   }
 
   // ---- formatador .ban (MicroDrawBan_XML v3.0) --------------------------
@@ -3457,7 +3592,11 @@
     const out = [];
     if (typeof Pricing === 'undefined' || !Pricing.ledLista || !Pricing.ledLayoutDaPeca) return out;
     caixasAbsolutas(parts, W, H, D).forEach(function (b, part) {
-      if (!part || !part.led) return;
+      if (!part) return;
+      const reb = rebaixoPush(part);   // gaveta de toque: a faixa rebaixada aparece na vista Ferragens
+      const ar = reb && ledAabbNaCaixa(part, b, reb);
+      if (ar) out.push({ piece_id: part.piece_id, peca: part.reference || null, aabb: ar, linha: 0, push: true });
+      if (!part.led) return;
       Pricing.ledLista(part.led).forEach(function (led, i) {
         const a = ledAabbNaCaixa(part, b, led);
         if (a) out.push({ piece_id: part.piece_id, peca: part.reference || null, aabb: a, linha: i });
@@ -3695,7 +3834,7 @@
     holesNoModulo: holesNoModulo,
     ledVolumesNoModulo: ledVolumesNoModulo,
     conflitosLed: conflitosLed,
-    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly, hingeVsDesviados }, marcaDesvioDobradicas
+    _internals: { espelhaNaMaquina, eixoEspessuraDaPeca, emitLocalHole, ledRect, ledSlotsDaPeca, splitThickness, machineDims, localToMachine, machineToLocal, edgeFace, edgeRealUV, resolveDrillingHoleXY, pieceBox, buildBoxes, boxesAninhadas, furosDaPeca, recorteRects, rectToSlots, cornerCutSlots, slotsDaPeca, TIP_ON, contornoComRecortes, outlineBan, chanfroDaPeca, chanfroRect, collectAssembly, hingeVsDesviados }, marcaDesvioDobradicas
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 // migration 043 — propagação por componente + espelhamento esq/dir

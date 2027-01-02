@@ -1536,6 +1536,7 @@ function renderProjectConfigPanel() {
     ${doorModelBlock ? '' : frontGrainBlock(slot)}
     ${handleBlock}
     ${typeof projectRodBlock === 'function' ? projectRodBlock(slot) : ''}
+    ${typeof projectPushBlock === 'function' ? projectPushBlock(slot) : ''}
     ${colorSections ? `<div class="po-proj-config-colors"><span class="po-proj-config-section-label">${I18n.t('project.config_color_label')}</span>${colorSections}</div>` : ''}
     <!-- 05/12 (Matt: "deixa toda essa parte oculta pra ser expandida num botão
          de movimento"): Movimentação, Rotação e Posição no ambiente ficam
@@ -6032,6 +6033,8 @@ async function renderProjectSideModelPanel() {
   }
   // CABIDE em todos (12/12, portal-78): preto / cromado / dourado
   if (comCabide.length && typeof projectRodAllBlock === 'function') html += projectRodAllBlock();
+  // ABERTURA POR TOQUE em todos (02/01/2027, portal-89)
+  if (typeof projectPushAllBlock === 'function') html += projectPushAllBlock();
   if (!html) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="po-proj-side-model"><label>${I18n.t('project.side_model_label')}</label>
     <p class="hint">${I18n.t('project.side_model_hint')}</p>${html}<p class="hint po-proj-side-model-aviso" style="display:none;"></p></div>`;

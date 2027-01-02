@@ -5649,6 +5649,55 @@ const Viewer3D = (function () {
   }
 
   // ==========================================================================
+  // CORREDIÇA DE TOQUE Salice A7557 Futura 16 (02/01/2027) — catálogo Futura USA.
+  // Mesmos eixos da Matrix (x da lateral pro vão, y da base, z 0 na ponta da frente).
+  // Parafuso em 2 linhas, 29 e 41 acima da base; trilho da gaveta com o topo a 31,5
+  // (apoio do fundo), da face de dentro da lateral (20,5 da lateral do móvel) pra dentro;
+  // gancho de trás 7 mm pra dentro dessa face e 11 acima do fundo; unidade de toque
+  // laranja atrás. Ponta 4 mm atrás da frente do móvel.
+  function saliceA7557(L, furos) {
+    L = Math.max(120, Math.round(L));
+    const k = 'a7557_' + L;
+    if (MATRIX_GEO[k]) return MATRIX_GEO[k];
+    const T = 1.2;
+    const junta = (lista) => {
+      const P = [], N = [];
+      lista.forEach((geo) => { const q = geo.index ? geo.toNonIndexed() : geo; P.push(...q.attributes.position.array); N.push(...q.attributes.normal.array); geo.dispose(); });
+      const b = new THREE.BufferGeometry();
+      b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      return b;
+    };
+    const poli = (pts) => { const s = new THREE.Shape(); pts.forEach((p, i) => (i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]))); s.closePath(); return s; };
+    const ext = (s, e) => new THREE.ExtrudeGeometry(s, { depth: e, bevelEnabled: false, curveSegments: 6 });
+    const perfil = (pts, va, vb) => ext(poli(pts), vb - va).translate(0, 0, -vb);
+    const caixa = (n0, n1, y0, y1, va, vb) => new THREE.BoxGeometry(n1 - n0, y1 - y0, vb - va).translate((n0 + n1) / 2, (y0 + y1) / 2, -(va + vb) / 2);
+    // chapa da lateral com os furos de fábrica (colunas a partir da frente do móvel, -4)
+    const chapa = poli([[2, 0], [L, 0], [L, 44], [L - 3, 47], [2, 47], [0, 45], [0, 2]]);
+    const cols = [6, 15, 24, 33, 65];
+    (furos || []).forEach((f) => { [f - 4, f - 13, f - 22].forEach((c) => { if (c > 70 && c < L - 5) cols.push(c); }); });
+    cols.forEach((c) => [29, 41].forEach((y) => { const f = new THREE.Path(); f.absarc(c, y, 2.7, 0, Math.PI * 2, true); chapa.holes.push(f); }));
+    const fixa = junta([
+      ext(chapa, T).rotateY(Math.PI / 2),
+      ext(poli([[0, 2], [2, 0], [16, 0], [22, 9], [22, 40], [33, 50], [33, L], [0, L]]), T).rotateX(-Math.PI / 2),
+      perfil([[31.8, 0], [33, 0], [33, 12], [31.8, 12]], 50, L)
+    ]);
+    const meio = junta([
+      perfil([[24.4, 15], [41.4, 15], [41.4, 28.6], [24.4, 28.6], [24.4, 27.4], [40.2, 27.4], [40.2, 16.2], [24.4, 16.2]], 66, L - 4),
+      perfil([[34.4, 3], [42, 3], [42, 15], [34.4, 15], [34.4, 13.8], [40.8, 13.8], [40.8, 4.2], [34.4, 4.2]], 66, L - 4)
+    ]);
+    const gaveta = junta([
+      perfil([[21, 16], [21, 31.5], [44.5, 31.5], [44.5, 15], [42.4, 15], [42.4, 16.2], [43.3, 16.2], [43.3, 30.3], [22.2, 30.3], [22.2, 16]], 62, L + 1),
+      caixa(21, 44.5, 16, 31.5, L, L + 1),
+      caixa(26.7, 28.3, 31.5, 43.1, L - 6.8, L - 5.6),
+      new THREE.CylinderGeometry(3, 3, 10, 12).rotateX(Math.PI / 2).translate(27.5, 42.5, -(L - 11))
+    ]);
+    const janela = junta([caixa(44.4, 44.7, 20, 28, 72, 88), caixa(28, 38, 31.4, 31.65, 74, 84)]);
+    const ponteira = junta([caixa(22.6, 43, 17, 30, 54, 63)]);
+    const toque = junta([caixa(25, 33.5, 4.5, 13, L - 128, L - 22), caixa(23.6, 34, 3.6, 14, L - 60, L - 36)]);   // mecanismo de expulsão
+    return (MATRIX_GEO[k] = { fixa, meio, gaveta, janela, ponteira, toque });
+  }
+
+  // ==========================================================================
   // FERRAGEM NO 3D (2026-10-15, Matt: "colocar os pinos minifix, tambores e
   // cavilhas, corrediças, dobradiças e calços, tudo que envolve ferragem,
   // suportes de shelf fixos e reguláveis, no desenho 3D... minifix e cavilha
@@ -5682,7 +5731,8 @@ const Viewer3D = (function () {
       plastico: new THREE.MeshStandardMaterial({ color: 0x4b4f57, metalness: 0.05, roughness: 0.6 }),
       vermelho: new THREE.MeshStandardMaterial({ color: 0xc91f2b, metalness: 0.05, roughness: 0.45 }),
       meio: new THREE.MeshStandardMaterial({ color: 0x8a929b, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide }),
-      branco: new THREE.MeshStandardMaterial({ color: 0xeef0f1, metalness: 0.0, roughness: 0.55 })
+      branco: new THREE.MeshStandardMaterial({ color: 0xeef0f1, metalness: 0.0, roughness: 0.55 }),
+      laranja: new THREE.MeshStandardMaterial({ color: 0xf2691c, metalness: 0.0, roughness: 0.5 })
     };
     const Y = new THREE.Vector3(0, 1, 0);
     const geoCache = {};
@@ -5710,6 +5760,15 @@ const Viewer3D = (function () {
     const trilhos = {};
     holes.forEach((h) => {
       const d = h.diameter, prof = (h.depth || 10) / 1000;
+      if (h.tipo === 'tip_on') {
+        // Häfele 372.91.471: corpo Ø9,9 x 88 dentro da chapa, flange Ø12 x 1, pino Ø8 com
+        // ponta de borracha até as costas da porta (4 mm). Mesmo desenho com furo-guia.
+        cilindro(h, 0.00495, -0.088, 0, mat.branco);
+        cilindro(h, 0.006, 0, 0.001, mat.branco);
+        cilindro(h, 0.004, 0.001, 0.0032, mat.branco);
+        cilindro(h, 0.0037, 0.0032, 0.004, mat.plastico);
+        return;
+      }
       // Furo de borda não desenha nada — MENOS o contra-furo de BORDA da
       // junção borda com borda (bases em L do canto 90°: uma base encosta na
       // borda da outra). Ali não existe furo de face do par, então o pino /
@@ -5788,7 +5847,7 @@ const Viewer3D = (function () {
       } else { // pedido antigo, sem o comprimento
         const a = Math.min(...lista.map((o) => o[ao])) - 30; frente = Math.max(...lista.map((o) => o[ao])) + 30; comp = frente - a;
       }
-      const geo = matrixUmA35(comp);
+      const geo = ex.push ? saliceA7557(comp, lista.map((o) => Math.round((frente - o.z)) + 4)) : matrixUmA35(comp);
       const ponta = Object.assign({}, h); ponta[ao] = frente;
       const base = cx(ponta);
       base.y = (h.y - (ex.altura != null ? ex.altura : 37)) / 1000;
@@ -5801,10 +5860,11 @@ const Viewer3D = (function () {
         p.scale.set(0.001 * lado, 0.001, 0.001); p.rotation.y = giro; p.position.copy(base);
         g.add(p); return p;
       };
-      parte([[geo.fixa, mat.zincado]]);
+      parte(geo.toque ? [[geo.fixa, mat.zincado], [geo.toque, mat.laranja]] : [[geo.fixa, mat.zincado]]);
       const pMeio = parte([[geo.meio, mat.meio]]);
       const pGav = parte([[geo.gaveta, mat.zincado], [geo.janela, mat.escuro], [geo.ponteira, mat.branco]]);
-      const gat = matrixGatilho(), pGat = parte([[gat.corpo, mat.plastico], [gat.vermelho, mat.vermelho], [gat.branco, mat.branco]]);
+      const gat = matrixGatilho(), pGat = parte([[gat.corpo, mat.plastico], [gat.vermelho, ex.push ? mat.laranja : mat.vermelho], [gat.branco, mat.branco]]);
+      if (ex.push) pGat.position.add(new THREE.Vector3(ao === 'z' ? -0.0053 * lado : 0, 0.0077, 0)); // presilha Salice: mesma forma, sob o fundo a 31,5
       pMeio.userData.peca = 'corredica-meio'; pGav.userData.peca = 'corredica-gaveta'; pGat.userData.peca = 'corredica-gatilho';
       if (ao === 'z') moveis.push({ group: pMeio, fator: 0.5, x: base.x, y: base.y }, { group: pGav, fator: 1, x: base.x, y: base.y }, { group: pGat, fator: 1, x: base.x, y: base.y });
       // parafusos nos furos de verdade: cabeça Ø7,5 com a fenda em cruz
@@ -5920,6 +5980,18 @@ const Viewer3D = (function () {
                 m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), matBorda));
                 m.userData.canalLed = true;
                 group.add(m);
+                if (c.push) {   // rebaixo da lateral da gaveta de toque: abre junto com ela
+                  const op = assemblyOpenables.find((o) => {
+                    if (o.kind !== 'slide' || o.ferragem || !o.group) return false;
+                    const b = new THREE.Box3().setFromObject(o.group);
+                    return m.position.x >= b.min.x - 0.01 && m.position.x <= b.max.x + 0.01 && m.position.y >= b.min.y - 0.02 && m.position.y <= b.max.y && (b.max.z - b.min.z) > 0.1;
+                  });
+                  if (op) {
+                    const off = op.targetOffset ? op.distance : 0, z0 = m.position.z;
+                    m.position.z = z0 + off;
+                    assemblyOpenables.push({ kind: 'slide', ferragem: true, group: m, baseZ: z0, distance: op.distance, currentOffset: off, targetOffset: off });
+                  }
+                }
               });
             }
           }

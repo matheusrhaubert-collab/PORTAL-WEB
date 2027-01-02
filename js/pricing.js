@@ -898,7 +898,8 @@
         }) / 1000;
       } catch (e) { usinagemBase = num(piece.usinagem_m); }
     }
-    const usinagemM = usinagemBase + ledMetros(piece, pieceDims);
+    const usinagemM = usinagemBase + ledMetros(piece, pieceDims)
+      + (piece.push_rebaixo ? Math.max(pieceDims.depth_mm || 0, 0) / 1000 : 0); // rebaixo de 16 mm da lateral (push)
     const usinagem = usinagemM > 0
       ? processLabor.usinagem_peca + usinagemM * processLabor.usinagem_metro * ((global.CantoCurvo && global.CantoCurvo.ehPainel(piece)) ? global.CantoCurvo.RANHURA_FATOR : 1)   // tampa curva: preço próprio da ranhura
       : 0;
@@ -2319,6 +2320,160 @@
     return visita(pieces);
   }
 
+  // ==========================================================================
+  // ABERTURA POR TOQUE (PUSH) — 2027-01-02, migration 462
+  // ==========================================================================
+  // Matt: corrediça Salice Push A7557 Futura 16 nas gavetas + Tip-On Häfele
+  // 372.91.471 nas portas; "a frente da gaveta deve ficar uns 4 ou mais
+  // milímetros pra frente, que ao empurrar ela ativa o sistema... isso deve ser
+  // considerado pra posicionar as peças no desenho e as furações no móvel".
+  // Escolha do MÓDULO: dimOverrides.__push = { gavetas, portas, embaixo } (viaja
+  // com projeto, desfazer, pedido e ERP, igual __canto45/__cabide).
+  // Medidas do catálogo Salice Futura USA (D0CASAA04USA, págs. 6, 7, 10, 30 e 31).
+  const PUSH = {
+    folga_frente_mm: 4,          // entre a frente do móvel e as costas da porta/frente
+    folga_lado_mm: 4.5,          // caixote = vão - 9 (lateral de 16 mm)
+    lateral_max_mm: 16,          // lateral da gaveta onde ela entra na corrediça
+    fundo_apoio_mm: 31.5,        // costas do fundo da gaveta acima da base da corrediça
+    rebaixo_fundo_mm: 10,        // rebaixo do fundo no caixote EGGER
+    rebaixo_dovetail_mm: 12.7,   // rebaixo do fundo na gaveta dovetail (1/2", NÃO confirmado)
+    furo_altura_mm: 29,          // 1a linha de furos acima da base (a outra é a 41)
+    gancho_dentro_mm: 7,         // gancho de trás: 7 mm da face de dentro da lateral
+    // furos medidos da FRENTE do móvel, por comprimento (corpo = trilho de verdade)
+    trilhos: {
+      305: { code: '433.17.830', corpo: 313, furos: [37, 293] },
+      381: { code: '433.17.838', corpo: 390, furos: [37, 357] },
+      457: { code: '433.17.845', corpo: 466, furos: [37, 261, 453] },
+      533: { code: '433.17.853', corpo: 542, furos: [37, 261, 517] }
+    },
+    clip: '421.23.001', tip: '372.91.471'
+  };
+  function pushDe(dimOverrides) {
+    const c = dimOverrides && dimOverrides.__push;
+    if (!c || (!c.gavetas && !c.portas)) return null;
+    return { gavetas: !!c.gavetas, portas: !!c.portas, embaixo: !!c.embaixo };
+  }
+  function pushModelos() {
+    return Object.keys(PUSH.trilhos).map(function (mm) {
+      const t = PUSH.trilhos[mm], it = itemPorCodigo(t.code);
+      return { id: it ? it.id : t.code, name: it ? it.name : 'Push Salice A7557 Futura 16 - ' + mm + ' mm',
+        price_per_unit: (it ? Number(it.purchase_price) || 0 : 0) / 2,   // por trilho; x2 = 1 par
+        rail_length_mm: Number(mm), active: true };
+    });
+  }
+  function pushSoma(f, n) { const b = (f === null || f === undefined || f === '') ? '0' : f; return n ? '(' + b + ')' + (n > 0 ? '+' : '-') + Math.abs(n) : f; }
+  // quanto esta frente já está afastada do móvel (null = embutida / não dá pra saber)
+  function pushAfastamento(p, dims) {
+    let z = 0;
+    try { z = evalFormula(p.offset_z_formula || '0', { W: dims.W, H: dims.H, D: dims.D, w: 0, h: 0, d: 0, E: DEFAULT_THICKNESS_MM, N: 1, COUNT: 1 }); } catch (e) { return null; }
+    if (p.position_role === 'front') return 2 + z;      // desenhada a 2 mm do casco
+    const a = z - dims.D;
+    return a > -1 ? a : null;
+  }
+  function pushCompra(id, code, qty, de) {
+    const it = itemPorCodigo(code);
+    if (!it) return null;
+    return { id: id, piece_id: id, _handleRow: true, _push: true, is_module: false, origin: 'comprado', purchased_item_id: it.id,
+      reference: it.name, position_role: 'other', color_role_id: null, labor_cost_per_unit: 0, fura: false,
+      width_formula: '0', height_formula: '0', depth_formula: '0', offset_x_formula: '0', offset_y_formula: '0', offset_z_formula: '0',
+      quantity: qty, quantity_configurable: false, client_optional: false, client_optional_default_on: false,
+      client_color_configurable: false, client_dimension_configurable: false,
+      visibility_dimension: de.visibility_dimension || null,
+      visibility_min_mm: de.visibility_min_mm != null ? de.visibility_min_mm : null,
+      visibility_max_mm: de.visibility_max_mm != null ? de.visibility_max_mm : null };
+  }
+  function pushEhCaixote(p) {
+    return !!p && p.is_module && p.opening_type === 'slide_out' && Number(p.slides_per_unit) > 0 && p.slide_distance_mm == null
+      && p.position_role !== 'front' && (p.child_pieces || []).some(function (c) {
+        return c && (c.shape_type === 'gaveta_dovetail' || c.position_role === 'drawer_side' || /\bside\b|lateral/i.test(String(c.reference || '') + ' ' + String(c.component_reference || '')));
+      });
+  }
+  function pushFolgaAtual(p, dims) {
+    if (Number(p.folga_corredica_mm) > 0) return Number(p.folga_corredica_mm);
+    if (p._layoutNodeId != null) return 6;
+    // módulo pronto: vão entre as laterais - largura da gaveta
+    return 6;
+  }
+  function pushCaixote(p, dims, avanco) {
+    const dove = (p.child_pieces || []).some(function (c) { return c && c.shape_type === 'gaveta_dovetail'; });
+    const abre = pushFolgaAtual(p, dims) - PUSH.folga_lado_mm;            // o que cresce de cada lado
+    const base = PUSH.fundo_apoio_mm - (dove ? PUSH.rebaixo_dovetail_mm : PUSH.rebaixo_fundo_mm);
+    const sobe = base - 14;                                               // hoje o caixote fica 14 acima da base da corrediça
+    return Object.assign({}, p, {
+      _push: true, push_slide: { base: base },
+      width_formula: pushSoma(p.width_formula, 2 * abre), offset_x_formula: pushSoma(p.offset_x_formula, -abre),
+      height_formula: pushSoma(p.height_formula, -sobe), offset_y_formula: pushSoma(p.offset_y_formula, sobe),
+      offset_z_formula: pushSoma(p.offset_z_formula, avanco),
+      own_slide_models: pushModelos(), own_slide_model: null,
+      child_pieces: (p.child_pieces || []).map(function (c) {
+        if (!c || c.is_module || (c.origin || 'fabricacao') === 'comprado') return c && Object.assign({}, c, { _push: true });
+        const nome = String(c.reference || '') + ' ' + String(c.component_reference || '');
+        if (c.position_role === 'drawer_side' || /\bside\b|lateral/i.test(nome)) {
+          const dir = /right|direit/i.test(nome) || /W/.test(String(c.offset_x_formula || ''));
+          return Object.assign({}, c, { _push: true, push_rebaixo: { face: dir ? 'B' : 'A', altura_mm: PUSH.rebaixo_fundo_mm } });
+        }
+        return Object.assign({}, c, { _push: true, push_gancho: true });
+      })
+    });
+  }
+  function applyPush(pieces, dimOverrides, dims) {
+    const cfg = pushDe(dimOverrides);
+    if (!cfg || !dims || (pieces || []).some(function (p) { return p && p._push; })) return pieces;
+    const canto = canto45TemChanfro(pieces) || canto90TemAsas(pieces);     // porta girada: fica como é
+    const visita = function (lista, D) {
+      const abreDe = function (p) {
+        if (!p || p._handleRow) return null;
+        if (!(p._layoutKind === 'front' || p.position_role === 'front' || (p.opening_type && p.opening_type !== 'none') || (p.hinge_side && p.hinge_side !== 'none'))) return null;
+        if ((p.origin || 'fabricacao') === 'comprado' && !p.is_module) return null;
+        if (pushEhCaixote(p)) return 'caixote';
+        const hs = /^(left|right|top|bottom)$/.test(p.hinge_side || '') ? p.hinge_side : ((/^hinge_(\w+)$/.exec(String(p.opening_type || '')) || [])[1] || null);
+        if (hs === 'left' || hs === 'right') return canto || Number(p.rotation_y_deg) ? null : 'porta';
+        if (hs) return null;                                               // lift/basculante: mecanismo próprio
+        if (p.opening_type === 'slide_out' || p.slide_distance_mm != null) return 'frente';
+        return null;
+      };
+      let avancoGaveta = null;
+      const avancoNo = {};                                                 // Construtor: cada caixote anda com a frente do vão dele
+      (lista || []).forEach(function (p) {
+        if (!cfg.gavetas || abreDe(p) !== 'frente') return;
+        const a = pushAfastamento(p, D);
+        const av = a != null ? Math.max(0, PUSH.folga_frente_mm - a) : 0;
+        if (p._layoutNodeId != null) avancoNo[p._layoutNodeId] = av;
+        if (a != null) avancoGaveta = Math.max(avancoGaveta || 0, av);
+      });
+      if (avancoGaveta == null) {
+        // frente cadastrada DENTRO do módulo da gaveta: o caixote termina 2 mm atrás/rente ao casco
+        const dentro = (lista || []).some(function (p) { return pushEhCaixote(p) && p.child_pieces.some(function (c) { return c && c.position_role === 'front'; }); });
+        avancoGaveta = dentro ? PUSH.folga_frente_mm - 2 : 0;
+      }
+      const out = [];
+      (lista || []).forEach(function (p) {
+        const k = abreDe(p);
+        if (k === 'caixote' && cfg.gavetas) {
+          out.push(pushCaixote(p, D, p._layoutNodeId != null ? (avancoNo[p._layoutNodeId] || 0) : avancoGaveta));
+          const q = (typeof p.quantity === 'number' && p.quantity > 0) ? p.quantity : 1;
+          const c = pushCompra('push-clip:' + p.id, PUSH.clip, q, p); if (c) out.push(c);
+          return;
+        }
+        if ((k === 'frente' && cfg.gavetas) || (k === 'porta' && cfg.portas)) {
+          const a = pushAfastamento(p, D);
+          if (a == null) { out.push(p); return; }                          // embutida: fica como é
+          const av = Math.max(0, PUSH.folga_frente_mm - a);
+          out.push(Object.assign({}, p, { _push: true, push_avanco_mm: av, offset_z_formula: pushSoma(p.offset_z_formula, av) },
+            k === 'porta' ? { push_tip: { embaixo: cfg.embaixo } } : {}));
+          if (k === 'porta') {
+            const q = (typeof p.quantity === 'number' && p.quantity > 0) ? p.quantity : 1;
+            const c = pushCompra('push-tip:' + p.id, PUSH.tip, q, p); if (c) out.push(c);
+          }
+          return;
+        }
+        out.push(p);
+      });
+      return out;
+    };
+    return visita(pieces, dims);
+  }
+
   function applyVeioFrentes(pieces, dimOverrides) {
     const dir = veioFrentesDe(dimOverrides);
     if (!dir) return pieces;
@@ -2358,6 +2513,7 @@
     pieces = applyCabide(pieces, dimOverrides);
     pieces = applyCanto45Corte(pieces, dimOverrides);
     pieces = applyCanto90Asas(pieces, dimOverrides);
+    pieces = applyPush(pieces, dimOverrides, dims); // gaveta/porta de toque (02/01/2027)
     const { bodyDims } = resolveBodyDims(pieces, dims);
     // Espessura do casco deste nível (fallback de E pra peça sem cor) —
     // calculada uma vez por lista, mesma conta de resolvePiecesForViewer.
@@ -2774,7 +2930,7 @@
     arredondaMm,
     evalFormula,
     setFormulaGlobals,
-    applyVeioFrentes, veioFrentesDe, applyCabide, cabideDe,
+    applyVeioFrentes, veioFrentesDe, applyCabide, cabideDe, applyPush, pushDe, PUSH, itemPorCodigo,
     applyCanto90Asas, canto90AsasDe, canto90TemAsas, canto90FaixaAsa, CANTO90_ASA_PADRAO_MM,
     CANTO90_CLOSET_VAO_MIN_MM, canto90PadraoDe, canto90Espelhado, canto90TemPorta, canto90TemCabide, canto90TemNiveis, canto90NiveisDe, CANTO90_NIVEL_MIN_VAO_MM, canto90FaixaCabide, CANTO90_CABIDE_PADRAO_MM,
     applyCanto45Corte, canto45CorteDe, canto45TemChanfro, canto45FaixaCorte, canto45PortaDoCorte, canto45CorteDaPorta,
