@@ -4,6 +4,7 @@
 // TELA (POST com o login): { acao:"estado" }
 //                          { acao:"enviar", lead_id, chave, assunto, texto, doc_ids?, para? }  sai pro e-mail da ficha (para = outro e-mail da mesma ficha)
 //                          { acao:"teste" }  administrador: qual servidor da KingHost responde
+//                          { acao:"buscar", desde:"2026-09-01" }  administrador: histórico antigo de quem já tem ficha; repetir enquanto vier falta:true
 //                          { acao:"buscar", dias? }  traz pro histórico o que chegou e o que saiu pelo webmail
 // Quem pode mandar é decidido pelo RLS: admin todos, vendedor só os clientes dele.
 // O histórico usa a MESMA referência do script do Gmail (gmail:<Message-ID>), então nada entra duas vezes.
@@ -173,23 +174,28 @@ async function guardaAnexos(lead: string, evento: string, l: any[]) {
   }
 }
 
-async function buscar(dias: number) {
+/** desde = busca do histórico antigo: só de quem JÁ tem ficha, em todas as pastas de conversa; não cria ficha */
+async function buscar(dias: number, desde?: Date) {
   const senha = (await dbGet("site_lead_config?id=eq.1&select=token_email"))[0]?.token_email;
   if (!senha) throw new Error("falta a migration 457");
   const clientes = new Set<string>(((await dbRpc("site_lead_email_lista", { p_token: senha })) || []).map((x: any) => String(x?.site_lead_email_lista ?? x).toLowerCase()));
   let novos = 0, fichas = 0, falta = false; const fim = Date.now() + 100_000;
   await caixa(async (c) => {
-    const pastas = ["INBOX", await pastaEnviados(c)].filter(Boolean);
+    const pastas = desde
+      ? (await c.pastas()).map((p) => p.path).filter((p) => /enviad|sent/i.test(p) || !/trash|lixeira|junk|spam|draft|rascunho|retorno/i.test(p))
+      : ["INBOX", await pastaEnviados(c)].filter(Boolean);
     for (const pasta of pastas) {
       await c.abre(pasta);
       {
-        const uids = await c.desde(new Date(Date.now() - dias * 86400000));
+        const uids = await c.desde(desde || new Date(Date.now() - dias * 86400000));
         if (!uids.length) continue;
+        if (Date.now() > fim) { falta = true; break; }
         const cand: any[] = [];
-        for (const m of await c.cabecalhos(uids.sort((a, b) => a - b).slice(-600))) {
+        for (const m of await c.cabecalhos(uids.sort((a, b) => a - b).slice(desde ? 0 : -600))) {
           const h: any = await new PostalMime().parse(m.cru), v: any = { ...h, from: h.from ? [h.from] : [] }, de = ends(v.from)[0] || "", id = String(v.messageId || "").trim();
-          if (!id || naoSao.has(id) || /New LEGNO Partner Lead/i.test(v.subject || "")) continue;
-          const nosso = NOSSOS.test(de), cli = nosso ? [...ends(v.to), ...ends(v.cc)].find((x) => clientes.has(x)) : clientes.has(de) ? de : "";
+          if (!id || (!desde && naoSao.has(id)) || /New LEGNO Partner Lead/i.test(v.subject || "")) continue;
+          const nosso = NOSSOS.test(de), cli = nosso ? [...ends(v.to), ...ends(v.cc)].find((x) => clientes.has(x) && !NOSSOS.test(x)) : clientes.has(de) ? de : "";
+          if (!cli && desde) continue;
           if (!cli && (nosso || pasta !== "INBOX")) { naoSao.add(id); continue; }
           cand.push({ uid: m.uid, id, cli, nosso, size: m.size, quando: dataDe(v.date, m.quando), v });
         }
@@ -244,7 +250,14 @@ export async function atende(req: Request): Promise<Response> {
     if (b.acao === "enviar") return await enviar(b, jwt, eu);
     if (b.acao !== "buscar") return json(400, { error: "Ação desconhecida." });
     if (!(await comLogin("/rest/v1/site_leads?select=id&limit=1", jwt))?.length) return json(403, { error: "Sem acesso à Central." });
-    if (!rodando && Date.now() - ultima < 40_000) return json(200, { ok: true, novos: 0, fichas: 0 });
+    if (!b.desde && !rodando && Date.now() - ultima < 40_000) return json(200, { ok: true, novos: 0, fichas: 0 });
+    if (b.desde) {
+      const d = new Date(b.desde + "T00:00:00Z");
+      if ((await comLogin("/rest/v1/rpc/is_admin", jwt, {})) !== true) return json(403, { error: "Só administrador." });
+      if (isNaN(+d) || Date.now() - +d > 400 * 86400000) return json(400, { error: "Data inválida." });
+      if (rodando) await rodando.catch(() => {});
+      return json(200, await buscar(0, d));
+    }
     rodando ||= buscar(Math.min(30, Math.max(1, Number(b.dias) || 3))).then((r) => { ultima = r.falta ? 0 : Date.now(); return r; }).finally(() => { rodando = null; });
     try { return json(200, await rodando); }
     catch (e: any) { console.error("[email-sales] buscar", e?.message); return json(502, { error: senhaErrada(e) ? "A KingHost recusou a senha do Sales. Confira a senha salva." : "Não consegui ler a caixa do Sales agora." }); }
