@@ -80,6 +80,9 @@ MKT.cssFicha = function () {
     '.mktf-mostra{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto;font-size:13px;color:var(--muted)}',
     '.mktf-ver{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted)}',
     '.mktf-ver button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:2px 0;font-size:12px}.mktf-ver button.on{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}',
+    '.mktf-conv{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}',
+    '.mktf-b{align-self:flex-start;max-width:82%;background:#f4f1eb;border-radius:12px;padding:8px 12px;overflow-wrap:anywhere;line-height:1.45}.mktf-b>div{white-space:pre-wrap}.mktf-b.nosso{align-self:flex-end;background:#e3f1e6}.mktf-b.erro{background:#fde8e4}',
+    '.mktf-b i{display:block;font-style:normal;color:var(--muted);margin-top:4px;padding-top:4px;border-top:1px solid rgba(0,0,0,.08)}.mktf-b small{display:block;color:var(--muted);font-size:12px;margin-top:3px}.mktf-b a{display:block;color:var(--info);margin-top:4px}',
     '.mktf-ev .an{font-size:12px;color:var(--muted);margin-top:4px}'
   ].join('');
   document.head.appendChild(s);
@@ -104,7 +107,7 @@ MKT.fichaHtml = function (f) {
       (!MKT.adm() ? '' : '<select aria-label="Vendedor" title="Vendedor responsável por este cliente"' + trava + ' onchange="MKT.fichaSalva({responsavel:this.value||null})">' + MKT.opVend(c.vend) + '</select>') +
       '<span title="Vem do projeto ligado">' + MKT.pill('Projeto: ' + p[0], p[1]) + '</span>' +
       (tel ? '<a class="erp-btn" href="tel:+' + tel + '" onclick="MKT.prepara(\'ligacao\')">Ligar</a>' +
-        '<a class="erp-btn" href="https://wa.me/' + tel + '" target="_blank" rel="noopener" onclick="MKT.prepara(\'whatsapp\')">WhatsApp</a>' : '') +
+        '<a class="erp-btn" href="https://wa.me/' + tel + '" target="_blank" rel="noopener" onclick="return MKT.zapBotao()">WhatsApp</a>' : '') +
       (l.email ? '<a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '" onclick="MKT.prepara(\'email\')">E-mail</a>' : '') +
       '<button class="erp-btn-secondary" onclick="MKT.abreCentral()">Projetos na Central</button>' +
       (MKT.fora(c) ? '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'novo\'})">Voltar pra lista</button>'
@@ -119,10 +122,129 @@ MKT.fichaHtml = function (f) {
       UI.panel('Contato', '<label>Tipo' + sel + '</label>' + campo('nome', 'Pessoa') + campo('empresa', 'Empresa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
         (f.falta456 ? '' : campo('cidade', 'Cidade / estado')) + campo('notas', 'Anotação') + MKT.juntarHtml(f)) +
     '</div><div>' +
+      UI.panel('WhatsApp', MKT.zapHtml(f)) +
       UI.panel('Registrar contato', MKT.registroHtml(f)) +
       UI.panel('Histórico', '<div id="mktf-hist">' + MKT.historicoHtml(f) + '</div>') +
     '</div></div>';
 };
+
+/* ---------- WHATSAPP NA FICHA (01/01/2027, migration 461, função mensagens) ----------
+   Conversa = eventos tipo 'whatsapp'. Enquanto o número não estiver conectado, o
+   quadro só mostra o que já existe e o botão WhatsApp abre o aplicativo, como antes. */
+MKT._zap = null; /* null = ainda não perguntou; true/false = conectado */
+MKT.ENTREGA = { enviando: 'enviando…', enviada: '✓ enviada', entregue: '✓✓ entregue', lida: '✓✓ lida', falhou: 'não enviada' };
+MKT.zapChama = async function (corpo) {
+  let r; try { r = await DATA.sb().functions.invoke('mensagens', { body: corpo }); } catch (e) { r = { error: e }; }
+  if (!r.error) return r.data || {};
+  let m = ''; try { m = (await r.error.context.json()).error; } catch (e) { /* sem detalhe */ }
+  return { error: m || 'Não consegui falar com o servidor. Confira a internet e tente de novo.' };
+};
+MKT.zapPergunta = async function () {
+  if (MKT._zapPediu) return; MKT._zapPediu = true;
+  const r = await MKT.zapChama({ acao: 'estado' });
+  MKT._zap = r.conectado === true;
+  if (MKT._zap) { const m = await MKT.zapChama({ acao: 'modelos' }); MKT._modelos = m.modelos || []; }
+  if (r.error) setTimeout(function () { MKT._zapPediu = false; }, 300000);
+  MKT.zapAtualiza();
+};
+MKT.zapBotao = function () {
+  if (!MKT._zap) { MKT.prepara('whatsapp'); return true; }
+  const t = document.getElementById('mktf-zap') || document.getElementById('mktf-mod') || document.getElementById('mktf-conv'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } return false;
+};
+MKT.zapDe = function (f) { return f.eventos.filter(function (e) { return e.tipo === 'whatsapp'; }).sort(function (a, b) { return new Date(a.quando) - new Date(b.quando); }); };
+/* texto livre só até 24 h depois da última mensagem dele (regra do WhatsApp) */
+MKT.zapAberta = function (f) { return !!f && f.eventos.some(function (e) { return e.tipo === 'whatsapp' && e.direcao === 'entrou' && e.ref_externa && Date.now() - new Date(e.quando) < 86400000; }); };
+MKT.zapLinhas = function (f) {
+  const l = MKT.zapDe(f).slice(-60);
+  if (!l.length) return '<p class="mktf-vazio">Nenhuma conversa ainda.</p>';
+  return l.map(function (e) {
+    const m = e.meta || {}, nosso = e.direcao !== 'entrou', docs = f.docs.filter(function (d) { return d.evento_id === e.id; });
+    return '<div class="mktf-b' + (nosso ? ' nosso' : '') + (e.entrega === 'falhou' ? ' erro' : '') + '"><div>' + UI.esc(m.original || e.resumo || '') +
+      (m.pt ? '<i>' + UI.esc(m.pt) + '</i>' : '') + '</div>' +
+      docs.map(function (d) { return '<a href="#" onclick="MKT.abreDoc(\'' + d.id + '\');return false">📎 ' + UI.esc(d.nome) + '</a>'; }).join('') +
+      '<small>' + [e.quem ? UI.esc(e.quem) : '', MKT.quandoTxt(e.quando), m.editada ? 'editada' : '', m.apagada ? 'ele apagou' : '', nosso && e.entrega ? MKT.ENTREGA[e.entrega] || '' : ''].filter(Boolean).join(' · ') +
+      (e.entrega_erro ? '<br>' + UI.esc(e.entrega_erro) : '') + '</small></div>';
+  }).join('');
+};
+MKT.zapPe = function (f) {
+  if (MKT._zap === null) return '';
+  if (!MKT._zap) return '<p class="mktf-vazio">O número ainda não está conectado. Por enquanto, o botão WhatsApp acima abre o aplicativo.</p>';
+  if (!MKT.fone(f.lead.telefone) && !f.lead.wa_id) return '<p class="mktf-vazio">Este contato não tem telefone.</p>';
+  const ok = '<button type="button" id="mktf-zap-ok" onclick="MKT.zapEnvia()">Enviar</button><span id="mktf-zap-st" class="mktf-vazio" role="status"></span></div>';
+  if (!MKT.zapAberta(f)) { /* começar conversa, ou passou de 24 h: só com modelo aprovado */
+    const ms = MKT._modelos;
+    if (!ms) return '<p class="mktf-vazio">Carregando os modelos de mensagem…</p>';
+    if (!ms.length) return '<p class="mktf-vazio">Para começar a conversa, ou depois de 24 horas da última mensagem dele, o WhatsApp exige um modelo aprovado. Ainda não há nenhum.</p>';
+    return '<label>Modelo de mensagem<select class="cx" id="mktf-mod" onchange="MKT.zapModelo()"><option value="">Escolha…</option>' + ms.map(function (m, i) { return '<option value="' + i + '">' + UI.esc(m.nome.replace(/_/g, ' ') + ' (' + (MKT.IDIOMA[String(m.idioma).slice(0, 2)] || m.idioma) + ')') + '</option>'; }).join('') + '</select></label><div id="mktf-mod-c"></div><div class="mktf-linha">' + ok;
+  }
+  return '<textarea id="mktf-zap" data-lead="' + f.id + '" rows="2" maxlength="4000" aria-label="Mensagem de WhatsApp" placeholder="Responder no WhatsApp" onkeydown="if(event.key===\'Enter\'&&(event.ctrlKey||event.metaKey))MKT.zapEnvia()"></textarea>' +
+    '<div class="mktf-linha">' + (f.docs.length ? '<select id="mktf-zap-doc" aria-label="Anexar arquivo desta ficha" style="max-width:220px"><option value="">Sem anexo</option>' + f.docs.map(function (d) { return '<option value="' + d.id + '">' + UI.esc(d.nome) + '</option>'; }).join('') + '</select>' : '') + ok;
+};
+/* mostra o texto do modelo e um campo para cada {{1}}, {{2}}… (o 1º já vem com o primeiro nome) */
+MKT.zapModelo = function () {
+  const m = MKT._modelos[document.getElementById('mktf-mod').value], c = document.getElementById('mktf-mod-c');
+  const nome = m ? String(MKT.nomes(MKT._f.cli).pessoa || '').split(' ')[0] : '';
+  c.innerHTML = !m ? '' : '<div class="mktf-b nosso" style="max-width:none;margin-bottom:8px"><div>' + UI.esc(m.texto) + '</div></div>' + Array.from({ length: m.n }, function (_, i) {
+    return '<label>{{' + (i + 1) + '}}<input class="mktf-var" value="' + (i ? '' : UI.esc(nome)) + '"></label>';
+  }).join('');
+};
+MKT.zapHtml = function (f) {
+  setTimeout(function () { MKT.zapPergunta(); MKT.zapFim(); }, 0);
+  return '<div id="mktf-conv" class="mktf-conv">' + MKT.zapLinhas(f) + '</div><div id="mktf-zpe">' + MKT.zapPe(f) + '</div>';
+};
+MKT.zapFim = function () { const c = document.getElementById('mktf-conv'); if (c) c.scrollTop = c.scrollHeight; };
+/* redesenha só a conversa; o texto que está sendo escrito nunca some */
+MKT.zapAtualiza = function () {
+  const c = document.getElementById('mktf-conv'), p = document.getElementById('mktf-zpe'), f = MKT._f; if (!c || !f) return;
+  const fim = c.scrollHeight - c.scrollTop - c.clientHeight < 60, h = MKT.zapLinhas(f);
+  if (c._h !== h) { c.innerHTML = h; c._h = h; if (fim) MKT.zapFim(); }
+  const t = document.getElementById('mktf-zap'), novo = MKT.zapPe(f);
+  const md = document.getElementById('mktf-mod'), dc = document.getElementById('mktf-zap-doc');
+  if (!(t && (t.value.trim() || document.activeElement === t)) && !(md && md.value) && !(dc && dc.value) && p && p._h !== novo) { p.innerHTML = novo; p._h = novo; }
+};
+MKT.zapEnvia = async function () {
+  const g = function (i) { return document.getElementById(i); }, f = MKT._f, t = g('mktf-zap'), b = g('mktf-zap-ok'), md = g('mktf-mod'), dc = g('mktf-zap-doc');
+  const diz = function (m) { const s = g('mktf-zap-st'); if (s) s.textContent = m; };
+  if (!b || b.disabled) return;
+  const corpo = { acao: 'enviar', lead_id: f.id, chave: crypto.randomUUID() };
+  if (md) {
+    const m = MKT._modelos[md.value]; if (!m) { diz('Escolha o modelo.'); return; }
+    const v = Array.from(document.querySelectorAll('.mktf-var')).map(function (x) { return x.value.trim(); });
+    if (v.some(function (x) { return !x; })) { diz('Preencha todos os campos.'); return; }
+    corpo.modelo = { nome: m.nome, idioma: m.idioma, valores: v };
+  } else {
+    corpo.texto = t.value.trim(); if (dc && dc.value) corpo.doc_id = dc.value;
+    if (!corpo.texto && !corpo.doc_id) return;
+  }
+  b.disabled = true; if (t) t.disabled = true; diz('Enviando…');
+  const r = await MKT.zapChama(corpo);
+  b.disabled = false; if (t) t.disabled = false;
+  if (!r.error) { if (t) t.value = ''; if (dc) dc.value = ''; if (md) { md.value = ''; MKT.zapModelo(); } }
+  if (MKT._f === f) { await MKT.zapBusca(f); diz(r.error || ''); }
+  if (!r.error) { MKT.zapFim(); const n = g('mktf-zap'); if (n && MKT._f === f) n.focus(); }
+};
+/* a cada 5 s, só a conversa do cliente aberto (o resto da tela segue nos 15 s de sempre) */
+MKT.zapBusca = async function (f) {
+  const ids = f.entradas.map(function (l) { return l.id; }), sb = DATA.sb();
+  const r = await sb.from('site_lead_eventos').select('*').in('lead_id', ids).eq('tipo', 'whatsapp').order('quando', { ascending: false }).limit(60);
+  if (r.error || MKT._f !== f) return;
+  const ach = {}; r.data.forEach(function (e) { ach[e.id] = e; });
+  const novas = r.data.filter(function (e) { return !f.eventos.some(function (x) { return x.id === e.id; }); });
+  f.eventos.forEach(function (e, i) { if (ach[e.id]) f.eventos[i] = ach[e.id]; });
+  novas.forEach(function (e) { f.eventos.push(e); });
+  f.eventos.sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); });
+  /* o arquivo chega uns segundos depois da mensagem */
+  const d = await sb.from('site_lead_docs').select('*').in('lead_id', ids).not('evento_id', 'is', null);
+  if (MKT._f !== f) return;
+  (d.data || []).forEach(function (x) { if (!f.docs.some(function (y) { return y.id === x.id; })) { f.docs.unshift(x); if (MKT._docs.indexOf(x) < 0 && f.docs !== MKT._docs) MKT._docs.unshift(x); } });
+  MKT.zapAtualiza();
+  if (novas.length) { MKT.redesenhaHist(); MKT.traduzFalta(f).then(MKT.zapAtualiza); }
+};
+setInterval(function () {
+  if (MKT._zap && MKT._f && !document.hidden && document.getElementById('mktf-conv') && !MKT._zapIndo) {
+    MKT._zapIndo = true; MKT.zapBusca(MKT._f).catch(function () { /* sem internet: tenta no próximo */ }).then(function () { MKT._zapIndo = false; });
+  }
+}, 5000);
 
 /* ---------- mesma pessoa com outro e-mail/telefone: junta na mão ---------- */
 MKT.juntarHtml = function (f) {

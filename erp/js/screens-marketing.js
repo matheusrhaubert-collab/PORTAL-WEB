@@ -491,9 +491,11 @@ MKT.redesenha = function (soLista) {
   g('mk-fil').innerHTML = MKT.emDocs() ? '' : MKT.filtrosHtml();
   const y = g('mk-lista').scrollTop; g('mk-lista').innerHTML = MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml(); g('mk-lista').scrollTop = y;
   if (soLista) return;
+  const z = g('mktf-zap'), zt = z && z.dataset.lead === MKT._sel ? z.value : '';
   const t = g('mktf-txt'), txt = t && t.dataset.lead === MKT._sel ? t.value : '';
   g('mk-ficha').innerHTML = MKT._f ? MKT.fichaHtml(MKT._f) : '';
   if (txt && g('mktf-txt')) g('mktf-txt').value = txt;
+  if (zt && g('mktf-zap')) g('mktf-zap').value = zt;
 };
 MKT.filtra = function (k) { MKT._filtro = k; MKT._q = ''; const q = document.getElementById('mk-q'); if (q) q.value = ''; MKT.redesenha(true); };
 MKT.filtraCat = function (k) { MKT._cat = k; MKT.redesenha(true); };
@@ -528,7 +530,8 @@ MKT._toque = 0;
 ['pointerdown', 'keydown'].forEach(function (e) { document.addEventListener(e, function () { MKT._toque = Date.now(); }, true); });
 MKT.ocupado = function () {
   const a = document.activeElement, t = document.getElementById('mktf-txt');
-  if (t && t.value.trim()) return true;
+  const z = document.getElementById('mktf-zap');
+  if ((t && t.value.trim()) || (z && z.value.trim()) || (document.getElementById('mktf-mod') || {}).value || (document.getElementById('mktf-zap-doc') || {}).value) return true;
   if (!a || a.id === 'mk-q') return false;
   if (/^(INPUT|TEXTAREA)$/.test(a.tagName)) return a.id !== 'mktf-txt' || Date.now() - MKT._toque < 30000;
   return a.tagName === 'SELECT' && Date.now() - MKT._toque < 20000;
