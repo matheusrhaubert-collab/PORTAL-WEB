@@ -113,6 +113,8 @@ async function comLogin(caminho: string, jwt: string): Promise<any> {
   const r = await fetch(`${SUPABASE_URL}${caminho}`, { headers: { apikey: ANON, Authorization: `Bearer ${jwt}` } });
   return r.ok ? await r.json() : null;
 }
+/** perfil "Central LEGNO" (não é segredo). O número não é da Telnyx: sem isto o envio volta "Invalid source number" (10004) */
+const PERFIL = env("TELNYX_PERFIL") || "4001a2d7-0842-4a09-89ee-4915b3d2b769";
 const conectado = () => !!(env("TELNYX_API_KEY") && env("TELNYX_PUBLIC_KEY") && env("CENTRAL_FONE"));
 
 async function telnyx(caminho: string, init: RequestInit = {}): Promise<{ ok: boolean; o: any; erro: string }> {
@@ -122,6 +124,7 @@ async function telnyx(caminho: string, init: RequestInit = {}): Promise<{ ok: bo
 }
 /** situação do número que também está no aplicativo. Só trava com resposta clara da Telnyx: dúvida = segue. */
 const PARADO: Record<string, string> = {
+  history_declined: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
   pending_onboarding: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
   sync_pending: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
   syncing: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
@@ -196,7 +199,7 @@ async function tela(b: any, jwt: string): Promise<Response> {
   if (await dbRpc("site_lead_mensagem_reserva", { p_lead: l.id, p_chave: b.chave, p_texto: texto, p_quem: quem, p_autor: eu.id }) !== true)
     return json(200, { ok: true, repetida: true });
   let r;
-  try { r = await telnyx("/messages/whatsapp", { method: "POST", body: JSON.stringify({ from: env("CENTRAL_FONE"), to: para, whatsapp_message: msg }) }); }
+  try { r = await telnyx("/messages/whatsapp", { method: "POST", body: JSON.stringify({ from: env("CENTRAL_FONE"), to: para, messaging_profile_id: PERFIL, whatsapp_message: msg }) }); }
   catch (_e) { // pode ter saído: não manda de novo sozinho
     const erro = "Sem resposta do WhatsApp. A mensagem pode ter saído: pergunte ao cliente antes de mandar de novo.";
     await dbRpc("site_lead_mensagem_confirma", { p_chave: b.chave, p_id: null, p_erro: erro }); return json(502, { error: erro });

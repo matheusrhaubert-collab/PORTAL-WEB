@@ -83,9 +83,60 @@ MKT.cssFicha = function () {
     '.mktf-conv{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}',
     '.mktf-b{align-self:flex-start;max-width:82%;background:#f4f1eb;border-radius:12px;padding:8px 12px;overflow-wrap:anywhere;line-height:1.45}.mktf-b>div{white-space:pre-wrap}.mktf-b.nosso{align-self:flex-end;background:#e3f1e6}.mktf-b.erro{background:#fde8e4}',
     '.mktf-b i{display:block;font-style:normal;color:var(--muted);margin-top:4px;padding-top:4px;border-top:1px solid rgba(0,0,0,.08)}.mktf-b small{display:block;color:var(--muted);font-size:12px;margin-top:3px}.mktf-b a{display:block;color:var(--info);margin-top:4px}',
+    '.mktf-ic{flex:none;vertical-align:-3px}.mktf-topo .mktf-ic,.mktf-acao .mktf-ic{margin-right:6px}',
+    '.mktf-abas{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:0 0 16px}@media(max-width:1100px){.mktf-abas{grid-template-columns:repeat(4,minmax(0,1fr))}}',
+    '.mktf-abas button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;background:#fff;color:var(--c);border:1px solid var(--border);border-radius:10px;font-size:13px}.mktf-abas button span{color:var(--text)}',
+    '.mktf-abas button:hover{background:#faf8f4}.mktf-abas button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}.mktf-abas button[aria-pressed=true] span{color:#fff;font-weight:600}',
+    '.mktf-pane[hidden]{display:none}.mktf-acao{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}',
+    '.mktf-mails{max-height:460px;overflow:auto}',
+    '.mktf-dados{display:flex;flex-wrap:wrap;gap:10px 32px;margin:0 0 14px}.mktf-dados div{min-width:0}.mktf-dados small,.mktf-fala small{display:block;font-size:12px;color:var(--muted);margin-bottom:1px}.mktf-dados span{font-size:15px;overflow-wrap:anywhere}',
+    '.mktf-fala{background:#faf8f4;border-radius:8px;padding:10px 14px;margin:0 0 14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}',
+    '.mktf-resumo .mktf-topo{margin:0}.mktf-cab{flex-wrap:wrap}.mktf-cab>div{min-width:160px!important}',
+    '.mktf.mktf-ed{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}.mktf-ed[hidden]{display:none!important}',
     '.mktf-ev .an{font-size:12px;color:var(--muted);margin-top:4px}'
   ].join('');
   document.head.appendChild(s);
+};
+
+/* ---------- FALAR COM O CLIENTE (02/01/2027, Matt: "mais visual", com ícones) ----------
+   Um quadro só, com uma aba por assunto: nada de caixinhas separadas. */
+MKT.IC = {
+  whatsapp: '<path d="M4 20l1.3-3.9A8 8 0 1 1 8.2 19z"/><path d="M9 9.2c0 3 2.8 5.8 5.8 5.8l1-1.6-2-1-1 .9a5 5 0 0 1-2-2l.9-1-1-2z"/>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+  ligacao: '<path d="M5 3h4l2 5-2.5 1.8a12 12 0 0 0 5.700 5.700L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+  nota: '<path d="M5 3h14v12l-6 6H5z"/><path d="M19 15h-6v6M8.500 8h7M8.500 12h4"/>',
+  docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
+  projetos: '<path d="M3 6h7l2 2h9v11H3z"/>'
+};
+MKT.ic = function (k, t) { return '<svg class="mktf-ic" viewBox="0 0 24 24" width="' + (t || 22) + '" height="' + (t || 22) + '" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + MKT.IC[k] + '</svg>'; };
+MKT.ABAS = [['whatsapp', 'WhatsApp', '#1d7f45'], ['email', 'E-mail', '#2f5fa8'], ['ligacao', 'Ligação', '#8f5b00'], ['nota', 'Anotação', '#6a4a8a'],
+  ['docs', 'Documentos', '#1f7a7a'], ['projetos', 'Projetos', '#7b4a21'], ['hist', 'Histórico', '#55504a']];
+MKT._aba = 'whatsapp'; MKT._abaDe = null; MKT._edita = false;
+MKT.canaisHtml = function (f) {
+  const l = f.lead, tel = MKT.fone(l.telefone);
+  const qtd = { email: f.eventos.filter(function (e) { return e.tipo === 'email'; }).length, docs: f.docs.length, projetos: f.projetos.length };
+  const p = function (ks, h) { return '<div class="mktf-pane" data-p="' + ks + '"' + (ks.split(' ').indexOf(MKT._aba) < 0 ? ' hidden' : '') + '>' + h + '</div>'; };
+  return '<div class="erp-panel"><div class="mktf-abas" role="group" aria-label="Falar com o cliente">' + MKT.ABAS.map(function (a) {
+      return '<button type="button" data-a="' + a[0] + '" style="--c:' + a[2] + '" aria-pressed="' + (a[0] === MKT._aba) + '" onclick="MKT.aba(\'' + a[0] + '\')">' + MKT.ic(a[0], 26) + '<span>' + a[1] + (qtd[a[0]] ? ' ' + qtd[a[0]] : '') + '</span></button>';
+    }).join('') + '</div>' +
+    p('whatsapp', MKT.zapHtml(f)) +
+    p('email', (l.email ? '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(l.email) + '</span></div>' : '<p class="mktf-vazio">Este contato não tem e-mail.</p>') +
+      '<div id="mktf-mails" class="mktf-mails">' + MKT.mailsHtml(f) + '</div>') +
+    p('ligacao', tel ? '<div class="mktf-acao"><a class="erp-btn" href="tel:+' + tel + '">' + MKT.ic('ligacao', 16) + 'Ligar</a><span>' + UI.esc(MKT.foneBonito(l.telefone)) + '</span></div>' : '<p class="mktf-vazio">Este contato não tem telefone.</p>') +
+    p('ligacao nota', MKT.registroHtml(f)) + p('docs', MKT.docsHtml(f)) + p('projetos', MKT.projetosHtml(f)) +
+    p('hist', '<div id="mktf-hist">' + MKT.historicoHtml(f) + '</div>') + '</div>';
+};
+MKT.aba = function (k) {
+  MKT._aba = k;
+  document.querySelectorAll('.mktf-abas button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.a === k)); });
+  document.querySelectorAll('.mktf-pane').forEach(function (p) { p.hidden = p.dataset.p.split(' ').indexOf(k) < 0; });
+  if (k === 'ligacao') MKT.tipo('ligacao'); else if (k === 'nota') MKT.tipo('nota');
+  if (k === 'whatsapp') MKT.zapFim();
+};
+MKT.mailsHtml = function (f) {
+  const m = f.eventos.filter(function (e) { return e.tipo === 'email'; }).sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); });
+  return m.length ? m.map(MKT.eventoHtml).join('') : '<p class="mktf-vazio">Nenhum e-mail ainda.</p>';
 };
 
 /* ---------- desenho ---------- */
@@ -95,37 +146,39 @@ MKT.fichaHtml = function (f) {
     return '<label>' + rot + '<input type="' + (tipo || 'text') + '" value="' + UI.esc(l[k] || '') + '" onchange="MKT.fichaSalva({' + k + ':this.value.trim()||null})"></label>';
   };
   const trava = f.falta456 ? ' disabled' : '', p = MKT.PROJ[c.proj];
-  const atrasado = l.proximo_em && l.proximo_em < MKT.hojeIso() && !MKT.fora(c);
   const sel = '<select class="cx" onchange="MKT.fichaSalva({categoria:this.value})">' + Object.keys(MKT.CAT).map(function (k) {
     return '<option value="' + k + '"' + (k === c.cat ? ' selected' : '') + '>' + MKT.CAT[k][0] + '</option>';
   }).join('') + '</select>';
+  if (MKT._abaDe !== f.id) { /* outro cliente: começa pelo canal que ele tem, com os dados fechados */
+    MKT._abaDe = f.id; MKT._edita = false; MKT._tipo = 'nota';
+    MKT._aba = tel || l.wa_id || !l.email ? 'whatsapp' : 'email';
+  }
+  const dado = function (rot, v) { return v ? '<div><small>' + rot + '</small><span>' + UI.esc(v) + '</span></div>' : ''; };
+  const dele = c.falas.find(function (e) { return e.direcao === 'entrou' && e.resumo; }), ia = (f.entradas.find(function (x) { return x.mensagem; }) || {});
+  const fala = dele ? dele.resumo : (ia.mensagem_ia || {}).resumo || ia.mensagem || '', curta = fala.length > 320 ? fala.slice(0, 320).replace(/\s+\S*$/, '') + '…' : fala;
 
-  return '<div class="mktf-cab">' + MKT.icone(c.cat, 46) + '<div><h2>' + UI.esc(n.pessoa || n.empresa || 'Contato') + '</h2><p>' +
-      UI.esc([n.pessoa ? n.empresa : '', MKT.CAT[c.cat][0], 'veio de ' + o[0], 'desde ' + MKT.dataCurta(f.entradas[f.entradas.length - 1].created_at), f.entradas.length > 1 ? f.entradas.length + ' envios' : ''].filter(Boolean).join(' · ')) + '</p></div>' +
-      '<button type="button" class="erp-btn-secondary" onclick="MKT.fecha()">Fechar</button></div>' +
+  /* 02/01/2027, Matt: uma coluna só, tudo em leitura, "bonita, limpa"; o que não se usa toda hora fica fechado */
+  return '<div class="erp-panel mktf-resumo"><div class="mktf-cab">' + MKT.icone(c.cat, 46) + '<div><h2>' + UI.esc(n.pessoa || n.empresa || 'Contato') + '</h2><p>' +
+      UI.esc([n.pessoa ? n.empresa : '', MKT.CAT[c.cat][0]].filter(Boolean).join(' · ')) + '</p></div>' +
+      '<button type="button" class="erp-btn-secondary" id="mktf-bed" aria-expanded="' + !!MKT._edita + '" aria-controls="mktf-ed" onclick="MKT.edita()">' + (MKT._edita ? 'Fechar dados' : 'Editar dados') + '</button>' +
+      '<button type="button" class="erp-btn-secondary" onclick="MKT.fecha()">Limpar tela</button></div>' +
+    '<div class="mktf-dados">' + dado('Telefone', MKT.foneBonito(l.telefone)) + dado('E-mail', l.email) + dado('Cidade', l.cidade) +
+      dado('Veio de', o[0] + (f.entradas.length > 1 ? ' (' + f.entradas.length + ' envios)' : '')) + dado('Cliente desde', MKT.dataCurta(f.entradas[f.entradas.length - 1].created_at)) + '</div>' +
+    (curta ? '<div class="mktf-fala"><small>Última mensagem dele</small>' + UI.esc(curta) + '</div>' : '') +
     '<div class="mktf-topo"><select aria-label="Atendimento" style="font-weight:600;color:' + MKT.corStatus(l.status) + '" onchange="MKT.fichaSalva({status:this.value})">' + MKT.opStatus(l.status) + '</select>' +
       (!MKT.adm() ? '' : '<select aria-label="Vendedor" title="Vendedor responsável por este cliente"' + trava + ' onchange="MKT.fichaSalva({responsavel:this.value||null})">' + MKT.opVend(c.vend) + '</select>') +
       '<span title="Vem do projeto ligado">' + MKT.pill('Projeto: ' + p[0], p[1]) + '</span>' +
-      (tel ? '<a class="erp-btn" href="tel:+' + tel + '" onclick="MKT.prepara(\'ligacao\')">Ligar</a>' +
-        '<a class="erp-btn" href="https://wa.me/' + tel + '" target="_blank" rel="noopener" onclick="return MKT.zapBotao()">WhatsApp</a>' : '') +
-      (l.email ? '<a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '" onclick="MKT.prepara(\'email\')">E-mail</a>' : '') +
-      '<button class="erp-btn-secondary" onclick="MKT.abreCentral()">Projetos na Central</button>' +
-      (MKT.fora(c) ? '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'novo\'})">Voltar pra lista</button>'
-        : '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'descartado\'})" title="Sai da lista, mas nada é apagado">Descartar</button>') +
-    '</div>' +
-    '<div class="mktf"><div>' +
-      UI.panel('Próximo passo', '<label>O que fazer<input value="' + UI.esc(l.proximo_passo || '') + '" placeholder="ex.: mandar catálogo e amostras"' + trava + ' onchange="MKT.fichaSalva({proximo_passo:this.value.trim()||null})"></label>' +
-        '<label>Quando' + (atrasado ? ' <span class="mktf-atraso">atrasado</span>' : '') + '<input type="date" value="' + UI.esc(l.proximo_em || '') + '"' + trava + ' onchange="MKT.fichaSalva({proximo_em:this.value||null})"></label>' +
-        '<datalist id="mktf-gente"><option value="Matt"><option value="Natália"><option value="Ronaldo"></datalist>') +
-      UI.panel('Documentos', MKT.docsHtml(f)) +
-      UI.panel('Projetos', MKT.projetosHtml(f)) +
-      UI.panel('Contato', '<label>Tipo' + sel + '</label>' + campo('nome', 'Pessoa') + campo('empresa', 'Empresa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
-        (f.falta456 ? '' : campo('cidade', 'Cidade / estado')) + campo('notas', 'Anotação') + MKT.juntarHtml(f)) +
-    '</div><div>' +
-      UI.panel('WhatsApp', MKT.zapHtml(f)) +
-      UI.panel('Registrar contato', MKT.registroHtml(f)) +
-      UI.panel('Histórico', '<div id="mktf-hist">' + MKT.historicoHtml(f) + '</div>') +
-    '</div></div>';
+      '<button class="erp-btn-secondary" onclick="MKT.abreCentral()">' + MKT.ic('projetos', 16) + 'Projetos na Central</button></div>' +
+    '<div id="mktf-ed" class="mktf mktf-ed"' + (MKT._edita ? '' : ' hidden') + '><label>Tipo' + sel + '</label>' + campo('nome', 'Pessoa') + campo('empresa', 'Empresa') + campo('email', 'E-mail', 'email') + campo('telefone', 'Telefone', 'tel') +
+      (f.falta456 ? '' : campo('cidade', 'Cidade / estado')) + campo('notas', 'Anotação fixa') + campo('proximo_passo', 'Lembrete: o que fazer') + campo('proximo_em', 'Lembrete: quando', 'date') + MKT.juntarHtml(f) +
+      '<div class="mktf-linha">' + (MKT.fora(c) ? '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'novo\'})">Voltar pra lista</button>'
+        : '<button class="erp-btn-secondary" onclick="MKT.fichaSalva({status:\'descartado\'})" title="Sai da lista, mas nada é apagado">Descartar contato</button>') + '</div></div></div>' +
+    '<datalist id="mktf-gente"><option value="Matt"><option value="Natália"><option value="Ronaldo"></datalist>' + MKT.canaisHtml(f);
+};
+MKT.edita = function () {
+  MKT._edita = !MKT._edita;
+  const e = document.getElementById('mktf-ed'), b = document.getElementById('mktf-bed');
+  if (e) e.hidden = !MKT._edita; if (b) { b.textContent = MKT._edita ? 'Fechar dados' : 'Editar dados'; b.setAttribute('aria-expanded', String(MKT._edita)); }
 };
 
 /* ---------- WHATSAPP NA FICHA (01/01/2027, migration 461, função mensagens) ----------
@@ -148,10 +201,6 @@ MKT.zapPergunta = async function () {
   if (r.error) setTimeout(function () { MKT._zapPediu = false; }, 300000);
   MKT.zapAtualiza();
 };
-MKT.zapBotao = function () {
-  if (!MKT._zap) { MKT.prepara('whatsapp'); return true; }
-  const t = document.getElementById('mktf-zap') || document.getElementById('mktf-mod') || document.getElementById('mktf-conv'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } return false;
-};
 MKT.zapDe = function (f) { return f.eventos.filter(function (e) { return e.tipo === 'whatsapp'; }).sort(function (a, b) { return new Date(a.quando) - new Date(b.quando); }); };
 /* texto livre só até 24 h depois da última mensagem dele (regra do WhatsApp) */
 MKT.zapAberta = function (f) { return !!f && f.eventos.some(function (e) { return e.tipo === 'whatsapp' && e.direcao === 'entrou' && e.ref_externa && Date.now() - new Date(e.quando) < 86400000; }); };
@@ -169,7 +218,8 @@ MKT.zapLinhas = function (f) {
 };
 MKT.zapPe = function (f) {
   if (MKT._zap === null) return '';
-  if (!MKT._zap) return '<p class="mktf-vazio">O número ainda não está conectado. Por enquanto, o botão WhatsApp acima abre o aplicativo.</p>';
+  if (!MKT._zap) return '<p class="mktf-vazio">O número ainda não está conectado. Por enquanto, use o aplicativo.</p>' +
+    (MKT.fone(f.lead.telefone) ? '<div class="mktf-acao"><a class="erp-btn" href="https://wa.me/' + MKT.fone(f.lead.telefone) + '" target="_blank" rel="noopener">Abrir no aplicativo</a></div>' : '');
   if (MKT._zapAviso) return '<p class="mktf-vazio">' + UI.esc(MKT._zapAviso) + '</p>';
   if (!MKT.fone(f.lead.telefone) && !f.lead.wa_id) return '<p class="mktf-vazio">Este contato não tem telefone.</p>';
   const ok = '<button type="button" id="mktf-zap-ok" onclick="MKT.zapEnvia()">Enviar</button><span id="mktf-zap-st" class="mktf-vazio" role="status"></span></div>';
@@ -275,16 +325,18 @@ MKT.separa = async function (id) {
   await MKT.recarrega();
 };
 
+MKT.PERGUNTA = { ligacao: 'Como foi a ligação? O que ficou combinado?', nota: 'Escreva uma anotação. Só a equipe vê.', reuniao: 'Como foi a reunião? O que ficou combinado?', sms: 'O que foi conversado por SMS?' };
 MKT.registroHtml = function (f) {
   const d = f.falta456 ? ' disabled' : '';
-  return '<div class="mktf-tipos">' + MKT.TIPOS.map(function (t) {
+  const lig = MKT._tipo === 'ligacao';
+  return '<div class="mktf-tipos" id="mktf-tps"' + (lig ? ' style="display:none"' : '') + '>' + MKT.TIPOS.filter(function (t) { return ['nota', 'reuniao', 'sms'].indexOf(t[0]) >= 0; }).map(function (t) {
       return '<button type="button" data-t="' + t[0] + '" class="' + (t[0] === MKT._tipo ? 'on' : '') + '" onclick="MKT.tipo(\'' + t[0] + '\')">' + t[1] + '</button>';
     }).join('') + '</div>' +
-    '<textarea id="mktf-txt" data-lead="' + f.id + '" rows="3" placeholder="O que foi conversado, o que ficou combinado"' + d + '></textarea>' +
+    '<textarea id="mktf-txt" data-lead="' + f.id + '" rows="3" aria-label="Anotação" placeholder="' + (MKT.PERGUNTA[MKT._tipo] || MKT.PERGUNTA.nota) + '"' + d + '></textarea>' +
     '<div class="mktf-linha"><select id="mktf-dir" aria-label="Direção"' + (MKT._tipo === 'nota' ? ' style="display:none"' : '') + '><option value="saiu">Nós falamos com ele</option><option value="entrou">Ele falou com a gente</option></select>' +
     '<input id="mktf-quem" list="mktf-gente" aria-label="Quem" placeholder="Quem" value="' + UI.esc(MKT.quemSou()) + '" style="width:130px">' +
     '<input id="mktf-quando" type="datetime-local" aria-label="Quando" title="Vazio = agora">' +
-    '<button type="button" id="mktf-ok" onclick="MKT.registra()"' + d + '>Registrar</button></div>';
+    '<button type="button" id="mktf-ok" onclick="MKT.registra()"' + d + '>Salvar</button></div>';
 };
 MKT.quemSou = function () { const eu = DATA.vendedor || 'Matt'; try { return localStorage.getItem('erp_mkt_quem') || eu; } catch (e) { return eu; } };
 
@@ -298,7 +350,7 @@ MKT.VER = [['previa', 'Prévia'], ['pt', 'Traduzida'], ['orig', 'Original']];
 MKT.IDIOMA = { en: 'inglês', es: 'espanhol', pt: 'português', fr: 'francês', it: 'italiano', de: 'alemão', zh: 'chinês', ru: 'russo' };
 MKT._ver = (function () { try { const v = localStorage.getItem('erp_mkt_ver'); return ['previa', 'pt', 'orig'].indexOf(v) >= 0 ? v : 'previa'; } catch (e) { return 'previa'; } })();
 MKT._verUma = {}; MKT._trad = {};
-MKT.redesenhaHist = function () { const h = document.getElementById('mktf-hist'); if (h && MKT._f) h.innerHTML = MKT.historicoHtml(MKT._f); };
+MKT.redesenhaHist = function () { const g = function (i) { return document.getElementById(i); }, h = g('mktf-hist'), m = g('mktf-mails'); if (h && MKT._f) h.innerHTML = MKT.historicoHtml(MKT._f); if (m && MKT._f) m.innerHTML = MKT.mailsHtml(MKT._f); };
 MKT.mostraMsg = function (v) { MKT._ver = v; MKT._verUma = {}; try { localStorage.setItem('erp_mkt_ver', v); } catch (e) { /* sem memória: tudo bem */ } MKT.redesenhaHist(); };
 MKT.mostraUma = function (id, v) { MKT._verUma[id] = v; MKT.redesenhaHist(); };
 MKT.msgDe = function (e) {
@@ -409,17 +461,13 @@ MKT.tipo = function (k) {
   MKT._tipo = k;
   document.querySelectorAll('.mktf-tipos button[data-t]').forEach(function (b) { b.classList.toggle('on', b.dataset.t === k); });
   const d = document.getElementById('mktf-dir'); if (d) d.style.display = k === 'nota' ? 'none' : '';
-};
-/* clicou em Ligar/WhatsApp/E-mail: deixa o registro pronto pra completar na volta */
-MKT.prepara = function (k) {
-  MKT.tipo(k);
-  const d = document.getElementById('mktf-dir'); if (d) d.value = 'saiu';
-  const t = document.getElementById('mktf-txt'); if (t) { t.placeholder = 'Como foi? Escreva e clique em Registrar pra ficar no histórico'; setTimeout(function () { t.focus(); }, 300); }
+  const c = document.getElementById('mktf-tps'); if (c) c.style.display = k === 'ligacao' ? 'none' : '';
+  const t = document.getElementById('mktf-txt'); if (t) t.placeholder = MKT.PERGUNTA[k] || MKT.PERGUNTA.nota;
 };
 MKT.registra = async function () {
   const v = function (i) { const e = document.getElementById(i); return e ? e.value.trim() : ''; };
   const txt = v('mktf-txt'), quem = v('mktf-quem'), quando = v('mktf-quando');
-  if (MKT._tipo === 'nota' && !txt) { alert('Escreva a nota antes de registrar.'); return; }
+  if (MKT._tipo === 'nota' && !txt) { alert('Escreva a anotação antes de salvar.'); return; }
   const b = document.getElementById('mktf-ok'); if (b) { if (b.disabled) return; b.disabled = true; }
   const ev = { lead_id: MKT._f.lead.id, tipo: MKT._tipo, direcao: MKT._tipo === 'nota' ? null : v('mktf-dir'), resumo: txt || null, quem: quem || null };
   if (quando) ev.quando = new Date(quando).toISOString();

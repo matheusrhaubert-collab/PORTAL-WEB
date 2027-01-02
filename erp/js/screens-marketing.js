@@ -196,14 +196,20 @@ MKT.montaCliente = function (c) {
   c.busca = c.textos.map(function (t) { return MKT.limpo(t[1]); });
   return c;
 };
+/* duas colunas: com cliente aberto, ou na tela larga com a direita limpa */
+MKT.duas = function () { return !!MKT._sel || (!MKT.emDocs() && window.innerWidth > 900); };
+MKT.classe = function () { return 'mk' + (MKT.duas() ? ' aberta' : '') + (MKT._sel ? '' : ' limpa'); };
+MKT.direita = function () {
+  if (MKT._f) return MKT.fichaHtml(MKT._f);
+  return MKT.duas() ? '<p class="mk-limpa"><span>Nenhum cliente aberto.<br>Clique em um nome na lista para ver a ficha.</span></p>' : '';
+};
 MKT.idDaRota = function () { return decodeURIComponent((location.hash.match(/^#\/marketing\/([^/?]+)/) || [])[1] || '') || null; };
 MKT.load = async function () {
   const id = MKT.idDaRota();
   await MKT.carregaLista();
-  /* abre direto em duas colunas, com o primeiro da lista na direita (01/01, Matt);
-     no celular continua só a lista */
-  const um = id || (MKT._ver !== 'docs' && window.innerWidth > 900 ? (MKT.emOrdem()[0] || {}).id : null);
-  MKT._f = um ? await MKT.carregaFicha(um) : null;
+  /* abre com a lista na esquerda e a direita LIMPA: a ficha só aparece quando ele
+     clica em alguém (02/01, Matt; antes abria o primeiro da lista) */
+  MKT._f = id ? await MKT.carregaFicha(id) : null;
   return { at: new Date() };
 };
 
@@ -225,7 +231,8 @@ MKT.css = function () {
     '.mk-ico{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:none}',
     '.mk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.mk.aberta{grid-template-columns:clamp(300px,24vw,460px) minmax(0,1fr)}.mk-g{font-size:12px;font-weight:600;color:var(--muted);background:#faf8f4;padding:7px 11px;border-bottom:1px solid var(--border)}.mk-g b{color:#b3261e;margin-left:3px}',
     '.mk-rola{overflow-x:auto}.mk.aberta .mk-lista{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--border);border-radius:10px}',
-    '@media(max-width:900px){.mk.aberta{grid-template-columns:minmax(0,1fr)}.mk.aberta .mk-lista{display:none}}',
+    '@media(max-width:900px){.mk.aberta{grid-template-columns:minmax(0,1fr)}.mk.aberta .mk-lista{display:none}.mk.limpa .mk-lista{display:block!important}.mk.limpa .mk-limpa{display:none}}',
+    '.mk-limpa{margin:0;min-height:60vh;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);line-height:1.6}',
     '.mk-t{width:100%;border-collapse:collapse;font-size:14px;min-width:1060px}',
     '.mk-t th{font-size:12px;color:var(--muted);text-align:left;font-weight:600;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap}',
     '.mk-t td{padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:middle}.mk-t tr[data-c]{cursor:pointer}.mk-t tr[data-c]:hover{background:#faf8f4}',
@@ -372,7 +379,7 @@ MKT.pendLinha = function (c, rot, cor) {
     '<div class="d">' + MKT.pill(rot, cor) + ' <br><span class="' + (MKT.atrasado(c) ? 'at' : '') + '">' + (MKT.pende(c) ? 'espera ' + MKT.idade(c.ultima) : l.proximo_em ? MKT.dataCurta(l.proximo_em) : 'último contato ' + MKT.idade(MKT.ultContato(c))) + '</span></div></div>';
 };
 MKT.pendentesHtml = function () {
-  if (MKT.emDocs() || MKT._sel || MKT._q) return '';
+  if (MKT.emDocs() || MKT.duas() || MKT._q) return '';
   const p = MKT.pendentes(), n = p.responder.length + p.novos.length + p.passos.length, S = function (k) { return function (c) { return MKT.pendLinha(c, MKT.nomeStatus(k), MKT.corStatus(k)); }; };
   if (!n && !p.antigos.length) return '<div class="mk-pd"><h2>Pendentes de hoje</h2><p class="mk-vazio">Tudo respondido.</p></div>';
   return '<div class="mk-pd"><h2>Pendentes de hoje <b>' + n + '</b></h2>' + (n ? '' : '<p class="mk-vazio">Nada de hoje.</p>') +
@@ -401,7 +408,7 @@ MKT.cartoes = function (cs) {
 MKT.listaHtml = function () {
   const cs = MKT.filtrados();
   if (!cs.length) return '<p class="mk-vazio">' + (MKT._q ? 'Nada encontrado para "' + UI.esc(MKT._q) + '".' : 'Ninguém aqui.') + '</p>';
-  return MKT._sel ? MKT.cartoes(cs) :
+  return MKT.duas() ? MKT.cartoes(cs) :
     '<div class="mk-rola"><table class="mk-t"><thead><tr><th></th><th>Pessoa</th><th>Empresa</th><th>De onde veio</th><th>Última entrada</th>' + (MKT.adm() ? '<th>Vendedor</th>' : '') + '<th>Atendimento</th><th>Projeto</th><th>Próximo passo</th></tr></thead><tbody>' + cs.map(MKT.linha).join('') + '</tbody></table></div>';
 };
 MKT.cartao = function (c) {
@@ -446,7 +453,7 @@ MKT.render = function () {
       MKT._falta457 ? UI.errorBox('Falta rodar a migration 457 no Supabase', 'Sem ela os repetidos não se juntam e os tipos e status novos não gravam.') : '') +
     '<div id="mk-vend"></div><div id="mk-pend">' + MKT.pendentesHtml() + '</div>' +
     '<div id="mk-fil">' + (MKT.emDocs() ? '' : MKT.filtrosHtml()) + '</div>' +
-    '<div class="mk' + (MKT._sel ? ' aberta' : '') + '" id="mk"><div class="mk-lista" id="mk-lista">' + (MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml()) + '</div><div id="mk-ficha">' + (MKT._f ? MKT.fichaHtml(MKT._f) : '') + '</div></div>';
+    '<div class="' + MKT.classe() + '" id="mk"><div class="mk-lista" id="mk-lista">' + (MKT.emDocs() ? MKT.docsCentral() : MKT.listaHtml()) + '</div><div id="mk-ficha">' + MKT.direita() + '</div></div>';
 };
 /* VENDEDORES (01/01): liga o login do portal ao nome. Com login, a pessoa abre a
    Central e só enxerga os clientes dela; administrador continua vendo todos. */
@@ -485,7 +492,7 @@ MKT.redesenha = function (soLista) {
   const g = function (i) { return document.getElementById(i); };
   if (!g('mk')) return;
   MKT._sel = MKT._f ? MKT._f.id : null;
-  g('mk').className = 'mk' + (MKT._sel ? ' aberta' : '');
+  g('mk').className = MKT.classe();
   g('mk-abas').innerHTML = MKT.abasHtml();
   if (g('mk-pend')) g('mk-pend').innerHTML = MKT.pendentesHtml();
   g('mk-fil').innerHTML = MKT.emDocs() ? '' : MKT.filtrosHtml();
@@ -493,7 +500,7 @@ MKT.redesenha = function (soLista) {
   if (soLista) return;
   const z = g('mktf-zap'), zt = z && z.dataset.lead === MKT._sel ? z.value : '';
   const t = g('mktf-txt'), txt = t && t.dataset.lead === MKT._sel ? t.value : '';
-  g('mk-ficha').innerHTML = MKT._f ? MKT.fichaHtml(MKT._f) : '';
+  g('mk-ficha').innerHTML = MKT.direita();
   if (txt && g('mktf-txt')) g('mktf-txt').value = txt;
   if (zt && g('mktf-zap')) g('mktf-zap').value = zt;
 };
