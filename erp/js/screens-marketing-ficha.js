@@ -142,7 +142,8 @@ MKT.zapChama = async function (corpo) {
 MKT.zapPergunta = async function () {
   if (MKT._zapPediu) return; MKT._zapPediu = true;
   const r = await MKT.zapChama({ acao: 'estado' });
-  MKT._zap = r.conectado === true;
+  MKT._zap = r.conectado === true; MKT._zapAviso = r.aviso || '';
+  if (MKT._zapAviso) setTimeout(function () { MKT._zapPediu = false; MKT.zapPergunta(); }, 60000); /* pergunta de novo até ficar ativo */
   if (MKT._zap) { const m = await MKT.zapChama({ acao: 'modelos' }); MKT._modelos = m.modelos || []; }
   if (r.error) setTimeout(function () { MKT._zapPediu = false; }, 300000);
   MKT.zapAtualiza();
@@ -169,6 +170,7 @@ MKT.zapLinhas = function (f) {
 MKT.zapPe = function (f) {
   if (MKT._zap === null) return '';
   if (!MKT._zap) return '<p class="mktf-vazio">O número ainda não está conectado. Por enquanto, o botão WhatsApp acima abre o aplicativo.</p>';
+  if (MKT._zapAviso) return '<p class="mktf-vazio">' + UI.esc(MKT._zapAviso) + '</p>';
   if (!MKT.fone(f.lead.telefone) && !f.lead.wa_id) return '<p class="mktf-vazio">Este contato não tem telefone.</p>';
   const ok = '<button type="button" id="mktf-zap-ok" onclick="MKT.zapEnvia()">Enviar</button><span id="mktf-zap-st" class="mktf-vazio" role="status"></span></div>';
   if (!MKT.zapAberta(f)) { /* começar conversa, ou passou de 24 h: só com modelo aprovado */

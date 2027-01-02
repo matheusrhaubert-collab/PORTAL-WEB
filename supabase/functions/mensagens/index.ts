@@ -5,7 +5,9 @@
 // 2) TELA (POST com o login): { acao:"estado" }
 //                             { acao:"modelos" }   modelos de mensagem aprovados pelo WhatsApp
 //                             { acao:"enviar", lead_id, chave, texto?, doc_id?, modelo? }
-//    Sem celular (01/01, Matt): depois de 24 h, ou pra começar a conversa, sai por MODELO aprovado.
+//    Numero no celular E na Central (02/01/2027, coexistencia): o que sai pelo aplicativo chega como
+//    message.echo; o "estado" pergunta a Telnyx se o numero ja esta ativo (antes disso ela nao envia).
+//    Regra do WhatsApp: depois de 24 h, ou pra começar a conversa, sai por MODELO aprovado.
 //    O nome de quem mandou vem do login (site_vendedores), não da tela.
 //    Quem pode mandar é decidido pelo RLS: admin todos, vendedor só os clientes dele.
 //
@@ -114,9 +116,26 @@ async function comLogin(caminho: string, jwt: string): Promise<any> {
 const conectado = () => !!(env("TELNYX_API_KEY") && env("TELNYX_PUBLIC_KEY") && env("CENTRAL_FONE"));
 
 async function telnyx(caminho: string, init: RequestInit = {}): Promise<{ ok: boolean; o: any; erro: string }> {
-  const r = await fetch(`https://api.telnyx.com/v2${caminho}`, { ...init, headers: { Authorization: `Bearer ${env("TELNYX_API_KEY")}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(25_000) });
+  const r = await fetch(`https://api.telnyx.com/v2${caminho}`, { ...init, headers: { Authorization: `Bearer ${env("TELNYX_API_KEY")}`, "Content-Type": "application/json" }, signal: init.signal || AbortSignal.timeout(25_000) });
   const o = await r.json().catch(() => ({}));
   return { ok: r.ok, o, erro: (o?.errors || []).map((e: any) => e.detail || e.title).filter(Boolean).join("; ") || `erro ${r.status}` };
+}
+/** situação do número que também está no aplicativo. Só trava com resposta clara da Telnyx: dúvida = segue. */
+const PARADO: Record<string, string> = {
+  pending_onboarding: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
+  sync_pending: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
+  syncing: "O WhatsApp ainda está terminando de conectar. Por enquanto, responda pelo celular.",
+  sync_deadline_expired: "A conexão do WhatsApp não terminou a tempo e precisa ser refeita. Por enquanto, responda pelo celular.",
+  offboarded: "O número foi desconectado da Central pelo celular. Responda pelo celular até conectar de novo.",
+  disconnected: "O número foi desconectado da Central. Responda pelo celular até conectar de novo.",
+};
+let situacaoGuardada = { ate: 0, aviso: "" };
+async function situacao(): Promise<string> {
+  if (Date.now() < situacaoGuardada.ate) return situacaoGuardada.aviso;
+  let aviso = "";
+  try { const r = await telnyx(`/whatsapp/phone_numbers/${encodeURIComponent(env("CENTRAL_FONE"))}`, { signal: AbortSignal.timeout(6_000) }); if (r.ok) aviso = PARADO[String((r.o?.data || r.o)?.coexistence_state || "")] || ""; } catch { /* segue */ }
+  situacaoGuardada = { ate: Date.now() + 60_000, aviso };
+  return aviso;
 }
 /** só modelos de texto com {{1}}, {{2}}…: os com foto ou botão variável ficam de fora */
 export function modelosDe(lista: any[]): any[] {
@@ -132,7 +151,7 @@ const modelos = async () => { const r = await telnyx("/whatsapp/message_template
 async function tela(b: any, jwt: string): Promise<Response> {
   const eu = jwt && jwt !== ANON ? await comLogin("/auth/v1/user", jwt) : null;
   if (!eu?.id) return json(401, { error: "Entre no portal primeiro." });
-  if (b.acao === "estado") return json(200, { conectado: conectado() });
+  if (b.acao === "estado") return json(200, { conectado: conectado(), aviso: conectado() ? await situacao() : "" });
   if (b.acao === "modelos") {
     if (!(await comLogin("/rest/v1/site_leads?select=id&limit=1", jwt))?.length) return json(403, { error: "Sem acesso à Central." });
     return json(200, { modelos: conectado() ? await modelos() : [] });
@@ -142,6 +161,7 @@ async function tela(b: any, jwt: string): Promise<Response> {
   if (!UUID.test(b.lead_id || "") || !UUID.test(b.chave || "") || (!texto && !b.modelo && !b.doc_id)) return json(400, { error: "Escreva a mensagem." });
   if (new TextEncoder().encode(texto).length > (b.doc_id ? 1024 : 4096)) return json(400, { error: "Mensagem longa demais para o WhatsApp. Divida em duas." });
   if (!conectado()) return json(409, { error: "O WhatsApp ainda não está conectado." });
+  const parado = await situacao(); if (parado) return json(409, { error: parado });
   const l = (await comLogin(`/rest/v1/site_leads?id=eq.${b.lead_id}&principal_id=is.null&select=id,telefone,wa_id`, jwt))?.[0];
   if (!l) return json(403, { error: "Este cliente não está na sua lista." });
   const para = e164(l.telefone) || l.wa_id;
