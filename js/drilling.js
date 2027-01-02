@@ -2373,7 +2373,7 @@
   // de ponta a ponta (base/tampo/prateleira fixa), 1 por porta. Nunca em stretcher de 76.
   // Sem a broca Ø10 comprida na furadeira (drilling_settings.tip_on_broca10 desligado) o
   // .ban leva um furo-GUIA Ø8 x 35 no mesmo centro e o Ø10 x 90 se abre à mão.
-  const TIP_ON = { diametro_mm: 10, fundo_mm: 90, guia_diametro_mm: 8, guia_fundo_mm: 35, da_ponta_mm: 80, do_meio_mm: 45 };
+  const TIP_ON = { diametro_mm: 10, fundo_mm: 90, guia_diametro_mm: 8, guia_fundo_mm: 35, da_ponta_mm: 20, do_meio_mm: 20 };   // 20 = Matt, 02/01: a 20 mm do canto onde a mão toca
   function portasComTip(parts, origem, tips) {
     let cursorX = 2; // mesma régua de collectHingePlates
     (parts || []).forEach(function (part) {
@@ -2442,7 +2442,7 @@
         if (b.tAxis !== 'x' || b.uAxis !== 'y' || !naFrente(b)) return;
         const meio = b.x0 + b.sx / 2, cobre = p.lado === 'left' ? livreX - meio : meio - livreX;
         if (cobre < 6 || cobre > b.sx + 25) return;
-        const u = acha(b, alvoY - b.y0, Math.max(p.y0 + 40 - b.y0, 20), Math.min(p.y0 + p.h - 40 - b.y0, b.sy - 20));
+        const u = acha(b, alvoY - b.y0, Math.max(p.y0 + 15 - b.y0, 20), Math.min(p.y0 + p.h - 15 - b.y0, b.sy - 20));
         if (u != null && (!melhor || cobre < melhor.cobre)) melhor = { b: b, u: u, cobre: cobre };
       });
       // 2) chapa deitada que passa na frente, coberta pela porta
@@ -2452,7 +2452,7 @@
           if (b.tAxis !== 'y' || b.uAxis !== 'x' || !naFrente(b) || b.part.prateleira_regulavel || b.part.prateleira_vidro) return;
           const meio = b.y0 + b.sy / 2;
           if (meio < p.y0 + 6 || meio > p.y0 + p.h - 6) return;
-          const u = acha(b, X - b.x0, Math.max(p.x0 + 30 - b.x0, 20), Math.min(p.x0 + p.w - 30 - b.x0, b.sx - 20));
+          const u = acha(b, X - b.x0, Math.max(p.x0 + 15 - b.x0, 20), Math.min(p.x0 + p.w - 15 - b.x0, b.sx - 20));
           const dist = Math.abs(meio - alvoY);
           if (u != null && (!melhor || dist < melhor.dist)) melhor = { b: b, u: u, dist: dist };
         });
