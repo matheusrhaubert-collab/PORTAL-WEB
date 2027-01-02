@@ -75,10 +75,6 @@ ADM_TELAS['tab-drilling-settings'] = `
           <input id="drilling-slide-holes" placeholder="305:37,165,261; 381:37,165,357; 457:37,165,357; 533:37,165,453" />
         </div>
       </div>
-      <!-- TIP-ON DA PORTA (migration 462): sem a broca, o .ban leva só o furo-guia Ø8 x 35 -->
-      <div class="row">
-        <div><label><input id="drilling-tip-broca10" type="checkbox" style="width:auto;" /> Tip-On: a furadeira já tem a broca Ø10 comprida no par 171/172 (furo Ø10 x 90 na borda). Desmarcado = furo-guia Ø8 x 35</label></div>
-      </div>
       <!-- SUPORTE DE PRATELEIRA NA LATERAL (migration 045) — peça com
            "Suporte de prateleira" marcado no componente fura a(s) lateral(is)
            que suas pontas encostam: 2 furos por lado, recuos medidos NA

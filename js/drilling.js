@@ -2370,10 +2370,10 @@
   // TIP-ON DA PORTA (Häfele 372.91.471, 02/01/2027). Corpo Ø9,9 x 88 EMBUTIDO na borda
   // da frente da chapa: furo de borda Ø10 x 90, no meio da espessura. Porta sozinha =
   // lateral do lado do puxador; porta de par (ponta livre no meio do vão) = chapa deitada
-  // de ponta a ponta (base/tampo/prateleira fixa), 1 por porta. Nunca em stretcher de 76.
-  // Sem a broca Ø10 comprida na furadeira (drilling_settings.tip_on_broca10 desligado) o
-  // .ban leva um furo-GUIA Ø8 x 35 no mesmo centro e o Ø10 x 90 se abre à mão.
-  const TIP_ON = { diametro_mm: 10, fundo_mm: 90, guia_diametro_mm: 8, guia_fundo_mm: 35, da_ponta_mm: 20, do_meio_mm: 20 };   // 20 = Matt, 02/01: a 20 mm do canto onde a mão toca
+  // de ponta a ponta (base/tampo/prateleira fixa/stretcher deitado de 76), 1 por porta.
+  // O .ban leva só uma MARCAÇÃO Ø8 x 1 no centro (broca que existe nos 4 lados); o Ø10 se abre
+  // à mão (Matt, 02/01: não gastar posição da máquina; ela não passa de 70 mm na borda).
+  const TIP_ON = { diametro_mm: 10, fundo_mm: 90, chapa_min_mm: 74, guia_diametro_mm: 8, guia_fundo_mm: 1, da_ponta_mm: 20, do_meio_mm: 20 };   // 20 = Matt, 02/01: a 20 mm do canto onde a mão toca
   function portasComTip(parts, origem, tips) {
     let cursorX = 2; // mesma régua de collectHingePlates
     (parts || []).forEach(function (part) {
@@ -2395,8 +2395,8 @@
     const casco = (boxes || []).filter(function (b) { return !b._abre && !b._tilt && b.part && !ehAbertura(b.part) && !b.part.push_tip && !b.part.push_avanco_mm && (b.part.origin || 'fabricacao') !== 'comprado'; });
     if (!casco.length) return;
     const frente = Math.max.apply(null, casco.map(function (b) { return b.z0 + b.sz; }));
-    const naFrente = function (b) { return b.z0 + b.sz >= frente - 3 && b.sz >= TIP_ON.fundo_mm + 5; };
-    const r = TIP_ON.diametro_mm / 2, broca10 = !!(settings && settings.tip_on_broca10);
+    const naFrente = function (b) { return b.z0 + b.sz >= frente - 3 && b.sz >= TIP_ON.chapa_min_mm; };
+    const r = TIP_ON.diametro_mm / 2;
     // o furo de borda no lugar `u` (ao longo da borda da frente) bate em algum outro?
     const livre = function (b, u) {
       if (u < 20 || u > b.t.faceA - 20) return false;
@@ -2429,8 +2429,7 @@
       emitLocalHole(store, b, { u: u, v: b.t.faceB, edge: 'v1', diameter: TIP_ON.diametro_mm, depth: TIP_ON.fundo_mm, tipo: 'tip_on' });
       const l = store.get(b.part) || [], f = l[l.length - 1];
       if (l.length === antes || !f) return false;
-      // a Ø10 fica no par U/D do cabeçote (171/172); em L/R vai a guia
-      if (!broca10 || /_(esq|dir)$/.test(f.face)) { f.diameter = TIP_ON.guia_diametro_mm; f.depth = TIP_ON.guia_fundo_mm; }
+      f.diameter = TIP_ON.guia_diametro_mm; f.depth = TIP_ON.guia_fundo_mm;
       return true;
     };
     tips.forEach(function (p) {
@@ -2441,7 +2440,7 @@
       casco.forEach(function (b) {
         if (b.tAxis !== 'x' || b.uAxis !== 'y' || !naFrente(b)) return;
         const meio = b.x0 + b.sx / 2, cobre = p.lado === 'left' ? livreX - meio : meio - livreX;
-        if (cobre < 6 || cobre > b.sx + 25) return;
+        if (cobre < 4 || cobre > b.sx + 25) return;
         const u = acha(b, alvoY - b.y0, Math.max(p.y0 + 15 - b.y0, 20), Math.min(p.y0 + p.h - 15 - b.y0, b.sy - 20));
         if (u != null && (!melhor || cobre < melhor.cobre)) melhor = { b: b, u: u, cobre: cobre };
       });
@@ -2451,7 +2450,7 @@
         casco.forEach(function (b) {
           if (b.tAxis !== 'y' || b.uAxis !== 'x' || !naFrente(b) || b.part.prateleira_regulavel || b.part.prateleira_vidro) return;
           const meio = b.y0 + b.sy / 2;
-          if (meio < p.y0 + 6 || meio > p.y0 + p.h - 6) return;
+          if (meio < p.y0 + 4 || meio > p.y0 + p.h - 4) return;   // o pino (Ø8) tem que pegar inteiro na porta
           const u = acha(b, X - b.x0, Math.max(p.x0 + 15 - b.x0, 20), Math.min(p.x0 + p.w - 15 - b.x0, b.sx - 20));
           const dist = Math.abs(meio - alvoY);
           if (u != null && (!melhor || dist < melhor.dist)) melhor = { b: b, u: u, dist: dist };

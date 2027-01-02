@@ -43,9 +43,6 @@ async function loadDrillingSettingsTab() {
   document.getElementById('drilling-slide-depth').value = s.slide_depth_mm ?? 12;
   document.getElementById('drilling-slide-height').value = s.slide_height_mm ?? 37;
   document.getElementById('drilling-slide-holes').value = slideHolesToText(s.slide_holes_json);
-  // Tip-On das portas (migration 462): só marcar com a Ø10 comprida montada na furadeira
-  const tipB10 = document.getElementById('drilling-tip-broca10');
-  if (tipB10) { tipB10.checked = s.tip_on_broca10 === true; tipB10.disabled = !('tip_on_broca10' in s); }
   // Suporte de prateleira na lateral (migration 045)
   document.getElementById('drilling-shelf-enabled').checked = s.shelf_enabled !== false;
   document.getElementById('drilling-shelf-diameter').value = s.shelf_diameter_mm ?? 3;
@@ -117,9 +114,7 @@ document.getElementById('drilling-settings-form').addEventListener('submit', asy
     showError('drilling-settings-error', new Error('Furos por trilho: formato inválido — use "305:37,165,261; 381:37,165,357".'));
     return;
   }
-  const tipB10 = document.getElementById('drilling-tip-broca10');
-  if (tipB10 && !tipB10.disabled) payload.tip_on_broca10 = tipB10.checked;
-  const skipCheck = ['tip_on_broca10', 'hinge_enabled', 'hinge_plate_enabled', 'slide_enabled', 'shelf_enabled', 'slide_holes_json', 'updated_at'];
+  const skipCheck = ['hinge_enabled', 'hinge_plate_enabled', 'slide_enabled', 'shelf_enabled', 'slide_holes_json', 'updated_at'];
   for (const k of Object.keys(payload)) {
     if (!skipCheck.includes(k) && !isFinite(payload[k])) {
       showError('drilling-settings-error', new Error('Preencha todos os campos numéricos com valores válidos.'));
