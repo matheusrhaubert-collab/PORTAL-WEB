@@ -89,6 +89,11 @@ MKT.cssFicha = function () {
     '.mktf-abas button:hover{background:#faf8f4}.mktf-abas button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}.mktf-abas button[aria-pressed=true] span{color:#fff;font-weight:600}',
     '.mktf-pane[hidden]{display:none}.mktf-acao{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}',
     '.mktf-mails{max-height:560px;overflow:auto}',
+    '.mktf-ia{background:#f3eff8;border-radius:10px;padding:10px;margin:0 0 10px;font-size:14px}.mktf-ia .l{display:flex;flex-wrap:wrap;gap:8px}.mktf-ia textarea{flex:1 1 240px;min-width:0;font-size:15px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-family:inherit;resize:vertical;line-height:1.4}',
+    '.mktf-ia .l button{background:#6a4a8a;border-color:#6a4a8a;color:#fff}.mktf-ia .l .m{background:#fff;color:#6a4a8a;display:inline-flex;align-items:center;gap:6px;min-width:44px;justify-content:center}.mktf-ia .l .m.on{background:#b3261e;border-color:#b3261e;color:#fff}',
+    '.mktf-ia p{margin:8px 2px 0;line-height:1.5}.mktf-ia .e{color:var(--danger)}.mktf-ia details{margin:8px 2px 0}.mktf-ia summary{cursor:pointer;color:var(--muted);font-size:13px}.mktf-ia details div{white-space:pre-wrap;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}',
+    '.mktf-lng{display:flex;justify-content:flex-end;margin:0 0 8px}.mktf-lng button{background:#fff;color:var(--muted);border:1px solid var(--border);padding:5px 12px;font-size:13px;border-radius:0}.mktf-lng button:first-child{border-radius:8px 0 0 8px}.mktf-lng button:last-child{border-radius:0 8px 8px 0;border-left:0}.mktf-lng button[aria-pressed=true]{background:#efebe3;color:var(--text);font-weight:600}',
+    '.mktf-or{font-size:13px;color:var(--muted);white-space:pre-wrap;margin-top:3px}.mktf-or summary{cursor:pointer;font-size:12px}',
     '.mktf-mailw{display:grid;gap:8px;margin:0 0 18px}.mktf-mailw>input,.mktf-mailw>textarea{width:100%;font-size:15px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-family:inherit;line-height:1.5}.mktf-mailw .mktf-linha{margin-top:0}',
     '.mktf-anx summary{cursor:pointer;font-size:14px}.mktf-anx label{display:block;padding:4px 0;font-size:14px;overflow-wrap:anywhere}',
     '.mktf-dados{display:flex;flex-wrap:wrap;gap:10px 32px;margin:0 0 14px}.mktf-dados div{min-width:0}.mktf-dados small,.mktf-fala small{display:block;font-size:12px;color:var(--muted);margin-bottom:1px}.mktf-dados span{font-size:15px;overflow-wrap:anywhere}',
@@ -107,6 +112,7 @@ MKT.IC = {
   email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
   ligacao: '<path d="M5 3h4l2 5-2.5 1.8a12 12 0 0 0 5.700 5.700L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
   nota: '<path d="M5 3h14v12l-6 6H5z"/><path d="M19 15h-6v6M8.500 8h7M8.500 12h4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   docs: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   hist: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
   projetos: '<path d="M3 6h7l2 2h9v11H3z"/>'
@@ -124,7 +130,7 @@ MKT.canaisHtml = function (f) {
     }).join('') + '</div>' +
     p('whatsapp', MKT.zapHtml(f)) +
     p('email', '<div id="mktf-mail">' + MKT.mailEscreve(f) + '</div>' +
-      '<div id="mktf-mails" class="mktf-mails">' + MKT.mailsHtml(f) + '</div>') +
+      MKT.lngHtml() + '<div id="mktf-mails" class="mktf-mails">' + MKT.mailsHtml(f) + '</div>') +
     p('ligacao', tel ? '<div class="mktf-acao"><a class="erp-btn" href="tel:+' + tel + '">' + MKT.ic('ligacao', 16) + 'Ligar</a><span>' + UI.esc(MKT.foneBonito(l.telefone)) + '</span></div>' : '<p class="mktf-vazio">Este contato não tem telefone.</p>') +
     p('ligacao nota', MKT.registroHtml(f)) + p('docs', MKT.docsHtml(f)) + p('projetos', MKT.projetosHtml(f)) +
     p('hist', '<div id="mktf-hist">' + MKT.historicoHtml(f) + '</div>') + '</div>';
@@ -158,9 +164,70 @@ MKT.mailRasc = function (f) {
   if (!MKT._rasc[f.id]) {
     const u = f.eventos.filter(function (e) { return e.tipo === 'email' && (e.meta || {}).assunto; }).sort(function (a, b) { return new Date(b.quando) - new Date(a.quando); })[0];
     const as = u ? String(u.meta.assunto).trim() : '', eu = MKT._mailNome || '';
-    MKT._rasc[f.id] = { a: as ? (/^re:/i.test(as) ? as : 'Re: ' + as) : '', t: '\n\n' + (eu ? eu + '\n' : '') + 'LEGNO Cabinets\n(352) 988-8801\nwww.legnocabinets.com', d: [], novo: true };
+    const ass = (eu ? eu + '\n' : '') + 'LEGNO Cabinets\n(352) 988-8801\nwww.legnocabinets.com';
+    MKT._rasc[f.id] = { a: as ? (/^re:/i.test(as) ? as : 'Re: ' + as) : '', t: '\n\n' + ass, s: ass, d: [] };
   }
   return MKT._rasc[f.id];
+};
+/* o texto sem a assinatura */
+MKT.mailCorpo = function (r) { const t = r.t.trimEnd(); return (t.slice(-r.s.length) === r.s ? t.slice(0, -r.s.length) : t).trim(); };
+/* ---------- IA QUE ESCREVE (02/01/2027, função ia-escreve) ----------
+   Matt: "eu quero escrever com a ajuda da IA… falar também". Fala ou escreve em português, sai na
+   língua do cliente com a tradução embaixo. Nunca envia: só preenche o campo, e a pessoa clica em Enviar. */
+MKT._ia = {}; MKT._voz = null;
+MKT.iaDe = function (f, k) { const c = f.id + k; return MKT._ia[c] = MKT._ia[c] || { q: '' }; };
+MKT.iaHtml = function (f, k) {
+  const r = MKT.iaDe(f, k), v = MKT._voz && MKT._voz.r === r, t = r.indo ? ' disabled' : '';
+  return '<div class="mktf-ia"><div class="l"><textarea rows="1" data-ia="' + k + '" aria-label="Dizer para a IA o que responder" placeholder="' + (v ? 'Ouvindo… fale normalmente' : 'Diga em português o que quer responder') + '" oninput="MKT.iaGuarda(this)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey){event.preventDefault();MKT.iaPede(\'' + k + '\')}"' + t + '>' + UI.esc(r.q) + '</textarea>' +
+    (window.SpeechRecognition || window.webkitSpeechRecognition ? '<button type="button" class="m' + (v ? ' on' : '') + '" aria-pressed="' + !!v + '" aria-label="' + (v ? 'Parar e escrever' : 'Falar') + '" title="' + (v ? 'Parar e escrever' : 'Falar') + '" onclick="MKT.iaFala(\'' + k + '\')"' + t + '>' + MKT.ic('mic', 20) + (v ? '<span>Parar</span>' : '') + '</button>' : '') +
+    '<button type="button" onclick="MKT.iaPede(\'' + k + '\')"' + t + '>' + (r.indo ? 'Escrevendo…' : 'Escrever com IA') + '</button></div>' +
+    (r.erro ? '<p class="e" role="alert">' + UI.esc(r.erro) + '</p>' : '') +
+    (r.aviso ? '<p class="v"><b>Confira:</b> ' + UI.esc(r.aviso) + '</p>' : '') +
+    (r.pt ? '<details open><summary>O que a mensagem diz, em português</summary><div>' + UI.esc(r.pt) + '</div></details>' : '') + '</div>';
+};
+MKT.iaTela = function (f, k) { const d = document.getElementById('mktf-ia-' + k); if (d && MKT._f && MKT._f.id === f.id) d.innerHTML = MKT.iaHtml(f, k); };
+MKT.iaGuarda = function (t) { if (MKT._f) MKT.iaDe(MKT._f, t.dataset.ia).q = t.value; };
+MKT.iaFala = function (k) {
+  const f = MKT._f; if (!f) return;
+  if (MKT._voz) { MKT._voz.sr.stop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, sr = new SR(), r = MKT.iaDe(f, k), antes = r.q.trim() ? r.q.trim() + ' ' : '';
+  sr.lang = 'pt-BR'; sr.continuous = true; sr.interimResults = true; r.erro = '';
+  let ouviu = false;
+  sr.onresult = function (ev) {
+    let t = ''; for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript;
+    ouviu = !!t.trim(); r.q = antes + t.trim();
+    const c = document.querySelector('[data-ia="' + k + '"]'); if (c && MKT._f === f) c.value = r.q;
+  };
+  sr.onerror = function (ev) { r.erro = ev.error === 'not-allowed' ? 'O navegador não deixou usar o microfone. Libere no cadeado ao lado do endereço.' : ev.error === 'no-speech' ? 'Não ouvi nada. Tente de novo.' : ev.error === 'aborted' ? '' : 'O microfone não funcionou (' + ev.error + ').'; };
+  sr.onend = function () { MKT._voz = null; MKT.iaTela(f, k); if (ouviu && !r.erro) MKT.iaPede(k, f); };
+  MKT._voz = { sr: sr, r: r }; sr.start(); MKT.iaTela(f, k);
+};
+MKT.iaPede = async function (k, deF) {
+  const f = deF || MKT._f; if (!f) return;
+  if (MKT._voz) { MKT._voz.sr.stop(); return; } /* ainda falando: ao parar ele escreve sozinho */
+  const r = MKT.iaDe(f, k); if (r.indo) return;
+  if (!r.q.trim()) { r.erro = 'Diga o que você quer responder.'; MKT.iaTela(f, k); return; }
+  const aqui = function () { return MKT._f && MKT._f.id === f.id; }, z = aqui() && document.getElementById('mktf-zap');
+  const m = k === 'email' ? MKT.mailRasc(f) : null, ras = m ? MKT.mailCorpo(m) : z ? z.value.trim() : '';
+  r.indo = true; r.erro = r.aviso = r.pt = ''; MKT.iaTela(f, k);
+  let x; try { x = await DATA.sb().functions.invoke('ia-escreve', { body: { lead_id: f.id, canal: k, pedido: r.q.trim(), rascunho: ras } }); } catch (e) { x = { error: e }; }
+  r.indo = false;
+  if (x.error || !x.data || !x.data.texto) {
+    let d = ''; try { d = (await x.error.context.json()).error; } catch (e) { /* sem detalhe */ }
+    r.erro = d || 'A IA não respondeu. Tente de novo.'; MKT.iaTela(f, k); return;
+  }
+  r.pt = x.data.pt || ''; r.aviso = x.data.aviso || ''; r.q = '';
+  if (m) { m.t = x.data.texto + '\n\n' + m.s; if (x.data.assunto && !m.a.trim()) m.a = x.data.assunto; m.diz = ''; if (aqui()) MKT.mailTela(); return; }
+  const c = aqui() && document.getElementById('mktf-zap');
+  if (c) { c.value = x.data.texto; c.rows = Math.min(8, 2 + Math.ceil(x.data.texto.length / 110)); c.focus(); }
+  else r.erro = 'O texto ficou pronto, mas você saiu deste cliente. Peça de novo.';
+  MKT.iaTela(f, k);
+};
+/* o que fica escrito embaixo não vale mais depois de enviar */
+MKT.iaLimpa = function (f, k) { delete MKT._ia[f.id + k]; MKT.iaTela(f, k); };
+MKT.lngHtml = function () {
+  return '<div class="mktf-lng" role="group" aria-label="Idioma das mensagens">' + [['pt', 'Traduzido'], ['orig', 'Original']].map(function (v) {
+    return '<button type="button" data-v="' + v[0] + '" aria-pressed="' + (v[0] === MKT._msgVer) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('') + '</div>';
 };
 MKT.mailEscreve = function (f) {
   const l = f.lead;
@@ -168,6 +235,7 @@ MKT.mailEscreve = function (f) {
   if (!MKT._mail) { setTimeout(MKT.mailPergunta, 0); return '<div class="mktf-acao"><a class="erp-btn" href="mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@') + '">' + MKT.ic('email', 16) + 'Escrever e-mail</a><span>' + UI.esc(l.email) + '</span></div>'; }
   const r = MKT.mailRasc(f), t = r.indo ? ' disabled' : '';
   return '<div class="mktf-mailw"><p class="mktf-vazio">De <b>' + UI.esc(MKT._mailConta) + '</b> para <b>' + UI.esc(l.email) + '</b></p>' +
+    '<div id="mktf-ia-email">' + MKT.iaHtml(f, 'email') + '</div>' +
     '<input id="mktf-mail-a" aria-label="Assunto" placeholder="Assunto" maxlength="300" value="' + UI.esc(r.a) + '" oninput="MKT.mailGuarda()"' + t + '>' +
     '<textarea id="mktf-mail-t" aria-label="Mensagem do e-mail" rows="9" oninput="MKT.mailGuarda()"' + t + '>\n' + UI.esc(r.t) + '</textarea>' +
     (f.docs.length ? '<details class="mktf-anx"' + (r.d.length ? ' open' : '') + '><summary>Anexar documentos desta ficha</summary>' + f.docs.map(function (d) {
@@ -183,15 +251,14 @@ MKT.mailEnvia = async function () {
   const f = MKT._f; if (!f) return; MKT.mailGuarda();
   const r = MKT.mailRasc(f); if (r.indo) return;
   const diz = function (m) { r.diz = m; if (MKT._f && MKT._f.id === f.id) MKT.mailTela(); };
-  let corpo = r.t.split('LEGNO Cabinets\n(352)')[0].trim();
-  if (MKT._mailNome && corpo.slice(-MKT._mailNome.length) === MKT._mailNome) corpo = corpo.slice(0, -MKT._mailNome.length).trim();
+  const corpo = MKT.mailCorpo(r);
   if (!r.a.trim()) { diz('Escreva o assunto.'); return; }
   if (!corpo) { diz('Escreva a mensagem.'); return; }
   r.indo = true; diz('Enviando…');
   const x = await MKT.mailChama({ acao: 'enviar', lead_id: f.id, chave: crypto.randomUUID(), assunto: r.a.trim(), texto: r.t.trim(), doc_ids: r.d });
   r.indo = false;
   if (x.error) { diz(x.error); await MKT.mailTraz(f); return; }
-  delete MKT._rasc[f.id]; MKT.mailRasc(f).diz = 'E-mail enviado.';
+  MKT.iaLimpa(f, 'email'); delete MKT._rasc[f.id]; MKT.mailRasc(f).diz = 'E-mail enviado.';
   if (MKT._f && MKT._f.id === f.id) await MKT.recarrega(); else await MKT.carregaLista();
 };
 /* recarrega só os e-mails do cliente aberto */
@@ -285,9 +352,9 @@ MKT.zapLinhas = function (f) {
   const l = MKT.zapDe(f).slice(-60);
   if (!l.length) return '<p class="mktf-vazio">Nenhuma conversa ainda.</p>';
   return l.map(function (e) {
-    const m = e.meta || {}, nosso = e.direcao !== 'entrou', docs = f.docs.filter(function (d) { return d.evento_id === e.id; });
-    return '<div class="mktf-b' + (nosso ? ' nosso' : '') + (e.entrega === 'falhou' ? ' erro' : '') + '"><div>' + UI.esc(m.original || e.resumo || '') +
-      (m.pt ? '<i>' + UI.esc(m.pt) + '</i>' : '') + '</div>' +
+    const m = e.meta || {}, tr = MKT._msgVer !== 'orig' && m.pt, nosso = e.direcao !== 'entrou', docs = f.docs.filter(function (d) { return d.evento_id === e.id; });
+    return '<div class="mktf-b' + (nosso ? ' nosso' : '') + (e.entrega === 'falhou' ? ' erro' : '') + '"><div>' + UI.esc(tr ? m.pt : m.original || e.resumo || '') + '</div>' +
+      (tr ? '<details class="mktf-or"><summary>Original' + (MKT.IDIOMA[m.idioma] ? ' (' + MKT.IDIOMA[m.idioma] + ')' : '') + '</summary>' + UI.esc(m.original || e.resumo || '') + '</details>' : '') +
       docs.map(function (d) { return '<a href="#" onclick="MKT.abreDoc(\'' + d.id + '\');return false">📎 ' + UI.esc(d.nome) + '</a>'; }).join('') +
       '<small>' + [e.quem ? UI.esc(e.quem) : '', MKT.quandoTxt(e.quando), m.editada ? 'editada' : '', m.apagada ? 'ele apagou' : '', nosso && e.entrega ? MKT.ENTREGA[e.entrega] || '' : ''].filter(Boolean).join(' · ') +
       (e.entrega_erro ? '<br>' + UI.esc(e.entrega_erro) : '') + '</small></div>';
@@ -319,7 +386,7 @@ MKT.zapModelo = function () {
 };
 MKT.zapHtml = function (f) {
   setTimeout(function () { MKT.zapPergunta(); MKT.zapFim(); }, 0);
-  return '<div id="mktf-conv" class="mktf-conv">' + MKT.zapLinhas(f) + '</div><div id="mktf-zpe">' + MKT.zapPe(f) + '</div>';
+  return MKT.lngHtml() + '<div id="mktf-conv" class="mktf-conv">' + MKT.zapLinhas(f) + '</div>' + (MKT.zapAberta(f) ? '<div id="mktf-ia-whatsapp">' + MKT.iaHtml(f, 'whatsapp') + '</div>' : '') + '<div id="mktf-zpe">' + MKT.zapPe(f) + '</div>';
 };
 MKT.zapFim = function () { const c = document.getElementById('mktf-conv'); if (c) c.scrollTop = c.scrollHeight; };
 /* redesenha só a conversa; o texto que está sendo escrito nunca some */
@@ -348,7 +415,7 @@ MKT.zapEnvia = async function () {
   b.disabled = true; if (t) t.disabled = true; diz('Enviando…');
   const r = await MKT.zapChama(corpo);
   b.disabled = false; if (t) t.disabled = false;
-  if (!r.error) { if (t) t.value = ''; if (dc) dc.value = ''; if (md) { md.value = ''; MKT.zapModelo(); } }
+  if (!r.error) { MKT.iaLimpa(f, 'whatsapp'); if (t) t.value = ''; if (dc) dc.value = ''; if (md) { md.value = ''; MKT.zapModelo(); } }
   if (MKT._f === f) { await MKT.zapBusca(f); diz(r.error || ''); }
   if (!r.error) { MKT.zapFim(); const n = g('mktf-zap'); if (n && MKT._f === f) n.focus(); }
 };
@@ -425,10 +492,11 @@ MKT.vaiHist = function (k) { MKT._hist = k; const h = document.getElementById('m
    chamada sozinha ao abrir a ficha, uma vez por mensagem: fica gravado. */
 MKT.VER = [['previa', 'Prévia'], ['pt', 'Traduzida'], ['orig', 'Original']];
 MKT.IDIOMA = { en: 'inglês', es: 'espanhol', pt: 'português', fr: 'francês', it: 'italiano', de: 'alemão', zh: 'chinês', ru: 'russo' };
-MKT._ver = (function () { try { const v = localStorage.getItem('erp_mkt_ver'); return ['previa', 'pt', 'orig'].indexOf(v) >= 0 ? v : 'previa'; } catch (e) { return 'previa'; } })();
+/* _msgVer e não _ver: _ver é a aba Contatos/Documentos, e as duas se atropelavam (corrigido em 02/01/2027) */
+MKT._msgVer = (function () { try { const v = localStorage.getItem('erp_mkt_ver'); return ['previa', 'pt', 'orig'].indexOf(v) >= 0 ? v : 'pt'; } catch (e) { return 'pt'; } })();
 MKT._verUma = {}; MKT._trad = {};
 MKT.redesenhaHist = function () { const g = function (i) { return document.getElementById(i); }, h = g('mktf-hist'), m = g('mktf-mails'); if (h && MKT._f) h.innerHTML = MKT.historicoHtml(MKT._f); if (m && MKT._f) m.innerHTML = MKT.mailsHtml(MKT._f); };
-MKT.mostraMsg = function (v) { MKT._ver = v; MKT._verUma = {}; try { localStorage.setItem('erp_mkt_ver', v); } catch (e) { /* sem memória: tudo bem */ } MKT.redesenhaHist(); };
+MKT.mostraMsg = function (v) { MKT._msgVer = v; MKT._verUma = {}; try { localStorage.setItem('erp_mkt_ver', v); } catch (e) { /* sem memória: tudo bem */ } MKT.redesenhaHist(); MKT.zapAtualiza(); document.querySelectorAll('.mktf-lng button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === v)); }); };
 MKT.mostraUma = function (id, v) { MKT._verUma[id] = v; MKT.redesenhaHist(); };
 MKT.msgDe = function (e) {
   const m = e.meta || {}, doScript = e.tipo === 'email' && e.ref_externa && e.resumo && !/^\(Resumo\)/.test(e.resumo);
@@ -438,7 +506,7 @@ MKT.msgDe = function (e) {
 MKT.msgDoLead = function (l) { const a = l.mensagem_ia || {}; return { id: l.id, orig: l.mensagem || '', pt: a.pt || '', idioma: a.idioma || '', previa: a.resumo || '' }; };
 MKT.msgHtml = function (g) {
   const corta = function (t) { const longo = t.length > 260 || t.split('\n').length > 5; return longo ? t.slice(0, 260).split('\n').slice(0, 5).join('\n').trim() + '…' : t; };
-  const ehPt = g.idioma === 'pt', v = MKT._verUma[g.id] || MKT._ver, ver = MKT.VER.filter(function (x) { return !(ehPt && x[0] === 'pt'); });
+  const ehPt = g.idioma === 'pt', v = MKT._verUma[g.id] || MKT._msgVer, ver = MKT.VER.filter(function (x) { return !(ehPt && x[0] === 'pt'); });
   const qual = ehPt && v === 'pt' ? 'orig' : v;
   let t, aviso = '';
   if (qual === 'orig') t = g.orig;
@@ -481,7 +549,7 @@ MKT.historicoHtml = function (f) {
       const n = h[0] === 'tudo' ? it.length : it.filter(function (x) { return x.k === h[0]; }).length;
       return '<button type="button" class="' + (h[0] === MKT._hist ? 'on' : '') + '" onclick="MKT.vaiHist(\'' + h[0] + '\')">' + h[1] + ' ' + n + '</button>';
     }).join('') + '<span class="mktf-mostra">Mostrar:' + MKT.VER.map(function (v) {
-      return '<button type="button" class="' + (v[0] === MKT._ver ? 'on' : '') + '" aria-pressed="' + (v[0] === MKT._ver) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>';
+      return '<button type="button" class="' + (v[0] === MKT._msgVer ? 'on' : '') + '" aria-pressed="' + (v[0] === MKT._msgVer) + '" onclick="MKT.mostraMsg(\'' + v[0] + '\')">' + v[1] + '</button>';
     }).join('') + '</span></div>' + (vis.length ? vis.map(function (x) { return x.h; }).join('') : '<p class="mktf-vazio">Nada aqui ainda.</p>');
 };
 MKT.eventoHtml = function (e) {
@@ -493,7 +561,7 @@ MKT.eventoHtml = function (e) {
   const apaga = MKT.adm() && ['status', 'documento'].indexOf(e.tipo) < 0 && !e.ref_externa
     ? '<button type="button" class="mktf-x" title="Apagar este registro" aria-label="Apagar este registro" onclick="MKT.apagaEvento(\'' + e.id + '\')">✕</button>' : '';
   const an = Array.isArray(m.anexos) ? m.anexos : [], g = MKT.msgDe(e);
-  const semOrig = !g.orig && e.tipo === 'email' && MKT._ver !== 'previa' ? '<div class="mktf-ver"><span>Desta só temos a prévia: o texto original não foi guardado.</span></div>' : '';
+  const semOrig = !g.orig && e.tipo === 'email' && MKT._msgVer !== 'previa' ? '<div class="mktf-ver"><span>Desta só temos a prévia: o texto original não foi guardado.</span></div>' : '';
   return '<div class="mktf-ev"><div>' + n[1] + '</div><div><div class="c"><b>' + n[0] + dir + '</b>' + (e.quem ? ' · ' + UI.esc(e.quem) : '') + ' · ' + MKT.quandoTxt(e.quando) + apaga + '</div>' +
     (m.assunto ? '<div class="a">' + UI.esc(m.assunto) + '</div>' : '') +
     (g.orig ? MKT.msgHtml(g) : semOrig + (txt ? '<div class="t">' + UI.esc(curto) + (longo ? '…' : '') + '</div>' : '') +

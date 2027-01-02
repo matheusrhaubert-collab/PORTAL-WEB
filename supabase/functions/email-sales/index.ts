@@ -3,6 +3,7 @@
 //
 // TELA (POST com o login): { acao:"estado" }
 //                          { acao:"enviar", lead_id, chave, assunto, texto, doc_ids? }  sai pro e-mail da ficha
+//                          { acao:"teste" }  administrador: qual servidor da KingHost responde
 //                          { acao:"buscar", dias? }  traz pro histórico o que chegou e o que saiu pelo webmail
 // Quem pode mandar é decidido pelo RLS: admin todos, vendedor só os clientes dele.
 // O histórico usa a MESMA referência do script do Gmail (gmail:<Message-ID>), então nada entra duas vezes.
@@ -14,9 +15,9 @@
 import { Buffer } from "node:buffer";
 import nodemailer from "npm:nodemailer@6.9.16";
 import MailComposer from "npm:nodemailer@6.9.16/lib/mail-composer/index.js";
-import { ImapFlow } from "npm:imapflow@1.0.171";
 import PostalMime from "npm:postal-mime@2.3.2";
 import { ANON, SERVICE, SUPABASE_URL, corsHeaders, dbGet, dbInsert, dbPatch, dbRpc, json } from "../_shared/qbo.ts";
+import { Imap } from "./imap.ts";
 import { NOSSOS, emailDe, foneDe, limpaConversa, nomeDe, pareceCliente } from "./filtro.ts";
 
 const env = (k: string, p = "") => (Deno.env.get(k) || p).trim();
@@ -37,15 +38,46 @@ async function comLogin(caminho: string, jwt: string, corpo?: unknown): Promise<
 async function apaga(caminho: string) {
   await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, { method: "DELETE", headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } });
 }
-async function caixa<T>(faz: (c: any) => Promise<T>): Promise<T> {
-  const c = new ImapFlow({ ...servidor(env("EMAIL_IMAP", "imap.kinghost.net"), 993), secure: true, tls: tls(), auth: { user: CONTA(), pass: env("EMAIL_SALES_SENHA") }, logger: false, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000 });
-  c.on("error", (e: Error) => console.error("[email-sales] imap", e.message));
-  await c.connect();
-  try { return await faz(c); } finally { await c.logout().catch(() => c.close()); }
+// Caminhos da KingHost, na ordem (o mesmo servidor com dois nomes)
+const CAMINHOS = (): string[] => env("EMAIL_IMAP") ? env("EMAIL_IMAP").split(",").map((x) => x.trim()) : ["imap.kinghost.net:993", "imap.uni5.net:993"];
+let bom = ""; // o que funcionou por último (enquanto a função está acordada)
+async function conecta(caminho: string): Promise<Imap> {
+  const s = servidor(caminho, 993);
+  return await Imap.entra(s.host, s.port, CONTA(), env("EMAIL_SALES_SENHA"));
 }
-async function pastaEnviados(c: any): Promise<string> {
-  const l = await c.list();
-  return (l.find((p: any) => p.specialUse === "\\Sent") || l.find((p: any) => /(^|[./])(sent|sent items|sent messages|enviad[ao]s|itens enviados)$/i.test(p.path)) || {}).path || "";
+async function caixa<T>(faz: (c: Imap) => Promise<T>): Promise<T> {
+  let c: Imap | undefined, erro: any;
+  for (const k of [...new Set([bom, ...CAMINHOS()].filter(Boolean))]) {
+    try { c = await conecta(k); bom = k; break; }
+    catch (e: any) { erro = e; console.error("[email-sales] caminho", k, e?.code || "", e?.message, e?.responseText || ""); if (senhaErrada(e)) break; }
+  }
+  if (!c) throw erro;
+  try { return await faz(c); } finally { await c.logout().catch(() => {}); }
+}
+/** só administrador: diz qual servidor responde, sem mandar e-mail nenhum */
+async function teste() {
+  const limpa = (e: any) => String([e?.code, e?.responseText || e?.response || e?.message].filter(Boolean).join(" ")).slice(0, 200);
+  const saida: any = {};
+  await Promise.all(["imap.kinghost.net:993", "imap.uni5.net:993", "smtpi.kinghost.net:465", "smtp.kinghost.net:465", "smtpi.uni5.net:465"].map(async (k) => {
+    const s = servidor(k, 993); let t: any;
+    try {
+      const fim = new Promise((_, n) => { t = setTimeout(() => n(new Error("sem resposta em 10 s")), 10_000); });
+      const c: any = await Promise.race([Deno.connectTls({ hostname: s.host, port: s.port }), fim]);
+      const b = new Uint8Array(300), n: any = await Promise.race([c.read(b), fim]); c.close();
+      saida["porta " + k] = n ? new TextDecoder().decode(b.subarray(0, n)).trim().slice(0, 120) : "fechou sem falar";
+    } catch (e) { saida["porta " + k] = "ERRO " + limpa(e); } finally { clearTimeout(t); }
+  }));
+  for (const k of CAMINHOS()) { try { const c = await conecta(k); const e = await pastaEnviados(c); await c.abre("INBOX"); const u = await c.desde(new Date(Date.now() - 3 * 86400000));
+    saida["entrar " + k] = `ok, ${u.length} e-mails em 3 dias, enviados: ${e || "não achei"}`; await c.logout().catch(() => {}); break; } catch (e) { saida["entrar " + k] = "ERRO " + limpa(e); } }
+  for (const k of ["smtpi.kinghost.net:465", "smtp.kinghost.net:465"]) {
+    const t = nodemailer.createTransport({ ...servidor(k, 465), secure: true, tls: tls(), auth: { user: CONTA(), pass: env("EMAIL_SALES_SENHA") }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 });
+    try { await t.verify(); saida["enviar " + k] = "ok"; } catch (e) { saida["enviar " + k] = "ERRO " + limpa(e); } finally { t.close(); }
+  }
+  return saida;
+}
+async function pastaEnviados(c: Imap): Promise<string> {
+  const l = await c.pastas();
+  return (l.find((p) => p.enviados) || l.find((p) => /(^|[./])(sent|sent items|sent messages|enviad[ao]s|itens enviados)$/i.test(p.path)))?.path || "";
 }
 const senhaErrada = (e: any) => e?.code === "EAUTH" || e?.authenticationFailed || /auth|credential|login/i.test(String(e?.response || e?.responseText || ""));
 
@@ -111,7 +143,7 @@ async function enviar(b: any, jwt: string, eu: any): Promise<Response> {
     await apaga(`site_lead_eventos?id=eq.${b.chave}`);
   } catch (e) { console.error("[email-sales] histórico", (e as Error).message); }
   // cópia em Enviados do webmail; se falhar, o e-mail já foi
-  const guarda = caixa(async (c) => { const p = await pastaEnviados(c); if (p) await c.append(p, cru, ["\\Seen"]); }).catch((e) => console.error("[email-sales] enviados", e.message));
+  const guarda = caixa(async (c) => { const p = await pastaEnviados(c); if (p) await c.guarda(p, new Uint8Array(cru)); }).catch((e) => console.error("[email-sales] enviados", e.message));
   const E = (globalThis as any).EdgeRuntime; if (E?.waitUntil) E.waitUntil(guarda); else await guarda;
   return json(200, { ok: true });
 }
@@ -120,6 +152,9 @@ async function enviar(b: any, jwt: string, eu: any): Promise<Response> {
 const naoSao = new Set<string>(); // já olhados e que não são de cliente (só enquanto a função está acordada)
 let ultima = 0, rodando: Promise<any> | null = null;
 const ends = (l: any[]): string[] => (l || []).map((x) => String(x.address || "").toLowerCase()).filter(Boolean);
+
+/** a data do e-mail; se faltar, for inválida ou do futuro, vale a da caixa */
+const dataDe = (...l: string[]): string => { for (const x of l) { const d = new Date(x || ""); if (!isNaN(+d) && +d <= Date.now()) return d.toISOString(); } return new Date().toISOString(); };
 
 async function guardaAnexos(lead: string, evento: string, l: any[]) {
   for (const a of l.slice(0, 10)) {
@@ -141,17 +176,17 @@ async function buscar(dias: number) {
   await caixa(async (c) => {
     const pastas = ["INBOX", await pastaEnviados(c)].filter(Boolean);
     for (const pasta of pastas) {
-      const trava = await c.getMailboxLock(pasta, { readOnly: true });
-      try {
-        const uids = await c.search({ since: new Date(Date.now() - dias * 86400000) }, { uid: true });
-        if (!uids || !uids.length) continue;
+      await c.abre(pasta);
+      {
+        const uids = await c.desde(new Date(Date.now() - dias * 86400000));
+        if (!uids.length) continue;
         const cand: any[] = [];
-        for await (const m of c.fetch(uids.slice(-600), { uid: true, envelope: true, internalDate: true, size: true }, { uid: true })) {
-          const v = m.envelope || {}, de = ends(v.from)[0] || "", id = String(v.messageId || "").trim();
+        for (const m of await c.cabecalhos(uids.sort((a, b) => a - b).slice(-600))) {
+          const h: any = await new PostalMime().parse(m.cru), v: any = { ...h, from: h.from ? [h.from] : [] }, de = ends(v.from)[0] || "", id = String(v.messageId || "").trim();
           if (!id || naoSao.has(id) || /New LEGNO Partner Lead/i.test(v.subject || "")) continue;
           const nosso = NOSSOS.test(de), cli = nosso ? [...ends(v.to), ...ends(v.cc)].find((x) => clientes.has(x)) : clientes.has(de) ? de : "";
           if (!cli && (nosso || pasta !== "INBOX")) { naoSao.add(id); continue; }
-          cand.push({ uid: m.uid, id, cli, nosso, size: m.size || 0, quando: new Date(v.date && new Date(v.date) < new Date() ? v.date : m.internalDate || Date.now()).toISOString(), v });
+          cand.push({ uid: m.uid, id, cli, nosso, size: m.size, quando: dataDe(v.date, m.quando), v });
         }
         // o que já está no histórico não baixa de novo
         for (let i = 0; i < cand.length; i += 40) {
@@ -162,9 +197,9 @@ async function buscar(dias: number) {
         for (const x of cand.filter((y) => !y.tem)) {
           if (++n > 40 || Date.now() > fim) { falta = true; break; }
           const inteiro = x.cli && x.size <= MAX_BAIXA;
-          const m = await c.fetchOne(String(x.uid), { source: inteiro ? true : { start: 0, maxLength: 300_000 } }, { uid: true });
-          if (!m?.source) continue;
-          const p = await new PostalMime().parse(m.source), h: any = {};
+          const m = await c.mensagem(x.uid, inteiro ? 0 : 300_000);
+          if (!m) continue;
+          const p = await new PostalMime().parse(m), h: any = {};
           (p.headers || []).forEach((k: any) => { h[k.key] = k.value; });
           const texto = limpaConversa(p.text || "", p.html || ""), deTxt = x.v.from?.[0] ? `${x.v.from[0].name ? x.v.from[0].name + " " : ""}<${x.v.from[0].address}>` : "";
           const arq = (p.attachments || []).filter((a: any) => a.filename && !a.related && !/^image\d+\./i.test(a.filename));
@@ -185,7 +220,7 @@ async function buscar(dias: number) {
             if (ev) await guardaAnexos(ev.lead_id, ev.id, arq);
           }
         }
-      } finally { trava.release(); }
+      }
     }
   });
   return { ok: true, novos, fichas, falta };
@@ -200,6 +235,7 @@ export async function atende(req: Request): Promise<Response> {
     if (!eu?.id) return json(401, { error: "Entre no portal primeiro." });
     if (b.acao === "estado") return json(200, { conectado: conectado(), conta: CONTA(), nome: await nomeDeQuem(jwt, eu) });
     if (!conectado()) return json(409, { error: "O e-mail do Sales ainda não está conectado." });
+    if (b.acao === "teste") return (await comLogin("/rest/v1/rpc/is_admin", jwt, {})) === true ? json(200, await teste()) : json(403, { error: "Só administrador." });
     if (b.acao === "enviar") return await enviar(b, jwt, eu);
     if (b.acao !== "buscar") return json(400, { error: "Ação desconhecida." });
     if (!(await comLogin("/rest/v1/site_leads?select=id&limit=1", jwt))?.length) return json(403, { error: "Sem acesso à Central." });
